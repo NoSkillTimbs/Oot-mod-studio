@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>MSB3277;NU1701;CA1416;WFO1000</NoWarn>
+    <RootNamespace>OotModStudio</RootNamespace>
+    <AssemblyName>OotModStudio</AssemblyName>
+    <Version>1.5.4</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- ReadyToRun on publish: the code is compiled ahead, so less is compiled at start-up (on a scratch publish the time to
+       the first idle after the window is shown fell from a median of 6.75 s to 5.51 s; the published folder grew from 24.3 to
+       43.3 MB). Only for a publish with a runtime (dotnet publish -c Release -r win-x64, framework-dependent); a plain build
+       is unchanged. Tiered PGO is on by default in .NET 10, so it isn't set here. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <!-- Same package versions the RESTBL Calculator was built against (from its restbl.deps.json). -->
+  <ItemGroup>
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.3" />
+    <PackageReference Include="OpenTK" Version="4.9.4" />
+    <PackageReference Include="OpenTK.GLControl" Version="4.0.2" />
+    <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
+    <!-- Model import (FBX/glTF/GLB/OBJ/DAE). 5.0.0-beta1: 4.1.0's native assimp can't read glTF skins or embedded
+         textures. Its native assimp.dll lands in runtimes\win-x64\native\, where AssimpNet looks for it. -->
+    <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
+    <!-- Audio editor: reads .ogg files to import (MIT, managed). -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+  </ItemGroup>
+
+  <!-- RESTBL engine assemblies, taken unmodified from RestblCalculator-win-x64\restbl.exe's single-file bundle. -->
+  <ItemGroup>
+    <Reference Include="RestblCalculator.Core"><HintPath>lib\RestblCalculator.Core.dll</HintPath></Reference>
+    <Reference Include="RstbSharp"><HintPath>lib\RstbSharp.dll</HintPath></Reference>
+    <Reference Include="SarcSharp"><HintPath>lib\SarcSharp.dll</HintPath></Reference>
+    <Reference Include="Yaz0Sharp"><HintPath>lib\Yaz0Sharp.dll</HintPath></Reference>
+    <Reference Include="ZsDicSharp"><HintPath>lib\ZsDicSharp.dll</HintPath></Reference>
+  </ItemGroup>
+
+<!-- Switch Toolbox's BFRES/BNTX libraries (custom build with OoT v10 + external string support) and its Tegra/Orin swizzler. -->
+  <ItemGroup>
+    <Reference Include="Syroot.NintenTools.NSW.Bfres"><HintPath>lib\syroot\Syroot.NintenTools.NSW.Bfres.dll</HintPath></Reference>
+    <Reference Include="Syroot.NintenTools.NSW.Bntx"><HintPath>lib\syroot\Syroot.NintenTools.NSW.Bntx.dll</HintPath></Reference>
+    <Reference Include="Syroot.Maths"><HintPath>lib\syroot\Syroot.Maths.dll</HintPath></Reference>
+    <Reference Include="Syroot.BinaryData"><HintPath>lib\syroot\Syroot.BinaryData.dll</HintPath></Reference>
+    <None Include="lib\syroot\tegra_swizzle_x64.dll" CopyToOutputDirectory="PreserveNewest" Link="tegra_swizzle_x64.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OotModStudio.Tests" />
+  </ItemGroup>
+
+</Project>

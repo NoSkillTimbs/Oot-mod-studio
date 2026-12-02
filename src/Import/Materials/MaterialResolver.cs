@@ -1,0 +1,487 @@
+using System.Numerics;
+using OotModStudio.Import.Mesh;
+using OotModStudio.Preview;
+
+namespace OotModStudio.Import.Materials;
+
+/// What the resolver works from: the file's materials and parts, the target character's game materials (to borrow),
+/// the made-from character's (null = made from scratch), and ways to see game textures.
+public sealed class ResolveInput
+{
+    public required IReadOnlyList<SourceMaterial> Materials { get; init; }
+    public required IReadOnlyList<MeshData> Parts { get; init; }
+    public required IReadOnlyList<GameMaterial> Target { get; init; }
+    /// The made-from character's materials; null = "Nothing (made from scratch)".
+    public IReadOnlyList<GameMaterial>? MadeFrom { get; init; }
+    public string? MadeFromName { get; init; }
+    /// Made-from character == target character (an edit of Malon onto Malon).
+    public bool SameCharacter { get; init; }
+    /// Decoded game texture by name, or null when the game doesn't have it.
+    public Func<string, RgbaImage?> GameImage { get; init; } = _ => null;
+    /// True when the game ships a texture of that name.
+    public Func<string, bool> GameHas { get; init; } = _ => false;
+    /// Shared engine textures (LUTs, tiled detail normals) that belong to no character.
+    public Func<string, bool> IsCommon { get; init; } = t => t.Contains("CmnTex", StringComparison.Ordinal);
+    /// The target's game parts with their material names (same-character edits: to tell re-UV'd parts).
+    public IReadOnlyList<(string Material, MeshData Mesh)> GameParts { get; init; } = [];
+    /// Same-character edits: the user's "flat detail maps" switch per part name (missing = the default: on when re-UV'd).
+    public IReadOnlyDictionary<string, bool>? FlatDetail { get; init; }
+    /// Image file reader (tests can replace it).
+    public Func<string, (RgbaImage? Image, string? Error)> LoadFile { get; init; } = f => (ImageFiles.Load(f, out var e), e);
+}
+
+/// The material resolver: decides, once and in one place, every part's borrowed material, base colour image,
+/// transparency, detail maps and colour parameters. ImportPipeline runs it after the source is read and the
+/// made-from character is known; FittedPreview and BfresBuilder only consume its <see cref="MaterialPlan"/>.
+///
+/// Rules (the settled design):
+///   base colour  — the file's image (Base Color tints it, in linear space) → the made-from character's same-named
+///                  base colour texture (tinted likewise) → the file's colour as a solid image → grey + warning.
+///                  Never the target's texture.
+///   transparency — the file's own setting (glTF alphaMode/alphaCutoff, FBX opacity; a game source's render state)
+///                  → the made-from material → a guess (cut-out when the image has transparent texels).
+///   borrowed     — a target material with the same transparency: same name, else the same role (skin, hair,
+///                  cloth, eye, …), else a generic one; never a constant-colour shader.
+///   detail maps  — each slot of the borrowed material: the made-from matching material's texture (same name, else
+///                  same role), else a flat neutral map (masks and roughness: the borrowed map's average, never black);
+///                  shared engine textures stay. Never the target's own maps.
+///   parameters   — colour parameters (ns_param_color*) from the made-from material.
+///   shading      — hair and skin shaders' colour LUT and transmission/scatter colours the made-from material doesn't
+///                  give: from the game material whose base colour is nearest the part's (ShadingMatch), not Link's.
+///   same character — each matching game material stays untouched unless the file's image differs or the part was
+///                  re-UV'd (then flat detail maps, switchable).
+public static class MaterialResolver
+{
+    public const double SameImageThreshold = 6;   // mean abs difference (0..255) below which two images are "the same picture"
+
+    public static MaterialPlan Resolve(ResolveInput input)
+    {
+        var warnings = new List<string>();
+        // ---- the file's images, read once
+        var fileImages = new RgbaImage?[input.Materials.Count];
+        for (int i = 0; i < input.Materials.Count; i++)
+        {
+            var sm = input.Materials[i];
+            if (sm.GameTexture != null) fileImages[i] = input.GameImage(sm.GameTexture);
+            else if (sm.EmbeddedAlbedo is { } e) fileImages[i] = new RgbaImage(e.W, e.H, e.Rgba);
+            else if (sm.AlbedoFile != null)
+            {
+                var (img, err) = input.LoadFile(sm.AlbedoFile);
+                fileImages[i] = img;
+                if (img == null) warnings.Add($"{sm.Name}: couldn't read its image {Path.GetFileName(sm.AlbedoFile)} ({err}); it uses the next base colour in line instead.");
+            }
+        }
+
+        // ---- per part: its material, and (same character) its detail-map switch
+        var keyOf = new (int Mat, bool Flat)[input.Parts.Count];
+        var switches = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
+        for (int p = 0; p < input.Parts.Count; p++)
+        {
+            var part = input.Parts[p];
+            int mi = Math.Clamp(part.Material, 0, Math.Max(0, input.Materials.Count - 1));
+            bool flat = false;
+            if (input.SameCharacter && input.MadeFrom != null && input.Materials.Count > 0)
+            {
+                var (m, _) = MatchMadeFrom(input.Materials[mi].Name, [part.Name], input.MadeFrom, null);
+                bool reUv = m == null || IsReUvd(part, input.GameParts.Where(g => g.Material == m.Name).Select(g => g.Mesh).ToList());
+                flat = input.FlatDetail != null && input.FlatDetail.TryGetValue(part.Name, out var user) ? user : reUv;
+                switches[part.Name] = (flat, reUv);
+            }
+            keyOf[p] = (mi, flat);
+        }
+
+        var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName };
+        foreach (var kv in switches) plan.DetailSwitches[kv.Key] = kv.Value;
+        var index = new Dictionary<(int, bool), int>();
+        if (input.Materials.Count == 0) return plan;
+        for (int p = 0; p < input.Parts.Count; p++)
+        {
+            if (!index.TryGetValue(keyOf[p], out int at))
+            {
+                var parts = Enumerable.Range(0, input.Parts.Count).Where(q => keyOf[q] == keyOf[p]).Select(q => input.Parts[q].Name).ToList();
+                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, parts, fileImages[keyOf[p].Mat], warnings);
+                // what the viewer will show of the borrowed shader: its base colour slot, or the constant it uses
+                var bm = input.Target.First(t => t.Name == r.Borrowed);
+                r.ShowsBaseColour = bm.AlbedoSampler != null && bm.ConstantAlbedo == null;
+                if (bm.ConstantAlbedo is { } bc)
+                    r.ConstantColour = bm.AlbedoParam != null && r.Params.TryGetValue(bm.AlbedoParam, out var pv) && pv.Length >= 12
+                        ? new Vector3(BitConverter.ToSingle(pv, 0), BitConverter.ToSingle(pv, 4), BitConverter.ToSingle(pv, 8)) : bc;
+                r.Parts.AddRange(parts);
+                at = plan.Materials.Count;
+                plan.Materials.Add(r);
+                index[keyOf[p]] = at;
+            }
+            plan.PartMaterial[p] = at;
+        }
+        // materials no part uses still resolve (nothing reads them, but the list stays complete for the UI)
+        plan.Warnings.AddRange(warnings.Distinct());
+        return plan;
+    }
+
+    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
+    {
+        var sm = input.Materials[mi];
+        var (made, matchedBy) = input.MadeFrom != null ? MatchMadeFrom(sm.Name, partNames, input.MadeFrom, sm.FileTransparency) : (null, "");
+        Vector4? tint = ColourMath.IsUnset(sm.BaseColor) ? null : sm.BaseColor;
+        string tintNote = tint is { } tn ? $"tinted ({tn.X:0.##}, {tn.Y:0.##}, {tn.Z:0.##})" : "";
+
+        // ---- base colour
+        RgbaImage baseImg; string? baseGame = null; BaseColourSource from; string note = "";
+        RgbaImage? madeImg = made?.Albedo is { } ma && made.ConstantAlbedo == null ? input.GameImage(ma) : null;
+        if (fileImage != null)
+        {
+            baseImg = tint is { } t ? ColourMath.Tint(fileImage, t) : fileImage; from = BaseColourSource.FileImage; note = tintNote;
+            if (tint == null && sm.GameTexture != null) baseGame = sm.GameTexture;   // a game model's own texture: copied as it is
+            // the file's image is the made-from character's texture (exported from the game): copy that as it is, which
+            // keeps its quality and, when the target uses the same texture (common eyes, teeth), costs no texture name
+            else if (tint == null && madeImg != null && ColourMath.Difference(fileImage, madeImg) < SameImageThreshold) { baseGame = made!.Albedo; baseImg = madeImg; }
+        }
+        else if (made?.ConstantAlbedo is { } ca) { baseImg = ColourMath.Solid(tint is { } t ? ca * new Vector3(t.X, t.Y, t.Z) : ca); from = BaseColourSource.MadeFromColour; }
+        else if (madeImg != null) { baseImg = tint is { } t ? ColourMath.Tint(madeImg, t) : madeImg; baseGame = tint == null ? made!.Albedo : null; from = BaseColourSource.MadeFrom; note = tintNote; }
+        else if (made != null && made.Albedo != null && made.ParamColor0 is { } pc)   // referenced but never shipped (Young Link's hair)
+        { baseImg = ColourMath.Solid(pc); from = BaseColourSource.MadeFromColour; }
+        else if (tint is { } t2) { baseImg = ColourMath.Solid(t2); from = BaseColourSource.FileColour; }
+        // Blender's untouched 0.8 grey with nothing else to go by: that light grey is the part's colour
+        else if (ColourMath.IsDefaultGrey(sm.BaseColor)) { baseImg = ColourMath.Solid(sm.BaseColor); from = BaseColourSource.FileColour; note = "Blender's default grey"; }
+        else
+        {
+            baseImg = RgbaImage.Solid(128, 128, 128); from = BaseColourSource.Grey;
+            warnings.Add($"{string.Join(", ", partNames.Take(3))}{(partNames.Count > 3 ? "…" : "")}: material {sm.Name} has no usable image or colour{(input.MadeFrom != null ? $" and {input.MadeFromName ?? "the made-from character"} has no material like it" : "")}; it's grey.");
+        }
+
+        // ---- transparency
+        Transparency tr; float cutoff = 0.5f; string trFrom;
+        if (sm.FileTransparency is { } ft)
+        {
+            tr = ft; cutoff = sm.FileCutoff ?? 0.5f; trFrom = "the file";
+            // the file's own image with soft alpha: a cut-off that keeps the area it shows in Blender
+            if (tr == Transparency.CutOut && fileImage != null && from == BaseColourSource.FileImage)
+            {
+                // a copy of the made-from character's cut-out (same layout): the cut-off that matches her strands;
+                // otherwise one that keeps the image's own soft coverage
+                var match = madeImg != null && made?.Transparency == Transparency.CutOut ? baseImg.MatchingCutoff(madeImg, made.Cutoff) : (Cutoff: 0f, Overlap: 0f);
+                float cov = baseImg.CoverageCutoff();
+                if (match.Overlap >= 0.6f && Math.Abs(match.Cutoff - cutoff) > 0.02f) { cutoff = match.Cutoff; trFrom = $"the file; {match.Cutoff:0.##} matches {made!.Name}'s strands ({match.Overlap:P0} overlap)"; }
+                else if (cov < cutoff - 0.02f) { cutoff = cov; trFrom = $"the file; lowered to {cov:0.##} so its soft edges keep their coverage"; }
+            }
+        }
+        else if (made != null) { tr = made.Transparency; cutoff = made.Cutoff; trFrom = $"made-from {made.Name}"; }
+        else { tr = baseImg.HasTransparency() ? Transparency.CutOut : Transparency.Solid; trFrom = tr == Transparency.CutOut ? "guess: the image has transparent pixels" : "guess: the image is opaque"; }
+
+        // ---- borrowed material
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg));
+
+        // ---- same-character edit: keep the game material unless something actually changed
+        if (input.SameCharacter && made != null)
+        {
+            var game = input.Target.FirstOrDefault(t => t.Name == made.Name) ?? made;
+            var gameImg = game.Albedo is { } ga ? input.GameImage(ga) : null;
+            bool imageDiffers = fileImage != null && (gameImg == null || ColourMath.Difference(baseImg, gameImg) > SameImageThreshold);
+            bool sameRender = sm.FileTransparency == null || sm.FileTransparency == game.Transparency;
+            if (sameRender) { borrowed = game; why = "the game's own material"; tr = game.Transparency; cutoff = game.Cutoff; trFrom = "the game's material"; }
+            if (!imageDiffers && tint == null && !flat && sameRender)
+            {
+                var keep = new ResolvedMaterial
+                {
+                    Name = sm.Name, FileMaterial = mi, Borrowed = game.Name, BorrowedWhy = why, BaseColour = gameImg ?? baseImg, BaseColourGameTexture = game.Albedo,
+                    BaseFrom = BaseColourSource.Game, Transparency = game.Transparency, Cutoff = game.Cutoff, TransparencyFrom = "the game's material",
+                    MadeFromMaterial = made.Name, MatchedBy = matchedBy, UseGameMaterial = true,
+                };
+                foreach (var (s, t) in game.Slots) keep.Slots.Add(new SlotPlan { Sampler = s, Source = s == game.AlbedoSampler ? SlotSource.BaseColour : SlotSource.Keep, GameTexture = t });
+                return keep;
+            }
+            if (!imageDiffers && fileImage != null) { baseImg = tint is { } t ? ColourMath.Tint(gameImg!, t) : gameImg!; baseGame = tint == null ? game.Albedo : null; from = BaseColourSource.Game; note = tintNote; }
+            var edit = new ResolvedMaterial
+            {
+                Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
+                Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made.Name, MatchedBy = matchedBy, FlatDetail = flat,
+            };
+            WriteCutoff(edit, borrowed);
+            foreach (var (s, t) in borrowed.Slots)
+                edit.Slots.Add(s == borrowed.AlbedoSampler || IsColourSlot(s) ? new SlotPlan { Sampler = s, Source = SlotSource.BaseColour }
+                    : !flat && borrowed.Name == game.Name || input.IsCommon(t) || IsThickness(s) && input.GameHas(t) ? new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }
+                    : FlatSlot(s, t, input));
+            // a new image (Malon's red hair on Young Link): the game's hair/skin colours were tuned to the game's image
+            if (from != BaseColourSource.Game) MatchShading(edit, borrowed, null, input);
+            CarryGlow(edit, sm, borrowed, input, partNames, warnings);
+            return edit;
+        }
+
+        // ---- swap / import made from another character, or from scratch
+        var r = new ResolvedMaterial
+        {
+            Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
+            Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy,
+        };
+        foreach (var (s, t) in borrowed.Slots)
+        {
+            // a second colour slot (the eye's sclera) takes the made-from's own when it has one, else the base colour
+            if (s == borrowed.AlbedoSampler || IsColourSlot(s) && !(made?.Texture(s) is { } m2 && input.GameHas(m2))) { r.Slots.Add(new SlotPlan { Sampler = s, Source = SlotSource.BaseColour }); continue; }
+            if (made?.Texture(s) is { } mt && input.GameHas(mt)) { r.Slots.Add(new SlotPlan { Sampler = s, Source = SlotSource.MadeFrom, GameTexture = mt }); continue; }
+            if (input.IsCommon(t)) { r.Slots.Add(new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }); continue; }
+            // a slot the made-from's material doesn't have at all (Link's skin reads its roughness from a _gn0 mask;
+            // Malon's skin has none): the target's own map, which the borrowed shader's settings expect. A flat black
+            // one there meant roughness 0 - a mirror, which showed as flat sky-blue skin at night
+            if (made != null && made.Texture(s) == null && input.GameHas(t)) { r.Slots.Add(new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }); continue; }
+            if (IsThickness(s) && input.GameHas(t)) { r.Slots.Add(new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }); continue; }
+            r.Slots.Add(FlatSlot(s, t, input));
+        }
+        if (made != null)
+            foreach (var (name, bytes) in made.ColourParams)
+                if (borrowed.ColourParams.TryGetValue(name, out var mine) && mine.Length == bytes.Length) r.Params[name] = bytes;
+        // hair / skin shading colours the made-from material doesn't give: matched to the part's own colour, not Link's
+        MatchShading(r, borrowed, made, input);
+        // texture transforms: the made-from material's, else none (scale 1). The borrowed one's are for its own textures:
+        // Link's tunic tiles its cloth 7x, which tiled Malon's whole dress texture 7x across her dress
+        foreach (var (name, mine) in borrowed.TexSrtParams)
+            r.Params[name] = made?.TexSrtParams.TryGetValue(name, out var hers) == true && hers.Length == mine.Length ? hers : IdentitySrt(mine);
+        WriteCutoff(r, borrowed);
+        CarryGlow(r, sm, borrowed, input, partNames, warnings);
+        return r;
+    }
+
+    /// A file material that glows (an emissive colour or image) puts its glow into the borrowed game
+    /// material's emission colour slot (_ec*, an *_Emc sRGB texture, read when the shader has ns_enable_emission on) -
+    /// the only place the importer can fill. A borrowed material without one can't glow (its shader options are kept as
+    /// they are), and that is said in plain words, never dropped silently. (Measured on the dump: of Link's
+    /// materials only the eyes have emission enabled; Gerudo cloth and gems, bottles and a few bosses have _ec0.)
+    static void CarryGlow(ResolvedMaterial r, SourceMaterial sm, GameMaterial borrowed, ResolveInput input, List<string> partNames, List<string> warnings)
+    {
+        if (!sm.Glows) return;
+        string who = $"{string.Join(", ", partNames.Take(3))}{(partNames.Count > 3 ? "…" : "")}";
+        int slot = r.Slots.FindIndex(s => s.Sampler.StartsWith("_ec", StringComparison.Ordinal));
+        bool enabled = borrowed.Options.TryGetValue("ns_enable_emission", out var on) && on == "True";
+        if (slot < 0 || !enabled)
+        {
+            warnings.Add($"{who}: material {sm.Name} glows in the file, but the game material it borrows ({borrowed.Name}) has no glow slot; this model's glow is not carried over.");
+            return;
+        }
+        RgbaImage? img = sm.EmbeddedEmissive is { } e ? new RgbaImage(e.W, e.H, e.Rgba) : null;
+        if (img == null && sm.EmissiveFile != null)
+        {
+            var (loaded, err) = input.LoadFile(sm.EmissiveFile);
+            img = loaded;
+            if (img == null) warnings.Add($"{who}: couldn't read the glow image {Path.GetFileName(sm.EmissiveFile)} of {sm.Name} ({err}); {(sm.EmissiveColor != null ? "its glow colour is used alone" : "its glow is not carried over")}.");
+        }
+        if (img != null && sm.EmissiveColor is { } c && c != Vector3.One) img = ColourMath.Tint(img, new Vector4(c, 1));
+        img ??= sm.EmissiveColor is { } c2 ? ColourMath.Solid(c2) : null;
+        if (img == null) return;
+        r.Emissive = img;
+        r.Slots[slot] = new SlotPlan { Sampler = r.Slots[slot].Sampler, Source = SlotSource.Emissive };
+    }
+
+    /// The flat map for a slot nothing better fills. Masks (_gn*, _msk*) and roughness (_rgh*) get one flat value: the
+    /// borrowed material's own map averaged, so the shader sees its usual levels without the map's layout on the game's
+    /// UVs. A flat black mask was the old stand-in: Link's skin reads its roughness and SSS mask from _gn0 (Gn2, about
+    /// 173/163/0) and his hair its strand mask from _gn1 (Gn3, 147), and at 0 the skin turned into a mirror showing the
+    /// surroundings (a green face in the forest) and the strands lost their mask. Flat roughness was a mid grey (0.5),
+    /// shinier than any of Link's cloth (his glove's averages 0.73), which washed colours out under the highlights.
+    /// Colour LUTs are not masks (their averaged colour would still be Link's): <see cref="MatchShading"/> picks those.
+    static SlotPlan FlatSlot(string sampler, string? texture, ResolveInput input)
+    {
+        var n = NeutralFor(sampler);
+        string k = sampler.TrimStart('_');
+        bool mask = n == NeutralMap.Black && (k.StartsWith("gn", StringComparison.Ordinal) || k.StartsWith("msk", StringComparison.Ordinal));
+        bool rough = k.StartsWith("rgh", StringComparison.Ordinal);
+        if ((mask || rough) && texture != null && !texture.Contains("_LUT_", StringComparison.Ordinal) && input.GameImage(texture) is { } img && !IsStrip(img))
+            return new SlotPlan { Sampler = sampler, Source = SlotSource.Neutral, Neutral = NeutralMap.Average, Flat = Average(img) };
+        return new SlotPlan { Sampler = sampler, Source = SlotSource.Neutral, Neutral = n };
+    }
+
+    /// A colour ramp (a LUT: 64x8, 128x16), not a map laid out on the model's UVs.
+    static bool IsStrip(RgbaImage img) => img.H <= 16 && img.W >= 4 * img.H;
+
+    /// The mean of each channel as stored.
+    static (byte, byte, byte, byte) Average(RgbaImage img)
+    {
+        long r = 0, g = 0, b = 0, a = 0; int n = img.W * img.H;
+        for (int i = 0; i + 3 < img.Rgba.Length; i += 4) { r += img.Rgba[i]; g += img.Rgba[i + 1]; b += img.Rgba[i + 2]; a += img.Rgba[i + 3]; }
+        n = Math.Max(1, n);
+        return ((byte)((r + n / 2) / n), (byte)((g + n / 2) / n), (byte)((b + n / 2) / n), (byte)((a + n / 2) / n));
+    }
+
+    /// Hair and skin shaders take colour from more than the base colour texture (see <see cref="ShadingMatch"/>): a
+    /// colour LUT and transmission/scatter colour parameters, tuned per character. What the made-from material gives
+    /// stays; everything else (all of it from scratch or for a new image on the same character) comes from the game
+    /// material whose base colour is nearest the part's own, instead of staying the borrowed material's (Link's).
+    static void MatchShading(ResolvedMaterial r, GameMaterial borrowed, GameMaterial? made, ResolveInput input)
+    {
+        if (ShadingMatch.KindOf(borrowed) is not { } kind) return;
+        var donor = ShadingMatch.Nearest(kind, ShadingMatch.MeanLinear(r.BaseColour));
+        // the game picks the borrowed material's own LUT for this colour (human skin on Link's skin): its own values suit it
+        if (ShadingMatch.LutSampler(borrowed, kind) is { } own && borrowed.Texture(own) == donor.LutTexture(kind)) return;
+        bool changed = false;
+        if (ShadingMatch.LutSampler(borrowed, kind) is { } ls && r.Slots.FindIndex(s => s.Sampler == ls) is int li and >= 0 && r.Slots[li].Source != SlotSource.MadeFrom)
+        {
+            string lut = donor.LutTexture(kind);
+            if (input.GameHas(lut) && r.Slots[li].GameTexture != lut) { r.Slots[li] = new SlotPlan { Sampler = ls, Source = SlotSource.Keep, GameTexture = lut }; changed = true; }
+            else if (input.GameHas(lut)) changed = true;
+        }
+        var wanted = new List<(string Option, Vector3 Colour)> { ("ns_transmission_color_select", donor.Transmission) };
+        if (kind == ShadingMatch.Kind.Hair) wanted.AddRange([("ns_soft_diffuse_scatter_color_select", donor.Scatter), ("ns_sanda_sss_scatter_color_select", donor.Scatter)]);
+        foreach (var (opt, colour) in wanted)
+        {
+            if (borrowed.SelectedColourParam(opt) is not { } pn || !borrowed.ColourParams.TryGetValue(pn, out var raw) || raw.Length < 12) continue;
+            if (made != null && made.ColourParams.ContainsKey(pn)) continue;   // the made-from character's own value stays
+            var bytes = (byte[])raw.Clone();
+            BitConverter.TryWriteBytes(bytes.AsSpan(0), colour.X); BitConverter.TryWriteBytes(bytes.AsSpan(4), colour.Y); BitConverter.TryWriteBytes(bytes.AsSpan(8), colour.Z);
+            r.Params[pn] = bytes;
+            changed = true;
+        }
+        if (changed) r.ShadingFrom = donor.From;
+    }
+
+    /// A TexSrt with no transform: the same mode, scale 1, no rotation or offset.
+    static byte[] IdentitySrt(byte[] like)
+    {
+        var b = (byte[])like.Clone();
+        BitConverter.TryWriteBytes(b.AsSpan(4), 1f); BitConverter.TryWriteBytes(b.AsSpan(8), 1f);
+        BitConverter.TryWriteBytes(b.AsSpan(12), 0f); BitConverter.TryWriteBytes(b.AsSpan(16), 0f); BitConverter.TryWriteBytes(b.AsSpan(20), 0f);
+        return b;
+    }
+
+    /// A cut-out material copy carries its own cut-off into the game file (the shader tests gsys_alpha_test_ref_value),
+    /// so the build matches the preview; without this every copy kept the borrowed material's.
+    static void WriteCutoff(ResolvedMaterial r, GameMaterial borrowed)
+    {
+        if (r.Transparency != Transparency.CutOut || borrowed.AlphaRefParam is not { } raw || raw.Length < 4) return;
+        if (Math.Abs(BitConverter.ToSingle(raw, 0) - r.Cutoff) < 1e-4f) return;
+        var bytes = (byte[])raw.Clone();
+        BitConverter.TryWriteBytes(bytes.AsSpan(0, 4), r.Cutoff);
+        r.Params[GameMaterial.AlphaRefParamName] = bytes;
+    }
+
+    /// A second base colour slot (e.g. _a1) takes the base colour too.
+    static bool IsColourSlot(string sampler) => sampler.Length >= 3 && sampler.StartsWith("_a", StringComparison.Ordinal) && char.IsDigit(sampler[2]) && !sampler.StartsWith("_ao", StringComparison.Ordinal);
+
+    /// A thickness slot (_th0): how much light shines through skin. The game's skin maps are a flat 0.05 (Malon's
+    /// _Thc is one texel of 13/255); a black one (thickness 0) is a likely cause of skin glowing white in game, so a
+    /// thickness slot keeps the game's own map whenever it exists, and its neutral is that 0.05, never black.
+    static bool IsThickness(string sampler) => sampler.TrimStart('_').StartsWith("th", StringComparison.Ordinal);
+
+    /// The flat map a slot gets when nothing better exists: flat normal, white ambient occlusion, no masks.
+    public static NeutralMap NeutralFor(string sampler)
+    {
+        string s = sampler.TrimStart('_');
+        if (s.StartsWith("th")) return NeutralMap.Thin;
+        if (s.StartsWith("ao")) return NeutralMap.White;
+        if (s.StartsWith("n")) return NeutralMap.FlatNormal;
+        if (s.StartsWith("rgh") || s.StartsWith("hgt") || s.StartsWith("slt")) return NeutralMap.Grey;
+        if (s.StartsWith("mt") || s.StartsWith("th") || s.StartsWith("gn") || s.StartsWith("e") || s.StartsWith("msk")) return NeutralMap.Black;
+        return NeutralMap.Grey;
+    }
+
+    /// RGBA of a neutral map (as stored; channel selectors identity).
+    public static (byte R, byte G, byte B, byte A) NeutralPixel(NeutralMap n) => n switch
+    {
+        NeutralMap.FlatNormal => (128, 128, 255, 128),   // X and Y at zero whether the shader reads RG or RA
+        NeutralMap.White => (255, 255, 255, 255),
+        NeutralMap.Black => (0, 0, 0, 255),
+        NeutralMap.Thin => (13, 13, 13, 13),               // 0.05 in every channel, the game's own skin thickness
+        _ => (128, 128, 128, 255),
+    };
+
+    // ------------------------------------------------------------------ roles and matching
+
+    public enum Role { None, Skin, Face, Hair, Eye, EyeOuter, Eyelash, Eyebrow, EyeShadow, Teeth, Mouth, Cloth, Leather, Metal, Feather, Fur }
+
+    /// The kind of surface a material or part name describes.
+    public static Role RoleOf(string name)
+    {
+        string n = name.ToLowerInvariant();
+        bool H(params string[] w) => w.Any(n.Contains);
+        if (H("eyelash", "lash")) return Role.Eyelash;
+        if (H("eyebrow", "brow")) return Role.Eyebrow;
+        if (H("eyeshadow", "eye_shadow", "eye shadow")) return Role.EyeShadow;
+        if (H("eyelid", "face")) return Role.Face;
+        if (H("eye_outer", "eyeouter", "cornea")) return Role.EyeOuter;
+        if (H("eye", "iris", "pupil", "sclera")) return Role.Eye;
+        if (H("teeth", "tooth")) return Role.Teeth;
+        if (H("tongue", "mouth")) return Role.Mouth;
+        if (H("hair", "bang", "ponytail", "braid")) return Role.Hair;
+        if (H("feather")) return Role.Feather;
+        if (H("fur")) return Role.Fur;
+        if (H("metal", "buckle", "armor", "armour", "chain")) return Role.Metal;
+        if (H("leather", "boot", "shoe", "belt", "strap")) return Role.Leather;
+        if (H("cloth", "dress", "shirt", "satin", "silk", "fabric", "skirt", "apron", "sleeve", "pant", "cape", "scarf", "vest", "band", "collar", "tunic", "ribbon", "lace", "sock", "glove", "embroider")) return Role.Cloth;
+        if (H("skin", "body", "arm", "leg", "hand", "neck")) return Role.Skin;
+        return Role.None;
+    }
+
+    static Role RoleFor(string material, string? madeFrom, IEnumerable<string> parts)
+    {
+        var r = RoleOf(material);
+        if (r == Role.None && madeFrom != null) r = RoleOf(madeFrom);
+        if (r == Role.None) r = parts.Select(RoleOf).Where(x => x != Role.None).GroupBy(x => x).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        return r;
+    }
+
+    /// The made-from character's material matching a file material: same name, else the same role (preferring the
+    /// same transparency when the file sets one), else none.
+    public static (GameMaterial? Material, string How) MatchMadeFrom(string name, IReadOnlyList<string> parts, IReadOnlyList<GameMaterial> madeFrom, Transparency? want)
+    {
+        var exact = madeFrom.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (exact != null) return (exact, "same name");
+        var role = RoleFor(name, null, parts);
+        if (role == Role.None) return (null, "no match");
+        var same = madeFrom.Where(m => RoleOf(m.Name) == role).ToList();
+        var pick = same.FirstOrDefault(m => want == null || m.Transparency == want) ?? same.FirstOrDefault();
+        return pick != null ? (pick, $"role: {role.ToString().ToLowerInvariant()}") : (null, "no match");
+    }
+
+    /// The target material a part borrows its shader and render settings from. Transparency must match (a cut-out part
+    /// needs a cut-out material); then the same name, the made-from material's name, the same role, else a generic
+    /// material (cloth before skin). Materials whose shader takes the colour from a constant are never picked, since
+    /// they would ignore the part's base colour texture.
+    /// <param name="colour">the part's base colour (linear mean), when known: a skin role that comes only from the part's
+    /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null)
+    {
+        if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
+        // the very same material (a game model's own Mt_Eye_Outer onto another character) is right even without a base colour slot
+        foreach (var n in new[] { name, madeFrom })
+            if (n != null && target.FirstOrDefault(t => t.Transparency == want && string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)) is { } same0)
+                return (same0, n == name ? "same name" : "same name as the made-from material");
+        var usable = target.Where(t => t.ConstantAlbedo == null && t.AlbedoSampler != null).ToList();
+        if (usable.Count == 0) usable = target.ToList();
+        var same = usable.Where(t => t.Transparency == want).ToList();
+        bool matched = same.Count > 0;
+        if (!matched) same = usable;
+        string tw = want switch { Transparency.CutOut => "cut-out", Transparency.SeeThrough => "see-through", _ => "solid" };
+        var exact = same.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (exact != null) return (exact, "same name");
+        if (madeFrom != null && same.FirstOrDefault(t => string.Equals(t.Name, madeFrom, StringComparison.OrdinalIgnoreCase)) is { } mf) return (mf, "same name as the made-from material");
+        var role = RoleFor(name, madeFrom, parts);
+        // a skin shader scatters its light through a skin LUT and glows blood red: on a green tunic or an orange gi
+        // (whose part is named "Body" or "Forearm") that tints the cloth. Skin only when the image is a colour some skin in
+        // the game has (human, Zora, Goron); the material's own name or the made-from's still decide alone.
+        string notSkin = "";
+        if (role is Role.Skin or Role.Face && RoleOf(name) == Role.None && (madeFrom == null || RoleOf(madeFrom) == Role.None)
+            && colour is { } c && ShadingMatch.SkinDistance(c) > ShadingMatch.SkinColourLimit)
+        { role = Role.None; notSkin = ", not skin-coloured"; }
+        if (role != Role.None && same.FirstOrDefault(t => RoleOf(t.Name) == role) is { } byRole) return (byRole, $"role: {role.ToString().ToLowerInvariant()}, {tw}");
+        Role[] order = want == Transparency.CutOut ? [Role.Hair, Role.Cloth, Role.Leather] : [Role.Cloth, Role.Leather, Role.Skin];
+        foreach (var o in order) if (same.FirstOrDefault(t => RoleOf(t.Name) == o) is { } g) return (g, $"generic {o.ToString().ToLowerInvariant()}, {tw}{notSkin}{(matched ? "" : " (none matched its transparency)")}");
+        return (same[0], $"first {tw} material");
+    }
+
+    /// True when a part's UVs don't follow the game part it was made from (re-UV'd or new geometry): the game's detail
+    /// maps would land in the wrong places.
+    public static bool IsReUvd(MeshData part, IReadOnlyList<MeshData> gameParts)
+    {
+        if (gameParts.Count == 0 || part.VertexCount == 0) return true;
+        var near = new AttributeFill.NearestVertex(gameParts.ToList());
+        int step = Math.Max(1, part.VertexCount / 400), samples = 0, close = 0, differ = 0;
+        for (int v = 0; v < part.VertexCount; v += step)
+        {
+            samples++;
+            var hit = near.Find(part.Positions[v]);
+            // within 1.5 cm (a subdivided or smoothed copy of the game part still counts as the same surface); the
+            // nearest game vertex's UV then differs by about the local UV gradient times the distance, well under 0.03
+            if (hit.Mesh == null || hit.Index < 0 || hit.DistanceSquared > 0.015f * 0.015f) continue;
+            close++;
+            if (Vector2.DistanceSquared(hit.Mesh.Uv0[hit.Index], part.Uv0[v]) > 0.03f * 0.03f) differ++;
+        }
+        return close < samples * 0.5 || differ > close * 0.25;
+    }
+}

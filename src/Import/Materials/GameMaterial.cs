@@ -1,0 +1,106 @@
+using System.Numerics;
+using OotModStudio.Preview;
+
+namespace OotModStudio.Import.Materials;
+
+/// A game material as the resolver sees it: its texture slots in file order, transparency, constant colours and the
+/// raw values of its colour parameters.
+public sealed class GameMaterial
+{
+    public required string Name { get; init; }
+    /// Sampler ("_a0", "_n0", …) and texture name, in the material's texture order.
+    public List<(string Sampler, string Texture)> Slots { get; } = [];
+    public Transparency Transparency { get; set; }
+    public float Cutoff { get; set; } = 0.5f;
+    public Vector3? ConstantAlbedo { get; set; }
+    /// The colour parameter the shader takes its albedo from (ns_albedo_select 110..115 → ns_param_color0..5), if any.
+    public string? AlbedoParam { get; set; }
+    public Vector3? ParamColor0 { get; set; }
+    /// The shader's cut-off parameter (gsys_alpha_test_ref_value) as raw bytes, when the material has one.
+    public byte[]? AlphaRefParam { get; set; }
+    public const string AlphaRefParamName = "gsys_alpha_test_ref_value";
+    /// Colour shader parameters (ns_param_color0..5 and other *color* float3/float4 values): name → raw bytes.
+    public Dictionary<string, byte[]> ColourParams { get; } = new(StringComparer.Ordinal);
+    /// Texture transforms (ns_tex_mtx0..5, TexSrt: mode, scale x/y, rotation, translation x/y): Link's tunic tiles its
+    /// cloth texture 7x through ns_tex_mtx0, his hair 10x through ns_tex_mtx1.
+    public Dictionary<string, byte[]> TexSrtParams { get; } = new(StringComparer.Ordinal);
+    /// The shader options set on the material (name → value; options left at their default are not listed).
+    public Dictionary<string, string> Options { get; } = new(StringComparer.Ordinal);
+    /// The shader reads the vertex colour attribute _c0 (<see cref="PreviewMaterial.VertexColours"/>).
+    public bool ReadsVertexColours { get; set; }
+
+    /// The colour parameter a shader option selects (110..115 → ns_param_color0..5), or null (a texture, a LUT, unset).
+    public string? SelectedColourParam(string option) =>
+        Options.TryGetValue(option, out var v) && int.TryParse(v, out int sel) && sel is >= 110 and <= 115 ? $"ns_param_color{sel - 110}" : null;
+
+    /// A hair shader: anisotropic highlights coloured by a hair colour LUT (CmnTex_Chara_Hair_LUT_*), with
+    /// transmission and scatter colours from its colour parameters. All three are tuned to the character's hair colour
+    /// (Link's: a golden LUT and orange-brown scatter).
+    public bool IsHairShader => Options.TryGetValue("o_enable_aniso_specular_color_lut", out var v) && v == "True";
+
+    /// A skin shader: soft diffuse scatter coloured by a skin LUT (CmnTex_Chara_Skin_LUT_*, slot _slt0) and a
+    /// transmission colour parameter, tuned to the skin's colour (human skin: LUT A and red; Zora: LUT B and blue).
+    public bool IsSkinShader => Options.TryGetValue("ns_soft_diffuse_scatter_color_select", out var v) && v == "1500" && Texture("_slt0") != null;
+
+    /// The base colour slot: sampler "_a0", else the first "*_Alb" texture, else none.
+    public string? AlbedoSampler =>
+        Slots.Any(s => s.Sampler == "_a0") ? "_a0" : Slots.FirstOrDefault(s => s.Texture.EndsWith("_Alb", StringComparison.Ordinal)).Sampler;
+    public string? Albedo => AlbedoSampler is { } a ? Slots.First(s => s.Sampler == a).Texture : null;
+    public string? Texture(string sampler) => Slots.FirstOrDefault(s => s.Sampler == sampler).Texture;
+
+    /// The same view of a preview material (no parameters), e.g. for tests.
+    public static GameMaterial From(PreviewMaterial m)
+    {
+        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours };
+        foreach (var kv in m.Textures) g.Slots.Add((kv.Key, kv.Value));
+        return g;
+    }
+
+    /// The materials of a decompressed BFRES's model.
+    public static List<GameMaterial> Read(byte[] plainBfres)
+    {
+        var res = ResLoader.Load(plainBfres);
+        var pm = PreviewModelLoader.FromRes(res);
+        var list = new List<GameMaterial>();
+        var mats = res.Models[0].Materials;
+        for (int i = 0; i < mats.Count; i++)
+        {
+            var g = From(pm.Materials[i]);
+            var m = mats[i];
+            try
+            {
+                if (m.ShaderAssign is { } sa)
+                    for (int q = 0; q < sa.ShaderOptions.Count; q++)
+                    {
+                        string key = sa.ShaderOptionDict.GetKey(q), val = sa.ShaderOptions[q];
+                        if (key != null && val != null && !val.Contains("Default", StringComparison.Ordinal)) g.Options[key] = val;
+                        if (key == "ns_albedo_select" && int.TryParse(val, out int sel) && sel is >= 110 and <= 115)
+                            g.AlbedoParam = $"ns_param_color{sel - 110}";
+                    }
+                if (m.ShaderParams != null && m.ShaderParamData is { } pd)
+                    foreach (var sp in m.ShaderParams)
+                    {
+                        if (sp.Name == AlphaRefParamName && sp.DataOffset + 4 <= pd.Length)
+                        {
+                            int sz = sp.Type.ToString() switch { "Float" => 4, "Float2" => 8, "Float3" => 12, _ => 16 };
+                            if (sp.DataOffset + sz <= pd.Length) g.AlphaRefParam = pd.AsSpan(sp.DataOffset, sz).ToArray();
+                            continue;
+                        }
+                        string type = sp.Type.ToString();
+                        if (sp.Name != null && sp.Name.StartsWith("ns_tex_mtx", StringComparison.Ordinal) && type == "TexSrt" && sp.DataOffset + 24 <= pd.Length)
+                        {
+                            g.TexSrtParams[sp.Name] = pd.AsSpan(sp.DataOffset, 24).ToArray();
+                            continue;
+                        }
+                        if (sp.Name == null || !sp.Name.Contains("color", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (type is not ("Float3" or "Float4")) continue;
+                        int size = type == "Float3" ? 12 : 16;
+                        if (sp.DataOffset + size <= pd.Length) g.ColourParams[sp.Name] = pd.AsSpan(sp.DataOffset, size).ToArray();
+                    }
+            }
+            catch { }
+            list.Add(g);
+        }
+        return list;
+    }
+}

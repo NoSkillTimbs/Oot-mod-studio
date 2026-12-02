@@ -1,0 +1,634 @@
+using System.Numerics;
+using A = Assimp;
+using OotModStudio.Workspace;
+
+namespace OotModStudio.Import.Source;
+
+/// Reads FBX / glTF / GLB / OBJ / DAE (anything Assimp opens) into a <see cref="SourceModel"/>:
+/// triangulated meshes baked into model space, metres, Y up, right-handed; skin weights (top 8 per vertex, normalised);
+/// the rest-pose armature (bones with no weights between weighted ones included); materials with their texture files.
+public static class ModelImporter
+{
+    /// The model files this reads (<see cref="FileIdentification.ModelExtensions"/>; .blend backups by <see cref="BlendConverter.IsBlend"/>).
+    public static readonly string[] Extensions = FileIdentification.ModelExtensions;
+
+    static readonly string[] ImageExt = FileIdentification.ImageExtensions;
+
+    /// <param name="playAsColours">an N64 play-as model: its tunic parts in the mod's own colours (<see cref="N64.PlayAsMod.OptionWords"/>)</param>
+    public static SourceModel Load(string file, IProgress<(double frac, string step)>? progress = null, bool playAsColours = false)
+    {
+        file = Path.GetFullPath(file);
+        if (!File.Exists(file)) throw new FileNotFoundException("Model file not found", file);
+        // N64 object files (ModLoader64 playas .zobj) and Ship of Harkinian packs (.o2r / .otr): their own readers
+        if (N64.ZobjReader.IsZobj(file)) return N64.ZobjReader.Load(file, progress, playAsColours);
+        // a ModLoader64 mod archive (.pak): its play-as .zobj, unpacked (the only one, else the first, with a note;
+        // the app and the CLI's --entry pick one first)
+        if (N64.Ml64Pak.IsPak(file))
+        {
+            var zobj = N64.Ml64Pak.ExtractModel(file, null, out var note);
+            var fromPak = N64.ZobjReader.Load(zobj, progress, playAsColours);
+            if (note != null) fromPak.Warnings.Add(note);
+            return fromPak;
+        }
+        if (Path.GetExtension(file).Equals(".pak", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{Path.GetFileName(file)} isn't a ModLoader64 pak. Only ModLoader64 .pak files can be imported (Unreal Engine and Quake paks are other formats).");
+        if (Otr.OtrReader.IsArchive(file)) return Otr.OtrReader.Load(file, progress);
+        var model = new SourceModel { File = file };
+        // .blend: Blender exports it to GLB first (cached until the .blend changes)
+        if (BlendConverter.IsBlend(file))
+        {
+            file = BlendConverter.ToGlb(file, progress);
+            foreach (var h in BlendConverter.HiddenObjects(file)) model.HiddenInFile.Add(h);
+        }
+        // GLB colour layers stored as normalized integers (Blender's) read as NaN in AssimpNet, and of skin weights split
+        // over two sets (more than 4 per vertex) it keeps only the last: use a copy with float colours and one skin set
+        if (Path.GetExtension(file).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+            using (ImportTimer.Time("read/glb colour fix"))
+            {
+                file = GlbColorFix.Prepared(file, Path.Combine(AppPaths.Local, "blend_cache"), out var skinNote);
+                foreach (var line in (skinNote ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    if (line.Contains("largest", StringComparison.Ordinal) || line.StartsWith("shape keys", StringComparison.Ordinal)) model.Warnings.Add(line);
+            }
+        string ext = Path.GetExtension(file).ToLowerInvariant();
+        progress?.Report((0.02, "Reading " + Path.GetFileName(file)));
+
+        A.Scene scene;
+        using (var ctx = new A.AssimpContext())
+        {
+            ctx.SetConfig(new A.Configs.FBXPreservePivotsConfig(false));      // no $AssimpFbx$ helper nodes
+            ctx.SetConfig(new A.Configs.RemoveEmptyBonesConfig(false));       // keep zero-weight joints: their inverse bind is the rest pose
+            ctx.SetConfig(new A.Configs.FBXImportEmbeddedTexturesConfig(true));
+            ctx.SetConfig(new A.Configs.SortByPrimitiveTypeConfig(A.PrimitiveType.Point | A.PrimitiveType.Line));
+            var steps = A.PostProcessSteps.Triangulate | A.PostProcessSteps.JoinIdenticalVertices | A.PostProcessSteps.SortByPrimitiveType
+                      | A.PostProcessSteps.GenerateSmoothNormals | A.PostProcessSteps.CalculateTangentSpace | A.PostProcessSteps.FlipUVs
+                      | A.PostProcessSteps.FindInvalidData | A.PostProcessSteps.ValidateDataStructure;
+            try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(file, steps); }
+            catch (A.AssimpException e) { throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)}: {e.Message}", e); }
+        }
+        if (scene == null || scene.RootNode == null) throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)} (no scene).");
+        progress?.Report((0.45, "Converting"));
+
+        // ------------------------------------------------------------------ space conversion (into metres, Y up)
+        var (axes, unit, unitKnown, how) = SceneSpace(scene, ext);
+
+        // ------------------------------------------------------------------ node globals
+        var global = new Dictionary<A.Node, Matrix4x4>();
+        var allNodes = new List<A.Node>();
+        void Walk(A.Node n, Matrix4x4 parent)
+        {
+            var g = ToNum(n.Transform) * parent;
+            global[n] = g;
+            allNodes.Add(n);
+            foreach (var c in n.Children) Walk(c, g);
+        }
+        Walk(scene.RootNode, Matrix4x4.Identity);
+        var nodeByName = new Dictionary<string, A.Node>(StringComparer.Ordinal);
+        foreach (var n in allNodes) nodeByName.TryAdd(n.Name ?? "", n);
+
+        // ------------------------------------------------------------------ bones
+        // Inverse bind matrices (Assimp's offset) give the true rest pose; they're the same for every mesh using a joint.
+        var bindFromOffset = new Dictionary<A.Node, Matrix4x4>();
+        var weighted = new HashSet<A.Node>();
+        var meshNodes = new List<(A.Node Node, int Mesh)>();
+        foreach (var n in allNodes) foreach (int mi in n.MeshIndices) meshNodes.Add((n, mi));
+        foreach (var (n, mi) in meshNodes)
+        {
+            var mesh = scene.Meshes[mi];
+            foreach (var b in mesh.Bones)
+            {
+                if (!nodeByName.TryGetValue(b.Name ?? "", out var bn)) { model.Warnings.Add($"mesh {mesh.Name}: skin joint '{b.Name}' has no node; ignored"); continue; }
+                if (b.VertexWeightCount > 0 && b.VertexWeights.Any(w => w.Weight > 0)) weighted.Add(bn);
+                if (!bindFromOffset.ContainsKey(bn) && Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var invOff))
+                    bindFromOffset[bn] = invOff * global[n];
+            }
+        }
+        var joints = new HashSet<A.Node>(bindFromOffset.Keys);
+        var boneNodes = new List<A.Node>();
+        if (joints.Count > 0)
+        {
+            // every joint, the nodes between joints and their common ancestor, and the joints' (mesh-less) descendants
+            var lca = joints.Aggregate((A.Node?)null, (acc, j) => acc == null ? j : CommonAncestor(acc, j))!;
+            var set = new HashSet<A.Node>();
+            foreach (var j in joints) for (var p = j; p != null; p = p.Parent) { set.Add(p); if (p == lca) break; }
+            if (lca == scene.RootNode && !joints.Contains(lca)) set.Remove(lca);
+            foreach (var j in set.ToList()) AddDescendants(j, set);
+            void AddDescendants(A.Node n, HashSet<A.Node> s) { foreach (var c in n.Children) if (c.MeshCount == 0 && s.Add(c)) AddDescendants(c, s); }
+            // order: parents first (document order of the walk)
+            boneNodes.AddRange(allNodes.Where(set.Contains));
+        }
+        var boneIndex = new Dictionary<A.Node, int>();
+        var bindWorld = new Matrix4x4[boneNodes.Count];
+        for (int i = 0; i < boneNodes.Count; i++)
+        {
+            var n = boneNodes[i];
+            int parent = n.Parent != null && boneIndex.TryGetValue(n.Parent, out var pi) ? pi : -1;
+            var bw = bindFromOffset.TryGetValue(n, out var fromOff) ? fromOff
+                   : parent >= 0 ? ToNum(n.Transform) * bindWorld[parent] : global[n];
+            bindWorld[i] = bw;
+            boneIndex[n] = i;
+            model.Bones.Add(new SourceBone { Name = n.Name ?? $"bone{i}", Parent = parent, BindWorld = Rigid(ConvertMatrix(bw, axes, unit)) });
+        }
+        progress?.Report((0.5, $"{model.Bones.Count} bones"));
+
+        // ------------------------------------------------------------------ materials
+        var tMats = ImportTimer.Time("read/materials + texture files");
+        var texIndex = new TextureFinder(file, model.Warnings);
+        var gltfAlpha = ext is ".glb" or ".gltf" ? GltfAlphaModes(file) : [];
+        // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
+        var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
+        (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
+        foreach (var m in scene.Materials)
+        {
+            var sm = new SourceMaterial { Name = string.IsNullOrEmpty(m.Name) ? $"material{model.Materials.Count}" : m.Name };
+            if (m.HasColorDiffuse) sm.BaseColor = new Vector4(m.ColorDiffuse.R, m.ColorDiffuse.G, m.ColorDiffuse.B, m.ColorDiffuse.A);
+            // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
+            if (gltfAlpha.TryGetValue(sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
+            else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
+            string? alb = TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse);
+            string? nrm = TexPath(m, A.TextureType.Normals) ?? TexPath(m, A.TextureType.NormalCamera) ?? TexPath(m, A.TextureType.Height);
+            if (alb != null)
+            {
+                if (Emb(alb) is { } emb) sm.EmbeddedAlbedo = emb;
+                else sm.AlbedoFile = texIndex.Find(alb, sm.Name, "albedo");
+            }
+            if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
+            // glow: read so the material resolver can carry it or say it can't; black is no glow
+            if (m.HasColorEmissive && (m.ColorEmissive.R > 0.004f || m.ColorEmissive.G > 0.004f || m.ColorEmissive.B > 0.004f))
+                sm.EmissiveColor = new Vector3(m.ColorEmissive.R, m.ColorEmissive.G, m.ColorEmissive.B);
+            if (TexPath(m, A.TextureType.Emissive) is { } emi)
+            {
+                if (Emb(emi) is { } ee) sm.EmbeddedEmissive = ee;
+                else sm.EmissiveFile = texIndex.Find(emi, sm.Name, "glow (emissive) map");
+                // a glow image with a black factor is no glow (glTF multiplies them); Assimp reports glTF's default (1,1,1)
+                // or leaves it out, so only an explicit black factor turns the image off
+                if (m.HasColorEmissive && sm.EmissiveColor == null) { sm.EmbeddedEmissive = null; sm.EmissiveFile = null; }
+            }
+            model.Materials.Add(sm);
+        }
+        if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
+        texIndex.Report();
+        tMats.Dispose();
+        var tMeshes = ImportTimer.Time("read/meshes");
+
+        // ------------------------------------------------------------------ meshes
+        bool anySkin = meshNodes.Any(x => scene.Meshes[x.Mesh].HasBones);
+        var nameUse = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int k = 0; k < meshNodes.Count; k++)
+        {
+            var (node, mi) = meshNodes[k];
+            var mesh = scene.Meshes[mi];
+            progress?.Report((0.5 + 0.45 * k / Math.Max(1, meshNodes.Count), "Mesh " + (mesh.Name ?? node.Name)));
+            if (!mesh.HasVertices || mesh.FaceCount == 0 || !mesh.PrimitiveType.HasFlag(A.PrimitiveType.Triangle)) continue;
+            // the bone a rigid (unskinned) mesh hangs from, if any
+            int rigidBone = -1;
+            for (var p = node; p != null && rigidBone < 0; p = p.Parent) if (boneIndex.TryGetValue(p, out var bi)) rigidBone = bi;
+            if (!mesh.HasBones && anySkin && rigidBone < 0)
+            {
+                model.Warnings.Add($"dropped '{node.Name}': it has no skin weights and isn't attached to a bone (helper or bone-shape object?)");
+                continue;
+            }
+            var md = ConvertMesh(mesh, node, global[node], axes, unit, boneIndex, nodeByName, rigidBone, model.Warnings);
+            string baseName = string.IsNullOrEmpty(node.Name) ? mesh.Name ?? "mesh" : node.Name;
+            int used = nameUse.GetValueOrDefault(baseName);
+            nameUse[baseName] = used + 1;
+            md.Name = used == 0 ? baseName : $"{baseName}_{used}";
+            model.PartObject[md.Name] = baseName;
+            md.Material = mesh.MaterialIndex >= 0 && mesh.MaterialIndex < model.Materials.Count ? mesh.MaterialIndex : 0;
+            model.Meshes.Add(md);
+        }
+        tMeshes.Dispose();
+        if (model.Meshes.Count == 0)
+        {
+            if (scene.AnimationCount > 0) throw AnimationOnly(model.File);
+            throw new InvalidDataException($"{Path.GetFileName(file)} has no triangle meshes.");
+        }
+
+        // ------------------------------------------------------------------ unit sanity (files without reliable units)
+        var (min, max) = Bounds(model);
+        float height = max.Y - min.Y;
+        float fix = 1;
+        if (!unitKnown && height > 30) fix = height > 300 ? 0.001f : 0.01f;
+        else if (height > 25) fix = 0.01f;
+        else if (height > 0 && height < 0.02f) fix = 100;
+        if (fix != 1)
+        {
+            model.Warnings.Add($"model is {height:0.###} units tall after {how}; assumed {(fix < 1 ? fix == 0.01f ? "centimetres" : "millimetres" : "a 1/100 scale")} and rescaled by {fix}");
+            Rescale(model, fix);
+            height *= fix;
+        }
+        if (model.Bones.Count == 0) model.Warnings.Add("no armature: the model has no bones or skin weights");
+        else AddUnweightedWarnings(model);
+        progress?.Report((1, "Done"));
+        // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
+        return model;
+    }
+
+    /// alphaMode / alphaCutoff of each glTF material that writes them (absent = the file doesn't say), by name.
+    static Dictionary<string, (Preview.Transparency Mode, float? Cutoff)> GltfAlphaModes(string file)
+    {
+        var r = new Dictionary<string, (Preview.Transparency, float?)>(StringComparer.Ordinal);
+        try
+        {
+            // a .glb: only its JSON chunk is read (the binary chunk can be hundreds of MB)
+            string json;
+            using (var fs = File.OpenRead(file))
+            {
+                var head = new byte[20];
+                if (fs.ReadAtLeast(head, 20, throwOnEndOfStream: false) == 20 && head[0] == 'g' && head[1] == 'l' && head[2] == 'T' && head[3] == 'F')
+                {
+                    int len = BitConverter.ToInt32(head, 12);
+                    if (len < 0 || len > fs.Length - 20) return r;
+                    var j = new byte[len];
+                    fs.ReadExactly(j);
+                    json = System.Text.Encoding.UTF8.GetString(j);
+                }
+                else { fs.Position = 0; using var sr = new StreamReader(fs); json = sr.ReadToEnd(); }
+            }
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("materials", out var mats)) return r;
+            int i = 0;
+            foreach (var m in mats.EnumerateArray())
+            {
+                string name = m.TryGetProperty("name", out var n) ? n.GetString() ?? $"material{i}" : $"material{i}";
+                i++;
+                if (!m.TryGetProperty("alphaMode", out var am)) continue;
+                var mode = am.GetString() switch { "MASK" => Preview.Transparency.CutOut, "BLEND" => Preview.Transparency.SeeThrough, _ => Preview.Transparency.Solid };
+                float? cut = m.TryGetProperty("alphaCutoff", out var ac) ? ac.GetSingle() : mode == Preview.Transparency.CutOut ? 0.5f : null;
+                r[name] = (mode, cut);
+            }
+        }
+        catch { }
+        return r;
+    }
+
+    /// True when every component is a finite number in 0..1 (the range vertex colours are stored in).
+    public static bool ValidColors(IReadOnlyList<Vector4> c)
+    {
+        foreach (var v in c)
+            if (!(float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) && float.IsFinite(v.W)) ||
+                v.X < -0.001f || v.Y < -0.001f || v.Z < -0.001f || v.W < -0.001f || v.X > 1.001f || v.Y > 1.001f || v.Z > 1.001f || v.W > 1.001f)
+                return false;
+        return true;
+    }
+
+    public static string Describe(SourceModel m)
+    {
+        var (min, max) = Bounds(m);
+        int weightedBones = m.Meshes.SelectMany(x => x.BoneIndices.Where((b, i) => x.Weights[i] > 0)).Distinct().Count();
+        int maxInf = m.Meshes.Count == 0 ? 0 : m.Meshes.Max(x => Enumerable.Range(0, x.VertexCount).Select(v => Enumerable.Range(0, MeshData.MaxInfluences).Count(k => x.Weights[v * MeshData.MaxInfluences + k] > 0)).DefaultIfEmpty(0).Max());
+        return $"{Path.GetFileName(m.File)}: {m.Meshes.Count} meshes, {m.Meshes.Sum(x => x.VertexCount):N0} vertices, {m.TriangleCount:N0} triangles, " +
+               $"{m.Bones.Count} bones ({weightedBones} weighted, up to {maxInf} per vertex), {m.Materials.Count} materials; " +
+               $"bounds ({min.X:0.00}, {min.Y:0.00}, {min.Z:0.00})..({max.X:0.00}, {max.Y:0.00}, {max.Z:0.00}) m";
+    }
+
+    // ====================================================================== helpers
+
+    /// The bone Blender's glTF exporter adds for vertices that are in no vertex group.
+    public const string NeutralBone = "neutral_bone";
+
+    /// The import screen's line for a part with unweighted vertices; starts "No skin weights:".
+    public static string UnweightedPartWarning(string part, int unweighted, int vertices, bool neutralBone) =>
+        $"No skin weights: {part} has {unweighted:N0} of {vertices:N0} vertices ({(double)unweighted / Math.Max(1, vertices):0%}) in no vertex group"
+        + (neutralBone ? " (Blender exported them on neutral_bone)" : "")
+        + ", so they won't follow the bones when the model moves (a leg stays behind while its boot walks). In Blender, give them weights: "
+        + "Weight Paint → Weights → Transfer Weights from a weighted copy of the part, or paint them.";
+
+    /// Parts whose vertices follow no bone: no weights at all, or only Blender's neutral_bone (its glTF exporter adds
+    /// that bone for vertices in no vertex group). They don't move with the body, and the fit guesses a bone for them
+    /// (test4.blend: Malon's whole body, so her legs stayed behind while the boots walked). One line per part of the
+    /// file: a part split by material comes in as several meshes (Body, Body_1, …) of one object.
+    internal static void AddUnweightedWarnings(SourceModel model)
+    {
+        int neutral = model.Bones.FindIndex(b => b.Name == NeutralBone);
+        int quiet = 0;
+        foreach (var g in model.Meshes.GroupBy(m => model.ObjectOf(m.Name)))
+        {
+            int n = g.Sum(m => CountUnbound(m, neutral)), total = g.Sum(m => m.VertexCount);
+            if (n == 0) continue;
+            if (n < 50 && n * 20 < total) { quiet += n; continue; }   // a few stray vertices: the fit repairs those
+            model.Warnings.Add(UnweightedPartWarning(g.Key, n, total, neutral >= 0));
+        }
+        if (quiet > 0) model.Warnings.Add($"{quiet:N0} vertices in other parts have no skin weights in the file (a few per part)");
+    }
+
+    /// Vertices that follow no real bone: weights summing to less than half once Blender's neutral_bone is left out.
+    static int CountUnbound(MeshData m, int neutralBone)
+    {
+        int n = 0;
+        for (int v = 0; v < m.VertexCount; v++)
+        {
+            float s = 0;
+            for (int k = 0; k < MeshData.MaxInfluences; k++)
+            {
+                int i = v * MeshData.MaxInfluences + k;
+                if (i < m.Weights.Length && m.BoneIndices[i] != neutralBone) s += m.Weights[i];
+            }
+            if (s < 0.5f) n++;
+        }
+        return n;
+    }
+
+    /// Axis conversion (3x3, row vectors) and unit factor to metres for the scene, with a description.
+    static (Matrix4x4 Axes, float Unit, bool UnitKnown, string How) SceneSpace(A.Scene scene, string ext)
+    {
+        var axes = Matrix4x4.Identity;
+        float unit = 1; bool known = false;
+        var how = new List<string>();
+        var md = scene.Metadata;
+        int I(string k, int d) => md != null && md.TryGetValue(k, out var e) && e.Data is { } o ? Convert.ToInt32(o) : d;
+        double D(string k, double d) => md != null && md.TryGetValue(k, out var e) && e.Data is { } o ? Convert.ToDouble(o) : d;
+        if (ext == ".fbx")
+        {
+            int up = I("UpAxis", 1), upS = I("UpAxisSign", 1), front = I("FrontAxis", 2), frontS = I("FrontAxisSign", 1), coord = I("CoordAxis", 0), coordS = I("CoordAxisSign", 1);
+            if (up is >= 0 and <= 2 && front is >= 0 and <= 2 && coord is >= 0 and <= 2 && up != front && up != coord && front != coord)
+            {
+                // new X = coord axis, new Y = up axis, new Z = front axis (FBX's own definition of its axis system)
+                var m = new Matrix4x4();
+                m[coord, 0] = coordS >= 0 ? 1 : -1;
+                m[up, 1] = upS >= 0 ? 1 : -1;
+                m[front, 2] = frontS >= 0 ? 1 : -1;
+                m.M44 = 1;
+                axes = m;
+                if (!(up == 1 && upS > 0 && front == 2 && coord == 0)) how.Add($"FBX axes up={"XYZ"[up]}{(upS < 0 ? "-" : "+")} front={"XYZ"[front]}{(frontS < 0 ? "-" : "+")} converted to Y up");
+            }
+            double usf = D("UnitScaleFactor", double.NaN);
+            if (!double.IsNaN(usf) && usf > 0) { unit = (float)(usf / 100.0); known = true; how.Add($"FBX unit {usf:0.###} cm"); }
+        }
+        else if (ext is ".gltf" or ".glb") { known = true; how.Add("glTF (metres, Y up)"); }
+        else if (ext == ".dae") { known = true; how.Add("Collada (unit and up axis applied by the reader)"); }
+        else how.Add($"{ext.TrimStart('.').ToUpperInvariant()} (no unit information)");
+        return (axes, unit, known, string.Join(", ", how));
+    }
+
+    static Matrix4x4 ToNum(A.Matrix4x4 m) => new(
+        m.A1, m.B1, m.C1, m.D1,
+        m.A2, m.B2, m.C2, m.D2,
+        m.A3, m.B3, m.C3, m.D3,
+        m.A4, m.B4, m.C4, m.D4);
+
+    /// A model-space bone matrix brought into the converted space: C^-1 * M * C with C = axes * unit.
+    static Matrix4x4 ConvertMatrix(Matrix4x4 m, Matrix4x4 axes, float unit)
+    {
+        var c = axes * Matrix4x4.CreateScale(unit);
+        Matrix4x4.Invert(c, out var ci);
+        return ci * m * c;
+    }
+
+    /// Removes scale/shear from a bone frame (keeps its position and orientation).
+    public static Matrix4x4 Rigid(Matrix4x4 m)
+    {
+        var x = new Vector3(m.M11, m.M12, m.M13); var y = new Vector3(m.M21, m.M22, m.M23);
+        if (x.LengthSquared() < 1e-20f || y.LengthSquared() < 1e-20f) return Matrix4x4.CreateTranslation(m.Translation);
+        x = Vector3.Normalize(x);
+        var z = Vector3.Cross(x, y);
+        if (z.LengthSquared() < 1e-20f) return Matrix4x4.CreateTranslation(m.Translation);
+        z = Vector3.Normalize(z);
+        y = Vector3.Cross(z, x);
+        return new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, m.M41, m.M42, m.M43, 1);
+    }
+
+    static A.Node CommonAncestor(A.Node a, A.Node b)
+    {
+        var up = new HashSet<A.Node>();
+        for (var p = a; p != null; p = p.Parent) up.Add(p);
+        for (var p = b; p != null; p = p.Parent) if (up.Contains(p)) return p;
+        return a;
+    }
+
+    static MeshData ConvertMesh(A.Mesh mesh, A.Node node, Matrix4x4 nodeGlobal, Matrix4x4 axes, float unit,
+                                Dictionary<A.Node, int> boneIndex, Dictionary<string, A.Node> nodeByName, int rigidBone, List<string> warnings)
+    {
+        var xf = nodeGlobal * axes * Matrix4x4.CreateScale(unit);
+        Matrix4x4.Invert(xf, out var inv);
+        var nxf = Matrix4x4.Transpose(inv);   // normals: inverse transpose
+        bool mirrored = xf.GetDeterminant() < 0;
+        int n = mesh.VertexCount;
+        var md = new MeshData { Name = mesh.Name ?? "mesh" };
+        var pos = new Vector3[n]; var nrm = new Vector3[n];
+        for (int v = 0; v < n; v++)
+        {
+            var p = mesh.Vertices[v];
+            pos[v] = Vector3.Transform(new Vector3(p.X, p.Y, p.Z), xf);
+            var q = mesh.HasNormals ? mesh.Normals[v] : new A.Vector3D(0, 1, 0);
+            var nn = Vector3.TransformNormal(new Vector3(q.X, q.Y, q.Z), nxf);
+            nrm[v] = nn.LengthSquared() > 1e-20f && float.IsFinite(nn.X) ? Vector3.Normalize(nn) : Vector3.UnitY;
+        }
+        md.Positions = pos; md.Normals = nrm;
+        if (mesh.HasTangentBasis && mesh.Tangents.Count == n && mesh.BiTangents.Count == n)
+        {
+            var tan = new Vector4[n];
+            for (int v = 0; v < n; v++)
+            {
+                var t = mesh.Tangents[v]; var b = mesh.BiTangents[v];
+                var tt = Vector3.TransformNormal(new Vector3(t.X, t.Y, t.Z), xf);
+                var bb = Vector3.TransformNormal(new Vector3(b.X, b.Y, b.Z), xf);
+                tt = tt.LengthSquared() > 1e-20f && float.IsFinite(tt.X) ? Vector3.Normalize(tt) : Vector3.UnitX;
+                float w = Vector3.Dot(Vector3.Cross(nrm[v], tt), bb) < 0 ? -1 : 1;
+                tan[v] = new Vector4(tt, w);
+            }
+            md.Tangents = tan;
+        }
+        Vector2[] Uv(int ch)
+        {
+            var src = mesh.TextureCoordinateChannels[ch];
+            var r = new Vector2[n];
+            for (int v = 0; v < n && v < src.Count; v++) r[v] = new Vector2(src[v].X, src[v].Y);
+            return r;
+        }
+        md.Uv0 = mesh.HasTextureCoords(0) ? Uv(0) : new Vector2[n];
+        if (mesh.HasTextureCoords(1)) { md.Uv1 = Uv(1); md.Origins["_u1"] = AttributeOrigin.Source; }
+        if (mesh.HasVertexColors(0))
+        {
+            var c = mesh.VertexColorChannels[0];
+            var cols = Enumerable.Range(0, n).Select(v => v < c.Count ? new Vector4(c[v].R, c[v].G, c[v].B, c[v].A) : Vector4.One).ToArray();
+            // AssimpNet decodes some normalized-byte colour layers (Blender GLB) as NaN: invalid colours are rejected
+            if (ValidColors(cols)) { md.Colors = cols; md.Origins["_c0"] = AttributeOrigin.Source; }
+            else warnings.Add($"{md.Name}: the file's vertex colours couldn't be read (invalid values); the game's are used.");
+        }
+        var idx = new List<uint>(mesh.FaceCount * 3);
+        foreach (var f in mesh.Faces)
+        {
+            if (f.IndexCount != 3) continue;
+            if (mirrored) { idx.Add((uint)f.Indices[0]); idx.Add((uint)f.Indices[2]); idx.Add((uint)f.Indices[1]); }
+            else { idx.Add((uint)f.Indices[0]); idx.Add((uint)f.Indices[1]); idx.Add((uint)f.Indices[2]); }
+        }
+        md.Indices = idx.ToArray();
+
+        // skin: gather, keep the 8 largest, normalise
+        const int K = MeshData.MaxInfluences;
+        var bones = new int[n * K]; var weights = new float[n * K];
+        var lists = new List<(int Bone, float W)>?[n];
+        foreach (var b in mesh.Bones)
+        {
+            if (!nodeByName.TryGetValue(b.Name ?? "", out var bn) || !boneIndex.TryGetValue(bn, out int bi)) continue;
+            foreach (var w in b.VertexWeights)
+            {
+                if (w.VertexID < 0 || w.VertexID >= n || !(w.Weight > 0) || !float.IsFinite(w.Weight)) continue;
+                (lists[w.VertexID] ??= []).Add((bi, w.Weight));
+            }
+        }
+        int dropped = 0;
+        for (int v = 0; v < n; v++)
+        {
+            var l = lists[v];
+            if (l == null || l.Count == 0)
+            {
+                if (rigidBone >= 0) { bones[v * K] = rigidBone; weights[v * K] = 1; }
+                continue;
+            }
+            var merged = l.GroupBy(x => x.Bone).Select(g => (Bone: g.Key, W: g.Sum(x => x.W))).OrderByDescending(x => x.W).ToList();
+            if (merged.Count > K) dropped++;
+            float sum = 0;
+            for (int k = 0; k < K && k < merged.Count; k++) sum += merged[k].W;
+            for (int k = 0; k < K && k < merged.Count; k++) { bones[v * K + k] = merged[k].Bone; weights[v * K + k] = merged[k].W / sum; }
+        }
+        if (dropped > 0) warnings.Add($"mesh {node.Name}: {dropped:N0} vertices had more than {K} influences; kept the {K} largest");
+        md.BoneIndices = bones; md.Weights = weights;
+        return md;
+    }
+
+    static string? TexPath(A.Material m, A.TextureType t)
+    {
+        try { return m.GetMaterialTextureCount(t) > 0 && m.GetMaterialTexture(t, 0, out var slot) && !string.IsNullOrWhiteSpace(slot.FilePath) ? slot.FilePath : null; }
+        catch { return null; }
+    }
+
+    static (int W, int H, byte[] Rgba)? Embedded(A.Scene scene, string path)
+    {
+        A.EmbeddedTexture? t = null;
+        if (path.StartsWith('*') && int.TryParse(path.AsSpan(1), out int i) && i >= 0 && i < scene.TextureCount) t = scene.Textures[i];
+        else
+        {
+            try { t = scene.GetEmbeddedTexture(path); } catch { }
+            t ??= scene.Textures.FirstOrDefault(x => !string.IsNullOrEmpty(x.Filename) && Path.GetFileName(x.Filename).Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+        }
+        if (t == null) return null;
+        try
+        {
+            if (t.HasCompressedData)
+                return Materials.ImageFiles.Decode(t.CompressedData, out _, "." + (t.CompressedFormatHint ?? "").ToLowerInvariant()) is { } img ? (img.W, img.H, img.Rgba) : null;
+            if (t.HasNonCompressedData)
+            {
+                var px = t.NonCompressedData;
+                var rgba = new byte[t.Width * t.Height * 4];
+                for (int p = 0; p < px.Length && p * 4 + 3 < rgba.Length; p++) { rgba[p * 4] = px[p].R; rgba[p * 4 + 1] = px[p].G; rgba[p * 4 + 2] = px[p].B; rgba[p * 4 + 3] = px[p].A; }
+                return (t.Width, t.Height, rgba);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// Resolves texture references that often point at paths that no longer exist (absolute paths from another PC,
+    /// &lt;name&gt;.fbm/ folders, missing extensions) by looking next to the model file.
+    sealed class TextureFinder(string modelFile, List<string> warnings)
+    {
+        readonly string _dir = Path.GetDirectoryName(modelFile)!;
+        Dictionary<string, List<string>>? _byName;   // file name without extension (lower) -> paths
+        readonly Dictionary<string, string?> _cache = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, List<string>> _missing = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? Find(string reference, string material, string what)
+        {
+            if (!_cache.TryGetValue(reference, out var hit)) _cache[reference] = hit = Resolve(reference);
+            if (hit == null)
+            {
+                if (!_missing.TryGetValue(reference, out var users)) _missing[reference] = users = [];
+                users.Add($"{material} {what}");
+            }
+            return hit;
+        }
+
+        /// One warning per missing file, naming the materials that use it.
+        public void Report()
+        {
+            foreach (var (r, users) in _missing)
+                warnings.Add($"texture '{r}' not found, also not next to the model ({string.Join(", ", users.Take(6))}{(users.Count > 6 ? $" +{users.Count - 6} more" : "")})");
+        }
+
+        string? Resolve(string reference)
+        {
+            string r = reference.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar).Trim();
+            if (r.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) r = Uri.TryCreate(reference, UriKind.Absolute, out var u) ? u.LocalPath : r[5..];
+            r = Uri.UnescapeDataString(r);
+            foreach (var cand in Candidates(r))
+                if (File.Exists(cand)) return Path.GetFullPath(cand);
+            string stem = Path.GetFileNameWithoutExtension(r).ToLowerInvariant();
+            string ext = Path.GetExtension(r).ToLowerInvariant();
+            if (Index().TryGetValue(stem, out var hits))
+            {
+                var best = hits.OrderBy(h => Path.GetExtension(h).Equals(ext, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(h => h.Length).First();
+                return best;
+            }
+            return null;
+        }
+
+        IEnumerable<string> Candidates(string r)
+        {
+            bool rooted = Path.IsPathRooted(r);
+            var names = new List<string> { r };
+            if (!ImageExt.Contains(Path.GetExtension(r).ToLowerInvariant())) names.AddRange(ImageExt.Select(e => r + e));
+            foreach (var p in names)
+            {
+                if (rooted) yield return p;
+                else { yield return Path.Combine(_dir, p); }
+                string fn = Path.GetFileName(p);
+                yield return Path.Combine(_dir, fn);
+                yield return Path.Combine(_dir, Path.GetFileNameWithoutExtension(modelFile) + ".fbm", fn);
+                yield return Path.Combine(_dir, "textures", fn);
+                yield return Path.Combine(_dir, "Textures", fn);
+            }
+        }
+
+        Dictionary<string, List<string>> Index()
+        {
+            if (_byName != null) return _byName;
+            _byName = new(StringComparer.Ordinal);
+            void Scan(string d, int depth)
+            {
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(d))
+                        if (ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                        {
+                            var k = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                            if (!_byName.TryGetValue(k, out var l)) _byName[k] = l = [];
+                            l.Add(f);
+                        }
+                    if (depth > 0) foreach (var s in Directory.EnumerateDirectories(d)) Scan(s, depth - 1);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            Scan(_dir, 2);
+            return _byName;
+        }
+    }
+
+    /// A model file that holds animations and no meshes (an animation-only FBX / glTF / DAE / .blend): it belongs in
+    /// the animation import. An <see cref="InvalidDataException"/> as before, marked so a caller can send the file there
+    /// (<see cref="IsAnimationOnly"/>).
+    static InvalidDataException AnimationOnly(string file)
+    {
+        var e = new InvalidDataException($"{Path.GetFileName(file)} has no triangle meshes: it holds only animations. Import it as an animation (drop it on the Characters or Models tab with a character picked, or use Import animation).");
+        e.Data[AnimationOnlyKey] = file;
+        return e;
+    }
+
+    const string AnimationOnlyKey = "ModelImporter.AnimationOnly";
+
+    /// The file, when <paramref name="e"/> is the "only animations" failure of <see cref="Load"/>; else null.
+    public static string? IsAnimationOnly(Exception e) => (e as InvalidDataException ?? e.InnerException as InvalidDataException)?.Data[AnimationOnlyKey] as string;
+
+    public static (Vector3 Min, Vector3 Max) Bounds(SourceModel m)
+    {
+        var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
+        foreach (var x in m.Meshes) foreach (var p in x.Positions) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+        return m.Meshes.Count == 0 || min.X > max.X ? (Vector3.Zero, Vector3.Zero) : (min, max);
+    }
+
+    static void Rescale(SourceModel m, float f)
+    {
+        foreach (var x in m.Meshes) for (int i = 0; i < x.Positions.Length; i++) x.Positions[i] *= f;
+        foreach (var b in m.Bones) { var w = b.BindWorld; w.Translation *= f; b.BindWorld = w; }
+    }
+}

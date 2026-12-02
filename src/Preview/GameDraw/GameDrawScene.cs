@@ -1,0 +1,128 @@
+using System.Numerics;
+using OotModStudio.Preview.Animation;
+using OotModStudio.Preview.Render;
+
+namespace OotModStudio.Preview.GameDraw;
+
+/// A model posed by copying the wearer's bones of the same names (the game's SameBoneModelBind: worn armour).
+public sealed class BoundModel
+{
+    public required PreviewModel Model { get; init; }
+    /// Its materials the game hides in this state.
+    public HashSet<string> HiddenMaterials { get; init; } = new(StringComparer.Ordinal);
+    public bool Visible { get; set; } = true;
+}
+
+public static class BoneBind
+{
+    /// World matrices for <paramref name="armour"/> on <paramref name="wearer"/> posed as <paramref name="wearerWorld"/>:
+    /// every armour bone the wearer also has takes the wearer bone's rotation and position (RotTrans) with its own
+    /// scale; the others hang from their armour parent by their own bind transform. Bones come parent-first.
+    /// For the armour on Link these are the armour's own bind matrices at Link's bind pose (they share his skeleton).
+    public static Matrix4x4[] World(PreviewModel armour, PreviewModel wearer, IReadOnlyList<Matrix4x4> wearerWorld)
+    {
+        var w = new Matrix4x4[armour.Bones.Count];
+        for (int i = 0; i < w.Length; i++)
+        {
+            var b = armour.Bones[i];
+            int j = wearer.Bone(b.Name);
+            if (j >= 0 && j < wearerWorld.Count && Matrix4x4.Decompose(wearerWorld[j], out _, out var r, out var t))
+                w[i] = Matrix4x4.CreateScale(b.Scale) * Matrix4x4.CreateFromQuaternion(r) * Matrix4x4.CreateTranslation(t);
+            else
+            {
+                var l = PreviewModel.Local(b.Scale, b.Rotation, b.Translation);
+                w[i] = b.Parent >= 0 && b.Parent < i ? l * w[b.Parent] : l;
+            }
+        }
+        return w;
+    }
+
+    /// Skinning matrices (inverse bind * world) for <see cref="World"/>.
+    public static Matrix4x4[] Skin(PreviewModel armour, PreviewModel wearer, IReadOnlyList<Matrix4x4> wearerWorld)
+    {
+        var w = World(armour, wearer, wearerWorld);
+        for (int i = 0; i < w.Length; i++) w[i] = armour.Bones[i].InverseBind * w[i];
+        return w;
+    }
+
+    /// Armour bones the wearer has whose armour parent chain passes through a bone the wearer lacks: the only bones where
+    /// copying world matrices and copying local transforms would differ (none on the game's gauntlets and boots).
+    public static List<string> SharedUnderUnshared(PreviewModel armour, PreviewModel wearer)
+    {
+        var res = new List<string>();
+        for (int i = 0; i < armour.Bones.Count; i++)
+        {
+            if (wearer.Bone(armour.Bones[i].Name) < 0) continue;
+            for (int p = armour.Bones[i].Parent; p >= 0; p = armour.Bones[p].Parent)
+                if (wearer.Bone(armour.Bones[p].Name) < 0) { res.Add(armour.Bones[i].Name); break; }
+        }
+        return res;
+    }
+}
+
+/// The pose the game shows: the clip's pose with the helper bones driven by the game's rule (when there is one).
+public static class GamePose
+{
+    /// A copy of <paramref name="pose"/> with <paramref name="helper"/> applied (the input is left alone); the input
+    /// itself when there is no rule.
+    public static Pose Apply(PreviewModel model, Pose pose, HelperBones? helper)
+    {
+        if (helper == null || pose.Rotation.Length != model.Bones.Count) return pose;
+        var p = new Pose(model.Bones.Count);
+        p.CopyFrom(pose);
+        helper.Apply(p);
+        return p;
+    }
+}
+
+/// A resolved plan with its models loaded, ready for a viewport.
+public sealed class GameDrawScene
+{
+    public required GameDrawPlan Plan { get; init; }
+    public required PreviewModel Wearer { get; init; }
+    public List<BoundModel> Bound { get; } = [];
+    public HelperBones? Helper { get; init; }
+    public List<string> Notes { get; } = [];
+
+    /// Loads the plan's armour models (<paramref name="load"/>: romfs path -> model, null when missing) for
+    /// <paramref name="wearer"/> (the wearer's model, already loaded by the caller).
+    public static GameDrawScene Make(GameDrawPlan plan, PreviewModel wearer, Func<string, PreviewModel?> load)
+    {
+        HelperBones? helper = null;
+        try { if (plan.HelperDoc != null) helper = HelperBones.From(plan.HelperDoc, wearer); } catch (Exception) { }
+        var s = new GameDrawScene { Plan = plan, Wearer = wearer, Helper = helper };
+        s.Notes.AddRange(plan.Notes);
+        foreach (var d in plan.Models.Skip(1))
+        {
+            PreviewModel? m = null;
+            try { m = load(d.RomfsPath); } catch (Exception e) { s.Notes.Add($"{d.RomfsPath}: {e.Message}"); }
+            if (m == null) { s.Notes.Add($"{d.Actor}: {d.RomfsPath} could not be read; not drawn."); continue; }
+            s.Bound.Add(new BoundModel { Model = m, HiddenMaterials = new HashSet<string>(d.HiddenMaterials, StringComparer.Ordinal) });
+        }
+        return s;
+    }
+
+    /// The meshes of <paramref name="m"/> drawn when <paramref name="hidden"/> materials are hidden.
+    public static IEnumerable<PreviewMesh> Drawn(PreviewModel m, IReadOnlySet<string> hidden) =>
+        m.Meshes.Where(x => x.Visible && !(x.Material >= 0 && x.Material < m.Materials.Count && hidden.Contains(m.Materials[x.Material].Name)));
+
+    /// Puts the scene on a viewport whose Model is <see cref="Wearer"/>.
+    public void Apply(ModelViewport vp)
+    {
+        vp.HiddenMaterials.Clear();
+        vp.HiddenMaterials.UnionWith(Plan.Wearer.HiddenMaterials);
+        vp.BoundModels.Clear();
+        vp.BoundModels.AddRange(Bound);
+        vp.DetailLevel = Plan.DetailLevel;
+        vp.HelperRule = Helper;
+    }
+
+    /// Takes everything this module put on a viewport off it again (the default picture).
+    public static void Clear(ModelViewport vp)
+    {
+        vp.HiddenMaterials.Clear();
+        vp.BoundModels.Clear();
+        vp.DetailLevel = 0;
+        vp.HelperRule = null;
+    }
+}

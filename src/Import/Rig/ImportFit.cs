@@ -1,0 +1,50 @@
+namespace OotModStudio.Import.Rig;
+
+/// What the one uniform scale of an own-shape fit matches on the game character.
+public enum SizeRule
+{
+    /// The hip joints (Leg_1) at the game character's hip height: the stride, sitting and steps match its clips (default).
+    HipHeight,
+    /// The top of the head at the game character's head top (Link's includes his cap).
+    StandingHeight,
+    /// The rule the fit had before (an N64 model: OoT Link's size to the game's, so it stays as tall or short as it was
+    /// next to Link in OoT; any other file: its ankles-to-head height to the game character's).
+    OotRelative,
+}
+
+/// The import's fit choices, in one place (the seam the import screen, the command line, the build record and the
+/// pipeline go through): an imported file onto the player keeps its own shape and proportions: one uniform
+/// scale (<see cref="SizeRule"/>), limbs turned rigidly into the game's bind pose, the game's joints moved to the
+/// model's own (<see cref="RigFitter.Options.KeepProportions"/>); written like a player swap so the game retargets the
+/// player's clips onto those joints (ImportPipeline.Build, Swap.ModelSwap.Import). The round-5 reshape (joints snapped
+/// to the game's, limbs stretched, N64 parts reshaped per axis: <see cref="N64Proportions"/>) is an off-by-default
+/// option (<see cref="Reshape"/>).
+public static class ImportFit
+{
+    public const SizeRule DefaultSize = SizeRule.HipHeight;
+
+    /// The own-shape fit at a size.
+    public static RigFitter.Options OwnShape(SizeRule size = DefaultSize) => new() { SnapJoints = false, StretchLimbs = false, Size = size };
+
+    /// The round-5 fit, asked for: joints on the game's, limbs stretched, an N64 model reshaped toward the game
+    /// character's at <paramref name="strength"/> (0..1).
+    public static RigFitter.Options Reshape(float strength = RigFitter.Options.DefaultN64Proportions) => new() { MatchN64Proportions = Math.Clamp(strength, 0, 1) };
+
+    /// The build record's word for a size (<see cref="BuildSettings.Size"/>), and back (null: an unknown word or none).
+    public static string Word(SizeRule s) => s switch { SizeRule.StandingHeight => "height", SizeRule.OotRelative => "oot", _ => "hip" };
+    public static SizeRule? Parse(string? word) => word?.Trim().ToLowerInvariant() switch
+    {
+        "hip" or "hips" or "hip-height" or "hipheight" => SizeRule.HipHeight,
+        "height" or "standing" or "standing-height" or "standingheight" or "head" => SizeRule.StandingHeight,
+        "oot" or "relative" or "oot-relative" or "ootrelative" => SizeRule.OotRelative,
+        _ => null,
+    };
+
+    /// Plain words for a size choice (notes, the CLI's help).
+    public static string Words(SizeRule s) => s switch
+    {
+        SizeRule.StandingHeight => "standing height (its head top at the game character's)",
+        SizeRule.OotRelative => "OoT's relative size (as tall as it was next to Link in OoT)",
+        _ => "hip height (its hips at the game character's, so its stride matches the clips)",
+    };
+}

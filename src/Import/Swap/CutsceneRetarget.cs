@@ -1,0 +1,338 @@
+using System.Numerics;
+using OotModStudio.Import.Anim;
+using OotModStudio.Import.Rig;
+using OotModStudio.Import.Write;
+using OotModStudio.Preview;
+using OotModStudio.Preview.Animation;
+
+namespace OotModStudio.Import.Swap;
+
+/// Cutscene clips for a swapped character. The game plays a cutscene's clips (Dm_…_&lt;model project&gt;.anim) straight
+/// onto whatever model the actor shows, without the retargeting its animation sets get, so a swapped model would
+/// take the old skeleton's bone lengths and rest rotations. Both working community mods ship every such archive
+/// retargeted offline; measured on their files, the rule they follow is:
+///  * every bone keeps the world orientation the clip gives it on the old skeleton (so a limb points where it did:
+///    Link's A-pose arm follows Malon's arm): world = clipWorld · C, with C the rest-frame difference after the new bone
+///    is swung to point along the old one. The swing follows the swap's own rule for "a pose difference, not an axis
+///    layout" (<see cref="SwapAxes.Swings(Vector3, Vector3)"/>, beyond <see cref="SwapAxes.Swung"/>). A bone whose axes
+///    are laid out differently from the old skeleton's (young Malon's Waist, 120° from Link's) is given the old
+///    skeleton's axes by the swap before the bake (<see cref="SwapAxes"/>; the bake runs on the turned model), so its C
+///    is only the pose difference left over, near identity; built with --keep-axes, C carries the whole difference;
+///  * every bone's translation moves by the difference in rest translation (new rest + clip − old rest), so bone
+///    lengths are the new skeleton's and animated offsets (cloth helpers) are kept;
+///  * the face rig (Face_Root and below) turns and moves relative to the head the way Link's does relative to his,
+///    seen from the heads' rest frames and put on the new head as it is now. Its offsets are sized per region:
+///    eyelids by the eye gap, brows by the brow spacing, the mouth (lips, chin, cheeks, nose) by the mouth width.
+///    Dampé's face, which hangs off Head where Link's hangs off Head_2, had been left behind his head, and his
+///    chin and lids were pulled out of shape in the Master Sword cutscenes. Faces laid out like Link's (Malon,
+///    Zelda, Saria) come out as before;
+///  * the swing that lines a limb up with the old one (A-pose arms) is for limbs only, not the neck, head or face:
+///    Dampé's hunched neck, swung up like Link's, pitched his head and face 88° away from where Link looks;
+///  * Root plays as it is (the character stays where the cutscene puts it); so does Skl_Root, the pelvis, unless the two
+///    models' pelvis heights differ by more than 10%: then its motion is scaled by their ratio so the feet stay on the
+///    ground (a child's cutscene played by a grown-up).
+/// Every clip keeps its name, slot, length and loop flag; the archive's other animations are untouched.
+public static class CutsceneRetarget
+{
+    /// The game's clip archives made for <paramref name="modelProject"/> that are not one of its animation sets:
+    /// Model/*_&lt;project&gt;.anim.bfres.zs (Dm_HrlField_0070_Npc_Hylia_WN_Malon_Adult, Npc_Pierre_BlewOcarinaByPlayer_Player_Child).
+    public static List<string> Archives(Studio studio, string modelProject, IEnumerable<string> animationSets)
+    {
+        if (studio.Vanilla == null) return [];
+        var sets = animationSets.Select(Mods.ResourcePaths.AnimArchive).ToHashSet(StringComparer.Ordinal);
+        string suffix = "_" + modelProject + ".anim.bfres.zs";
+        return studio.Vanilla.Paths
+            .Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.EndsWith(suffix, StringComparison.Ordinal) && !sets.Contains(p))
+            .OrderBy(p => p, StringComparer.Ordinal).ToList();
+    }
+
+    public sealed class Report
+    {
+        public int Clips, Retargeted;
+        /// The factor the pelvis (Skl_Root) motion was scaled by: the new model's pelvis height over the old one's,
+        /// or 1 when they are within <see cref="PelvisTolerance"/> of each other.
+        public double PelvisScale = 1;
+        public List<string> Kept { get; } = [];
+        /// Quaternion tracks (Link's clavicles) copied from the game's clip unchanged (<see cref="KeepQuaternionTracks"/>).
+        public int KeptTracks;
+    }
+
+    /// A bone the game's clip stores as a quaternion (mode 0x2000 clips mix them in: Link's clavicles, base w 0.7 and
+    /// a RotateW curve) is copied from the game's clip unchanged when the new model's bone rests like the old one
+    /// (same rest, same parent): the game reads it as it always does. Both reference mods ship these tracks exactly
+    /// as the game's. Re-encoded as Euler from the preview's reading, the shoulders came out about 50° off (adult
+    /// Zelda stood with her arms out sideways in Link's cutscenes). The clip keeps the game's rotation mode then, so
+    /// its other (Euler) bones read as in the game's own clips. Returns how many tracks were kept.
+    static int KeepQuaternionTracks(FskaClip enc, FskaClip template, Map map)
+    {
+        int kept = 0;
+        for (int i = 0; i < enc.Bones.Count; i++)
+        {
+            var tpl = template.Bones.FirstOrDefault(b => b.Name == enc.Bones[i].Name);
+            if (tpl == null || !IsQuaternionTrack(tpl)) continue;
+            int b = map.To.Bone(tpl.Name), s = map.From.Bone(tpl.Name);
+            if (b < 0 || s < 0) continue;
+            int tp = map.To.Bones[b].Parent, sp = map.From.Bones[s].Parent;
+            bool sameParent = tp < 0 ? sp < 0 : sp >= 0 && map.To.Bones[tp].Name == map.From.Bones[sp].Name;
+            float turn = 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(Quaternion.Normalize(map.To.Bones[b].Rotation), Quaternion.Normalize(map.From.Bones[s].Rotation)))));
+            if (!sameParent || turn > 1f * MathF.PI / 180 || (map.To.Bones[b].Translation - map.From.Bones[s].Translation).Length() > 0.02f) continue;
+            enc.Bones[i] = Copy(tpl);
+            kept++;
+        }
+        if (kept > 0) { enc.Flags = (enc.Flags & ~0x7000u) | (template.Flags & 0x7000u); enc.Finish(); }
+        return kept;
+    }
+
+    /// The game's own quaternion tracks in a mode 0x2000 clip: a RotateW curve, or a base rotation whose w isn't 1.
+    static bool IsQuaternionTrack(FskaBone b)
+    {
+        if ((b.Flags & 0x1000) != 0) return true;
+        if ((b.Flags & FskaBone.BaseRotate) == 0) return false;
+        int at = (b.Flags & FskaBone.BaseScale) != 0 ? 3 : 0;
+        return b.Base.Length > at + 3 && MathF.Abs(b.Base[at + 3] - 1) > 1e-4f;
+    }
+
+    static FskaBone Copy(FskaBone b)
+    {
+        var c = new FskaBone { Name = b.Name, Flags = b.Flags, BeginRotate = b.BeginRotate, BeginTranslate = b.BeginTranslate, BeginBaseTranslate = b.BeginBaseTranslate, Base = [.. b.Base] };
+        foreach (var x in b.Curves)
+            c.Curves.Add(new FskaCurve { Flags = x.Flags, Target = x.Target, Start = x.Start, End = x.End, Scale = x.Scale, Offset = x.Offset, Delta = x.Delta, Pad = x.Pad, Count = x.Count, FrameData = [.. x.FrameData], KeyData = [.. x.KeyData] });
+        return c;
+    }
+
+    /// The archive with each skeletal clip retargeted from <paramref name="from"/> (the model it was made for) onto
+    /// <paramref name="to"/> (the model the actor shows now). Clips longer than <see cref="FskaEncoder.MaxFrames"/> get
+    /// float key frames, as the game's own long cutscene clips have.
+    public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report)
+    {
+        report = new Report();
+        var arc = AnimationArchive.Load(archivePlain);
+        var existing = Fska.ReadAll(new BfresImage(archivePlain));
+        var map = new Map(from, to);
+        report.PelvisScale = map.PelvisScale;
+        var edits = new List<AnimArchiveWriter.Edit>();
+        foreach (var clip in arc.Skeletal)
+        {
+            report.Clips++;
+            var template = existing.FirstOrDefault(c => c.Name == clip.Name);
+            if (template == null) { report.Kept.Add($"{clip.Name}: not found in the archive's clip table"); continue; }
+            var rt = Retarget(clip, map);
+            var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true });
+            report.KeptTracks += KeepQuaternionTracks(enc, template, map);
+            edits.Add(new AnimArchiveWriter.Edit(clip.Name, enc));
+            report.Retargeted++;
+        }
+        return edits.Count == 0 ? archivePlain : AnimArchiveWriter.Patch(archivePlain, edits);
+    }
+
+    /// Per new bone: the old bone of the same name and the rest correction C.
+    sealed class Map
+    {
+        public readonly PreviewModel From, To;
+        public readonly int[] Source;             // new bone -> old bone (-1: none)
+        public readonly Quaternion[] Correction;  // C: oldWorld · C = newWorld at rest, after the swing
+        public readonly Vector3[] RestOffset;     // new rest translation − old rest translation
+        public readonly float PelvisScale = 1;    // Skl_Root's motion scale (see Report.PelvisScale)
+        // the face rig (Face_Root and the bones under it) moves relative to the head, see the class notes
+        public readonly bool[] Face;              // new bone is under Face_Root and has an old bone
+        public readonly float[] FaceScale = [];   // per face bone: its region's size on the new face / on the old
+        public readonly int HeadFrom = -1, HeadTo = -1;
+        public readonly Quaternion HeadTurn;      // old head's rest frame -> new head's: inv(newHeadWorld) · oldHeadWorld
+        public readonly Quaternion[] FaceRestFrom = [], FaceRestTo = [];   // bone's rest rotation in its head's frame
+
+        public Map(PreviewModel from, PreviewModel to)
+        {
+            From = from; To = to;
+            if (PelvisHeight(from) is > 0.05f and var hf && PelvisHeight(to) is > 0.05f and var ht && MathF.Abs(ht / hf - 1) > PelvisTolerance) PelvisScale = ht / hf;
+            int n = to.Bones.Count;
+            var faceNames = ClipBinding.FaceBoneNames(to);
+            Face = new bool[n];
+            HeadFrom = from.Bone("Head"); HeadTo = to.Bone("Head");
+            if (HeadFrom >= 0 && HeadTo >= 0)
+            {
+                for (int b = 0; b < n; b++) Face[b] = InFace(to, b) && from.Bone(to.Bones[b].Name) >= 0 && InFace(from, from.Bone(to.Bones[b].Name));
+                var hf_ = WorldOf(from, HeadFrom); var ht_ = WorldOf(to, HeadTo);
+                HeadTurn = Quaternion.Normalize(Quaternion.Inverse(ht_) * hf_);
+                FaceRestFrom = new Quaternion[n]; FaceRestTo = new Quaternion[n];
+                for (int b = 0; b < n; b++)
+                    if (Face[b])
+                    {
+                        FaceRestFrom[b] = Quaternion.Normalize(Quaternion.Inverse(hf_) * WorldOf(from, from.Bone(to.Bones[b].Name)));
+                        FaceRestTo[b] = Quaternion.Normalize(Quaternion.Inverse(ht_) * WorldOf(to, b));
+                    }
+                FaceScale = new float[n];
+                for (int b = 0; b < n; b++) if (Face[b]) FaceScale[b] = RegionScale(from, to, to.Bones[b].Name);
+            }
+            Source = new int[n]; Correction = new Quaternion[n]; RestOffset = new Vector3[n];
+            // C[b] (old bone frame -> new bone frame), from the root down: the new bone's rest relative to its parent
+            // (the parent's correction carried over: inv(oldLocal) · C[parent] · newLocal), then, when both bones point
+            // at a child they share, swung in the old bone's frame so the new one points the same way. A limb whose
+            // rest pose differs (Link's A-pose arm) gets C = identity and copies the clip's world rotation; a bone whose
+            // axes are laid out differently keeps that difference (on a swapped model SwapAxes has already given such
+            // bones the old skeleton's axes, so what is left is small).
+            for (int b = 0; b < n; b++)
+            {
+                int s = from.Bone(to.Bones[b].Name);
+                Source[b] = s;
+                if (s < 0) { Correction[b] = Quaternion.Identity; continue; }
+                int tp = to.Bones[b].Parent, sp = from.Bones[s].Parent;
+                // the parent correction applies when both parents are the same bone. When they aren't (Link's face hangs
+                // off Head_2, Dampé's off Head), the new parent's correction is still carried over, through the old
+                // bones between the two (inv(oldWorld(sp)) · oldWorld(new parent's old bone) · C[new parent]): from
+                // the rest frames alone, a turn given to the new parent (Dampé's hunched neck swung up like Link's)
+                // left his face out, 88° off his head, and the face mesh stretched between them in cutscenes
+                var cp = tp >= 0 && sp >= 0 && Source[tp] == sp ? Correction[tp]
+                       : tp >= 0 && sp >= 0 && Source[tp] >= 0 ? Quaternion.Normalize(Quaternion.Inverse(WorldOf(from, sp)) * WorldOf(from, Source[tp]) * Correction[tp])
+                       : sp >= 0 && tp >= 0 ? Quaternion.Normalize(Quaternion.Inverse(WorldOf(from, sp)) * WorldOf(to, tp)) : Quaternion.Identity;
+                var c = Quaternion.Normalize(Quaternion.Inverse(from.Bones[s].Rotation) * cp * to.Bones[b].Rotation);
+                // the swing is for limbs: the face turns with the head it sits on (a swing here put Dampé's face back
+                // where Link's face points, off his own head), and the neck and head keep their rest-relative motion
+                // (swung up like Link's, Dampé's hunched neck pitched his head and face 88° from where Link looks)
+                if (!InFace(to, b) && !NeckOrHead(to.Bones[b].Name) && CommonChild(from, to, s, b) is var (sc, tc))
+                {
+                    var dt = Vector3.Transform(Vector3.Normalize(to.Bones[tc].Translation), c);
+                    var ds = Vector3.Normalize(from.Bones[sc].Translation);
+                    // only a different rest pose (A-pose arms, 45°) is matched; small differences in how a limb is set
+                    // (legs, 14°) keep the rest-relative motion, as the reference mods do. The limit is the swap's
+                    // (SwapAxes.Swung); the directions here are the first shared child's, in the bones' rest frames
+                    if (SwapAxes.Swings(dt, ds)) c = Quaternion.Normalize(SwapAxes.Arc(dt, ds) * c);
+                }
+                Correction[b] = c;
+                RestOffset[b] = to.Bones[b].Translation - from.Bones[s].Translation;
+            }
+        }
+
+        /// The neck and head chain (Neck, Neck_1, Head, Head_2): not limbs, never swung.
+        static bool NeckOrHead(string name) => name.StartsWith("Neck", StringComparison.Ordinal) || name.StartsWith("Head", StringComparison.Ordinal);
+
+        /// Face_Root or a bone under it.
+        static bool InFace(PreviewModel m, int b)
+        {
+            for (int i = b; i >= 0; i = m.Bones[i].Parent) if (m.Bones[i].Name == "Face_Root") return true;
+            return false;
+        }
+
+        /// The first child of the old bone (by bone order) that the new bone also has as a child, both with a length.
+        static (int, int)? CommonChild(PreviewModel from, PreviewModel to, int s, int b)
+        {
+            for (int c = 0; c < from.Bones.Count; c++)
+            {
+                if (from.Bones[c].Parent != s || from.Bones[c].Translation.LengthSquared() < 1e-8f) continue;
+                int tc = to.Bone(from.Bones[c].Name);
+                if (tc >= 0 && to.Bones[tc].Parent == b && to.Bones[tc].Translation.LengthSquared() >= 1e-8f) return (c, tc);
+            }
+            return null;
+        }
+    }
+
+    /// Pelvis heights within this fraction of each other keep the clip's pelvis motion as it is (the reference mods'
+    /// young Link and young Malon differ by 2.6%); beyond it the motion is scaled so the feet stay on the ground (a
+    /// child's clip on adult Zelda: 1.74 times).
+    public const float PelvisTolerance = 0.1f;
+
+    /// How much bigger the face region a face bone belongs to is on the new face than on the old one, from spans
+    /// both rigs have (the first pair found in both): eyelids and eyeballs by the eye gap, brows by the brow spacing,
+    /// the mouth (lips, chin, teeth, tongue, cheeks, smile lines, nose) by its height, nose to chin (the jaw opens
+    /// up and down: by the width, 4.4x on Dampé against 2.6x tall, his lower lip dropped twice as far as Link's for
+    /// his face); anything else, or a region with no such pair, by the eyes' spacing; 1 when nothing can be measured.
+    /// Not the reach of the face from the head: that is set by where the head's pivot sits (Dampé's chin is 2x
+    /// Link's from it, his eye gap 0.78x), and Dampé's lids opened to 3x their rest gap.
+    static float RegionScale(PreviewModel from, PreviewModel to, string bone)
+    {
+        string n = bone.StartsWith("Ph_", StringComparison.Ordinal) ? bone[3..] : bone;
+        (string, string)[] eyes = [("Eyelid_Up_Mid_L", "Eyelid_Down_Mid_L"), ("Eyelid_Up_Mid_R", "Eyelid_Down_Mid_R")];
+        (string, string)[] spacing = [("Eyeball_Root_L", "Eyeball_Root_R")];
+        (string, string)[] brows = [("Eyebrow_In_L", "Eyebrow_In_R"), ("Eyebrow_Mid_L", "Eyebrow_Mid_R")];
+        (string, string)[] mouth = [("Nose", "Chin_Point"), ("Lip_Up", "Chin_Point"), ("Nose", "Chin"), ("Lip_Up_2_L", "Lip_Up_2_R")];
+        static bool Starts(string x, params string[] p) => p.Any(q => x.StartsWith(q, StringComparison.Ordinal));
+        var region = Starts(n, "Eyelid", "Eyeball") ? eyes
+                   : Starts(n, "Eyebrow") ? brows
+                   : Starts(n, "Lip", "Chin", "Teeth", "Tongue", "Mouth", "SmileLine", "Cheek", "Nose") ? mouth
+                   : spacing;
+        return Ratio(from, to, region) ?? Ratio(from, to, spacing) ?? 1f;
+    }
+
+    static float? Ratio(PreviewModel from, PreviewModel to, (string A, string B)[] pairs)
+    {
+        foreach (var (a, b) in pairs)
+            if (Span(from, a, b) is > 1e-4f and var f && Span(to, a, b) is > 1e-4f and var t) return Math.Clamp(t / f, 0.25f, 4f);
+        return null;
+    }
+
+    /// The rest distance between two bones, or 0 when the model lacks one.
+    static float Span(PreviewModel m, string a, string b)
+    {
+        int i = m.Bone(a), j = m.Bone(b);
+        if (i < 0 || j < 0) return 0;
+        var w = m.World(Pose.Bind(m));
+        return (w[i].Translation - w[j].Translation).Length();
+    }
+
+    /// The pelvis (Skl_Root) height above the model's origin at rest, or 0 when it has none.
+    static float PelvisHeight(PreviewModel m)
+    {
+        int b = m.Bone("Skl_Root");
+        return b < 0 ? 0 : m.World(Pose.Bind(m))[b].Translation.Y;
+    }
+
+    /// A bone's rest world rotation.
+    static Quaternion WorldOf(PreviewModel m, int bone)
+    {
+        var q = Quaternion.Identity;
+        for (int i = bone; i >= 0; i = m.Bones[i].Parent) q = Quaternion.Normalize(m.Bones[i].Rotation * q);
+        return q;
+    }
+
+    static RetargetResult Retarget(SkeletalClip clip, Map map)
+    {
+        var from = map.From; var to = map.To;
+        var binding = ClipBinding.Same(clip, from);
+        int nf = clip.FrameCount + 1, nt = to.Bones.Count, ns = from.Bones.Count;
+        var driven = new bool[nt];
+        for (int b = 0; b < nt; b++) driven[b] = map.Source[b] >= 0 && clip.TrackIndex(to.Bones[b].Name) >= 0;
+        var rot = new Quaternion[nf][]; var tr = new Vector3[nf][];
+        var sWorld = new Quaternion[ns]; var tWorld = new Quaternion[nt];
+        for (int f = 0; f < nf; f++)
+        {
+            var p = Pose.Bind(from);
+            clip.Sample(f, p, binding);
+            for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sWorld[i] = Quaternion.Normalize(par >= 0 ? sWorld[par] * p.Rotation[i] : p.Rotation[i]); }
+            var r = new Quaternion[nt]; var t = new Vector3[nt];
+            for (int b = 0; b < nt; b++)
+            {
+                int par = to.Bones[b].Parent;
+                var parentWorld = par >= 0 ? tWorld[par] : Quaternion.Identity;
+                int s = map.Source[b];
+                string name = to.Bones[b].Name;
+                if (!driven[b]) { r[b] = to.Bones[b].Rotation; t[b] = to.Bones[b].Translation; }
+                else if (map.Face[b] && par >= 0 && from.Bones[s].Parent is var sp and >= 0)
+                {
+                    // a face bone: Link's turn and offset relative to his head (head motion taken out), seen from the
+                    // heads' rest frames (both face forward at rest), put on the new head as it is now
+                    var headNow = tWorld[map.HeadTo];
+                    var inHead = Quaternion.Normalize(Quaternion.Inverse(sWorld[map.HeadFrom]) * sWorld[s] * Quaternion.Inverse(map.FaceRestFrom[b]));
+                    var turn = Quaternion.Normalize(map.HeadTurn * inHead * Quaternion.Inverse(map.HeadTurn));
+                    var world = Quaternion.Normalize(headNow * turn * map.FaceRestTo[b]);
+                    r[b] = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);
+                    // the offset from rest: old parent -> old head -> new head (rest frames) -> new head now -> new parent
+                    var moved = Vector3.Transform(p.Translation[s] - from.Bones[s].Translation, Quaternion.Inverse(sWorld[map.HeadFrom]) * sWorld[sp]);
+                    var mine = Vector3.Transform(moved, Quaternion.Inverse(parentWorld) * headNow * map.HeadTurn);
+                    t[b] = to.Bones[b].Translation + mine * map.FaceScale[b];
+                }
+                else
+                {
+                    var world = Quaternion.Normalize(sWorld[s] * map.Correction[b]);
+                    r[b] = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);
+                    t[b] = name == "Root" ? p.Translation[s] : name == "Skl_Root" ? p.Translation[s] * map.PelvisScale : p.Translation[s] + map.RestOffset[b];
+                }
+                tWorld[b] = Quaternion.Normalize(parentWorld * r[b]);
+            }
+            rot[f] = r; tr[f] = t;
+        }
+        return new RetargetResult
+        {
+            Target = to, FrameCount = clip.FrameCount, Fps = 30, Rotation = rot, Translation = tr, Driven = driven,
+            Mapping = new RigMapping { SourceToTarget = [] }, HeightRatio = 1, Pelvis = to.Bone("Skl_Root"), Coverage = 1, SourceClip = clip.Name,
+        };
+    }
+}

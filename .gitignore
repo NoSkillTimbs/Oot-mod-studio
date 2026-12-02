@@ -1,0 +1,39 @@
+## .NET build output
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+publish/
+*.publish/
+artifacts/
+
+## Visual Studio / editors
+.vs/
+.vscode/
+*.user
+*.suo
+*.userprefs
+*.rsuo
+*.DotSettings.user
+
+## Third-party libraries are added locally and are not part of the repository
+## (see README.md, "Libraries you need to add")
+lib/
+
+## Test results and coverage
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+## NuGet
+*.nupkg
+*.snupkg
+packages/
+
+## OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

@@ -1,0 +1,161 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace OotModStudio.Import;
+
+/// How a model build was made, saved with its build record so rebuilds (rebuild-on-save, the Mods tab's Rebuild)
+/// use the same choices.
+public sealed class BuildSettings
+{
+    /// ImportPipeline.ImporterVersion at build time; 0 = a build from before versions were recorded.
+    public int Importer { get; set; }
+    /// The source file the build was made from (a mod's own copy under &lt;mod&gt;/source when there is one), or a game
+    /// model's romfs path for a swap.
+    public string? Source { get; set; }
+    /// The made-from character (romfs path); null with <see cref="Nothing"/> = made from scratch.
+    public string? MadeFrom { get; set; }
+    public bool Nothing { get; set; }
+    public int Triangles { get; set; }
+    public bool KeepHead { get; set; }
+    public bool GameWeights { get; set; }
+    public bool KeepColours { get; set; }
+    /// An N64 play-as model built with its mod's own tunic colours (null/false: the game's green, red, blue).
+    public bool? PlayAsColours { get; set; }
+    /// An N64 play-as model: how far it was reshaped toward the game character's proportions when the reshape was asked
+    /// for (0..1); null = not asked (the default: the model keeps its own shape).
+    public float? N64Proportions { get; set; }
+    /// The fit the build had: "own shape" (the model's own joints, one uniform scale) or "onto the game's joints"
+    /// (snapped, stretched; reshaped for an N64 model when <see cref="N64Proportions"/> says so). Null: older builds.
+    public string? Fit { get; set; }
+    /// An own-shape build: what its one uniform scale matched ("hip", "height", "oot": Rig.ImportFit.Word); a rebuild
+    /// repeats it. Null: older builds, or another fit.
+    public string? Size { get; set; }
+    /// The model file the build wrote when it isn't the record's key (an import onto the player written like a player
+    /// swap: Model/Player_Adult.Player_Import_Adult.bfres.zs under the key Model/Player_Adult.Player_Adult.bfres.zs).
+    public string? Model { get; set; }
+    /// An import written like a player swap: what its re-fitted cutscene archives were made from
+    /// (Swap.ModelSwap.CutsceneKey), and the SHA-256 of those files as written (sorted by path). A rebuild with the same
+    /// key whose files are still there and unchanged keeps them instead of re-fitting all of them again. Null: none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CutsceneKey { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CutsceneHash { get; set; }
+    /// Same-character edits: the per-part "flat detail maps" switches.
+    public Dictionary<string, bool>? FlatDetail { get; set; }
+    /// The file's objects left out of the model (Parts list); null = none (older builds, or everything kept).
+    public List<string>? LeftOut { get; set; }
+    /// Every object of the file at build time, kept or left out (the Mods tab's Parts list).
+    public List<string>? Parts { get; set; }
+    /// The made-from character's cloth physics was brought over (null = older build: on).
+    public bool? Physics { get; set; }
+    /// Joint positions chosen in the import screen ("Try to correct"): bone name -> model-space x, y, z.
+    public Dictionary<string, float[]>? JointOverrides { get; set; }
+    /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
+    /// the same swap again. Null: an import, or a swap recorded before this section (its choices are
+    /// in <see cref="FlatDetail"/> under "swap:" names, still read).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SwapChoices? Swap { get; set; }
+    /// A 3D file made into an item (<see cref="Item.ItemImport"/>: <see cref="Fit"/> is "item"): its placement and
+    /// weighting, so Rebuild repeats it and the dialog reopens with it. Null: anything else.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Item.ItemPlacement? Item { get; set; }
+}
+
+/// What a swap was made with (the swap's options that can be written down; a cutscene filter can't be, so a
+/// rebuild makes every cutscene the options ask for), and what it was: an item's swap (its sheath, or the item)
+/// and the character or item shown.
+public sealed class SwapChoices
+{
+    public bool Cutscenes { get; set; } = true;
+    public bool MatchSize { get; set; } = true;
+    public bool FixAxes { get; set; } = true;
+    public bool TuneDresses { get; set; } = true;
+    public bool FitEquipment { get; set; } = true;
+    public bool Dialogue { get; set; } = true;
+    public bool HairOverEquipment { get; set; } = true;
+    public bool ArmCovers { get; set; }
+    /// An item's swap (<see cref="Swap.ItemModelSwap"/>), and whether it was the item's sheath.
+    public bool Item { get; set; }
+    public bool Sheath { get; set; }
+    /// The actor whose model the swap shows (null: found again from the source model).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceActor { get; set; }
+}
+
+/// One entry of &lt;mod&gt;/.imports.json: the files a build (a model import for "Model/X.X.bfres.zs", or a voice swap
+/// for "voice:&lt;Target&gt;") wrote, and for model builds how it was made.
+public sealed class BuildEntry
+{
+    public List<string> Files { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BuildSettings? Build { get; set; }
+}
+
+/// &lt;mod&gt;/.imports.json. The old format (key → list of files) is read and migrated to key → { files, build }.
+public static class BuildRecords
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    public static string PathFor(string modRomfs) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, ".imports.json");
+
+    /// The record as <see cref="Workspace.LibraryFile"/> reads it: Missing, Found, or
+    /// Unreadable (locked by a sync tool, or not valid JSON: a copy is kept beside it as .imports.json.unreadable).
+    /// An Unreadable record is never taken for "no imports": <see cref="Replace"/> and <see cref="Save"/> refuse it.
+    public static Workspace.LibraryRead<Dictionary<string, BuildEntry>> Read(string recordFile) =>
+        Workspace.LibraryFile.Read(recordFile, Parse, d => d.Count == 0);
+
+    static Dictionary<string, BuildEntry> Parse(string text)
+    {
+        var r = new Dictionary<string, BuildEntry>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(text)) return r;
+        if (JsonNode.Parse(text) is not JsonObject root) throw new InvalidDataException("the record isn't a list of builds");
+        foreach (var (key, node) in root)
+        {
+            if (node is JsonArray arr) r[key] = new BuildEntry { Files = arr.Select(x => x?.GetValue<string>()).OfType<string>().ToList() };   // old format
+            else if (node is JsonObject) r[key] = node.Deserialize<BuildEntry>(Options) ?? new BuildEntry();
+            else throw new InvalidDataException($"the build \"{key}\" isn't a list of files");
+        }
+        return r;
+    }
+
+    /// The record for showing (lists, the Parts list, older builds): empty when there is none, and also when it
+    /// can't be read (<see cref="Read"/> tells those apart; a write never goes through this).
+    public static Dictionary<string, BuildEntry> Load(string recordFile) => Read(recordFile).ValueOr(new Dictionary<string, BuildEntry>(StringComparer.Ordinal));
+
+    /// Writes the record atomically (a temp file moved over it). Throws <see cref="Workspace.LibraryFileUnreadableException"/>
+    /// (an IOException with a plain sentence), writing nothing, when the file there can't be read: what it holds
+    /// isn't known, so it isn't written over.
+    public static void Save(string recordFile, Dictionary<string, BuildEntry> builds) => Save(Read(recordFile), builds);
+
+    static void Save(Workspace.LibraryRead read, Dictionary<string, BuildEntry> builds) =>
+        Workspace.LibraryFile.Save(read, JsonSerializer.Serialize(builds, Options));
+
+    /// The record of a mod folder (&lt;mod&gt;/.imports.json).
+    public static Dictionary<string, BuildEntry> ForMod(string modFolder) => Load(Path.Combine(modFolder, ".imports.json"));
+
+    /// Records that <paramref name="key"/>'s build now consists of <paramref name="writtenRel"/> (romfs-relative):
+    /// files the previous build of the same key wrote and this one didn't are backed up and removed, unless another
+    /// key still claims them. Returns the removed files.
+    public static List<string> Replace(string modRomfs, string key, IReadOnlyCollection<string> writtenRel, BuildSettings? settings, IEnumerable<string>? alsoBefore = null)
+    {
+        string record = PathFor(modRomfs);
+        // a record that can't be read stops the change before any file is removed: the files the previous build
+        // wrote aren't known, and the record isn't written over (the build itself is already written)
+        var read = Read(record);
+        if (read.Unreadable) throw new Workspace.LibraryFileUnreadableException(read);
+        var builds = read.ValueOr(new Dictionary<string, BuildEntry>(StringComparer.Ordinal));
+        var now = writtenRel.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var before = (builds.TryGetValue(key, out var e) ? e.Files : []).Concat(alsoBefore ?? []).ToList();
+        var removed = new List<string>();
+        foreach (var rel in before.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (now.Contains(rel)) continue;
+            if (builds.Any(kv => kv.Key != key && kv.Value.Files.Contains(rel, StringComparer.OrdinalIgnoreCase))) continue;
+            string full = Path.Combine(modRomfs, rel.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(full)) continue;
+            Mods.Backups.Save(full);
+            File.Delete(full);
+            removed.Add(rel);
+        }
+        if (now.Count > 0) builds[key] = new BuildEntry { Files = now.OrderBy(x => x, StringComparer.Ordinal).ToList(), Build = settings };
+        else builds.Remove(key);
+        if (builds.Count > 0 || File.Exists(record)) Save(read, builds);
+        return removed;
+    }
+}
