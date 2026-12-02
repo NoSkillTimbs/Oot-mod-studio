@@ -93,7 +93,3 @@ Third-party components and their licences are listed in `NOTICE.md`.
 
 This is an unofficial fan-made tool. It is not affiliated with or endorsed by Nintendo.
 
-## Before any public release
-
-1. **`NOTICE.md`** lists a few components whose licence is not yet confirmed (see its "Not yet confirmed" section).
-2. **N64 names and joint tables: resolved.** The resource names are the decompilation projects' symbol names, used for compatibility only; the joint tables come from OoT Randomizer (MIT). Both are credited in `NOTICE.md`.
