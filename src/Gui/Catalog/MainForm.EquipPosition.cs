@@ -149,7 +149,9 @@ public sealed partial class MainForm
         };
         Gate.Bind(panel.Save, panel.Why, () => EquipSaveGate(v));
         Gate.Bind(panel.AutoFit, null, () => EquipAutoFitGate(v));
-        return panel;
+        // the Gauntlets and Boots rows under Mask, and the Size section above this one: saved with the same Save
+        if (v.Mask.Parent is TableLayoutPanel grid) AddGearRows(grid, EquipGearRows(v));
+        return new EquipSections(BuildGearSize(v), panel) { Dock = DockStyle.Top };
     }
 
     /// The edit changed: the preview follows, and the Save gate when there is now (or no longer) something to save.
@@ -157,7 +159,7 @@ public sealed partial class MainForm
     {
         var p = Pos(v);
         ApplyEquipOffsets(v);
-        bool moved = !SameEdit(p);
+        bool moved = !SameEdit(p) || !SameSizes(Gear(v));
         if (moved != p.Moved) { p.Moved = moved; Gate.RefreshAll(); }
         ShowEquipState(v);
     }
@@ -165,8 +167,7 @@ public sealed partial class MainForm
     /// Under the point's pick: what set its position ("Auto-fitted", "Set by hand"…), and whether it is changed.
     void ShowEquipState(CatalogView v)
     {
-        var p = Pos(v);
-        p.Panel.StateText = p.Panel.Bone is { } bone ? EquipStateText(p, bone) : "";
+        ShowGearState(v);   // the point's state, with "size changed" when a size is (MainForm.GearSize)
     }
 
     internal static string EquipStateText(EquipPositionState p, string bone)
@@ -235,6 +236,7 @@ public sealed partial class MainForm
         p.SavedTurns = EquipmentOffsets.Turns(p.SavedPoints);
         p.EditTurns = new Dictionary<string, Vector3>(p.SavedTurns, StringComparer.Ordinal);
         p.Moved = false;
+        SyncGearSaved(v, mod, holder?.Swap?.Fmdb);
         ShowEquipValue(v);
         ShowEquipState(v);
         ApplyEquipOffsets(v);
@@ -300,7 +302,7 @@ public sealed partial class MainForm
     {
         var p = Pos(v);
         if (p.Saving) return GateState.Closed("Saving…");
-        return EquipSwapChoice.SaveGate(p.Saving, p.Panel.Bone, _studio.Vanilla != null, PeekWorkingMod(), EquipHolder(v, p.User), EquipShown(v, p.User),
+        return EquipSwapChoice.SaveGate(p.Saving, p.Panel.Bone ?? (!forFit ? Gear(v).Panel.Picked?.Actor : null),_studio.Vanilla != null, PeekWorkingMod(), EquipHolder(v, p.User), EquipShown(v, p.User),
                                         (m, pl) => EquipSwap(v, m, pl), p.Moved,
                                         pickMod: () => _ = PickWorkingMod("Work on which mod?"),
                                         setUp: () => OpenSetup(SetupItem.GameDump),
@@ -509,7 +511,7 @@ public sealed partial class MainForm
     {
         var p = Pos(v);
         foreach (var l in p.Live)
-            l.Attachment.Offset = LiveOffset(l, p.Edit.GetValueOrDefault(l.Bone), p.EditTurns.GetValueOrDefault(l.Bone));
+            l.Attachment.Offset = GearMatrix(v, l) * LiveOffset(l, p.Edit.GetValueOrDefault(l.Bone), p.EditTurns.GetValueOrDefault(l.Bone));
         v.Viewport?.Invalidate();
     }
 
@@ -523,6 +525,7 @@ public sealed partial class MainForm
         ShowEquipValue(v);
         ApplyEquipOffsets(v);
         Gate.RefreshAll();
+        _ = GearAttached(v, live);   // the sizes, and the gauntlets and boots picked above
     }
 
     static string SlotWord(EquipmentSlot slot) => slot switch
@@ -545,7 +548,13 @@ public sealed partial class MainForm
             Toast(Tone.Info, $"The equipment shown is now {holder.Swap.Name}'s in “{holder.Mod.Name}”: nothing was saved. Move it again here and save.");
             return;
         }
-        await WriteEquipOffsets(v, holder.Mod, holder.Swap, p.User, prev: new(p.SavedPoints, StringComparer.Ordinal), next: EquipmentOffsets.HandSet(p.SavedPoints, p.Edit, p.EditTurns), undo: false);
+        var g = Gear(v);
+        bool sizes = !SameSizes(g), points = !SameEdit(p);
+        if (points || !sizes)
+            if (!await WriteEquipOffsets(v, holder.Mod, holder.Swap, p.User, prev: new(p.SavedPoints, StringComparer.Ordinal), next: EquipmentOffsets.HandSet(p.SavedPoints, p.Edit, p.EditTurns), undo: false)) return;
+        // the sizes: their copies and packs, kept beside the positions
+        if (sizes && p.User == "Player_Adult")
+            await WriteGearSizes(v, holder.Mod, holder.Swap, new(g.Saved, StringComparer.Ordinal), new(g.Edit, StringComparer.Ordinal), g.SavedMode, undo: false);
     }
 
     /// Writes <paramref name="next"/> into the mod's swap (its model files and the points with their states) in a
@@ -582,7 +591,7 @@ public sealed partial class MainForm
             p.Saved = new(moves, StringComparer.Ordinal);
             p.SavedTurns = new(turns, StringComparer.Ordinal);
             if (undo) { p.Edit = new(moves, StringComparer.Ordinal); p.EditTurns = new(turns, StringComparer.Ordinal); ShowEquipValue(v); ApplyEquipOffsets(v); }
-            p.Moved = !SameEdit(p);
+            p.Moved = !SameEdit(p) || !SameSizes(Gear(v));
             ShowEquipState(v);
         }
         // a mod made before the bone axis fix keeps its own axes (the model still matches its pack and cloth): say so

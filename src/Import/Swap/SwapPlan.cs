@@ -62,13 +62,16 @@ public sealed record SwapOptions
     /// record of this swap leaves out (none when it has none), the way <see cref="AttachOffsets"/> reads the mod's
     /// points, so a Position-panel Save or an auto-fit keeps them out; empty: none.
     public IReadOnlyCollection<string>? LeftOutMeshes { get; init; }
+    /// Player swaps (adult): what takes the Goron / Zora (and optionally Kokiri) tunic's colour (<see cref="TunicChoice"/>).
+    /// Null: what the mod's build record of this swap keeps (<see cref="TunicChoice.Recorded"/>), else the default.
+    public TunicChoice? Tunics { get; init; }
 
     /// Every choice that changes the plan, as text (the built-swap memory's key, <see cref="SwapMemory"/>): null when
     /// a choice can't be told as text (a cutscene filter). The attach offsets and turns and the parts left out are not
     /// in it: no other part of the plan depends on them, so the plan is kept without them and they are given to each
     /// copy (<see cref="SwapMemory.PlanCopy"/>); the model made from them has its own key (<see cref="SwapMemory"/>).
     public string? MemoryKey => CutsceneFilter != null ? null :
-        $"cut {Cutscenes}; size {MatchSize}; axes {FixAxes}; dress {TuneDresses}; equip {FitEquipment}; {Fit.CacheKey}; text {Dialogue}";
+        $"cut {Cutscenes}; size {MatchSize}; axes {FixAxes}; dress {TuneDresses}; equip {FitEquipment}; {Fit.CacheKey}; text {Dialogue}{(Tunics is { IsDefault: false } t ? "; tunics " + t.Text : "")}";
 }
 
 /// One file a swap writes, and how <see cref="ModelSwap.Write"/> makes it.
@@ -183,6 +186,9 @@ public sealed class SwapPlan
     public Dictionary<string, string> FaceClips { get; } = new(StringComparer.Ordinal);
     /// Player variant (adult): the Goron and Zora tunic copies of the model.
     public List<PlayerTunics.Tunic> Tunics { get; } = [];
+    /// Player variant (adult), the Kokiri tint option only: the player model's own textures that take the Kokiri
+    /// tunic's colour (renamed in the model, written as new textures); null: her own look in the Kokiri tunic.
+    public PlayerTunics.Tunic? KokiriLook { get; internal set; }
     /// The target's helper-bone groups its events switch off, kept under their names but holding the new model's
     /// bones in the same body region (Pants_Off_Ch -> Malon's skirt bones).
     public Dictionary<string, List<string>> HelperGroupAliases { get; } = new(StringComparer.Ordinal);
@@ -227,6 +233,7 @@ public sealed class SwapPlan
         p.OwnAnimations.AddRange(OwnAnimations);
         foreach (var (k, v) in FaceClips) p.FaceClips[k] = v;
         p.Tunics.AddRange(Tunics);
+        p.KokiriLook = KokiriLook;
         foreach (var (k, v) in HelperGroupAliases) p.HelperGroupAliases[k] = [.. v];
         foreach (var (k, v) in EventNames) p.EventNames[k] = v;
         p.Cutscenes.AddRange(Cutscenes);

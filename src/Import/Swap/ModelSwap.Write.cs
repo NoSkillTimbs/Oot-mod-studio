@@ -289,7 +289,8 @@ public static partial class ModelSwap
             SwapSource.Built b => b.Plain.ToArray(),   // a copy: the plan may be the built-swap memory's, and a step may patch what it gets
             SwapSource.Copied c => c.Needs != null && !B.Exists(c.Needs) ? null : B.Current(c.From),
             SwapSource.Renamed r => Renamed(r),
-            SwapSource.NewModel => Model(),
+            // the Kokiri tint: the player model's textures pointed at their Kokiri copies (PlayerTunics); the tunic copies are made from the untinted model
+            SwapSource.NewModel => plan.KokiriLook is { } kokiri ? PlayerTunics.ModelCopy(Model(), plan.ModelProject, kokiri, _ => true, out _) : Model(),
             SwapSource.ModelAsSkeleton m => B.Game(m.From) is { } g ? BfresNames.Rename(g, m.NewFileName, "Skeleton") : Missing($"{m.From} not found: its animation set can't be retargeted"),
             SwapSource.TunicTexture t => TunicTexture(t),
             SwapSource.TunicModel t => TunicModel(t),
@@ -424,8 +425,7 @@ public static partial class ModelSwap
         {
             string from = ResourcePaths.Texture(t.From);
             if (B.Current(from) is not { } src) return Missing($"{from} not found: the {t.Tunic.Variant} tunic keeps that texture's colours");
-            var (hue, sat) = Colour(t.Tunic.Variant);
-            return PlayerTunics.Recolour(src, t.To, hue, sat);
+            return PlayerTunics.Make(src, t.Tunic, t.From, t.To, Colour(t.Tunic.Variant));   // clothing, accent or iris (PlayerTunics)
         }
 
         /// The player model under the tunic's name; its clothes point at the recoloured copies of the textures the
@@ -433,9 +433,8 @@ public static partial class ModelSwap
         byte[] TunicModel(SwapSource.TunicModel tm)
         {
             var t = tm.Tunic;
-            var have = t.Textures.Where(x => B.Exists(ResourcePaths.Texture(x.Key))).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
-            var bytes = BfresNames.Rename(Model(), $"{plan.ModelProject}.{t.Fmdb}", t.Fmdb, have);
-            res.Notes.Add($"{t.Variant} tunic: {t.Fmdb}, {have.Count} clothing texture(s) turned to hue {Colour(t.Variant).Hue:0} degrees");
+            var bytes = PlayerTunics.ModelCopy(Model(), plan.ModelProject, t, n => B.Exists(ResourcePaths.Texture(n)), out int have);
+            res.Notes.Add($"{t.Variant} tunic: {t.Fmdb}, {have} texture(s) turned to hue {t.Hue ?? Colour(t.Variant).Hue:0} degrees");
             return bytes;
         }
     }

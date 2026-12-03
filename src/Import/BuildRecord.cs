@@ -76,6 +76,8 @@ public sealed class SwapChoices
     public bool Sheath { get; set; }
     /// The actor whose model the swap shows (null: found again from the source model).
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceActor { get; set; }
+    /// The player swap's tunic colour choice (<see cref="Swap.TunicChoice.Text"/>; null: the default).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Tunics { get; set; }
 }
 
 /// One entry of &lt;mod&gt;/.imports.json: the files a build (a model import for "Model/X.X.bfres.zs", or a voice swap

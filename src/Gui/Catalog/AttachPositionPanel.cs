@@ -210,6 +210,12 @@ public sealed class AttachSlider : Control
     /// The value is whole degrees (its accessible value says so), not half centimetres.
     public bool Degrees { get; init; }
 
+    /// The value is a whole percent (the Size slider).
+    public bool Percent { get; init; }
+
+    /// The value the fill starts from and a double-click goes back to (0; the Size slider's is 100 %).
+    public int Origin { get; init; }
+
     public int Minimum { get => _min; set { _min = value; Value = _value; } }
     public int Maximum { get => _max; set { _max = value; Value = _value; } }
 
@@ -239,7 +245,7 @@ public sealed class AttachSlider : Control
         Theme.ClearToParent(this, g);
         int cy = ClientSize.Height / 2, track = Math.Max(2, Metrics.Px(this, 3)), t = Thumb;
         using (var off = new SolidBrush(Theme.Off)) g.FillRectangle(off, t / 2, cy - track / 2, Usable, track);
-        int x0 = X(Math.Clamp(0, _min, _max)), x1 = X(_value);
+        int x0 = X(Math.Clamp(Origin, _min, _max)), x1 = X(_value);
         using (var on = new SolidBrush(Enabled ? Theme.Accent : Theme.Muted)) g.FillRectangle(on, Math.Min(x0, x1), cy - track / 2, Math.Abs(x1 - x0), track);
         using (var tick = new Pen(Theme.Muted, Metrics.Px(this, 1))) g.DrawLine(tick, x0, cy - t / 2, x0, cy + t / 2);
         using (var thumb = new SolidBrush(Enabled ? Theme.Accent : Theme.Muted)) g.FillEllipse(thumb, x1 - t / 2, cy - t / 2, t, t);
@@ -249,7 +255,7 @@ public sealed class AttachSlider : Control
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; Focus(); _dragging = true; Value = ValueAt(e.X); }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_dragging) Value = ValueAt(e.X); }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _dragging = false; }
-    protected override void OnDoubleClick(EventArgs e) { base.OnDoubleClick(e); Value = 0; }
+    protected override void OnDoubleClick(EventArgs e) { base.OnDoubleClick(e); Value = Origin; }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
@@ -276,7 +282,7 @@ public sealed class AttachSlider : Control
 
     sealed class SliderAccessible(AttachSlider owner) : ControlAccessibleObject(owner)
     {
-        public override string Value => owner.Degrees ? owner.Value.ToString(CultureInfo.InvariantCulture) + " degrees"
+        public override string Value => owner.Percent ? owner.Value.ToString(CultureInfo.InvariantCulture) + " percent" : owner.Degrees ? owner.Value.ToString(CultureInfo.InvariantCulture) + " degrees"
                                                       : (owner.Value / (float)AttachPositionPanel.StepsPerCm).ToString("0.0", CultureInfo.InvariantCulture) + " cm";
     }
 

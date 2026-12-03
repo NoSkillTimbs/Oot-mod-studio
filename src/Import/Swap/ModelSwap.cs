@@ -62,6 +62,8 @@ public static partial class ModelSwap
     internal static SwapPlan Plan(Studio studio, SwapBaseline B, string targetActor, string sourceActor, string? modRoot, SwapOptions? options)
     {
         options ??= new SwapOptions();
+        // the tunic colour choice: the caller's, else what the mod's record of this swap keeps (a re-swap keeps it)
+        if (options.Tunics == null && TunicChoice.Recorded(modRoot, targetActor, sourceActor) is { } recordedTunics) options = options with { Tunics = recordedTunics };
         if (studio.Vanilla == null) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         studio.EnsureExternalStrings();
         string? key = SwapMemory.PlanKey(B, targetActor, sourceActor, modRoot, options);

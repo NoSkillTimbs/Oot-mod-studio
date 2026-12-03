@@ -185,14 +185,28 @@ public static partial class ModelSwap
         // ---- adult: the Goron and Zora tunics (her model with recoloured clothes, as Playable Malon does)
         if (kind != PlayerKind.Adult) return;
         string[] tunicArmors = ["Armor_Adult_Goron", "Armor_Adult_Zora"];
-        var albedos = PlayerTunics.ClothingAlbedos(sModel);
-        var armors = tunicArmors.Where(a => B.Exists(ResourcePaths.ActorPack(a)));
-        if (albedos.Count > 0) plan.Tunics.AddRange(PlayerTunics.Plan(F, albedos, armors));
-        else plan.Notes.Add("Goron and Zora tunics: the model has no clothing texture of its own to recolour, so both tunics show her usual colours.");
+        // what takes the tunic's colour: the user's choice (TunicChoice), else her clothing (torso/skirt), or her body's
+        // accent when she has almost no clothing (PlayerTunics.Select)
+        var choice = plan.Options.Tunics ?? TunicChoice.Default;
+        var pick = PlayerTunics.Select(sModel, choice, plan.SourcePreview, n => B.Current(ResourcePaths.Texture(n)));
+        var armors = tunicArmors.Where(a => B.Exists(ResourcePaths.ActorPack(a))).ToList();
+        plan.KokiriLook = PlayerTunics.Kokiri(F, pick, choice);
+        plan.Tunics.AddRange(PlayerTunics.Plan(F, pick, armors, choice, plan.KokiriLook));
+        if (plan.Tunics.Count == 0)
+            plan.Notes.Add(choice.Off ? pick.Why : "Goron and Zora tunics: the model has no clothing texture of its own to recolour, so both tunics show her usual colours.");
+        else if (!choice.IsDefault || pick.Accent.Count > 0 || pick.Clothing.Any(t => t.Contains("CmnTex", StringComparison.Ordinal))) plan.Notes.Add(pick.Why);
+        static string What(PlayerTunics.Tunic t, string from) => t.Parts.GetValueOrDefault(from) switch
+        {
+            PlayerTunics.Part.Accent => "her body's accent (the saturated markings) turned to",
+            PlayerTunics.Part.Eyes => "her iris recoloured to",
+            _ => "her clothing texture recoloured to",
+        };
+        if (plan.KokiriLook is { } k)
+            foreach (var (from, tex) in k.Textures) plan.Add(ResourcePaths.Texture(tex), $"{What(k, from)} Link's Kokiri tunic (the Kokiri tint option; the player model uses it)", true, new SwapSource.TunicTexture(k, from, tex));
         foreach (var t in plan.Tunics)
         {
             plan.Add(ResourcePaths.Model(project, t.Fmdb), $"the {t.Variant} tunic: the player model with its clothes in {t.Variant} colours", true, new SwapSource.TunicModel(t));
-            foreach (var (from, tex) in t.Textures) plan.Add(ResourcePaths.Texture(tex), $"her clothing texture recoloured to Link's {t.Variant} tunic", true, new SwapSource.TunicTexture(t, from, tex));
+            foreach (var (from, tex) in t.Textures) plan.Add(ResourcePaths.Texture(tex), $"{What(t, from)} Link's {t.Variant} tunic", true, new SwapSource.TunicTexture(t, from, tex));
         }
         foreach (var armor in tunicArmors)
         {

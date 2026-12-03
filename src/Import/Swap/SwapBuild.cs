@@ -56,6 +56,7 @@ public static class SwapBuild
     {
         Cutscenes = o.Cutscenes, MatchSize = o.MatchSize, FixAxes = o.FixAxes, TuneDresses = o.TuneDresses, FitEquipment = o.FitEquipment, Dialogue = o.Dialogue,
         HairOverEquipment = o.Fit.HairOverEquipment, ArmCovers = o.Fit.ArmCovers, Item = item, Sheath = sheath, SourceActor = sourceActor,
+        Tunics = o.Tunics is { IsDefault: false } t ? t.Text : null,
     };
 
     /// The record's choices as "swap:" names: its Swap section, else (a record from before the section) its FlatDetail.
@@ -81,6 +82,7 @@ public static class SwapBuild
             FitEquipment = B("fitEquipment", o.FitEquipment), Dialogue = B("dialogue", o.Dialogue),
             Fit = new FitPolicy { HairOverEquipment = B("hairOverEquipment", true), ArmCovers = B("armCovers", false) },
             LeftOutMeshes = leftOut.ToList(),
+            Tunics = s.Swap?.Tunics is { } tunics ? TunicChoice.Parse(tunics) : null,
         };
     }
 

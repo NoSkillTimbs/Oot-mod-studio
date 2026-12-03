@@ -67,14 +67,18 @@ public static class EquipmentOffsets
 
     /// What the mod's offsets file holds: every swap's attach points with their states, and whether it is still a
     /// 1.5.2 file (<see cref="OldCopyName"/>).
-    public sealed record Stored(Dictionary<string, Dictionary<string, Point>> Swaps, bool OldFormat);
+    public sealed record Stored(Dictionary<string, Dictionary<string, Point>> Swaps, bool OldFormat)
+    {
+        /// The equipment sizes per swap (GearSize): top-level "sizes" { swap: { "pieces": { actor: size }, "mode"? } }.
+        public Dictionary<string, SizeSet> Sizes { get; init; } = new(StringComparer.Ordinal);
+    }
 
     /// Reads the mod's offsets file through <see cref="LibraryFile"/>: Found (its swaps), Missing (no swap
     /// has anything set) or Unreadable (locked, or not JSON: what it holds is not known, a copy of a broken file is
     /// kept as .equipment-offsets.json.unreadable, and <see cref="SavePoints(LibraryRead{Stored}, string, IReadOnlyDictionary{string, Point})"/>
     /// refuses). Pass the result to that SavePoints to save what was read. A null or blank mod reads as Missing.
     public static LibraryRead<Stored> Read(string? modRoot) =>
-        LibraryFile.Read(string.IsNullOrWhiteSpace(modRoot) ? null : PathFor(modRoot), Parse, s => s.Swaps.Count == 0);
+        LibraryFile.Read(string.IsNullOrWhiteSpace(modRoot) ? null : PathFor(modRoot), Parse, s => s.Swaps.Count == 0 && s.Sizes.Count == 0);
 
     /// Why the mod's offsets file couldn't be read, as a sentence for the user (<see cref="LibraryRead.Problem"/>);
     /// null when it read, or there is none.
@@ -128,7 +132,7 @@ public static class EquipmentOffsets
                     }
                     if (d.Count > 0) res[swap.Name] = d;
                 }
-                return new Stored(res, false);
+                return new Stored(res, false) { Sizes = ParseSizes(doc.RootElement) };
             }
             // 1.5.2: swap -> bone -> [x, y, z], every move set by hand (the fit came with 1.5.3)
             oldFormat = true;
@@ -212,7 +216,15 @@ public static class EquipmentOffsets
             string copy = Path.Combine(modRoot, OldCopyName);
             LibraryFile.KeepCopyOnce(file, copy);   // shared read, atomic write (was a raw File.Copy)
         }
-        if (all.Count == 0) { LibraryFile.Delete(read); return; }
+        Write(read, all, read.Found && read.Value is { } st ? st.Sizes : new Dictionary<string, SizeSet>(StringComparer.Ordinal));
+    }
+
+    /// Writes the whole file: the swaps' points and (only when there are any) the sizes; deleted when neither is left.
+    /// A file without sizes is written exactly as before sizes existed.
+    static void Write(LibraryRead<Stored> read, Dictionary<string, Dictionary<string, Point>> all, Dictionary<string, SizeSet> sizes)
+    {
+        sizes = sizes.Where(kv => kv.Value.Pieces.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        if (all.Count == 0 && sizes.Count == 0) { LibraryFile.Delete(read); return; }
         var swaps = new SortedDictionary<string, SortedDictionary<string, Dictionary<string, object>>>(StringComparer.Ordinal);
         foreach (var (s, bones) in all)
         {
@@ -228,7 +240,19 @@ public static class EquipmentOffsets
             swaps[s] = b;
         }
         // written beside it and moved over it (LibraryFile): a crash never leaves half a file
-        LibraryFile.Save(read, JsonSerializer.Serialize(new Dictionary<string, object> { ["format"] = 2, ["swaps"] = swaps }, Json));
+        var root = new Dictionary<string, object> { ["format"] = 2, ["swaps"] = swaps };
+        if (sizes.Count > 0)
+        {
+            var sz = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            foreach (var (s, set) in sizes)
+            {
+                var o = new Dictionary<string, object> { ["pieces"] = new SortedDictionary<string, float>(set.Pieces, StringComparer.Ordinal) };
+                if (set.Mode == GearSize.Mode.Replace) o["mode"] = "replace";
+                sz[s] = o;
+            }
+            root["sizes"] = sz;
+        }
+        LibraryFile.Save(read, JsonSerializer.Serialize(root, Json));
     }
 
     /// Keeps moves given as a whole set (the command line, a test): see <see cref="HandSet"/>.
@@ -429,6 +453,80 @@ public static class EquipmentOffsets
         res.Warnings.AddRange(plan.Notes.Where(n => n.StartsWith("equipment offset for", StringComparison.Ordinal)));
         // a turn the game's animations put back (a point not in TurnHeld): said, so the toast's Details has it
         res.Warnings.AddRange(plan.Warnings.Where(w => w.StartsWith("equipment: ", StringComparison.Ordinal)));
+        return res;
+    }
+
+    // ------------------------------------------------------------------ sizes (GearSize)
+
+    /// The sizes of one swap's pieces (actor -> size, 100 % left out) and how they reach the game.
+    public sealed record SizeSet(Dictionary<string, float> Pieces, GearSize.Mode Mode)
+    {
+        public static SizeSet None => new(new Dictionary<string, float>(StringComparer.Ordinal), GearSize.Mode.Repoint);
+    }
+
+    static Dictionary<string, SizeSet> ParseSizes(JsonElement root)
+    {
+        var res = new Dictionary<string, SizeSet>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("sizes", out var sizes) || sizes.ValueKind != JsonValueKind.Object) return res;
+        foreach (var swap in sizes.EnumerateObject())
+        {
+            if (swap.Value.ValueKind != JsonValueKind.Object || !swap.Value.TryGetProperty("pieces", out var pieces) || pieces.ValueKind != JsonValueKind.Object) continue;
+            var d = new Dictionary<string, float>(StringComparer.Ordinal);
+            foreach (var p in pieces.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetSingle(out var s) && float.IsFinite(s) && !GearSize.IsOne(GearSize.Clamp(s))) d[p.Name] = GearSize.Clamp(s);
+            var mode = swap.Value.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String && m.GetString() == "replace" ? GearSize.Mode.Replace : GearSize.Mode.Repoint;
+            if (d.Count > 0) res[swap.Name] = new SizeSet(d, mode);
+        }
+        return res;
+    }
+
+    /// The sizes the mod keeps for <paramref name="swap"/> (none when the file is missing or unreadable).
+    public static SizeSet LoadSizes(string? modRoot, string swap) =>
+        Read(modRoot) is { Found: true, Value: { } st } && st.Sizes.GetValueOrDefault(swap) is { } s ? s : SizeSet.None;
+
+    /// Replaces the sizes of <paramref name="swap"/> in the mod (each kept inside 50-200 %, 100 % left out), keeping
+    /// every position and every other swap's sizes. Refused, like a position save, when the file can't be read.
+    public static void SaveSizes(string modRoot, string swap, SizeSet sizes)
+    {
+        var read = Read(modRoot);
+        if (read.Unreadable) throw new LibraryFileUnreadableException(read);
+        var all = Swaps(read).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        var kept = read.Found && read.Value is { } st ? new Dictionary<string, SizeSet>(st.Sizes, StringComparer.Ordinal) : new Dictionary<string, SizeSet>(StringComparer.Ordinal);
+        var pieces = sizes.Pieces.Select(kv => (kv.Key, S: GearSize.Clamp(kv.Value))).Where(x => !GearSize.IsOne(x.S)).ToDictionary(x => x.Key, x => x.S, StringComparer.Ordinal);
+        if (pieces.Count > 0) kept[swap] = new SizeSet(pieces, sizes.Mode); else kept.Remove(swap);
+        Write(read, all, kept);
+    }
+
+    /// Writes the sizes of the mod's swap onto <paramref name="player"/> (adult only): each piece's scaled copy and its
+    /// pack (<see cref="GearSize.Write"/>; a piece no longer sized has them taken back out), then keeps them in the mod.
+    public static GearSize.Result ApplySizes(Studio studio, ModTarget target, string player, SizeSet sizes)
+    {
+        if (player != "Player_Adult") throw new InvalidOperationException("The equipment size is for adult characters only.");
+        if (Read(target.Root) is { Unreadable: true } unreadable) throw new LibraryFileUnreadableException(unreadable);
+        var swap = FindPlayerSwap(studio, target.Root, player) ?? throw new InvalidOperationException($"“{target.Name}” has no swap onto {player}.");
+        var had = LoadSizes(target.Root, swap.Fmdb);
+        var res = GearSize.Write(studio, target, swap.ModelProject, swap.Fmdb, sizes.Pieces, sizes.Mode, (had.Pieces, had.Mode));
+        // a piece that couldn't be sized isn't kept as sized
+        var pieces = sizes.Pieces.Where(kv => !res.Failed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        SaveSizes(target.Root, swap.Fmdb, new SizeSet(pieces, sizes.Mode));
+        return res;
+    }
+
+    /// "Restore the game's model" of a swap: the size copies of <paramref name="swaps"/> (the swap's names) and their
+    /// pack changes taken out of the mod (the kept sizes go with the restore's own merge of this file). The writes, in
+    /// order, for the restore's Undo.
+    public static List<ModWrite> TakeOutSizes(Studio studio, ModTarget target, IEnumerable<string> swaps)
+    {
+        var res = new List<ModWrite>();
+        foreach (var swap in swaps)
+        {
+            var had = LoadSizes(target.Root, swap);
+            string? project = GearSize.ProjectOfCopies(studio, target.Root, swap);
+            if (project == null && had.Pieces.Count == 0) continue;
+            var r = GearSize.Write(studio, target, project ?? "", swap, new Dictionary<string, float>(), GearSize.Mode.Repoint, (had.Pieces, had.Mode));
+            res.AddRange(r.Written);
+            res.AddRange(r.RemovedWrites);
+        }
         return res;
     }
 

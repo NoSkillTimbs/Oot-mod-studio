@@ -387,6 +387,7 @@ public static class Cli
                 case "player-swap": return Import.Swap.SwapCli.RunPlayer(studio, args);
                 case "swap": return Import.Swap.SwapCli.Run(studio, args);
                 case "equip-fit": return Import.Swap.SwapCli.RunEquipFit(studio, args);
+                case "gear-size": return Import.Swap.GearSizeCli.Run(studio, args);
                 case "hair-fit": return Import.Swap.SwapCli.RunHairFit(studio, args);
                 case "face-ghost-fix":
                 {
@@ -781,6 +782,7 @@ public static class Cli
                 // mods inspect <folder|zip|7z|rar>             check a package against the game and the library
                 // mods import  <...> [--name N] [--option X] [--no-fix]   import it, applying the fixes found
                 string? name = Opt(a, "--name"), option = Opt(a, "--option"); bool noFix = Flag(a, "--no-fix");
+                if (studio.HasGame) studio.EnsureExternalStrings();   // the clip check reads the game's models by name
                 using var pkg = Mods.ModInspector.Open(Need(a, 0, "folder, .zip, .7z or .rar"));
                 foreach (var f in pkg.Findings) Console.WriteLine($"[{f.LevelText}] {f.Text}");
                 if (pkg.Variants.Count == 0) return 1;

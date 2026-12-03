@@ -11,9 +11,9 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
   * Mod check: warns about crashes, clipping and outdated files
 * **Characters (player swaps)**
   * Put any game character on young or adult Link
-  * Tunic colours for Goron and Zora, applied to the character's clothing
+  * Tunic colours for Goron and Zora: on the character's clothing, or on body markings when there is little clothing
   * Hair over equipment, leave parts out, restore the game's model
-  * Equipment editor: sword, shield and mask position, saved per mod
+  * Equipment editor: position of the sword, shield and mask, and a size for every piece including gauntlets and boots
 * **Import**
   * 3D models (glb, fbx, N64 zobj) keep their own shape; the skeleton is fitted to them
   * Clip detection against worn gear, shown in the preview and the importer
@@ -42,9 +42,7 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 
 ## Upcoming features and fixes
 
-* Tunic colours for characters with shared clothing textures, and colour on body markings (e.g. Ruto)
-* Skin never takes the tunic colour
-* Gauntlets and boots in the equipment editor, with a size slider for all gear
+* Tunic colour settings in the app's window (command line only for now)
 * Swapped bodies fitted inside worn gauntlets and boots without clipping
 * Dress and skirt clipping: detection in the app and better skirt cloth for adult characters
 * Climbing stretch on some swapped characters (sleeve cloth)
