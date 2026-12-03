@@ -23,7 +23,7 @@ public sealed record ToolStatus(string Key, string Name, UpdateState State, stri
 ///    and the Syroot BFRES/BNTX libraries the studio compiles against (lib\syroot).
 ///  - RESTBL Calculator (BladesawStudios/RSTBTool, asset RestblCalculator-win-x64.zip): its Data folder (vanilla size
 ///    tables, checksums, zstd dictionaries; a new game version arrives here as a new &lt;ver&gt;.json.zs) and the
-///    engine assemblies inside restbl.exe that the studio compiles against (lib\*.dll).
+///    engine assemblies inside restbl.exe, which the studio loads when its sizes are used (Restbl.CalculatorSizes).
 /// Library DLLs are only staged into the source lib folder: the studio has to be rebuilt to use them.
 public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? libFolder = null)
 {
@@ -437,9 +437,6 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         if (ToolboxDir is { } tb)
             foreach (var dll in SyrootDlls)
                 if (File.Exists(Path.Combine(tb, dll))) Put(Path.Combine(LibFolder, "syroot", dll), File.ReadAllBytes(Path.Combine(tb, dll)), File.GetLastWriteTimeUtc(Path.Combine(tb, dll)));
-        if (RestblDir is { } rd && File.Exists(Path.Combine(rd, "restbl.exe")))
-            foreach (var dll in RestblDlls)
-                if (SingleFileBundle.Extract(Path.Combine(rd, "restbl.exe"), dll) is { } bytes) Put(Path.Combine(LibFolder, dll), bytes, File.GetLastWriteTimeUtc(Path.Combine(rd, "restbl.exe")));
         said.Add(!said.Any(s => s.StartsWith("updated")) ? "No library was replaced: the studio's copies match the installed tools or are newer." : $"Rebuild the studio to use them (old copies in {backup}).");
         return said;
     }

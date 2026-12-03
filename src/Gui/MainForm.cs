@@ -358,7 +358,7 @@ public sealed partial class MainForm : Form
             RefreshSettings();
             RefreshMods();
             catalog = EnsureCatalog();
-            if (_studio.HasGame)
+            if (await Task.Run(() => _studio.HasGame, Life))   // may read the dump: not on the window's thread
             {
                 job.Report("the game data");
                 try

@@ -51,11 +51,10 @@ https://github.com/OoTRandomizer/OoT-Randomizer/blob/Dev/LICENSE
 OoT/MM decompilation projects' symbol names (zeldaret), used only so exported packs replace the right resources. No
 code or assets from those projects are included.
 
-## RESTBL Calculator libraries (AGPL-3.0)
-Used for: building the game's resource size table. RestblCalculator.Core
-(https://github.com/BladesawStudios/RSTBTool), RstbSharp, SarcSharp, Yaz0Sharp and ZsDicSharp
-(https://github.com/BladesawStudios). Licence: GNU AGPL v3.0, https://www.gnu.org/licenses/agpl-3.0.html.
-These libraries are not part of this repository.
+## RESTBL Calculator (AGPL-3.0)
+Used for: building the game's resource size table. `src/Restbl` is adapted from these projects by BladesawStudios:
+RSTBTool (RestblCalculator.Core), RstbSharp, SarcSharp and ZsDicSharp (https://github.com/BladesawStudios).
+Licence: GNU AGPL v3.0, https://www.gnu.org/licenses/agpl-3.0.html. None of their built libraries are included.
 
 ## Switch Toolbox and Syroot libraries (GPL-3.0 / MIT)
 Used for: reading and writing the game's model and texture containers. Switch Toolbox, GPL-3.0,

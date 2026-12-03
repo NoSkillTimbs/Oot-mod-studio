@@ -31,7 +31,6 @@ public static class Cli
           mod status <mod> [--version 1.1.1]               what the mod changes and what its RESTBL needs
 
           restbl <mod or folder of mods> [--game oot] [--version 1.1.1] [--dry-run]
-          restbl import <game> <version> <folder[|prefix]>... [--out data folder]
 
           tools scan                                       compare Switch Toolbox and the RESTBL Calculator (program,
                                                            data, the libraries the studio uses) with their GitHub sources
@@ -735,21 +734,15 @@ public static class Cli
     static int RestblCmd(Studio studio, string[] argv)
     {
         var rest = argv.ToList();
-        string? dataRoot = Opt(rest, "--out");
         if (rest.Count > 0 && rest[0] == "import")
-        {
-            if (rest.Count < 4) throw new ArgumentException("usage: restbl import <game> <version> <folder[|prefix]>... [--out data folder]");
-            var game = Game.All(dataRoot ?? studio.Config.DataRoot).First(g => g.Id == rest[1]);
-            var roots = rest.Skip(3).Select(r => r.Split('|')).Select(r => (r[0], r.Length > 1 ? r[1] : "")).ToArray();
-            Console.WriteLine($"Added {VanillaImporter.Import(game, ParseVersion(rest[2]), roots)} checksums to {game.DataDir}");
-            return 0;
-        }
+            throw new ArgumentException("restbl import isn't part of the studio: use the RESTBL Calculator's own restbl.exe. A new game version is read in with Settings > Game update.");
         bool dry = rest.Remove("--dry-run");
         string? gameId = Opt(rest, "--game");
         int? ver = Opt(rest, "--version") is { } vs ? ParseVersion(vs) : null;
         string target = Need(rest, 0, "mod or folder of mods");
         gameId ??= Game.Detect(target) ?? "oot";
-        using var data = new GameData(studio.Config.DataRoot ?? throw new InvalidOperationException("RESTBL data folder not found"), gameId);
+        if (gameId != Oot.OotId) throw new ArgumentException($"{gameId} isn't Ocarina of Time: use the RESTBL Calculator's own restbl.exe for other games.");
+        var data = studio.Game;
         var mods = data.Game.FindMods(target);
         foreach (var m in data.Generator.GenerateAll(mods, ver, !dry))
         {

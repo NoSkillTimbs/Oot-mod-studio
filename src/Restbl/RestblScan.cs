@@ -6,7 +6,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Restbl;
 
-/// The RESTBL Calculator's <see cref="RestblGenerator.Generate"/> (write: false) for one installed mod folder, with
+/// What <see cref="RestblGenerator.Generate"/> gives (write: false) for one installed mod folder, with
 /// what each file adds remembered across sessions (keyed by the file's path, size and time, the game data, the
 /// version and the app build: <see cref="InstallMemory"/>): an install that changed one file reads that file again,
 /// not all 800, and the first install of a session reads none it knew. Every step is the generator's own, in its order, through the same public calls
@@ -32,7 +32,8 @@ internal static class RestblScan
         Generate(game, version, modFolder, InstallMemory.Shared, out filesRead);
 
     /// <inheritdoc cref="Generate(GameData, int, string, out int)"/> With a given memory (tests).
-    internal static RestblResult Generate(GameData game, int version, string modFolder, InstallMemory memory, out int filesRead)
+    /// (null: none, every file is read).
+    internal static RestblResult Generate(GameData game, int version, string modFolder, InstallMemory? memory, out int filesRead, IProgress<(int Done, int Total)>? progress = null)
     {
         var g = game.Game;
         if (!game.Versions.Contains(version)) throw new InvalidOperationException($"No vanilla RESTBL for {g.Name} {RestblGenerator.VersionName(version)}.");
@@ -44,17 +45,18 @@ internal static class RestblScan
             warnings.Add($"Skipped {item.Count()} file{(item.Count() == 1 ? "" : "s")} for {RestblGenerator.VersionName(item.Key)} ({string.Join(", ", item.Take(3))}{(item.Count() > 3 ? ", ..." : "")}), which {RestblGenerator.VersionName(version)} doesn't load.");
 
         var vanilla = game.Table(version);
-        var shelf = memory.Restbl(InstallMemory.GameKey(game), version);
+        var shelf = memory?.Restbl(Key(game), version);
         var results = new FileResult[visit.Length];
         int read = 0;
         Parallel.For(0, visit.Length, Options(), i =>
         {
             using var below = Throttle.Lowered();
             var (path, full, length, ticks) = visit[i];
-            if (shelf.TryGet(full, length, ticks, out var known)) { results[i] = FileResult.Of(known); return; }
+            if (shelf != null && shelf.TryGet(full, length, ticks, out var known)) { results[i] = FileResult.Of(known); return; }
             results[i] = Read(game, version, vanilla, path, full, length, ticks);
-            Interlocked.Increment(ref read);
-            if (!results[i].Passing) shelf.Put(full, results[i].ToRow());
+            int n = Interlocked.Increment(ref read);
+            progress?.Report((n, visit.Length));
+            if (!results[i].Passing) shelf?.Put(full, results[i].ToRow());
         });
 
         var sizes = new Dictionary<string, uint>(StringComparer.Ordinal);
@@ -95,9 +97,12 @@ internal static class RestblScan
     {
         var list = files as ICollection<string> ?? files.ToList();
         if (list.Count == 0) return;
-        string key = InstallMemory.GameKey(game);
+        string key = Key(game);
         foreach (int v in game.Versions) memory.Restbl(key, v).Forget(list);
     }
+
+    /// What a remembered size depends on besides the file: the game data and where sizes come from.
+    static string Key(GameData game) => InstallMemory.GameKey(game) + "|" + game.SizesKey;
 
     /// One file, as the generator's Visit reads it (its catch for the whole file included).
     static FileResult Read(GameData game, int version, ResourceSizeTable vanilla, string path, string full, long length, long ticks)
@@ -112,26 +117,27 @@ internal static class RestblScan
         catch (Exception ex) { return new FileResult(length, ticks, [], [path + " was skipped: " + ex.Message], false) { Passing = true }; }
         try
         {
-            if (Visit(game.Game, game.VanillaChecksums, game.Versions, version, vanilla, sizes, failures, path, path, raw, false, 0)) modified = true;
+            if (Visit(game, version, vanilla, sizes, failures, path, path, raw, false, 0)) modified = true;
         }
         catch (Exception ex) { failures.Add(path + " was skipped: " + ex.Message); }
         return new FileResult(length, ticks, [.. sizes], [.. failures], modified);
     }
 
-    static bool Visit(Game g, Dictionary<ulong, ulong> sums, int[] versions, int version, ResourceSizeTable vanilla,
+    static bool Visit(GameData game, int version, ResourceSizeTable vanilla,
                       List<(string, uint)> sizes, List<string> failures, string key, string path, byte[] raw, bool inDlcPack, int depth)
     {
+        var g = game.Game;
         string text = g.CanonicalName(path);
         if (text.EndsWith(".rsizetable", StringComparison.Ordinal) || Path.GetFileName(path).StartsWith("ResourceSizeTable.", StringComparison.OrdinalIgnoreCase)) return false;
         byte[] array = g.Decompress(raw, path);
-        if (Checksums.Find(sums, key, version, versions) == Checksums.Hash(array)) return false;
+        if (game.VanillaHash(key, version) == Checksums.Hash(array)) return false;
         if (g.Size(path, raw, array) is { } size)
             foreach (string name in g.EntryNames(text, inDlcPack, vanilla)) sizes.Add((name, size));
         if (!g.Opens(path, array, depth)) return true;
         bool inDlcPack2 = depth == 0 && key.StartsWith("Aoc/0010/", StringComparison.Ordinal) && text.EndsWith(".pack", StringComparison.Ordinal);
         foreach (SarcEntry entry in SarcFile.FromBinary(array).Entries)
         {
-            try { Visit(g, sums, versions, version, vanilla, sizes, failures, key + "/" + entry.Name, entry.Name, entry.Data, inDlcPack2, depth + 1); }
+            try { Visit(game, version, vanilla, sizes, failures, key + "/" + entry.Name, entry.Name, entry.Data, inDlcPack2, depth + 1); }
             catch (Exception ex) { failures.Add($"{key}/{entry.Name} was skipped: {ex.Message}"); }
         }
         return true;

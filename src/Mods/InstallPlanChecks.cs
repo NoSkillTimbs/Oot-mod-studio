@@ -295,7 +295,7 @@ public static class InstallPlanChecks
             Resource = "System/Resource/ResourceSizeTable", Kind = DecisionKind.SizeTable, Mods = own, Outcome = DecisionOutcome.Rebuilt,
             Reason = (haveData
                          ? "The studio builds one size table (RESTBL) at install, from every file as it is installed"
-                         : "The size table (RESTBL) can't be built: the size-table data folder isn't set in Settings, so the one already installed is left as it is and files that grew may not load") +
+                         : "The size table (RESTBL) can't be built: neither your game dump nor the RESTBL Calculator's data is set in Settings, so the one already installed is left as it is and files that grew may not load") +
                      (mergedFiles > 0 ? $"; the {mergedFiles} file(s) the plan merged are sized as merged, from the studio's own folder ({Deployer.MergedFolder})" : "") + "." +
                      (own.Count > 0 ? $" {string.Join(", ", own.Select(m => m.Name))} ship{(own.Count == 1 ? "s" : "")} a size table of {(own.Count == 1 ? "its" : "their")} own, which is left out: it would replace the merged one." : ""),
         };

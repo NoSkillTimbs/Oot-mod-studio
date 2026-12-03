@@ -1290,7 +1290,7 @@ public static partial class Deployer
             // removing it while grown files stay installed makes the game refuse them. Said only when the table is
             // due: nothing changed since a table built for exactly these files is no reason to warn
             if (d.Actions.Count > 0 || manifest.Table?.Stamp != d.TableStamp)
-                d.Warnings.Add($"{t.Name}: the size table was not rebuilt, because the size-table (RESTBL) data folder isn't set in Settings. The previous one is left as it is; files that grew since may not load until it is rebuilt: set the folder and install again.");
+                d.Warnings.Add($"{t.Name}: the size table was not rebuilt: it is made from your game dump or the RESTBL Calculator's data, and neither is set in Settings. The previous one is left as it is; files that grew since may not load until it is rebuilt: set your game dump and install again.");
         }
         else
         {

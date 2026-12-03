@@ -6,7 +6,7 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 
 * **Mods**
   * Library of your mods, with on/off, load order and conflict checks
-  * One-click install that merges mods and rebuilds the size table (RESTBL)
+  * One-click install that merges mods and builds the size table (RESTBL) from your own game files
   * Install countdown with Install now / Cancel, shown over the mod list
   * Mod check: warns about crashes, clipping and outdated files
 * **Characters (player swaps)**
@@ -54,14 +54,13 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * Code-patch rebuild support for Longshot 3.2
 * Schedules: Refresh re-reads the mod's schedule files
 * Reduce face ghosting with DLSS (built, not yet confirmed in game)
-* Size table (RESTBL) built from your own game files
 
 ## Requirements
 
 Download these as well:
 
 * **Switch Toolbox**: https://github.com/KillzXGaming/Switch-Toolbox
-* **RestBL Calculator**: https://gamebanana.com/tools/24830
+* **RestBL Calculator**: https://gamebanana.com/tools/24830 (optional: the app builds the size table itself)
 
 You also need your own dump of the game (see below).
 
@@ -77,7 +76,7 @@ Work in progress. The automated test project is not included in this repository.
 
 ## Libraries a build needs
 
-The build also needs these libraries in a `lib\` folder next to `OotModStudio.csproj` (the folder is not part of this repository): `RestblCalculator.Core`, `RstbSharp`, `SarcSharp`, `Yaz0Sharp`, `ZsDicSharp` (the RESTBL Calculator libraries, AGPL-3.0 as `NOTICE.md` gives them) and `Syroot.NintenTools.NSW.Bfres`, `Syroot.NintenTools.NSW.Bntx`, `Syroot.Maths`, `Syroot.BinaryData` (in `lib\syroot\`; MIT, with the exceptions `NOTICE.md` lists as not yet confirmed), plus the native `tegra_swizzle_x64.dll` (MIT). Their licences are given in `NOTICE.md`.
+The build also needs these libraries in a `lib\` folder next to `OotModStudio.csproj` (the folder is not part of this repository): `Syroot.NintenTools.NSW.Bfres`, `Syroot.NintenTools.NSW.Bntx`, `Syroot.Maths`, `Syroot.BinaryData` (in `lib\syroot\`; MIT, with the exceptions `NOTICE.md` lists as not yet confirmed), plus the native `tegra_swizzle_x64.dll` (MIT). Their licences are given in `NOTICE.md`.
 
 ## Build
 

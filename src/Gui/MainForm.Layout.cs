@@ -925,7 +925,8 @@ public sealed partial class MainForm : IPanelWidthStore
         Stack(gameCard.Body,
             PathRow("Game dump (.nup)", "Your full dump. Used to read the original files, merge archives and check mods.", _sNup, () => PickFile("NUP dumps (*.nup)|*.nup"), p => File.Exists(p)),
             PathRow("Game romfs folder", "Optional extracted romfs. Gives Switch Toolbox OoT's model-name table (Shader/ExternalBinaryString).", _sRomfs, () => PickFolder("romfs folder"), p => ToolboxBridge.ExternalStringTable(p) != null),
-            PathRow("RESTBL Calculator data", "Vanilla size tables, checksums and zstd dictionaries.", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
+            PathRow("RESTBL Calculator data (optional)", "Vanilla size tables, checksums and zstd dictionaries. Not set: they are read from your game dump.", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
+            RestblToolRow(),
             PathRow("Switch Toolbox", "The editor opened by \"Edit in Switch Toolbox\".", _sToolbox, () => PickFile("Toolbox.exe|Toolbox.exe"), File.Exists),
             _sToolboxRomfs);
         _sToolboxRomfs.Dock = DockStyle.Top; _sToolboxRomfs.AutoSize = false; _sToolboxRomfs.Height = 22; _sToolboxRomfs.Tag = "muted";

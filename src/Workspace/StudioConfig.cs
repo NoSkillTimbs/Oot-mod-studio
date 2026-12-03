@@ -10,6 +10,8 @@ namespace OotModStudio.Workspace;
 public sealed class StudioConfig
 {
     public string? DataRoot { get; set; }        // RESTBL Calculator "Data" folder
+    public string? RestblTool { get; set; }      // the user's own RESTBL Calculator (restbl.exe or its folder; null: looked for)
+    public bool RestblToolSizes { get; set; }    // take file sizes from it instead of the studio's own model
     public string? ToolboxExe { get; set; }
     public string? BlenderExe { get; set; }      // blender.exe, for importing .blend files (found automatically when unset)      // SwitchToolbox\Toolbox.exe
     public string? GameRomfs { get; set; }       // vanilla romfs (has Shader/ExternalBinaryString.bfres.zs)

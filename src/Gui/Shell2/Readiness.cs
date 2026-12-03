@@ -62,10 +62,10 @@ public static class Readiness
             Found(dump, mainAppCfg?.GameNup, IsFile)));
 
         // the size-table data
-        bool data = IsDataRoot(cfg.DataRoot);
-        rows.Add(new(SetupItem.SizeTable, data, false, "Size-table data",
-            data ? cfg.DataRoot! : !string.IsNullOrWhiteSpace(cfg.DataRoot) ? $"Not found at {cfg.DataRoot}" : "Lets the game load changed files. Install it, or choose the folder you have.",
-            Found(data, mainAppCfg?.DataRoot, IsDataRoot)));
+        bool data = IsDataRoot(cfg.DataRoot), fromDump = !data && dump;   // the dump holds the game's own table
+        rows.Add(new(SetupItem.SizeTable, data || fromDump, false, "Size-table data",
+            data ? cfg.DataRoot! : fromDump ? "Read from your game dump" : !string.IsNullOrWhiteSpace(cfg.DataRoot) ? $"Not found at {cfg.DataRoot}" : "Lets the game load changed files. Install it, or choose the folder you have.",
+            Found(data || fromDump, mainAppCfg?.DataRoot, IsDataRoot)));
 
         // the library
         bool lib = IsDir(cfg.ModLibrary);
