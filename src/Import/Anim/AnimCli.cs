@@ -32,7 +32,8 @@ public static partial class AnimCli
                                                            else differs from the game's); the old copy is backed up
           anim roundtrip [all|name filter] [--no-samples] [--limit N]
                                                            write vanilla archives back through the FSKA writer
-        """;
+
+        """ + OotModStudio.Export.Anim.AnimExportCli.Usage;
 
     public static int Run(Studio studio, string[] args)
     {
@@ -44,6 +45,7 @@ public static partial class AnimCli
             case "info": return Info(a);
             case "archives": return Archives(studio, a);
             case "import": return Import(studio, a);
+            case "export": return OotModStudio.Export.Anim.AnimExportCli.Run(studio, a);
             case "replaced":
             {
                 string mod = Opt(a, "--mod") ?? throw new ArgumentException("anim replaced <romfs archive> --mod <mod folder>");

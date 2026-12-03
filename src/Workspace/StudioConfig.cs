@@ -65,6 +65,7 @@ public sealed class StudioConfig
     /// The widths side panels were dragged to (1.5.4), each a share of its page's width (0..1), by panel
     /// (SidePanel.WidthKey: "Characters:Left", "Files/Models:Right"). A double-click on the edge removes one.
     public Dictionary<string, float> PanelWidths { get; set; } = [];
+    public string? AnimExportFolder { get; set; }    // where Export animation… last wrote
     public SavedWindow? WindowBounds { get; set; }   // the main window's last place and size
     public List<KeptClash> KeptClashes { get; set; } = [];   // clashes answered with Keep both / Keep as is / Let B win
 

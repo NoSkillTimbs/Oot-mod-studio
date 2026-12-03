@@ -351,11 +351,12 @@ public sealed partial class MainForm
         {
             playback.Insert(playback.Count - 1, Row(
                 QuickImportButton("Import animation…", v),   // straight into the list
-                AnimImportOptionsButton(() => v.Selected?.ModelPaths.FirstOrDefault(p => p.EndsWith(".bfres.zs", StringComparison.OrdinalIgnoreCase)))));
+                AnimImportOptionsButton(() => v.Selected?.ModelPaths.FirstOrDefault(p => p.EndsWith(".bfres.zs", StringComparison.OrdinalIgnoreCase))), ExportAnimationButton(v)));
             playback.Insert(playback.Count - 1, Row(ClearAnimImportButtons(v)));
             // the highlighted base animation replaced by another one, and put back (MainForm.ClipSwap.cs)
             playback.Insert(playback.Count - 1, Row(ClipSwapButtons(v)));
         }
+        else playback.Insert(playback.Count - 1, Row(ExportAnimationButton(v)));   // MainForm.AnimExport.cs
         Stack(rtop, playback.ToArray());
         animHost.Controls.Add(rtop);
         // the animation list fills what the controls above leave; on a short window that was nothing (no clip to

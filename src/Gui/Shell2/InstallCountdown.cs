@@ -177,6 +177,10 @@ public sealed class InstallCountdownStrip : Panel
     /// What it shows now.
     public string Says => _text.Text;
 
+    /// Laid over the list (MainForm places it on the list's top edge, in front): no gap under it, the whole strip is
+    /// the bar. Docked above a list (false), it keeps S of gap under it.
+    public bool Overlay { get; set; }
+
     public void Follow(InstallCountdown countdown)
     {
         _countdown = countdown;
@@ -201,7 +205,8 @@ public sealed class InstallCountdownStrip : Panel
         base.OnLayout(levent);
         int l = Metrics.L(this), s = Metrics.S(this);
         int h = Metrics.Lines(this, 1.75);
-        if (Height != h + s) Height = h + s;   // S under it: the gap to the list
+        int want = Overlay ? h : h + s;   // docked: S under it, the gap to the list
+        if (Height != want) Height = want;
         int y = (h - l) / 2;
         int right = ClientSize.Width - s;
         Cancel.Location = new Point(right - Cancel.PreferredWidth, y);

@@ -32,7 +32,7 @@ public sealed partial class MainForm
         var tips = Ui.Tips;   // the window's own tooltip (disposed with it), not one of its own per call
         tips.SetToolTip(import, "Puts an animation from another game or Blender onto the selected model's character and into a mod. You can also drop an .hkx file onto the window.");
         tips.SetToolTip(v.Clips.List, "The selected model's game animations, played on it (a mod's model plays the character it replaces). Click one, or ▶ under the preview.");
-        Stack(panel, Heading("Animations"), v.Clips.SetPick!, v.Clips.Search, v.Clips.Box, v.Player.Note, Row(import, AnimImportOptionsButton(SelectedCharacterModel)), Row(ClearAnimImportButtons(v)));
+        Stack(panel, Heading("Animations"), v.Clips.SetPick!, v.Clips.Search, v.Clips.Box, v.Player.Note, Row(import, AnimImportOptionsButton(SelectedCharacterModel), ExportAnimationButton(v)), Row(ClearAnimImportButtons(v)));
         return panel;
     }
 

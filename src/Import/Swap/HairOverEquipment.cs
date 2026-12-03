@@ -85,7 +85,7 @@ namespace OotModStudio.Import.Swap;
 ///  * a mod package's import (PlayerFit.ForVariant);
 ///  * a mod already in the library (<see cref="ApplyToMod"/>: the Mods tab's "Fit long hair over equipment" and the
 ///    command line's hair-fit).
-/// Only the player's own cloth copy (Phive/Cloth/&lt;new model&gt;.â€¦bphcl) is changed, never the character's NPC file
+/// Only the player's own cloth copy (Phive/Cloth/&lt;new model&gt;.…bphcl) is changed, never the character's NPC file
 /// or the inventory player's copy. A .bphcl stays a raw Phive file.
 public static class HairOverEquipment
 {
@@ -245,7 +245,7 @@ public static class HairOverEquipment
 
     // ------------------------------------------------------------------ which file
 
-    /// The player's own cloth copy in a plan: Phive/Cloth/&lt;new model&gt;(_n).â€¦bphcl, not the inventory player's
+    /// The player's own cloth copy in a plan: Phive/Cloth/&lt;new model&gt;(_n).…bphcl, not the inventory player's
     /// (_Inventory) and not a file named after the character (the NPC's own). Null when the plan writes none.
     public static string? PlayerCloth(SwapPlan plan) =>
         plan.Files.Where(f => f.Source is SwapSource.Built && ClothNameOf(f.RomfsPath) is { } n && (n == plan.Fmdb || n.StartsWith(plan.Fmdb + "_", StringComparison.Ordinal)) && !n.EndsWith("_Inventory", StringComparison.Ordinal))

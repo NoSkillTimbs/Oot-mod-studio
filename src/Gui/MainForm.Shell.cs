@@ -593,6 +593,7 @@ public sealed partial class MainForm
         _chip = new WorkingModChip { Font = Font, AutoSize = true };
         _chip.MenuRequested += () => OpenChipMenu();
         bar.AddLeft(_chip);
+        if (_tabs != null) InitTabRefresh(_tabs);   // ↻ Refresh, right after the chip (MainForm.TabRefresh.cs)
         _readyPill = new StatusPill { Font = Font, AutoSize = true, Tone = Tone.Warn, Text = "Setup ▾", AccessibleRole = AccessibleRole.ButtonDropDown };
         _readyPill.Click += (_, _) => { if (_setupDrop is { Visible: true } d) d.Close(); else OpenSetup(); };
         _installPill = new StatusPill { Font = Font, AutoSize = true, Text = "Checking…" };

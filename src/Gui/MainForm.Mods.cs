@@ -1268,12 +1268,8 @@ public sealed partial class MainForm
         // ---- toolbar: [Add mod ▾] [Find a mod] [⋯]
         var toolbar = ModsToolbar(out var add, out var find, out var more);
         add.Click += (_, _) => AddModMenu().PopupAt(add, new Point(0, add.Height));
-        Ui.Tip(more, "Library folder, fixes after a game update, refresh");
-        more.Click += (_, _) => Menu(
-            ("Library folder…", () => { if (PickFolder("Mod library folder", _cfg.ModLibrary) is { } f && LibraryFolderOk(f)) { _cfg.ModLibrary = f; _cfg.Save(); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); } }),
-            ("Fix mods after a game update…", () => { using (var d = new GameUpdateDialog(_studio)) d.ShowDialog(this); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); }),
-            ("-", null),
-            ("Refresh", RefreshLibraryFromDisk)).PopupAt(more, new Point(0, more.Height));
+        Ui.Tip(more, "Library folder, fixes after a game update");
+        more.Click += (_, _) => LibraryMoreMenu().PopupAt(more, new Point(0, more.Height));
 
         // ---- New empty mod, inline: a prefilled name, "Work on it now" ticked, Enter makes it (no dialog)
         _newModRow = BuildNewModRow();
@@ -1318,20 +1314,32 @@ public sealed partial class MainForm
         left.Body.Resize += (_, _) => FitFold();
         fold.FontChanged += (_, _) => FitFold();
 
-        // ---- "Installing in 7 s… [Install now] [Cancel]": over the list while switches wait for their install
-        var strip = _countdownStrip = new InstallCountdownStrip { Dock = DockStyle.Top };
+        // ---- "Installing in 7 s… [Install now] [Cancel]": laid over the list's top edge while switches wait for their
+        // install, in front of it; never docked, so showing or hiding it never moves or scrolls the list (it used to
+        // be docked above the list and pushed it down, a jump each time)
+        var strip = _countdownStrip = new InstallCountdownStrip { Overlay = true };
         strip.Follow(Countdown);
         strip.CancelClicked += CountdownCancelled;
         OnTheme(strip.ApplyTheme);
 
-        // docking runs from the last added: the toolbar on top, the new-mod row and the countdown under it, the fold
-        // at the bottom
+        // docking runs from the last added: the toolbar on top, the new-mod row under it, the fold at the bottom
         left.Body.Controls.Add(list);
         left.Body.Controls.Add(fold);
-        left.Body.Controls.Add(strip);
         left.Body.Controls.Add(_newModRow);
         left.Body.Controls.Add(toolbar);
+        left.Body.Controls.Add(strip);
         left.Body.AutoScroll = false;
+        void PlaceStrip()
+        {
+            var at = new Rectangle(list.Left, list.Top, list.Width, strip.Height);
+            if (strip.Bounds != at) strip.Bounds = at;
+            strip.BringToFront();
+        }
+        list.LocationChanged += (_, _) => PlaceStrip();
+        list.SizeChanged += (_, _) => PlaceStrip();
+        strip.SizeChanged += (_, _) => PlaceStrip();
+        strip.VisibleChanged += (_, _) => { if (strip.Visible) PlaceStrip(); };
+        PlaceStrip();
         FitFold();
 
         // ---- centre: the welcome card (first run) above the preview
@@ -1427,6 +1435,12 @@ public sealed partial class MainForm
         return toolbar;
     }
 
+    /// The library's "⋯": the library folder and the fixes after a game update. (Refresh left it for the top bar's
+    /// ↻ Refresh beside "Working on:", MainForm.TabRefresh.cs.)
+    internal ContextMenuStrip LibraryMoreMenu() => Menu(
+        ("Library folder…", () => { if (PickFolder("Mod library folder", _cfg.ModLibrary) is { } f && LibraryFolderOk(f)) { _cfg.ModLibrary = f; _cfg.Save(); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); } }),
+        ("Fix mods after a game update…", () => { using (var d = new GameUpdateDialog(_studio)) d.ShowDialog(this); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); }));
+
     /// [Add mod ▾]: import a downloaded mod, paste a path, or a new empty mod (inline).
     ContextMenuStrip AddModMenu() => Menu(
         ("Import a downloaded mod… (.zip .7z .rar)", async () =>
@@ -1506,7 +1520,7 @@ public sealed partial class MainForm
         return name;
     }
 
-    /// ⋯ › Refresh: the library read again from disk, what was typed in the details saved first.
+    /// Mods › ↻ Refresh (top bar, F5): the library read again from disk, what was typed in the details saved first.
     void RefreshLibraryFromDisk()
     {
         SaveModInfoFields();

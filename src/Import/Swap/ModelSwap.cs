@@ -181,8 +181,8 @@ public static partial class ModelSwap
         // ---- tracks the copies leave out
         var turned = SwapTracks.Turned(tModelPlain, sAxis);
         if (turned.Count > 0)
-            plan.Notes.Add(player ? $"Link's tracks for {string.Join(", ", turned)} are left out of the animation sets: the character's bone rests turned more than {SwapTracks.Limit:0}Â° from Link's, so the game would turn it around (her own cloth and helper bones move it instead)"
-                                  : $"The target's tracks for {string.Join(", ", turned)} are left out of the animation set copies: the new model's bone rests turned more than {SwapTracks.Limit:0}Â° from the target's, so the game would turn it around");
+            plan.Notes.Add(player ? $"Link's tracks for {string.Join(", ", turned)} are left out of the animation sets: the character's bone rests turned more than {SwapTracks.Limit:0}° from Link's, so the game would turn it around (her own cloth and helper bones move it instead)"
+                                  : $"The target's tracks for {string.Join(", ", turned)} are left out of the animation set copies: the new model's bone rests turned more than {SwapTracks.Limit:0}° from the target's, so the game would turn it around");
         // the player's face is driven by her own face clips: Link's body clips would hold her face bones at Link's face
         // (his eyeballs, lids and brows sit elsewhere; Saria's eyes bulged), so those tracks are left out too
         var faceTracks = player && plan.FaceClips.Count > 0 ? SwapTracks.Face(tModelPlain, sAxis) : [];
@@ -281,7 +281,7 @@ public static partial class ModelSwap
         if (plan.AxisTurns.Count == 0) return;
         plan.AxisFrames = SwapAxes.FramesFor(sPrev, plan.AxisTurns);
         string who = plan.IsPlayer ? "Link's" : "the target's";
-        plan.Notes.Add($"bone axes: {string.Join(", ", plan.AxisTurns.Select(t => $"{t.Bone} ({t.Degrees:0}Â°)"))} given {who} axes: the game puts {who} clip rotations on the bones as they are, " +
+        plan.Notes.Add($"bone axes: {string.Join(", ", plan.AxisTurns.Select(t => $"{t.Bone} ({t.Degrees:0}°)"))} given {who} axes: the game puts {who} clip rotations on the bones as they are, " +
                        "and these bones are laid out differently (her pelvis, dress and hips would turn with them). Joints and vertices stay where they are; the model's own helper bone and cloth settings follow.");
     }
 
@@ -325,7 +325,7 @@ public static partial class ModelSwap
             ne["IsRetarget"] = true; ne["ModelProjectName"] = s.Project; ne["RetargetModel"] = "Skeleton";
             list.Add(ne);
             // the skeleton and events go with the archive: when the archive is missing the set is left out whole
-            plan.Add(s.Archive, $"copy of {s.FromArchive}, archive renamed{(turned.Count > 0 ? $", tracks {string.Join(", ", turned.Take(6))}{(turned.Count > 6 ? "â€¦" : "")} left out" : "")}", true,
+            plan.Add(s.Archive, $"copy of {s.FromArchive}, archive renamed{(turned.Count > 0 ? $", tracks {string.Join(", ", turned.Take(6))}{(turned.Count > 6 ? "…" : "")} left out" : "")}", true,
                 new SwapSource.Renamed(s.FromArchive, s.Project + ".anim", GameCopy: false, Missing: $"{s.FromArchive} not found; {s.Project} left out") { Unbind = unbind });
             if (isModel) plan.Add(s.Skeleton, $"retarget skeleton (the target's model {targetModel}: the game ships no skeleton file for {mp})", true, new SwapSource.ModelAsSkeleton(targetModel, s.Project + ".Skeleton"));
             else plan.Add(s.Skeleton, $"retarget skeleton (the game's {skel})", true,

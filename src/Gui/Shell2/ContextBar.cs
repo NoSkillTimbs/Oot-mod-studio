@@ -19,6 +19,16 @@ public sealed class ContextBar : Panel
     /// Adds a control at the left (the working-mod chip).
     public void AddLeft(Control c) { _left.Add(c); Controls.Add(c); PerformLayout(); }
 
+    /// Adds a control at the left, right after <paramref name="after"/> (the Refresh pill after the chip, whatever
+    /// was added after the chip since); at the end when <paramref name="after"/> isn't on the left.
+    public void AddLeftAfter(Control after, Control c)
+    {
+        int i = _left.IndexOf(after);
+        if (i < 0) _left.Add(c); else _left.Insert(i + 1, c);
+        Controls.Add(c);
+        PerformLayout();
+    }
+
     /// Adds a control at the right; the first one added sits rightmost (the readiness pill, then the install pill).
     public void AddRight(Control c) { _right.Add(c); Controls.Add(c); PerformLayout(); }
 

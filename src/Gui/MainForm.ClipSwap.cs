@@ -49,6 +49,7 @@ public sealed partial class MainForm
             bool isBase = !_clipSwapping && v.Clips.SelectedBase == clip;
             Popup(Menu((SwapAnimationText, isBase ? () => _ = SwapAnimation(v) : null),
                        (RestoreAnimationText, isBase && v.Clips.ReplacedBy(clip) != null ? () => _ = RestoreAnimation(v) : null),
+                       (ExportAnimationText, () => _ = ExportAnimation(v)),
                        ("-", null),
                        ("Copy game name", () => CopyText($"{clip.Archive.Path} · {clip.Clip.Name}"))), at, where);
         };

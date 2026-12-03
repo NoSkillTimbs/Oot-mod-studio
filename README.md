@@ -7,11 +7,11 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * **Mods**
   * Library of your mods, with on/off, load order and conflict checks
   * One-click install that merges mods and rebuilds the size table (RESTBL)
-  * Install countdown with Install now / Cancel
+  * Install countdown with Install now / Cancel, shown over the mod list
   * Mod check: warns about crashes, clipping and outdated files
 * **Characters (player swaps)**
   * Put any game character on young or adult Link
-  * Tunic colours for Goron and Zora, applied to clothing or markings
+  * Tunic colours for Goron and Zora, applied to the character's clothing
   * Hair over equipment, leave parts out, restore the game's model
   * Equipment editor: sword, shield and mask position, saved per mod
 * **Import**
@@ -22,6 +22,9 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * **Preview**
   * 3D preview drawn as the game does: eye layers, worn gear, animation clips
   * Skeleton view
+* **Animation**
+  * Import animations and swap clips
+  * Export one, several or all clips as GLB (for Blender) or as the game's own file
 * **Schedules**
   * Day sheet of where each character is and when
   * Location slots per character, with dialogue sorted per place
@@ -51,6 +54,16 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * Code-patch rebuild support for Longshot 3.2
 * Schedules: Refresh re-reads the mod's schedule files
 * Reduce face ghosting with DLSS (built, not yet confirmed in game)
+* Size table (RESTBL) built from your own game files
+
+## Requirements
+
+Download these as well:
+
+* **Switch Toolbox**: https://github.com/KillzXGaming/Switch-Toolbox
+* **RestBL Calculator**: https://gamebanana.com/tools/24830
+
+You also need your own dump of the game (see below).
 
 ## This repository contains no game data
 
