@@ -140,7 +140,7 @@ internal static class GameBanks
     /// Unpacks and parses the game's bank. Every read of a game bank by the sound-bank code comes through here.
     internal static (byte[] Plain, AudioBars Bars) Read(Studio studio, string bankPath)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var plain = studio.Game.Decompress(van.Read(bankPath) ?? throw new FileNotFoundException(bankPath + " isn't in the game dump."), bankPath);
         BankTally.Game(bankPath);
         return (plain, AudioBars.Parse(plain));

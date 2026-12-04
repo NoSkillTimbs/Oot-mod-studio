@@ -286,7 +286,7 @@ public static class ClipSwap
     /// game's clip given the copy's unbound tracks, and the copy is never removed (the swap plays it).
     public static Restored Restore(Studio studio, ModTarget mod, string set, string clip, IEnumerable<string>? actors = null)
     {
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var played = PlayedSets.For(studio, mod.Root).Resolve(set, actors);
         string path = played.Path, file = mod.FileFor(path);
         if (!File.Exists(file)) throw new FileNotFoundException($"“{mod.Name}” has no copy of {Path.GetFileName(path).Split('.')[0]}, so {clip} is the game's already.");

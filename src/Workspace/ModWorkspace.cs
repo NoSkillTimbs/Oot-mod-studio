@@ -19,7 +19,11 @@ public sealed class ModWorkspace
         Root = root;
     }
 
-    public void EnsureLayout() => Directory.CreateDirectory(ModelDir);
+    public void EnsureLayout()
+    {
+        RomfsDump.Refuse(Romfs);
+        Directory.CreateDirectory(ModelDir);
+    }
 
     public string PathFor(string romfsPath) => Path.Combine(Romfs, romfsPath.Replace('/', Path.DirectorySeparatorChar));
 

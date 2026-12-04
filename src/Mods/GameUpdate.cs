@@ -120,11 +120,20 @@ public sealed class FolderFileSet : GameFileSet
     public override string ExtentScope => "folder:" + _root;
     public override GameSource Source => new("folder", _root, Version);
 
-    public FolderFileSet(string root, int? version = null)
+    /// <param name="update">a partial update's folder, laid over the first</param>
+    public FolderFileSet(string root, int? version = null, string? update = null)
     {
         _root = System.IO.Path.GetFullPath(root);
-        string romfs = Directory.Exists(System.IO.Path.Combine(_root, "romfs")) ? System.IO.Path.Combine(_root, "romfs") : _root;
-        string exefs = System.IO.Path.Combine(_root, "exefs");
+        long total = 0;
+        foreach (var r in new[] { _root, update }.OfType<string>()) total += Take(System.IO.Path.GetFullPath(r));
+        Version = version ?? RestblVersion(_files.Keys) ?? throw new InvalidDataException($"No ResourceSizeTable under {_root}, so the game version isn't known: give it with --from/--to.");
+        _identity = $"folder:{_root}|{_files.Count}|{total}";
+    }
+
+    long Take(string root)
+    {
+        string romfs = Directory.Exists(System.IO.Path.Combine(root, "romfs")) ? System.IO.Path.Combine(root, "romfs") : root;
+        string exefs = System.IO.Path.Combine(root, "exefs");
         long total = 0;
         foreach (var f in Directory.EnumerateFiles(romfs, "*", SearchOption.AllDirectories))
         {
@@ -134,7 +143,7 @@ public sealed class FolderFileSet : GameFileSet
             total += len;
             _files[rel] = new GameUpdateFile { Path = rel, Size = len, Full = f };
         }
-        if (romfs != _root && Directory.Exists(exefs))
+        if (romfs != root && Directory.Exists(exefs))
             foreach (var f in Directory.EnumerateFiles(exefs, "*", SearchOption.AllDirectories))
             {
                 var rel = ExefsPrefix + System.IO.Path.GetRelativePath(exefs, f).Replace('\\', '/');
@@ -142,8 +151,7 @@ public sealed class FolderFileSet : GameFileSet
                 total += len;
                 _files[rel] = new GameUpdateFile { Path = rel, Size = len, Full = f };
             }
-        Version = version ?? RestblVersion(_files.Keys) ?? throw new InvalidDataException($"No ResourceSizeTable in {romfs}/System/Resource, so the game version isn't known: give it with --from/--to.");
-        _identity = $"folder:{_root}|{_files.Count}|{total}";
+        return total;
     }
 
     public override byte[] Read(GameUpdateFile f) => File.ReadAllBytes(f.Full!);
@@ -161,22 +169,34 @@ public sealed class FolderFileSet : GameFileSet
 public sealed record DumpVersion(int Version, int Package, string Kind, string TitleId, uint TitleVersion, int Files)
 {
     public string Name => GameData.VersionName(Version);
-    public override string ToString() => $"{Name} ({Kind} {TitleId}, title version {TitleVersion}, {Files:N0} files)";
+    public override string ToString() => Package < 0 ? $"{Name} (romfs folder)" : $"{Name} ({Kind} {TitleId}, title version {TitleVersion}, {Files:N0} files)";
 }
 
-/// A .nup dump opened for update scans: which game versions its packages hold, and each version's files. Only the
-/// TOC is read (the per-file SHA-256 and extents are in it); file contents are read one at a time when needed.
+/// A game dump opened for update scans: which game versions it holds, and each version's files. Of a .nup only the
+/// TOC is read (the per-file SHA-256 and extents are in it); file contents are read one at a time when needed. An
+/// extracted romfs holds its own version, and those of the base and update folders beside it.
 public sealed class GameDump : IDisposable
 {
-    public NupReader Reader { get; }
-    public string Path => Reader.FilePath;
+    readonly NupReader? _reader;
+    readonly List<Workspace.RomfsDump> _romfs = [];
+    public NupReader Reader => _reader!;
+    public string Path { get; }
     public string Identity { get; }
     public List<DumpVersion> Versions { get; } = [];
     readonly Dictionary<int, NupPackage> _packageFor = [];
 
     public GameDump(string nupPath)
     {
-        Reader = new NupReader(nupPath);
+        if (Directory.Exists(nupPath))
+        {
+            _romfs = (Workspace.RomfsDump.Find(nupPath, out var why) ?? throw new InvalidDataException(why)).Versions();
+            Path = _romfs[^1].Folder;
+            Identity = "folder:" + Path;
+            Versions.AddRange(_romfs.Select(r => new DumpVersion(r.Version, -1, "romfs", r.Folder, 0, 0)));
+            return;
+        }
+        _reader = new NupReader(nupPath);
+        Path = Reader.FilePath;
         Identity = $"nup:{Reader.FilePath}|{Reader.Super.FileSize}|{Convert.ToHexString(Reader.Super.TocSha256)[..16]}";
         foreach (var p in Reader.Packages.Where(p => p.HasRomFs && p.Kind is 0 or 1).OrderBy(p => p.Kind).ThenBy(p => p.Version))
         {
@@ -196,12 +216,20 @@ public sealed class GameDump : IDisposable
 
     public DumpVersion Highest => Versions[^1];
 
-    public bool Has(int version) => _packageFor.ContainsKey(version);
+    public bool Has(int version) => Versions.Any(v => v.Version == version);
 
     /// The files of one version. An update package with far fewer files than the base is a partial layer: the base
     /// and older updates are laid under it (newest wins).
-    public NupFileSet FilesFor(int version)
+    public GameFileSet FilesFor(int version)
     {
+        if (_romfs.Count > 0)
+        {
+            var r = _romfs.FirstOrDefault(r => r.Version == version) ?? throw new ArgumentException($"{Path} is {Highest.Name}, not {GameData.VersionName(version)}");
+            // with the exefs beside it, when there is one
+            static string Root(string romfs) => System.IO.Path.GetFileName(romfs).Equals("romfs", StringComparison.OrdinalIgnoreCase)
+                && System.IO.Path.GetDirectoryName(romfs) is { } up && Directory.Exists(System.IO.Path.Combine(up, "exefs")) ? up : romfs;
+            return new FolderFileSet(Root(r.Folder), version, r.Update == null ? null : Root(r.Update));
+        }
         if (!_packageFor.TryGetValue(version, out var pkg)) throw new ArgumentException($"{System.IO.Path.GetFileName(Path)} has no package for {GameData.VersionName(version)} (it has {string.Join(", ", Versions.Select(v => v.Name))})");
         var layers = new List<NupPackage>();
         var basePkg = _packageFor.Values.FirstOrDefault(p => p.Kind == 0);
@@ -212,7 +240,7 @@ public sealed class GameDump : IDisposable
         return new NupFileSet(this, pkg, version, layers);
     }
 
-    public void Dispose() => Reader.Dispose();
+    public void Dispose() => _reader?.Dispose();
 }
 
 // ------------------------------------------------------------------ what changed

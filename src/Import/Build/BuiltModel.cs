@@ -195,7 +195,7 @@ public sealed class BuiltModel
             }
         var w = t.Bones[h2].BindWorld;
         if (joints.TryGetValue(HeadGearSeat.Bone, out var at)) w.Translation = at;
-        var hood = HoodCache.GetOrAdd(studio.Config.GameNup ?? "", _ =>
+        var hood = HoodCache.GetOrAdd(studio.DumpKey, _ =>
         {
             try { return studio.Vanilla?.Read(HeadGearSeat.HoodModel) is { } raw ? PreviewModelLoader.Load(studio.Game.Decompress(raw, HeadGearSeat.HoodModel), "Armor_Child_Mask_Bunny") : null; }
             catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException) { return null; }
@@ -215,7 +215,7 @@ public sealed class BuiltModel
     /// The made-from character's cloth file and model (read once per character); null when she has no cloth file.
     static MadeFromClothData? MadeFromCloth(Studio studio, string madeFrom) => ClothCache.GetOrAdd(madeFrom, mf =>
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         string path = ClothTransplant.RomfsPath(mf);
         if (van.Read(path) is not { } raw) return null;
         var bytes = studio.Game.Decompress(raw, path);

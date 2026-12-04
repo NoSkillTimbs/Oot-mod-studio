@@ -70,7 +70,7 @@ public static class AnimImporter
     /// <param name="cancel">checked between the steps: a build nobody waits for stops (the clip-swap chooser's previews)</param>
     public static AnimImportResult Build(Studio studio, AnimImportRequest q, string? modRoot = null, IProgress<(double, string)>? progress = null, CancellationToken cancel = default)
     {
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed.");
         var target = LoadModel(studio, q.TargetModel);
         cancel.ThrowIfCancellationRequested();

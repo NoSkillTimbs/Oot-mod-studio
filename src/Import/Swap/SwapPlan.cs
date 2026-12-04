@@ -152,6 +152,8 @@ public sealed class SwapPlan
     public bool IsPlayer => ModelSwap.IsPlayer(TargetActor);
     /// The player's age (player variant), else null.
     public PlayerKind? Kind => !IsPlayer ? null : TargetActor == "Player_Adult" ? PlayerKind.Adult : PlayerKind.Child;
+    /// One Link's model on the other (<see cref="ModelSwap.IsLinkOnLink"/>).
+    public bool LinkOnLink => IsPlayer && ModelSwap.IsPlayer(SourceActor);
     /// Player_Child / Player_Adult for the player variant, else null.
     public string? Player => IsPlayer ? TargetActor : null;
     public string? Pouch => IsPlayer ? $"PouchPlayer_{Kind}" : null;

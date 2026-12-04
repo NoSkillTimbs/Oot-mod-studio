@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using OotModStudio.Workspace;
 
 namespace OotModStudio.Nup;
 
@@ -43,6 +44,7 @@ public static class NupService
     public static string Extract(NupReader r, string destDir, string mode = "all", int package = 0, string? subtree = null,
         IProgress<NupProgress>? progress = null, CancellationToken ct = default)
     {
+        RefuseInto(r, destDir);
         Directory.CreateDirectory(destDir);
         var list = new List<(int, string)>();
         switch (mode)
@@ -79,6 +81,7 @@ public static class NupService
             ct.ThrowIfCancellationRequested();
             var (idx, rel) = list[k];
             string dest = Path.Combine(destDir, Sanitize(rel));
+            if (r.Files[idx].OnDisk is { } from && PathsEqual.Same(from, dest)) RefuseInto(r, r.FilePath);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 17))
                 r.ExtractTo(idx, fs);
@@ -94,9 +97,16 @@ public static class NupService
 
     public static void ExtractSingle(NupReader r, int fileIndex, string destFile)
     {
+        RefuseInto(r, Path.GetDirectoryName(Path.GetFullPath(destFile))!);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destFile))!);
         using var fs = new FileStream(destFile, FileMode.Create, FileAccess.Write);
         r.ExtractTo(fileIndex, fs);
+    }
+
+    /// A romfs folder being browsed is never written into.
+    static void RefuseInto(NupReader r, string dest)
+    {
+        if (r.IsFolder && RomfsDump.Holding(dest) is { } dump) throw new InvalidOperationException($"{dump} is your game dump, which is never changed. Choose another folder.");
     }
 
     /// TOC integrity is always checked when the reader opens. Deep mode also re-hashes every file's contents.

@@ -191,7 +191,7 @@ public sealed partial class MainForm
         int dump = _studio.DumpGeneration;
         if (dump != _audioCatalogDump) { _audioCatalog = null; _audioCatalogDump = dump; if (AudioModel != null) SetAudioModel(null, "Reading the game's sounds…"); }
         if (AudioModel is { } cur && string.Equals(cur.ModRoot, root, StringComparison.OrdinalIgnoreCase)) return cur;
-        if (_studio.Vanilla == null) { SetAudioModel(null, "Set the game dump (.nup) in Settings first: the sounds are read from it."); return null; }
+        if (_studio.Vanilla == null) { SetAudioModel(null, "Set the game dump in Settings first: the sounds are read from it."); return null; }
         var reading = AudioCatalogTask();
         if (AudioModel == null) SetAudioModel(null, "Reading the game's sounds…");
         var cat = await reading.ConfigureAwait(false);

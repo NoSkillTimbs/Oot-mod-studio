@@ -345,7 +345,7 @@ internal static class SoundBankWrite
     {
         var studio = reads.Studio;
         if (string.IsNullOrWhiteSpace(model.ModRoot)) throw new InvalidOperationException("Pick a working mod first: the sounds are written into it.");
-        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         // the voice swap's records are part of every bank built: one that can't be read stops the Apply here, before
         // the journal (built without it, a bank would lose the voice's takes with nothing saying so)
         _ = VoiceApplied.ForWrite(model.ModRoot);
@@ -466,7 +466,7 @@ internal static class SoundBankWrite
     internal static SoundBankResult Voice(BankReads reads, string modRoot, VoicePlan plan, IReadOnlySet<string> keep, IReadOnlyCollection<string> release, AudioCatalog? cat)
     {
         var studio = reads.Studio;
-        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var mod = SoundBanks.Target(modRoot);
         var result = new VoiceSwapResult();
         var game = SoundBanks.ByName(plan.LinkBars);

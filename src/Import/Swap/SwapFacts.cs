@@ -30,7 +30,7 @@ public static class SwapFacts
 
     /// The game character a player swap in a mod was made from (the plain actor showing a model of its project).
     public static string? SourceOf(Studio studio, SwappedPlayer swap) =>
-        CharacterOf(ActorIndex.For(studio), swap.ModelProject, swap.Name, swap.Player == "Player_Adult");
+        ModelSwap.IsPlayer(swap.ModelProject) ? swap.ModelProject : CharacterOf(ActorIndex.For(studio), swap.ModelProject, swap.Name, swap.Player == "Player_Adult");
 
     /// The game character whose model project is <paramref name="project"/>: the plain one among the actors showing a
     /// model of that project, one whose short name is <paramref name="name"/> first.

@@ -27,7 +27,9 @@ public sealed class Studio : IDisposable
         Config.ToolboxExe = ToolboxBridge.Find(Config.ToolboxExe);
         // only a dump that is the one beside the app: with several, none is picked (the first one Windows listed was
         // a wrong one)
-        Config.GameNup ??= SingleNup(AppContext.BaseDirectory);
+        // (and none when a romfs folder is set as the dump: a .nup would be read instead of it)
+        if (GameFiles.Of(Config) == null && RomfsDump.Find(Config.GameRomfs, out _) is { } romfs) Config.GameRomfs = romfs.Folder;
+        if (GameFiles.Of(Config) == null) Config.GameNup ??= SingleNup(AppContext.BaseDirectory);
         Config.ModLibrary ??= DefaultLibrary();
         // first run: every Switch emulator found by name (Lichii, Eden, Ryujinx, the yuzu family) is listed as a target,
         // switched OFF like everything the startup look finds (1.5.3): the Setup checklist and the
@@ -95,7 +97,12 @@ public sealed class Studio : IDisposable
             {
                 if (!_vanillaTried)
                 {
-                    try { _vanilla = VanillaStore.Open(Config.GameNup, Config.GameRomfs); }
+                    try
+                    {
+                        var files = GameFiles.Of(Config);
+                        if (files != null) _vanilla = VanillaStore.Open(files.Romfs == null ? files.Path : null, files.Romfs?.Folder, files.Romfs?.Update);
+                        else if (RomfsDump.At(Config.GameRomfs, out var why) == null && why != null) Say($"{Config.GameRomfs}: {why}");
+                    }
                     catch (Exception e) { Say("Couldn't open vanilla files: " + e.Message); }
                     _vanillaTried = true;
                 }
@@ -115,7 +122,7 @@ public sealed class Studio : IDisposable
     /// Identifies the game dump itself, the same across Studio instances for the same files ("" with no dump).
     /// Caches shared between Studios (static ones) key on this; caches inside one Studio may use
     /// <see cref="DumpGeneration"/>. A cache never keeps a failed result under either key.
-    public string DumpKey => Vanilla is { } v ? $"{v.Description}|{v.Count}" : "";
+    public string DumpKey => Vanilla?.Key ?? "";
 
     /// Installs OoT's external BFRES string table (Shader/ExternalBinaryString.bfres.zs) for Syroot-based loading.
     public bool EnsureExternalStrings()
@@ -240,7 +247,7 @@ public sealed class Studio : IDisposable
         get
         {
             if (!string.IsNullOrWhiteSpace(Config.DataRoot)) return true;
-            if (!File.Exists(Config.GameNup) && !Directory.Exists(Config.GameRomfs)) return false;
+            if (GameFiles.Of(Config) == null) return false;
             lock (_lazyLock)
             {
                 if (_game != null || _dumpDataFailed) return _game != null;
@@ -263,7 +270,9 @@ public sealed class Studio : IDisposable
         return found;
     }
 
-    public int Version => Config.Version is { } v && Game.Versions.Contains(v) ? v : Game.Latest;
+    /// The game version size tables are made for: the one set, else the romfs folder's own, else the newest known.
+    public int Version => Config.Version is { } v && Game.Versions.Contains(v) ? v
+        : GameFiles.Of(Config)?.Romfs is { } r && Game.Versions.Contains(r.Version) ? r.Version : Game.Latest;
 
     public ToolboxBridge Toolbox => _toolbox ??= CreateToolbox();
 

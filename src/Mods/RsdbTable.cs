@@ -27,7 +27,7 @@ public sealed class RsdbTable
     /// The romfs path of the newest copy of a table the game has ("EventSetting" -> "RSDB/EventSetting.Product.111.rstbl.byml.zs").
     public static string PathOf(Studio studio, string name)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         string prefix = Folder + name + ".Product.";
         static int Ver(string p, int from) => int.TryParse(p[from..^Suffix.Length], out int v) ? v : -1;
         return van.Paths.Where(p => p.StartsWith(prefix, StringComparison.Ordinal) && p.EndsWith(Suffix, StringComparison.Ordinal) && Ver(p, prefix.Length) >= 0)

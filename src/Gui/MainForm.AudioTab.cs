@@ -32,8 +32,8 @@ public sealed partial class MainForm
     GameMode? _audioGame;
 
     /// The Audio tab for <paramref name="game"/> (the game button): the editor for the Switch 2 game; for any other
-    /// game a plain page saying audio editing is for the Switch 2 game, with nothing of the editor behind it (N64 and
-    /// 3DS showed the Switch editor and "Set the game dump (.nup) in Settings", which that game's
+    /// game a plain page saying audio editing is for the Switch 2 game, with nothing of the editor behind it (
+    /// N64 and 3DS showed the Switch editor and "Set the game dump in Settings", which that game's
     /// Settings doesn't have). The page registry calls it for every game change; the tab calls it when it shows.
     /// Idempotent for the same game: the editor is read here only when the game changed to the Switch one while the
     /// tab shows (the registry's follow); the tab's own show reads it once itself (<see cref="AudioTabShown"/>), so

@@ -59,7 +59,7 @@ public sealed class TextureOwners
     /// The index for the studio's game dump (cached in memory and on disk).
     public static TextureOwners For(Studio studio, IProgress<(double, string)>? progress = null)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var models = van.Paths.Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.EndsWith(".bfres.zs", StringComparison.Ordinal) && !p.Contains(".anim.", StringComparison.Ordinal))
                               .OrderBy(p => p, StringComparer.Ordinal).ToList();
         string key = $"{van.Description}|{van.Count}|{models.Count}";

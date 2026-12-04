@@ -285,7 +285,7 @@ public static class ItemImport
     public static ImportPlan Prepare(Studio studio, SourceModel? loaded, string sourceFile, string romfsPath, ItemPlacement p, bool keepColours,
                                      IProgress<(double, string)>? progress, out Placement placed)
     {
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump (.nup) in Settings first; game model names live there.");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump in Settings first; game model names live there.");
         var raw = studio.Vanilla?.Read(romfsPath) ?? throw new FileNotFoundException($"{romfsPath} isn't in the game dump.");
         var game = ReadGame(studio.Game.Decompress(raw, romfsPath));
         Placement? got = null;

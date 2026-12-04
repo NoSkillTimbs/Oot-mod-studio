@@ -103,6 +103,7 @@ public static partial class ModWrites
     /// before anything is written.
     static bool Inside(ModTarget mod, string romfsPath)
     {
+        if (Workspace.RomfsDump.At(mod.Romfs) != null) Workspace.RomfsDump.Refuse(mod.Romfs);
         if (Writing(mod.Root)) return true;
         if (Strict.Value > 0 || StrictFromEnvironment)
             throw new InvalidOperationException($"{romfsPath} was written into “{mod.Name}” with no write session open (ModWrites.Open): an install could copy the mod half-written.");

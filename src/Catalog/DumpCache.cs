@@ -28,10 +28,12 @@ public static class DumpCache
     /// Tests point it somewhere else (null: <see cref="DefaultFolder"/>).
     internal static string? FolderForTests;
 
+    internal static string CurrentFolder => Folder(null);
+
     static string Folder(string? folder) => folder ?? FolderForTests ?? DefaultFolder;
 
     /// What identifies a dump's indexes: the .nup's path, size and time, and the data folder (its dictionaries unpack
-    /// the files). Null when there is no dump file (an extracted romfs folder is not kept: its files can change one by one).
+    /// the files). Null when there is no dump file.
     public static string? KeyFor(string? nupPath, string? dataRoot)
     {
         if (string.IsNullOrWhiteSpace(nupPath)) return null;
@@ -40,8 +42,14 @@ public static class DumpCache
         return $"{fi.FullName.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{dataRoot?.ToLowerInvariant()}";
     }
 
-    /// The dump key of a Studio's settings (null: no dump file).
-    public static string? KeyFor(Studio studio) => KeyFor(studio.Config.GameNup, studio.Config.DataRoot);
+    /// The dump key of a Studio's settings (null: no dump). A romfs folder's says which files it has, with their sizes
+    /// and times, so it may read the folder's list: not for the window's thread.
+    public static string? KeyFor(Studio studio) => GameFiles.Of(studio.Config) switch
+    {
+        null => null,
+        { Romfs: { } r } => $"{r.FilesKey()}|{studio.Config.DataRoot?.ToLowerInvariant()}",
+        var nup => KeyFor(nup.Path, studio.Config.DataRoot),
+    };
 
     static string FileOf(string kind, string key, int schema, string? folder) =>
         Path.Combine(Folder(folder), $"{kind}_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key + "|v" + schema)))[..16].ToLowerInvariant()}.json");

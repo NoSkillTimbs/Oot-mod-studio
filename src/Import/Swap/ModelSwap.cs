@@ -27,6 +27,11 @@ public static partial class ModelSwap
 {
     public static bool IsPlayer(string actor) => actor is "Player_Child" or "Player_Adult";
 
+    /// One Link's model on the other: Model/Player_Adult.Player_Link_Child, its tunic copies included. It is the
+    /// game's own player model, made for Link's sets, cloth and equipment, so nothing is fitted to it.
+    public static bool IsLinkOnLink(string modelPath) =>
+        System.Text.RegularExpressions.Regex.IsMatch(modelPath.Replace('\\', '/'), @"^Model/Player_(Adult\.Player_Link_Child|Child\.Player_Link_Adult)[_.]");
+
     /// "Link" for the player, else <see cref="NameOf"/>.
     public static string SourceName(string actor) => actor.StartsWith("Player_", StringComparison.Ordinal) ? "Link" : NameOf(actor);
 
@@ -107,7 +112,6 @@ public static partial class ModelSwap
     {
         if (targetActor == sourceActor) throw new ArgumentException($"{targetActor} already shows its own model.");
         bool player = IsPlayer(targetActor);
-        if (player && IsPlayer(sourceActor)) throw new ArgumentException("Link can't be swapped onto the player.");
         var notes0 = new List<string>();
 
         // ---- the source: the game's pack (an NPC swap in this mod may have pointed the mod's copy at another model)
@@ -135,7 +139,7 @@ public static partial class ModelSwap
             targetModel = tm; targetProject = tp;
         }
         PlayerKind? kind = player ? (targetActor == "Player_Adult" ? PlayerKind.Adult : PlayerKind.Child) : null;
-        string name = player ? NameOf(sourceActor) : SourceName(sourceActor);
+        string name = SourceName(sourceActor);
         var plan = new SwapPlan
         {
             TargetActor = targetActor, SourceActor = sourceActor, ModRoot = modRoot, Options = options, Name = name, ModelProject = sourceProject,

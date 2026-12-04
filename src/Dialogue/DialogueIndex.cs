@@ -104,7 +104,7 @@ public sealed class DialogueIndex
     /// The game's event flow files (romfs paths).
     public static List<string> FlowPaths(Studio studio)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         return van.Paths.Where(p => p.StartsWith(FlowFolder, StringComparison.Ordinal) && p.EndsWith(FlowSuffix, StringComparison.Ordinal))
                         .OrderBy(p => p, StringComparer.Ordinal).ToList();
     }
@@ -243,7 +243,7 @@ public sealed class DialogueIndex
     /// UI thread; <see cref="Info"/> says how long it took.
     public static DialogueIndex Load(Studio studio, IProgress<string>? progress = null)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var flows = FlowPaths(studio);
         // the dump's own key (Studio.DumpKey: the same across Studios), as every dialogue cache keys on it
         string key = $"v5|{studio.DumpKey}|{flows.Count}";

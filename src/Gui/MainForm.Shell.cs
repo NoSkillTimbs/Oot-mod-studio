@@ -430,7 +430,7 @@ public sealed partial class MainForm
             {
                 case SetupItem.GameDump:
                     // the Workshop's path box shows it too, ready for its own buttons (a dump open there stays open)
-                    if (f._nup == null) f._nupPath.Text = f._cfg.GameNup ?? "";
+                    if (f._nup == null) f._nupPath.Text = f.WorkshopDump() ?? "";
                     f.GameDumpChanged();   // the catalog, previews and the clash check read it (the row shows a meter while it is read)
                     break;
                 case SetupItem.SizeTable:
@@ -650,7 +650,7 @@ public sealed partial class MainForm
     /// Game update row, and the pill comes back.
     async Task LookForGameUpdate()
     {
-        if (!_studio.HasGame || !Readiness.IsFile(_cfg.GameNup)) return;
+        if (!_studio.HasGame || GameFiles.Of(_cfg) == null) return;
         var life = Life;
         try
         {
@@ -721,13 +721,14 @@ public sealed partial class MainForm
     internal static (Tone Tone, string Text, ToastAction Action) NeedSetupToast(SetupItem item, string why, Action<SetupItem> open) =>
         (Tone.Warn, why, new ToastAction("Set it up", () => open(item)));
 
-    /// Workshop Step 1's typed path: set as the game dump and opened in one step, like "Choose game dump…".
+    /// Workshop Step 1's typed path: set as the game dump and opened in one step, like "Choose romfs…".
     internal static void UseTypedDump(ISetupHost host, string typed)
     {
         string path = typed.Trim().Trim('"').Trim();
+        if (Readiness.IsDir(path)) { SetupActions.SetRomfs(host, path); return; }
         if (!Readiness.IsFile(path))
         {
-            host.Say(Tone.Warn, path.Length == 0 ? "Type the path of your game dump (.nup) first, or use \"Choose game dump…\"." : $"There's no file at {path}. Check the path, or use \"Choose game dump…\".");
+            host.Say(Tone.Warn, path.Length == 0 ? "Type the path of your game dump first, or use \"Choose romfs…\"." : $"There's nothing at {path}. Check the path, or use \"Choose romfs…\".");
             return;
         }
         SetupActions.SetDump(host, path);

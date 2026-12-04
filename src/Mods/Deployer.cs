@@ -974,7 +974,7 @@ public static partial class Deployer
     static readonly Dictionary<(string Dump, string Rel), uint?> VanillaDictCache = new();
 
     /// Identifies the game dump the way <see cref="Studio.DumpKey"/> does (the same for every Studio on the same files).
-    internal static string DumpKey(VanillaStore vanilla) => $"{vanilla.Description}|{vanilla.Count}";
+    internal static string DumpKey(VanillaStore vanilla) => vanilla.Key;
 
     /// The zstd dictionary the game's own copy of a file uses, or null when the game has no such file (or stores it
     /// unpacked). A file that couldn't be read is not remembered: it is tried again next time.

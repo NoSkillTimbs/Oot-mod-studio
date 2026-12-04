@@ -60,7 +60,7 @@ public static class TextLayerImport
     /// <see cref="DialogueStore.GameArchive(Studio, string)"/>): run it off the UI thread.
     public static Found Find(Studio studio, string modRoot)
     {
-        _ = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        _ = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var lines = new List<Line>();
         var swapLines = new List<Line>();
         var plates = new List<Line>();

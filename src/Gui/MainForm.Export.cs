@@ -32,7 +32,7 @@ public sealed partial class MainForm
         {
             var result = await Task.Run(() =>
             {
-                if (!_studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump (.nup) in Settings so OoT model names can be read.");
+                if (!_studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump in Settings so OoT model names can be read.");
                 var raw = readRaw();
                 var plain = raw.Length > 4 && raw[0] == 0x28 && raw[1] == 0xB5 ? _studio.Game.Decompress(raw, romfsPath) : raw;
                 var model = PreviewModelLoader.Load(plain, name);

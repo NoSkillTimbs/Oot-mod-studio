@@ -81,7 +81,7 @@ public static class ScheduleReader
         /// Every schedule: the loose files, then the pack's variants.
         public List<CharacterSchedule> All()
         {
-            var van = _studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+            var van = _studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
             var res = new List<CharacterSchedule>();
             foreach (var path in van.Paths.Where(p => p.StartsWith(Folder, StringComparison.Ordinal) && p.EndsWith(Suffix, StringComparison.Ordinal)).OrderBy(p => p, StringComparer.Ordinal))
                 if (Loose(path) is { Length: > 0 } bytes) res.Add(Parse(path, null, bytes, ModdedRomfs.Override(ModRoot, path) != null));

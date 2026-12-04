@@ -90,6 +90,7 @@ public static class PlayerFit
     /// A mod's playable characters by file name: a main player model is a model named Player_*_Adult / Player_*_Child
     /// (or Link's own Player_Adult / Player_Child); its tunic models are named after it with a suffix
     /// (Player_Malon_Adult_Goron); its cloth files are named after it (Phive/Cloth/Player_Malon_Adult.*.bphcl).
+    /// One Link's model on the other isn't listed (<see cref="ModelSwap.IsLinkOnLink"/>): nothing is fitted to it.
     public static List<Character> Characters(IEnumerable<string> romfsPaths)
     {
         var paths = romfsPaths.Select(p => p.Replace('\\', '/')).ToList();
@@ -97,7 +98,7 @@ public static class PlayerFit
         var res = new List<Character>();
         foreach (var (path, name) in models)
         {
-            if (!Regex.IsMatch(name!, @"^Player_(.+_)?(Adult|Child)$")) continue;
+            if (!Regex.IsMatch(name!, @"^Player_(.+_)?(Adult|Child)$") || ModelSwap.IsLinkOnLink(path)) continue;
             var tunics = models.Where(x => x.Name!.StartsWith(name + "_", StringComparison.Ordinal)).Select(x => x.Path).ToList();
             var cloth = paths.Where(p => ClothName(p) is { } c && (c == name || c.StartsWith(name + "_", StringComparison.Ordinal))).ToList();
             res.Add(new Character(path, tunics, cloth));

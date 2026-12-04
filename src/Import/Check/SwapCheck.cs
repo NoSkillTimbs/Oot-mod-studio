@@ -1053,9 +1053,9 @@ public static class SwapCheck
     {
         opt ??= new CheckOptions();
         var cfg = studio.Config;
-        if (cfg.GameNup is not { } nup || !File.Exists(nup)) throw new InvalidOperationException("Set the game dump (.nup) first.");
+        var dump = Workspace.GameFiles.Of(cfg) ?? throw new InvalidOperationException("Set the game dump first.");
         string? zsDic = Containers.ZsDictionaries.DataPack(cfg.DataRoot);
-        var cat = GameCatalog.LoadOrBuild(CatalogSource.FromNup(nup, zsDic));
+        var cat = GameCatalog.LoadOrBuild(CatalogSource.For(dump, zsDic));
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
         var sw = System.Diagnostics.Stopwatch.StartNew();

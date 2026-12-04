@@ -203,7 +203,7 @@ public static partial class ModelSwap
     static PlayerFitted FitForPlayer(SwapPlan plan, SwapBaseline B, Maker maker, IEnumerable<PlannedFile> making, SwapResult res)
     {
         var r = new PlayerFitted();
-        if (!plan.IsPlayer || plan.Player is not { } player) return r;
+        if (plan.Player is not { } player || plan.LinkOnLink) return r;   // the game's own Link is used as he is
         try
         {
             var mine = making.GroupBy(f => f.RomfsPath, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);

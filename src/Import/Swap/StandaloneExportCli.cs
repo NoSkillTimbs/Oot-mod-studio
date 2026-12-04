@@ -48,7 +48,7 @@ public static class StandaloneExportCli
             _ => throw new ArgumentException("--layout eden|ryujinx|zip"),
         };
         int? version = versionText == null ? null : int.TryParse(versionText.Replace(".", ""), out var v) ? v : throw new ArgumentException("--version 111 (for 1.1.1)");
-        if (studio.Vanilla == null) { Console.Error.WriteLine("The game dump is needed (config GameNup)."); return 1; }
+        if (studio.Vanilla == null) { Console.Error.WriteLine("The game dump is needed (config GameNup or GameRomfs)."); return 1; }
 
         // what to export: a mod folder, a library mod, or a character to build the swap for
         string? modRoot = null, temp = null;

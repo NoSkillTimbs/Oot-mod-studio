@@ -1,25 +1,29 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using OotModStudio.Workspace;
 using ZstdSharp;
 
 namespace OotModStudio.Nup;
 
-// Reader for the NUP1 Switch dump container produced/consumed by NUP_Extractor.exe.
-// Layout (little endian), recovered from NupExtractorApp.dll:
+// Reader for the NUP1 Switch dump container, adapted from NUP Extractor (https://github.com/SPIN0ZAi/nup-extractor),
+// MIT License, Copyright (c) 2026 ssola.
+// Layout (little endian):
 //   Superblock (128 B): "NUP\x01", u16 headerSize, u16 headerVersion, u64 tocOffset, u64 tocSize,
 //                       byte[32] tocSha256, u64 blobOffset, u64 fileSize, u32 packageCount, u32 flags, byte[16] uuid
 //   TOC: "TOC\x01", u32 pkgCount, u64 dirCount, u64 fileCount, u64 poolOffset, u64 poolSize (48 B header)
 //        packages[pkgCount] (64 B), dirs[dirCount] (24 B), files[fileCount] (80 B), u32 children[], string pool
 //   Children index into dirs when < dirCount, otherwise into files (index - dirCount).
 //   File extents live in the blob area and are raw (codec 0) or a zstd frame (codec 1).
+// An extracted romfs reads the same way (OfFolders): each folder is a package whose files are on disk.
 public sealed class NupReader : IDisposable
 {
     public const uint NoDir = uint.MaxValue;
     static readonly byte[] Magic = "NUP\x01"u8.ToArray();
     static readonly byte[] TocMagic = "TOC\x01"u8.ToArray();
 
-    readonly FileStream _fs;
+    readonly FileStream? _file;
+    FileStream _fs => _file ?? throw new InvalidOperationException("This is a romfs folder, not a .nup.");
     byte[] _pool = [];
 
     public string FilePath { get; }
@@ -32,9 +36,59 @@ public sealed class NupReader : IDisposable
     public NupReader(string path)
     {
         FilePath = Path.GetFullPath(path.Trim().Trim('"', '\''));
-        _fs = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+        _file = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
         try { ParseSuperblock(); ParseToc(); }
         catch { _fs.Dispose(); throw; }
+    }
+
+    NupReader(RomfsListing first) => FilePath = first.Folder;
+
+    /// A romfs folder rather than a .nup.
+    public bool IsFolder => _file == null;
+
+    /// The romfs of an extracted dump, and a partial update's to lay over it, with the exefs beside each.
+    public static NupReader OfFolders(IReadOnlyList<RomfsListing> layers)
+    {
+        var r = new NupReader(layers[0]);
+        var children = new List<List<uint>>();
+        var files = new List<(int Dir, NupFile File)>();
+        uint Dir(string name, int parent)
+        {
+            uint i = (uint)r.Dirs.Count;
+            r.Dirs.Add(new NupDir { Index = (int)i, Name = name });
+            children.Add([]);
+            if (parent >= 0) children[parent].Add(i);
+            return i;
+        }
+        uint Tree(RomfsListing list, string name, uint root)
+        {
+            uint top = 0;
+            for (int i = 0; i < list.Dirs.Count; i++)
+                if (i == 0) top = Dir(name, (int)root); else Dir(list.Dirs[i].Name, (int)top + list.Dirs[i].Parent);
+            var full = list.FullPaths();
+            foreach (var f in list.Files)
+                files.Add(((int)top + f.Dir, new NupFile { Index = files.Count, Name = f.Name, Size = (ulong)f.Size, ExtentSize = (ulong)f.Size, Folder = full[f.Dir], ModifiedTicks = f.Ticks }));
+            return top;
+        }
+        foreach (var layer in layers)
+        {
+            int version = RomfsDump.TableVersion(layer.Folder) ?? 0;
+            uint root = Dir("", -1), romfs = Tree(layer, "romfs", root), exefs = NoDir;
+            if (Path.GetFileName(layer.Folder).Equals("romfs", StringComparison.OrdinalIgnoreCase) && Path.Combine(Path.GetDirectoryName(layer.Folder)!, "exefs") is var e && Directory.Exists(e))
+                exefs = Tree(RomfsListing.Of(e), "exefs", root);
+            r.Packages.Add(new NupPackage
+            {
+                Index = r.Packages.Count, Kind = (byte)(r.Packages.Count == 0 ? 0 : 1), IsWhole = layers.Count == 1, TitleId = Convert.ToUInt64(Mods.DeployTarget.TitleId, 16), RootDir = root, RomFsDir = romfs, ExeFsDir = exefs,
+                Version = (uint)(version / 100 << 16 | version / 10 % 10 << 8 | version % 10),
+            });
+        }
+        foreach (var (dir, f) in files) { children[dir].Add((uint)(r.Dirs.Count + f.Index)); r.Files.Add(f); }
+        for (int i = 0; i < children.Count; i++)
+        {
+            (r.Dirs[i].FirstChild, r.Dirs[i].ChildCount) = ((uint)r.Children.Count, (uint)children[i].Count);
+            r.Children.AddRange(children[i]);
+        }
+        return r;
     }
 
     byte[] ReadAt(long offset, int count)
@@ -201,6 +255,7 @@ public sealed class NupReader : IDisposable
     public Stream OpenFile(int fileIndex)
     {
         var f = Files[fileIndex];
+        if (f.OnDisk is { } path) return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
         if (f.ExtentOffset + f.ExtentSize > (ulong)_fs.Length) throw new InvalidDataException("Extent out of bounds for " + f.Name);
         Stream s = new SubStream(_fs.SafeFileHandle, (long)f.ExtentOffset, (long)f.ExtentSize);
         return f.Codec switch
@@ -214,6 +269,7 @@ public sealed class NupReader : IDisposable
     public byte[] ReadFile(int fileIndex)
     {
         var f = Files[fileIndex];
+        if (f.OnDisk is { } path) return File.ReadAllBytes(path);
         if (f.Size == 0) return [];
         if (f.Size > int.MaxValue - 64) throw new InvalidOperationException($"{f.Name} is too large to load into memory; extract it instead.");
         using var s = OpenFile(fileIndex);
@@ -229,7 +285,7 @@ public sealed class NupReader : IDisposable
         s.CopyTo(dest, 1 << 17);
     }
 
-    public void Dispose() => _fs.Dispose();
+    public void Dispose() => _file?.Dispose();
 }
 
 public sealed class NupSuperblock
@@ -250,7 +306,9 @@ public sealed class NupPackage
     public byte Kind, Flags;
     public ulong MetaOffset;
     public uint MetaSize;
-    public string KindName => Kind switch { 0 => "base", 1 => "update", 2 => "addon", 3 => "addon_update", 4 => "system", _ => $"kind{Kind}" };
+    /// A whole romfs folder: the base game, or its update with everything in it.
+    public bool IsWhole;
+    public string KindName => IsWhole ? "game" : Kind switch { 0 => "base", 1 => "update", 2 => "addon", 3 => "addon_update", 4 => "system", _ => $"kind{Kind}" };
     public string TitleIdHex => $"{TitleId:X16}";
     public string VersionStr => $"{Version >> 16}.{(Version >> 8) & 0xFF}.{Version & 0xFF}";
     public bool HasRomFs => RomFsDir != NupReader.NoDir;
@@ -264,8 +322,12 @@ public sealed class NupFile
     public int Index;
     public string Name = "";
     public ulong Size, ExtentOffset, ExtentSize;
-    public byte[] Sha256 = new byte[32];
+    public byte[] Sha256 = [];   // none for a file on disk
     public byte Codec, CodecFlags;
+    /// The folder on disk an extracted romfs' file is in (null: the file is in the .nup), and when it was written.
+    public string? Folder;
+    public long ModifiedTicks;
+    public string? OnDisk => Folder == null ? null : Path.Combine(Folder, Name);
     public string CodecName => Codec == 1 ? "zstd" : "raw";
 }
 

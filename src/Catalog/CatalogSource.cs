@@ -31,10 +31,10 @@ public sealed class CatalogSource : IDisposable
     public CatalogSource() { }
 
     [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
-    CatalogSource(string nupPath, string cacheKey, string? zsDicFallback)
+    CatalogSource(string nupPath, string cacheKey, string? zsDicFallback, string? update = null)
     {
         _description = Path.GetFullPath(nupPath);
-        _dump = new Lazy<NupShare.Lease>(() => NupShare.Acquire(nupPath), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dump = new Lazy<NupShare.Lease>(() => NupShare.Acquire(nupPath, update), LazyThreadSafetyMode.ExecutionAndPublication);
         CacheKey = cacheKey;
         ZsDicPackPath = zsDicFallback;
     }
@@ -51,6 +51,10 @@ public sealed class CatalogSource : IDisposable
         if (!fi.Exists) throw new FileNotFoundException("The game dump isn't there.", nupPath);
         return new CatalogSource(nupPath, $"nup|{fi.FullName.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}", zsDicFallback);
     }
+
+    /// The game dump in use, a .nup or a romfs folder.
+    public static CatalogSource For(Workspace.GameFiles files, string? zsDicFallback = null) =>
+        files.Romfs is { } r ? new CatalogSource(r.Folder, r.FilesKey(), zsDicFallback, r.Update) : FromNup(files.Path, zsDicFallback);
 
     /// A folder of Model files plus (optionally) an extracted romfs for packs/dictionaries.
     public static CatalogSource FromFolders(string modelFolder, string? romfsFolder, string? zsDicFallback = null)

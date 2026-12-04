@@ -359,6 +359,13 @@ public sealed partial class MainForm : Form
             if (_cfg.ModRoot != null && Directory.Exists(_cfg.ModRoot)) SetMod(_cfg.ModRoot);
             RefreshSettings();
             RefreshMods();
+            if (GameFiles.Undecided(_cfg))
+            {
+                job.Report("the romfs folder, compared with the .nup (once)");
+                if (await Task.Run(() => GameFiles.Settle(_cfg), Life)) _studio.ResetVanilla();
+                if (GameFiles.Of(_cfg) is { } now) Log(now.Why ?? $"Game files are read from {now.Path}.");
+                _dumpSettled?.Invoke();
+            }
             catalog = EnsureCatalog();
             if (await Task.Run(() => _studio.HasGame, Life))   // may read the dump: not on the window's thread
             {
@@ -376,7 +383,7 @@ public sealed partial class MainForm : Form
                 finally { _fillingVersions = false; }
             }
             // the Workshop's dump browser opens its dump when it is first shown (OpenWorkshopDumpOnce), not here
-            if ((_cfg.LastNup ?? _cfg.GameNup) is { } nup && File.Exists(nup) && _nup == null && _nupPath.Text.Length == 0) _nupPath.Text = nup;
+            if (_nup == null && _nupPath.Text.Length == 0) _nupPath.Text = WorkshopDump() ?? "";
             // the model sources are opened and checked when Files › Models is first shown (ModelsMaybeShown), not here
             RefreshSourceChips();
         }, new JobOptions(Quiet: true, Cancellable: false));
@@ -385,7 +392,7 @@ public sealed partial class MainForm : Form
         // the drive scan for PC recomps (seconds over every drive) waits until the catalog has loaded, so it
         // doesn't compete with the startup reads; Setup and Settings start it at once when they need it
         try { await Task.WhenAny(catalog, Task.Delay(TimeSpan.FromSeconds(60), Life)); } catch { }
-        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); }
+        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); }
     }
 
     bool _catalogLoading;
@@ -409,6 +416,42 @@ public sealed partial class MainForm : Form
         UpdateWorkshopSteps();
         RefreshMods();
         _ = EnsureCatalog();
+        _ = SettleDump();
+    }
+
+    bool _dumpSettling;
+    /// The romfs folder and the .nup have been compared: the Settings row says which is read.
+    Action? _dumpSettled;
+
+    /// With a romfs and a .nup both set, compares them once in the background; the romfs is read from then on when it
+    /// is as new and as whole (<see cref="GameFiles"/>).
+    async Task SettleDump()
+    {
+        if (_dumpSettling || !GameFiles.Undecided(_cfg)) return;
+        _dumpSettling = true;
+        bool other = false;
+        try { other = await Throttle.Background(() => GameFiles.Settle(_cfg), Life); }
+        catch (OperationCanceledException) { return; }
+        finally { _dumpSettling = false; }
+        if (IsDisposed) return;
+        if (GameFiles.Of(_cfg) is { } now) Log(now.Why ?? $"Game files are read from {now.Path}.");
+        _dumpSettled?.Invoke();
+        if (other) GameDumpChanged(); else RefreshReadiness();
+    }
+
+    /// Finds game files written over in place since the romfs folder was listed, once the start is done with the disk.
+    async Task RecheckDump()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(2), Life);
+            if (!await Throttle.Background(() => GameFiles.Recheck(_cfg), Life) || IsDisposed) return;
+            Log("The game dump's files changed: they are read again.");
+            _catalogFor = null;
+            GameDumpChanged();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("The romfs folder couldn't be listed: " + e.Message); }
     }
 
     // ================================================================== helpers
@@ -534,8 +577,16 @@ public sealed partial class MainForm : Form
     {
         if (_workshopDumpTried || _nup != null || IsDisposed) return;
         _workshopDumpTried = true;
-        if (_nupPath.Text.Length == 0 && (_cfg.LastNup ?? _cfg.GameNup) is { } nup) _nupPath.Text = nup;
-        if (_nupPath.Text.Length > 0 && File.Exists(_nupPath.Text.Trim().Trim('"')) && !_jobs.Busy) _ = OpenNup(quiet: true);
+        if (_nupPath.Text.Length == 0) _nupPath.Text = WorkshopDump() ?? "";
+        if (Path.Exists(_nupPath.Text.Trim().Trim('"')) && !_jobs.Busy) _ = OpenNup(quiet: true);
+    }
+
+    /// The dump the Workshop shows first: the game's, or another one opened there last time.
+    string? WorkshopDump()
+    {
+        string? game = GameFiles.Of(_cfg)?.Path;
+        bool own = _cfg.LastNup is not { } last || !Path.Exists(last) || PathsEqual.Same(last, _cfg.GameNup ?? "") || RomfsDump.At(last) != null;
+        return own ? game : _cfg.LastNup;
     }
 
     /// Opens the dump whose path is in the box. The file is read and its packages described (once) in the
@@ -543,13 +594,13 @@ public sealed partial class MainForm : Form
     async Task<bool> OpenNup(bool quiet = false)
     {
         string path = _nupPath.Text.Trim().Trim('"');
-        if (path.Length == 0) { Say("Type or browse to the game dump (.nup) first."); return false; }
+        if (path.Length == 0) { Say("Type or browse to the game dump first."); return false; }
         if (_jobs.Busy) { Say("Wait for the running job to finish before opening another dump: it may be reading this one."); return false; }
         try
         {
             var (lease, packages) = await Throttle.Background(() =>
             {
-                var l = NupShare.Acquire(path);
+                var l = NupShare.Acquire(path, GameFiles.Of(_cfg)?.Romfs is { Update: { } u } r && PathsEqual.Same(r.Folder, path) ? u : null);
                 try { return (l, NupService.Describe(l.Source.Reader)); }
                 catch { l.Dispose(); throw; }
             });
@@ -568,13 +619,13 @@ public sealed partial class MainForm : Form
             ShowHits(_nupResults, []);
             if (_nupSearching) NupSearch();
             ShowDumpSelection();   // nothing of the old dump stays picked
-            Log("Opened NUP " + _nup.FilePath);
+            Log("Opened " + _nup.FilePath);
             return true;
         }
         catch (Exception e)
         {
             Say($"Couldn't open {Path.GetFileName(path)}: {e.Message}");
-            if (!quiet) MessageBox.Show(this, e.Message, "Open NUP", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!quiet) MessageBox.Show(this, e.Message, "Open game dump", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -692,7 +743,7 @@ public sealed partial class MainForm : Form
     void AfterExtract(string dest)
     {
         string? romfs = new[] { Path.Combine(dest, "romfs"), Path.Combine(dest, "base", "romfs"), dest }.FirstOrDefault(d => ToolboxBridge.ExternalStringTable(d) != null);
-        if (romfs != null && MessageBox.Show(this, $"Use {romfs} as the game romfs (gives Switch Toolbox the external string table)?", "Game romfs", MessageBoxButtons.YesNo) == DialogResult.Yes)
+        if (romfs != null && RomfsDump.At(_cfg.GameRomfs) == null && MessageBox.Show(this, $"Use {romfs} as the game romfs (gives Switch Toolbox the external string table)?", "Game romfs", MessageBoxButtons.YesNo) == DialogResult.Yes)
         { _cfg.GameRomfs = romfs; _cfg.Save(); GameDumpChanged(); }
         string? models = new[] { Path.Combine(dest, "romfs", "Model"), Path.Combine(dest, "base", "romfs", "Model") }.FirstOrDefault(Directory.Exists);
         if (models != null) AddModelSource(models);
@@ -701,6 +752,7 @@ public sealed partial class MainForm : Form
     async Task NupVerify()
     {
         if (_nup == null) return;
+        if (_nup.IsFolder) { Say("Verify works on a .nup: a romfs folder has no checksums to check against."); return; }
         var nup = _nup; bool deep = _deep.Checked;
         List<string> problems = [];
         if (await _jobs.Run("verify", "Verify", job => Task.Run(() => problems = NupService.Verify(nup, deep, new SyncProgress<NupProgress>(x => job.Report(x.Done, x.Total, x.Current)), job.Token)), Exclusive) != JobOutcome.Done) return;
@@ -908,6 +960,7 @@ public sealed partial class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         var ws = new ModWorkspace(path);
+        if (RomfsDump.Holding(ws.Romfs) != null) { Say("That's your game dump, which is never changed. Pick a mod folder."); return; }
         bool changed = !string.Equals(_cfg.ModRoot, ws.Root, StringComparison.OrdinalIgnoreCase);
         _cfg.ModRoot = ws.Root;
         ws.EnsureLayout();
@@ -1090,6 +1143,9 @@ public sealed partial class MainForm : Form
         static string? Set(string text) => text.Trim().Length > 0 ? text.Trim() : null;
         string? data = GameData.FindDataRoot(_sData.Text) ?? Set(_sData.Text), toolbox = Set(_sToolbox.Text), romfs = Set(_sRomfs.Text),
                 library = LibraryToSave(Set(_sLibrary.Text), _cfg.ModLibrary, LibraryFolderOk), nup = Set(_sNup.Text);
+        // either box takes either kind; a folder holding the romfs is as good as the romfs itself
+        if (Directory.Exists(nup)) (romfs, nup) = (nup, null);
+        if (romfs != null && RomfsDump.Find(romfs, out _) is { } found) romfs = found.Folder;
         if (library != (Set(_sLibrary.Text) ?? _cfg.ModLibrary)) _sLibrary.Text = library ?? "";   // refused: the box shows the library kept
         bool dataChanged = data != _cfg.DataRoot, toolboxChanged = toolbox != _cfg.ToolboxExe, romfsChanged = romfs != _cfg.GameRomfs,
              libraryChanged = library != _cfg.ModLibrary, nupChanged = nup != _cfg.GameNup;
@@ -1099,8 +1155,7 @@ public sealed partial class MainForm : Form
         // each setting resets only what is read from it
         if (libraryChanged) { _studio.ResetLibrary(); _selectedMod = null; }
         if (nupChanged || romfsChanged) _studio.ResetVanilla();
-        if (romfsChanged && _cfg.GameRomfs != null && ToolboxBridge.ExternalStringTable(_cfg.GameRomfs) == null)
-            Log("Warning: no Shader/ExternalBinaryString.bfres.(zs|mc) under " + _cfg.GameRomfs);
+        if (romfsChanged && _cfg.GameRomfs != null && !RomfsOk(_cfg.GameRomfs)) Log("Warning: " + RomfsText(_cfg.GameRomfs));
         _cfg.Save();
         if (dataChanged) _studio.ResetGame();
         if (toolboxChanged) { _studio.ResetToolbox(); WatchModForToolbox(); UpdateWorkshopButtons(); }
@@ -1109,7 +1164,7 @@ public sealed partial class MainForm : Form
         RefreshMods();
         if (libraryChanged) SyncTargetCombos();
         // a dump (or the data to unpack it) set after startup: the catalog was only ever built at startup
-        if (nupChanged || dataChanged) { UpdateWorkshopSteps(); _ = EnsureCatalog(); }
+        if (nupChanged || romfsChanged || dataChanged) { UpdateWorkshopSteps(); RefreshReadiness(); _ = EnsureCatalog(); _ = SettleDump(); }
         // another game data folder: what was worked out against the old one is worked out again
         if (dataChanged) { _reports.Clear(); QueueAnalysis(_sources.Entries); ApplyFilter(); }
     }

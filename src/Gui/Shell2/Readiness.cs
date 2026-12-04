@@ -10,7 +10,7 @@ public sealed record ReadinessRow(SetupItem Item, bool Done, bool Optional, stri
     /// The engine term behind the plain name, for the row's tooltip ("RESTBL" for the size table).
     public string? Tip => Item switch
     {
-        SetupItem.GameDump => "Your own dump of the game (.nup). Every original file is read from it.",
+        SetupItem.GameDump => "Your own dump of the game: its extracted romfs folder (a .nup file works too). Every original file is read from it, and it is never changed.",
         SetupItem.SizeTable => "RESTBL Calculator data: the game's resource size tables, checksums and zstd dictionaries.",
         SetupItem.Library => "The folder that holds every mod you make or import, one folder each.",
         SetupItem.Emulator => "Where installing copies the mods that are on (the emulator's load\\" + DeployTarget.TitleId + " folder).",
@@ -24,7 +24,8 @@ public sealed record ReadinessRow(SetupItem Item, bool Done, bool Optional, stri
 public enum ReadinessVerb
 {
     UseFound,         // [Use]: take the main app's value (Found)
-    ChooseDump,       // "Choose game dump…": sets it (the catalog starts); the checklist doesn't open it
+    ChooseDump,       // "Choose .nup…": sets it (the catalog starts); the checklist doesn't open it
+    ChooseRomfs,      // "Choose romfs…": an extracted romfs as the game dump
     InstallTool,      // "Install": download the size-table data / Switch Toolbox
     ChooseSizeTable,  // "Choose folder…" (the RESTBL Calculator's Data folder)
     UseLibrary,       // "Use this": the suggested library folder
@@ -56,9 +57,12 @@ public static class Readiness
             done || mainAppCfg == null || string.IsNullOrWhiteSpace(value) || !Safe(ok, value) ? null : "Found in OoT Mod Studio: " + value;
 
         // the game dump
-        bool dump = IsFile(cfg.GameNup);
+        var files = GameFiles.Of(cfg);
+        bool dump = files != null;
+        string? wrong = null;
+        if (!dump && !string.IsNullOrWhiteSpace(cfg.GameRomfs) && RomfsDump.At(cfg.GameRomfs, out wrong) == null) wrong ??= $"Not found at {cfg.GameRomfs}";
         rows.Add(new(SetupItem.GameDump, dump, false, "Game dump",
-            dump ? Path.GetFileName(cfg.GameNup!) : !string.IsNullOrWhiteSpace(cfg.GameNup) ? $"Not found at {cfg.GameNup}" : "Your .nup dump of the game. Characters, Items and previews read from it.",
+            files?.Name ?? wrong ?? (!string.IsNullOrWhiteSpace(cfg.GameNup) ? $"Not found at {cfg.GameNup}" : "The romfs folder of your own dump of the game."),
             Found(dump, mainAppCfg?.GameNup, IsFile)));
 
         // the size-table data
@@ -125,7 +129,8 @@ public static class Readiness
         switch (row.Item)
         {
             case SetupItem.GameDump:
-                a.Add(new(row.Done ? "Change…" : "Choose game dump…", ReadinessVerb.ChooseDump));
+                a.Add(new("Choose romfs…", ReadinessVerb.ChooseRomfs));
+                a.Add(new("Choose .nup…", ReadinessVerb.ChooseDump));
                 break;
             case SetupItem.SizeTable:
                 if (!row.Done) a.Add(new("Install", ReadinessVerb.InstallTool));

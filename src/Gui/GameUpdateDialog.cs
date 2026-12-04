@@ -182,9 +182,23 @@ public sealed class GameUpdateDialog : Form
 
     void PickDump()
     {
-        using var dlg = new OpenFileDialog { Title = "The updated game dump", Filter = "Game dump (*.nup)|*.nup|All files|*.*" };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        _newNup = _studio.Config.GameNup is { } cur && Workspace.PathsEqual.Same(cur, dlg.FileName) ? null : dlg.FileName;
+        // the kind of dump that is set now: a romfs folder is replaced by a romfs folder
+        string picked;
+        var now = Workspace.GameFiles.Of(_studio.Config);
+        if (now?.Romfs != null)
+        {
+            using var folder = new FolderBrowserDialog { Description = "The updated game's romfs folder", UseDescriptionForTitle = true };
+            if (folder.ShowDialog(this) != DialogResult.OK) return;
+            if (Workspace.RomfsDump.Find(folder.SelectedPath, out var why) is not { } romfs) { _status.Text = why; return; }
+            picked = romfs.Folder;
+        }
+        else
+        {
+            using var dlg = new OpenFileDialog { Title = "The updated game dump", Filter = "Game dump (*.nup)|*.nup|All files|*.*" };
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            picked = dlg.FileName;
+        }
+        _newNup = now != null && Workspace.PathsEqual.Same(now.Path, picked) ? null : picked;
         _report = null; _plans = []; _applied = false;
         _changes.Nodes.Clear(); _fixes.Items.Clear();
         Detect();
@@ -312,10 +326,10 @@ public sealed class GameUpdateDialog : Form
             _applied = true;
             if (_svc.AdoptVersion(report.To) is { } adopted) Log(adopted);
             _studio.ResetLibrary();
-            if (_newNup != null && report.ToSource?.Path is { } newDump &&
+            if (_newNup is { } newDump && report.ToSource != null &&
                 MessageBox.Show(this, $"Use {Path.GetFileName(newDump)} as the game dump from now on (Settings)?", "Game dump", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                _studio.Config.GameNup = newDump;
+                if (Directory.Exists(newDump)) _studio.Config.GameRomfs = newDump; else _studio.Config.GameNup = newDump;
                 _studio.Config.Save();
                 _studio.ResetVanilla();
                 Log("Game dump: " + newDump);

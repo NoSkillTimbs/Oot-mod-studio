@@ -42,7 +42,7 @@ public static class AudioWriter
     public static AudioWriteResult Apply(Studio studio, AudioEditorModel model)
     {
         if (string.IsNullOrWhiteSpace(model.ModRoot)) throw new InvalidOperationException("Pick a working mod first: the sounds are written into it.");
-        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         using var banks = ModSoundBanks.Open(model.ModRoot);
         return banks.Audio(studio, model, null).Commit().Audio!;
     }

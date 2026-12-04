@@ -75,7 +75,7 @@ public sealed partial class MainForm : IPanelWidthStore
     // The game dump is step 1 of the Workshop: everything else (previews, recompression, size table, the catalog)
     // reads game files from it.
     readonly Label _dumpStep = new() { Dock = DockStyle.Top, AutoSize = false, Height = 34, Tag = "muted", UseMnemonic = false, AutoEllipsis = true };
-    /// "Choose game dump…": the primary button only while no dump is set (UpdateWorkshopSteps).
+    /// "Choose romfs…": the primary button only while no dump is set (UpdateWorkshopSteps).
     Button? _chooseDump;
 
     Control BuildDumpSection()
@@ -85,7 +85,7 @@ public sealed partial class MainForm : IPanelWidthStore
         _dumpTitle.Height = 24;
         _dumpTitle.Text = "No dump open";
         _nupPath.Dock = DockStyle.Top;
-        _nupPath.PlaceholderText = "Path to the game dump (.nup), or drop one on the window";
+        _nupPath.PlaceholderText = "Path to the game dump (romfs folder or .nup), or drop one on the window";
 
         var top = new Panel { Dock = DockStyle.Top, AutoSize = true };
         Stack(top,
@@ -94,7 +94,8 @@ public sealed partial class MainForm : IPanelWidthStore
             _nupPath,
             // one action sets the game dump and opens it (Open used to only browse it, and a third button set it); a path
             // typed above is set and opened the same way
-            Row(_chooseDump = Primary("Choose game dump…", (_, _) => { if (PickFile("NUP dumps (*.nup)|*.nup|All files|*.*") is { } f) SetupActions.SetDump(new SetupHost(this), f); }),
+            Row(_chooseDump = Primary("Choose romfs…", (_, _) => { if (PickFolder("Your dump's romfs folder", _cfg.GameRomfs) is { } f) SetupActions.SetRomfs(new SetupHost(this), f); }),
+                Btn("Choose .nup…", (_, _) => { if (PickFile("NUP dumps (*.nup)|*.nup|All files|*.*") is { } f) SetupActions.SetDump(new SetupHost(this), f); }),
                 Btn("Use the path above", (_, _) => UseTypedDump(new SetupHost(this), _nupPath.Text))),
             _dumpTitle, _dumpPackages,
             Row(_deep, Btn("Verify", async (_, _) => await NupVerify())),
@@ -254,7 +255,7 @@ public sealed partial class MainForm : IPanelWidthStore
         else
         {
             var f = _nup.Files[p.Index];
-            _dumpSelection.Text = $"{p.Path}\r\n\r\nSize      {NupService.FormatBytes(f.Size)}\r\nStored    {NupService.FormatBytes(f.ExtentSize)} ({f.CodecName})\r\nSHA-256   {Convert.ToHexString(f.Sha256)[..16].ToLowerInvariant()}…\r\nWhat      {Describe.Path(StripPkg(p.Path))}";
+            _dumpSelection.Text = $"{p.Path}\r\n\r\nSize      {NupService.FormatBytes(f.Size)}\r\nStored    {NupService.FormatBytes(f.ExtentSize)} ({f.CodecName})\r\n{(f.Sha256.Length == 0 ? "" : $"SHA-256   {Convert.ToHexString(f.Sha256)[..16].ToLowerInvariant()}…\r\n")}What      {Describe.Path(StripPkg(p.Path))}";
         }
         // a search result's path starts with its package ("base/romfs/…"), a tree path with "romfs/"
         static string StripPkg(string p) { int i = p.IndexOf("/romfs/", StringComparison.Ordinal); return i >= 0 ? p[(i + 7)..] : p.StartsWith("romfs/", StringComparison.Ordinal) ? p[6..] : p; }
@@ -784,10 +785,11 @@ public sealed partial class MainForm : IPanelWidthStore
 
     void UpdateWorkshopSteps()
     {
-        bool haveDump = !string.IsNullOrEmpty(_cfg.GameNup) && File.Exists(_cfg.GameNup);
+        var files = GameFiles.Of(_cfg);
+        bool haveDump = files != null;
         _dumpStep.Text = haveDump
-            ? $"✓ Game dump set: {Path.GetFileNameWithoutExtension(_cfg.GameNup)}"
-            : "⚠ Needed first: pick the game dump (.nup). Previews, recompressing for the game and the size table all read game files from it.";
+            ? $"✓ Game dump set: {(files!.Romfs != null ? files.Name : Path.GetFileNameWithoutExtension(files.Path))}"
+            : "⚠ Needed first: pick your game dump's romfs folder (a .nup works too). Previews, recompressing for the game and the size table all read game files from it.";
         string stepTag = haveDump ? "muted" : "warn";
         bool retag = _dumpStep.Tag as string != stepTag;
         _dumpStep.Tag = stepTag;
@@ -923,8 +925,8 @@ public sealed partial class MainForm : IPanelWidthStore
 
         var gameCard = Card("Game files", "Where the studio finds the game and the tools it builds on.");
         Stack(gameCard.Body,
-            PathRow("Game dump (.nup)", "Your full dump. Used to read the original files, merge archives and check mods.", _sNup, () => PickFile("NUP dumps (*.nup)|*.nup"), p => File.Exists(p)),
-            PathRow("Game romfs folder", "Optional extracted romfs. Gives Switch Toolbox OoT's model-name table (Shader/ExternalBinaryString).", _sRomfs, () => PickFolder("romfs folder"), p => ToolboxBridge.ExternalStringTable(p) != null),
+            PathRow("Game dump: romfs folder", RomfsHelp, _sRomfs, () => PickFolder("Your dump's romfs folder", _cfg.GameRomfs), RomfsOk, RomfsText),
+            PathRow("Game dump: .nup file (optional)", "Read when there is no romfs folder.", _sNup, () => PickFile("NUP dumps (*.nup)|*.nup"), p => File.Exists(p)),
             PathRow("RESTBL Calculator data (optional)", "Vanilla size tables, checksums and zstd dictionaries. Not set: they are read from your game dump.", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
             RestblToolRow(),
             PathRow("Switch Toolbox", "The editor opened by \"Edit in Switch Toolbox\".", _sToolbox, () => PickFile("Toolbox.exe|Toolbox.exe"), File.Exists),
@@ -1132,7 +1134,8 @@ public sealed partial class MainForm : IPanelWidthStore
         return c;
     }
 
-    Control PathRow(string title, string help, TextBox box, Func<string?> browse, Func<string, bool> valid)
+    /// <param name="say">the row's line for what the box holds (null: always <paramref name="help"/>)</param>
+    Control PathRow(string title, string help, TextBox box, Func<string?> browse, Func<string, bool> valid, Func<string, string>? say = null)
     {
         var p = new Panel { Dock = DockStyle.Top, Height = 70 };
         var status = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Tag = "muted", UseMnemonic = false };
@@ -1142,11 +1145,17 @@ public sealed partial class MainForm : IPanelWidthStore
         change.Click += (_, _) => { if (browse() is { } v) { box.Text = v; SaveSettings(); } };
         box.Leave += (_, _) => SaveSettings();   // saves (and resets) only what was actually edited
         // the check looks at the disk (a network path can take a while): once the typing pauses, not on every key
-        var checkSoon = Ui.Debounce(box, 300, () => UpdateStatus(box, valid));
-        box.TextChanged += (_, _) => { if (box.Focused) checkSoon(); else UpdateStatus(box, valid); };
+        var note = new Label { Text = help, AutoSize = true, UseMnemonic = false, Tag = "muted" };
+        void Check()
+        {
+            UpdateStatus(box, valid);
+            if (say != null) note.Text = box.Text.Trim().Length == 0 ? help : say(box.Text);
+        }
+        var checkSoon = Ui.Debounce(box, 300, Check);
+        if (say != null) _dumpSettled += Check;
+        box.TextChanged += (_, _) => { if (box.Focused) checkSoon(); else Check(); };
         // the title and the help are the row's first two labels (MainForm.GameSettings.cs renames them)
         var head = new Label { Text = title, AutoSize = true, UseMnemonic = false, Font = Theme.UiFont(9.5f, FontStyle.Bold) };
-        var note = new Label { Text = help, AutoSize = true, UseMnemonic = false, Tag = "muted" };
         p.Controls.AddRange([head, note, box, change, status]);
         // stacked from the parts' own heights, set again on every layout (it was laid out in pixels at 100%: at 150%
         // Change… ran past the row into the next row's title): the title, the help (wrapping at the row's width),
@@ -1185,6 +1194,16 @@ public sealed partial class MainForm : IPanelWidthStore
         UpdateStatus(box, valid);
         return p;
     }
+
+    const string RomfsHelp = "The extracted romfs of your own dump of the game. Every original file is read from it.";
+
+    /// The game's romfs; next to a .nup, the part Switch Toolbox needs is enough.
+    bool RomfsOk(string p) => RomfsDump.At(p) != null || (File.Exists(_cfg.GameNup) && ToolboxBridge.ExternalStringTable(p) != null);
+
+    /// The romfs row's line: the version found, or what is wrong with the folder.
+    string RomfsText(string p) =>
+        RomfsDump.Find(p, out var why) is { } r ? SetupActions.RomfsNote(_cfg, r) ?? $"Game version {r.VersionName}."
+        : RomfsOk(p) ? RomfsHelp : why!;
 
     void UpdateStatus(TextBox box, Func<string, bool> valid)
     {

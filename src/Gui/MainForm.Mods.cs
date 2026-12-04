@@ -366,6 +366,9 @@ public sealed partial class MainForm
         static string Dir(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)) + Path.DirectorySeparatorChar;
         static bool Under(string inner, string outer) => inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase);
         string full = Dir(folder);
+        // the dump is only read; and a library holding it would list it as a mod
+        if (RomfsDump.Holding(full) != null || (Directory.Exists(full) && Directory.EnumerateDirectories(full).Any(d => RomfsDump.At(Path.Combine(d, "romfs")) != null)))
+            return $"{folder} holds your game dump, which is never changed. Pick another folder for the library.";
         bool emulatorFolder = Path.GetFileName(Path.TrimEndingDirectorySeparator(full)).Equals(DeployTarget.TitleId, StringComparison.OrdinalIgnoreCase)
             || targets.Any(t => !string.IsNullOrWhiteSpace(t.Path) && (Under(full, Dir(t.Path)) || Under(Dir(t.Path), full)));
         if (!emulatorFolder) return null;
@@ -528,6 +531,14 @@ public sealed partial class MainForm
     /// found before anything is copied: other game, files the game won't load, compression, model layout, clashes.
     async Task ImportMod(string path)
     {
+        // the game's own files are the game dump, never a mod
+        if (Directory.Exists(path) && RomfsDump.Find(path, out _) is { } romfs)
+        {
+            SetupActions.SetRomfs(new SetupHost(this), romfs.Folder);
+            RefreshReadiness();
+            Toast(Tone.Info, "That's the game's own files: set as your game dump, not added as a mod.");
+            return;
+        }
         ModPackage? pkg = null;
         Exception? failure = null;
         var outcome = await _jobs.Run("import-mod", "Check mod", _ => Task.Run(() => { try { pkg = ModInspector.Open(path); } catch (Exception e) { failure = e; } }), Exclusive);

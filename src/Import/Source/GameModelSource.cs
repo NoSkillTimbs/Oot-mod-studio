@@ -23,7 +23,7 @@ public static class GameModelSource
     /// and extra attributes), and its materials with their albedo images decoded.
     public static SourceModel Load(Studio studio, string romfsPath, IProgress<(double frac, string step)>? progress = null)
     {
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump in Settings first.");
         progress?.Report((0.05, "reading the game model"));
         var raw = studio.Vanilla?.Read(romfsPath) ?? throw new FileNotFoundException($"{romfsPath} isn't in the game dump.");
         var plain = studio.Game.Decompress(raw, romfsPath);

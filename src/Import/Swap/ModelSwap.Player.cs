@@ -1,4 +1,6 @@
 using OotModStudio.Catalog;
+using OotModStudio.Import.Anim;
+using OotModStudio.Import.Write;
 using OotModStudio.Mods;
 using OotModStudio.Schedule;
 using static OotModStudio.Catalog.ActorPacks;   // pack editing: Doc, Merged, Put, Clone
@@ -13,6 +15,7 @@ public static partial class ModelSwap
     /// Npc_Saria_Demo_Animation, one Demo_Wait clip) would put her NPC poses in place of Link's clips of the same name.
     static List<object?> PlanFaceClips(SwapBaseline B, SwapPlan plan, Dictionary<string, byte[]> sFiles, IReadOnlyDictionary<string, string> sComps, string? asPath, byte[]? asGame)
     {
+        if (plan.LinkOnLink && asPath != null && asGame != null) return PlanLinkFace(B, plan, asPath, asGame);
         var sAnimDoc = sComps.TryGetValue("AnimationRef", out var car) ? Merged(sFiles, car) : null;
         var ownEntries = sAnimDoc?.GetValueOrDefault("AnimationResources") as List<object?> ?? [];
         var charClips = new HashSet<string>(StringComparer.Ordinal);
@@ -38,6 +41,43 @@ public static partial class ModelSwap
         }
         foreach (var e in ownEntries) if (e is Dictionary<string, object?> d && d.GetValueOrDefault("ModelProjectName") is string mp) plan.OwnAnimations.Add(mp);
         return ownEntries;
+    }
+
+    /// One Link's face on the other: both Links' face clips have the same names, so the source's are copied under names
+    /// of their own (AdultLink_Face_Blink) into one archive, and the player's sequence plays those. His ocarina face
+    /// clips move his whole body in the game; the copies keep the bones his face clips move.
+    static List<object?> PlanLinkFace(SwapBaseline B, SwapPlan plan, string asPath, byte[] asGame)
+    {
+        B.Owned(asPath, plan.Notes);
+        string source = plan.SourceActor == "Player_Adult" ? "Adult" : "Child";
+        string faceSet = ResourcePaths.AnimArchive($"{plan.SourceActor}_01_Animation");
+        if (B.Game(faceSet) is not { } header) { plan.Warnings.Add($"{faceSet} not found: his face plays the other Link's face clips"); return []; }
+        var his = Fska.ReadAll(new BfresImage(header)).Where(c => c.Name.StartsWith("Face_", StringComparison.Ordinal)).ToDictionary(c => c.Name, StringComparer.Ordinal);
+        var faceBones = his.Values.SelectMany(c => c.Bones).Select(b => b.Name).Where(n => n != "Root").ToHashSet(StringComparer.Ordinal);
+        string from = $"Ocarina_{plan.Kind}_", to = $"Ocarina_{source}_";
+        if (B.Game(ResourcePaths.AnimArchive($"{plan.SourceActor}_Demo_Animation")) is { } demo)
+            foreach (var c in Fska.ReadAll(new BfresImage(demo)).Where(c => c.Name.StartsWith(to + "Face", StringComparison.Ordinal) || c.Name == to + "Blow_lp"))
+            {
+                c.Bones.RemoveAll(b => !faceBones.Contains(b.Name));
+                c.BindIndices = [];
+                c.Finish();
+                his[c.Name] = c;
+            }
+
+        var clips = new SortedDictionary<string, FskaClip>(StringComparer.Ordinal);
+        foreach (var clip in AsbFile.Parse(asGame).Nodes.Select(n => n.Animation).OfType<string>().Distinct())
+        {
+            string mine = clip.StartsWith(from, StringComparison.Ordinal) ? to + clip[from.Length..] : clip;
+            if (!his.TryGetValue(mine, out var c)) continue;
+            plan.FaceClips[clip] = $"{source}Link_{mine}";
+            clips[mine] = c;
+        }
+        foreach (var (name, c) in clips) c.Name = $"{source}Link_{name}";
+        string set = $"{plan.Name}__{plan.Kind}_Face_Animation";
+        plan.Add(ResourcePaths.AnimArchive(set), $"{clips.Count} face clips of {plan.SourceActor} under names of their own", true,
+            new SwapSource.Built(AnimArchiveWriter.Rebuild(header, set + ".anim", [.. clips.Values])));
+        plan.OwnAnimations.Add(set);
+        return [new Dictionary<string, object?>(StringComparer.Ordinal) { ["ModelProjectName"] = set }];
     }
 
     static void FaceClipMap(SwapPlan plan, AsbFile asb, HashSet<string> charClips, string kind)
@@ -89,8 +129,8 @@ public static partial class ModelSwap
         string playerCsPath = ResourcePaths.Member((string)(Merged(game, phSrc)!["ControllerSetPath"])!);
         phDoc["ControllerSetPath"] = ResourcePaths.WorkRef(cs);
         var csDoc = Clone(Doc(game, playerCsPath) ?? throw new InvalidDataException($"{pack.RomfsPath} has no {playerCsPath}"));
-        ApplyCharacterCloth(plan.Notes, plan.Warnings, csDoc, sCs, files, sFiles, finalBones, $"{player}'s");
-        OwnCloth(B, plan, csDoc, files, pack.Before, calm: true);
+        ApplyCharacterCloth(plan.Notes, plan.Warnings, csDoc, sCs, files, sFiles, finalBones, $"{player}'s", plan.LinkOnLink);
+        OwnCloth(B, plan, csDoc, files, pack.Before, calm: !plan.LinkOnLink);   // a Link's cloth is made for the player
         // Link's switches (his events turn his sleeve, hood and skirt cloth off in some poses) onto her cloth
         if (Merged(game, playerCsPath) is { } linkCs) MapSwitches(plan, linkCs, game, sCs, sFiles, csDoc, files, pack.Before, tb, sb, eventCloth);
 
@@ -99,12 +139,14 @@ public static partial class ModelSwap
 
         // size: measured and reported; the player gets no RetargetScale (one an earlier swap wrote is taken out)
         var sizeClips = PlanSize(B, plan, pack, player, comps, sModel, tModel, PlayerScales, out float herPelvis, out float linkPelvis, out double factor);
-        if (SwapSize.Needs(plan.Size!.Ratio)) plan.Notes.Add($"She is {(plan.Size.Ratio > 1 ? "taller" : "smaller")} than Link ({plan.Size.Ratio:0.00} times his pelvis height): the game fits his animations to her height by itself (checked in game), so nothing is scaled. Cutscenes are fitted to her size by the swap.");
+        if (SwapSize.Needs(plan.Size!.Ratio)) plan.Notes.Add(plan.LinkOnLink
+            ? $"He is {plan.Size.Ratio:0.00} times the pelvis height of the Link he replaces: the game fits the animations to his height by itself, so nothing is scaled."
+            : $"She is {(plan.Size.Ratio > 1 ? "taller" : "smaller")} than Link ({plan.Size.Ratio:0.00} times his pelvis height): the game fits his animations to her height by itself (checked in game), so nothing is scaled. Cutscenes are fitted to her size by the swap.");
 
         Dictionary<string, object?>? euDoc = null;
         if (kind == PlayerKind.Adult && gameComps.ContainsKey("EquipmentUserRef"))
         {
-            euDoc = EquipmentUser(Doc(game, Ref(gameComps, "EquipmentUserRef"))!, charMaterials);
+            euDoc = EquipmentUser(Doc(game, Ref(gameComps, "EquipmentUserRef"))!, charMaterials, plan.LinkOnLink);
             Put(files, eu, euDoc, pack.Before);
             comps["EquipmentUserRef"] = ResourcePaths.PackRef(eu);
         }
@@ -135,7 +177,7 @@ public static partial class ModelSwap
             {
                 string pCs = ResourcePaths.Member(pCsRef);
                 var pCsDoc = Clone(Doc(pp.Game, pCs)!);
-                ApplyCharacterCloth(plan.Notes, plan.Warnings, pCsDoc, sCs, pFiles, sFiles, finalBones, $"{pouch}'s");
+                ApplyCharacterCloth(plan.Notes, plan.Warnings, pCsDoc, sCs, pFiles, sFiles, finalBones, $"{pouch}'s", plan.LinkOnLink);
                 OwnCloth(B, plan, pCsDoc, pFiles, pp.Before, calm: false);   // the same model: her turned bones' settings (no calmer cloth)
                 Put(pFiles, pCs, pCsDoc, pp.Before);
             }
@@ -189,6 +231,9 @@ public static partial class ModelSwap
         // accent when she has almost no clothing (PlayerTunics.Select)
         var choice = plan.Options.Tunics ?? TunicChoice.Default;
         var pick = PlayerTunics.Select(sModel, choice, plan.SourcePreview, n => B.Current(ResourcePaths.Texture(n)));
+        // Link's own tunics leave his boots, belts and feather as they are
+        if (plan.LinkOnLink && choice.Materials == null)
+            pick = pick with { Clothing = pick.Clothing.Where(t => !t.Contains("Leather", StringComparison.Ordinal) && !t.Contains("Feather", StringComparison.Ordinal)).ToList() };
         var armors = tunicArmors.Where(a => B.Exists(ResourcePaths.ActorPack(a))).ToList();
         plan.KokiriLook = PlayerTunics.Kokiri(F, pick, choice);
         plan.Tunics.AddRange(PlayerTunics.Plan(F, pick, armors, choice, plan.KokiriLook));
@@ -227,12 +272,16 @@ public static partial class ModelSwap
 
     /// The player's EquipmentUserParam with the character's materials in G_Body: what a body armour (Goron, Zora
     /// tunic) hides while it is worn. The tunics show her own model, so her body hides whole instead of doubling.
-    static Dictionary<string, object?> EquipmentUser(Dictionary<string, object?> playerDoc, List<string> materials)
+    /// <paramref name="once"/> (a Link on a Link): materials the other groups name too are taken out of those.
+    static Dictionary<string, object?> EquipmentUser(Dictionary<string, object?> playerDoc, List<string> materials, bool once)
     {
         var d = Clone(playerDoc);
         var list = d.GetValueOrDefault("HiddenMaterialGroupList") as List<object?> ?? [];
         var body = list.OfType<Dictionary<string, object?>>().FirstOrDefault(g => g.GetValueOrDefault("GroupName") as string == "G_Body");
         if (body == null) { body = new Dictionary<string, object?>(StringComparer.Ordinal) { ["GroupName"] = "G_Body" }; list.Insert(0, body); }
+        if (once)
+            foreach (var g in list.OfType<Dictionary<string, object?>>())
+                if (g.GetValueOrDefault("MaterialNameList") is List<object?> names) names.RemoveAll(m => m is string s && materials.Contains(s));
         body["MaterialNameList"] = materials.Select(m => (object?)m).ToList();
         d["HiddenMaterialGroupList"] = list;
         return d;

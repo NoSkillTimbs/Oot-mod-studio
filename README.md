@@ -14,6 +14,7 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
   * Mod check: warns about crashes, clipping and outdated files
 * **Characters (player swaps)**
   * Put any game character on young or adult Link
+  * Play as adult Link or young Link for the whole game
   * Tunic colours for Goron and Zora: checked on every character, red and blue always visible
   * Skirts tuned to the player's moves, with a warning when legs still show through
   * Link without his cap (Adult, Young and Dark Link), with his own hair and its physics
@@ -39,6 +40,8 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * **Targets**
   * Lichii, Eden, Hookshot, Ocarina Reborn, Longshot 3.2
   * Code-patch mods, with a load-order check
+* **Game files**
+  * Reads an extracted romfs folder of your own dump; a .nup works too
 * **Extras**
   * Command line for every main action (`OotModStudio.exe --help`)
   * Hyrule and Dark themes
@@ -50,7 +53,6 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 * Tunic colour settings in the app's window (command line only for now)
 * Swapped bodies fitted inside worn gauntlets and boots without clipping
 * Legs showing for a moment through some long skirts
-* Adult Link and young Link in place of each other
 * Climbing stretch on some swapped characters (sleeve cloth)
 * Skeleton drag and parts editor in the 3D preview
 * Models tab: category chips and an Equipment sub-tab

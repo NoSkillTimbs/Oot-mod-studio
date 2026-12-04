@@ -135,7 +135,7 @@ public static class StandaloneExport
         {
             string player = $"Player_{kind}";
             if (SwapFacts.Player(studio, modRoot, player, notes) is not { } swap) continue;
-            string? actor = SwapFacts.CharacterOf(Index(), swap.ModelProject, swap.Name, kind == PlayerKind.Adult);
+            string? actor = ModelSwap.IsPlayer(swap.ModelProject) ? swap.ModelProject : SwapFacts.CharacterOf(Index(), swap.ModelProject, swap.Name, kind == PlayerKind.Adult);
             if (actor == null) { notes?.Add($"{player} shows {swap.ModelProject}.{swap.Fmdb}, but no game character uses the {swap.ModelProject} model project, so the swap can't be planned again to know its files."); continue; }
             var plan = SwapFrames.PlanAsBuilt(studio, player, actor, modRoot, new SwapOptions { Fit = policy });
             found.Add(new DetectedSwap(true, player, actor, swap.Name, plan.Files.Select(f => f.RomfsPath).Distinct().ToList(), plan.Cutscenes.ToList()) { Plan = plan });

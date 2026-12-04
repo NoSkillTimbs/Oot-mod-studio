@@ -73,7 +73,7 @@ public sealed class VoiceEditorModel : IVoiceEditor
     public static VoiceEditorModel? For(Studio studio, string sourceCharacterId, string targetActorOrModel, string modRoot,
                                         string language = VoiceSwap.DefaultLanguage, IEnumerable<string>? sourceActors = null)
     {
-        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        _ = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var actors = sourceActors?.ToList();
         if (VoiceSwap.VoiceBankFor(studio, sourceCharacterId, language, actors) == null) return null;
         string targetId = VoiceSwap.ModelId(targetActorOrModel);
@@ -512,7 +512,7 @@ internal sealed class VoiceLibrary
     public List<VoiceClip> ClipsOf(Studio studio, string bankPath)
     {
         lock (_clips) if (_clips.TryGetValue(bankPath, out var hit)) return hit;
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         List<VoiceClip> clips;
         var raw = van.Read(bankPath);
         if (raw == null) clips = [];
@@ -564,7 +564,7 @@ internal sealed class VoiceLibrary
     public List<VoiceClip> All(Studio studio, string language)
     {
         lock (_all) if (_all.TryGetValue(language, out var hit)) return hit;
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var banks = Banks(van);
         var picked = new List<string>();
         var custom = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -605,7 +605,7 @@ internal sealed class VoiceLibrary
     public Dictionary<string, string> ActorVoiceTypes(Studio studio)
     {
         lock (this) if (_actorTypes != null) return _actorTypes;
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var res = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var p in van.Paths.Where(p => p.StartsWith("Pack/Actor/Npc_", StringComparison.Ordinal) && p.EndsWith(".pack.zs", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {

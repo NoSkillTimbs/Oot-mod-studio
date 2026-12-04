@@ -92,7 +92,7 @@ public static class ModPartsSource
         string[] name = Path.GetFileName(romfsPath).Split('.');
         if (name.Length < 3) return ModPartsOrigin.Ready;
         string project = name[0], fmdb = name[1];
-        if (fmdb.StartsWith("Player_", StringComparison.Ordinal) && project != fmdb && !project.StartsWith("Player_", StringComparison.Ordinal))
+        if (fmdb.StartsWith("Player_", StringComparison.Ordinal) && project != fmdb && (!project.StartsWith("Player_", StringComparison.Ordinal) || Import.Swap.ModelSwap.IsLinkOnLink(romfsPath)))
             return ModPartsOrigin.CharacterSwap;
         if (fmdb.StartsWith("Swap_", StringComparison.Ordinal) && fmdb.Length > "Swap_".Length)
         {

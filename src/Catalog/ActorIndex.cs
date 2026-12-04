@@ -154,7 +154,8 @@ public sealed class ActorIndex
         // the packs could not be unpacked (no game data folder, the dump went away): not an index, not kept
         if (ix.Packs > 0 && ix.Failures.Count * 2 > ix.Packs)
             throw new InvalidDataException($"{ix.Failures.Count} of {ix.Packs} actor packs couldn't be read (first: {ix.Failures[0]})");
-        DumpCache.Save("actors", key, CacheSchema, new Kept([.. ix._byName.Values], [.. ix.Failures], ix.Packs));
+        // a dump closed or changed while it was read leaves packs out: used now, read again next time
+        if (ix.Failures.Count == 0) DumpCache.Save("actors", key, CacheSchema, new Kept([.. ix._byName.Values], [.. ix.Failures], ix.Packs));
         return ix;
     }
 

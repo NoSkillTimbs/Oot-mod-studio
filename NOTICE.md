@@ -8,6 +8,10 @@ Used for: `src/Preview/Textures` (ASTCDecoder.cs, ASTCDecoderException.cs, ASTCP
 IntegerEncoded.cs), adapted from Ryujinx by way of Switch Toolbox's bundled copy (C# port credited there to Ac_K).
 Copyright (c) Ryujinx Team and Contributors. Licence: MIT.
 
+## NUP Extractor (MIT)
+Used for: reading .nup dumps. `src/Nup` is adapted from it. Copyright (c) 2026 ssola (SPIN0ZAi).
+https://github.com/SPIN0ZAi/nup-extractor
+
 ## ZstdSharp.Port (MIT)
 Used for: Zstandard compression. Copyright (c) 2021 Oleg Stepanischev.
 https://github.com/oleg-st/ZstdSharp/blob/master/LICENSE

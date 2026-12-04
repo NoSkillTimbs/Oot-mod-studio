@@ -1,3 +1,6 @@
+using OotModStudio.Nup;
+using OotModStudio.Workspace;
+
 namespace OotModStudio.Models;
 
 /// One parsed copy of a game dump (.nup) for the whole app. Parsing the 186,808-file table takes 0.8–1.3 s and holds
@@ -24,23 +27,28 @@ public static class NupShare
         readonly string _path;
         int _released;
         internal Lease(string path, Shared s) { _path = path; _shared = s; }
+        /// Changes with the dump's files.
+        public string Key => _shared.Key;
         public NupSource Source => _shared.Value.Value.Source;
         public IReadOnlyDictionary<string, ModelEntry> Index => _shared.Value.Value.Index;
         public void Dispose() { if (Interlocked.Exchange(ref _released, 1) == 0) Release(_path, _shared); }
     }
 
-    static string KeyOf(string full)
+    static string KeyOf(string full, string? update)
     {
+        if (Directory.Exists(full)) return RomfsListing.Of(full).Stamp + "|" + update + (update != null ? RomfsListing.Of(update).Stamp : "");
         var fi = new FileInfo(full);
         return $"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
     }
 
     /// A lease on the parsed dump at <paramref name="nupPath"/> (parsed now when nobody holds it). Throws what parsing
     /// throws (a missing or broken dump); nothing is kept then.
-    public static Lease Acquire(string nupPath)
+    /// <param name="nupPath">the .nup, or a romfs folder</param>
+    /// <param name="update">a partial update's romfs folder, laid over the first</param>
+    public static Lease Acquire(string nupPath, string? update = null)
     {
         string full = Path.GetFullPath(nupPath.Trim().Trim('"', '\''));
-        string key = KeyOf(full);
+        string key = KeyOf(full, update);
         Shared s;
         lock (Lock)
         {
@@ -52,7 +60,9 @@ public static class NupShare
                     Key = key,
                     Value = new(() =>
                     {
-                        var src = new NupSource(full, modelsOnly: false);
+                        var src = Directory.Exists(full)
+                            ? new NupSource(NupReader.OfFolders([.. new[] { full, update }.OfType<string>().Select(RomfsListing.Of)]), modelsOnly: false)
+                            : new NupSource(full, modelsOnly: false);
                         return (src, src.Entries.ToDictionary(e => e.RomfsPath, StringComparer.Ordinal));
                     }, LazyThreadSafetyMode.ExecutionAndPublication),
                 };

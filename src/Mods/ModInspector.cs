@@ -149,11 +149,16 @@ public static class ModInspector
         lock (BuildLock)
         {
             // cached per dump; an empty result (no dump set yet, or it couldn't be read) is tried again next time
-            if (_builds != null && _buildsFor == studio.Config.GameNup) return _builds;
+            var files = GameFiles.Of(studio.Config);
+            if (_builds != null && _buildsFor == files?.Stamp) return _builds;
             var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                if (studio.Config.GameNup is { } nup && File.Exists(nup))
+                // a romfs folder has no program; a dump that keeps exefs beside it does
+                foreach (var v in files?.Romfs?.Versions() ?? [])
+                    if (v.Exefs is { } exefs && NsoBuild(Path.Combine(exefs, "main")) is { } own) res[own] = v.VersionName;
+                string? nup = files is { Romfs: null } ? files.Path : files?.Nup;
+                if (nup != null && files!.Romfs?.Exefs == null)
                 {
                     using var r = new Nup.NupReader(nup);
                     foreach (var p in r.Packages)
@@ -174,10 +179,13 @@ public static class ModInspector
             }
             catch { }
             if (res.Count == 0) return res;
-            _buildsFor = studio.Config.GameNup;
+            _buildsFor = files?.Stamp;
             return _builds = res;
         }
     }
+
+    static string NoBuilds(Studio studio) => GameFiles.Of(studio.Config)?.Romfs != null
+        ? "checking it needs the .nup, or the dump's exefs folder beside the romfs." : "set the game dump in Settings to check it matches your game.";
 
     /// The program part an exefs/ file replaces (main, rtld, sdk, subsdk0-9, main.npdm, or a .nso of one), or null.
     internal static string? ProgramPart(string rel)
@@ -555,7 +563,7 @@ public static class ModInspector
                             var mainHit = builds.Where(x => nso.StartsWith(x.Key, StringComparison.OrdinalIgnoreCase) || x.Key.StartsWith(nso, StringComparison.OrdinalIgnoreCase)).Select(x => (KeyValuePair<string, string>?)x).FirstOrDefault();
                             res.Add(mainHit != null
                                 ? new(FindingLevel.Info, $"Replaces the game's program with a modified one made for your game's build ({mainHit.Value.Value}). Kept: this is the mod's code.", "exefs/" + rel)
-                                : new(FindingLevel.Warning, builds.Count == 0 ? $"Replaces the game's program (build {nso[..8]}…); set the game dump in Settings to check it matches your game." : $"Replaces the game's program with one for a different build ({nso[..8]}…); the game may not start. Look for a version of this mod for your game.", "exefs/" + rel));
+                                : new(FindingLevel.Warning, builds.Count == 0 ? $"Replaces the game's program (build {nso[..8]}…); {NoBuilds(studio)}" : $"Replaces the game's program with one for a different build ({nso[..8]}…); the game may not start. Look for a version of this mod for your game.", "exefs/" + rel));
                         }
                         else res.Add(new(FindingLevel.Info, $"Adds code the game loads at start ({part}, a code plugin). Kept: this is the mod's code.", "exefs/" + rel));
                         continue;
@@ -568,7 +576,7 @@ public static class ModInspector
                     : builds.Where(b => id.StartsWith(b.Key, StringComparison.OrdinalIgnoreCase) || b.Key.StartsWith(id, StringComparison.OrdinalIgnoreCase))
                             .Select(b => (KeyValuePair<string, string>?)b).FirstOrDefault();
                 if (id == null) res.Add(new(FindingLevel.Warning, "Code patch without a build ID in its name; the emulator may not apply it.", "exefs/" + rel));
-                else if (builds.Count == 0) res.Add(new(FindingLevel.Info, $"Code patch for build {id[..Math.Min(8, id.Length)]}…; set the game dump in Settings to check it against your game.", "exefs/" + rel));
+                else if (builds.Count == 0) res.Add(new(FindingLevel.Info, $"Code patch for build {id[..Math.Min(8, id.Length)]}…; {NoBuilds(studio)}", "exefs/" + rel));
                 else if (hit?.Value == null) res.Add(new(FindingLevel.Problem, $"Code patch for a different game build ({id[..Math.Min(8, id.Length)]}…). It won't apply to your game (version {current}).", "exefs/" + rel));
                 else if (hit.Value.Value != current && !System.Text.RegularExpressions.Regex.IsMatch(hit.Value.Value, $@"(^|[^0-9.]){System.Text.RegularExpressions.Regex.Escape(current)}($|[^0-9.])")) res.Add(new(FindingLevel.Problem, $"Code patch made for version {hit.Value.Value}. Your game runs {current}, so it won't apply; look for a {current} version of this mod.", "exefs/" + rel));
                 else res.Add(new(FindingLevel.Info, $"Code patch for version {hit.Value.Value}: matches your game.", "exefs/" + rel));

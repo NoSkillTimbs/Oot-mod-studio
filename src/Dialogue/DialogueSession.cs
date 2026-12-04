@@ -172,7 +172,7 @@ public sealed class DialogueSession
     /// Slow (the game dump); any thread. Touches nothing of the session but its kept edits.
     public DialogueText Read(DialogueLoadPlan plan)
     {
-        var studio = _studio ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        var studio = _studio ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         string archive = DialogueStore.ArchivePath(studio, plan.Language);
         var (all, hooked) = Mods();
         var withText = all.Where(m => ModdedRomfs.Override(m.Root, archive) != null).ToList();

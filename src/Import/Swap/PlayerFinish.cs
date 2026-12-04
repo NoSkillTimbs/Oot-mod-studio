@@ -150,7 +150,7 @@ public static class PlayerFinish
     {
         var o = new Outcome(i);
         var ch = i.Character;
-        if (o.Final(ch.Model) == null) return o;
+        if (o.Final(ch.Model) == null || ModelSwap.IsLinkOnLink(ch.Model)) return o;   // the game's own Link: used as he is
 
         // 1) equipment placement (an import: fitted here; a swap: made with the model)
         if (i.Placement.FitEquipment) PlaceEquipment(i, o);

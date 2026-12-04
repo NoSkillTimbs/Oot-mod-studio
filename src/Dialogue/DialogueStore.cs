@@ -128,7 +128,7 @@ public sealed class DialogueStore
 
     /// Language code -> the romfs path of its newest archive.
     public static SortedDictionary<string, string> Archives(Studio studio) =>
-        ArchivesOf(studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs)."));
+        ArchivesOf(studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings)."));
 
     /// The language codes the game has ("USen", "EUfr", "JPja", …).
     public static List<string> Languages(Studio studio) => [.. Archives(studio).Keys];

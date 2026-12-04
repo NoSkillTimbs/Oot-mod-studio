@@ -52,7 +52,7 @@ public static partial class Banc
 
     /// The game's scene files (romfs paths), sorted.
     public static List<string> Paths(Studio studio) =>
-        (studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs)."))
+        (studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings)."))
             .Paths.Where(p => p.StartsWith(Prefix, StringComparison.Ordinal) && p.EndsWith(Suffix, StringComparison.Ordinal) && !p.Contains("/BancBasedResource/", StringComparison.Ordinal))
             .OrderBy(p => p, StringComparer.Ordinal).ToList();
 

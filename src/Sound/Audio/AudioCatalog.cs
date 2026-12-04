@@ -104,17 +104,17 @@ public sealed class AudioCatalog
     }
 
     /// What the cache is keyed on, as the game catalog's is: the dump file's path, size and time (an extracted romfs:
-    /// its folder and file count), the schema and the app's version (names may change between versions).
+    /// its files), the schema and the app's version (names may change between versions).
     public static string CacheKey(Studio studio)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         string dump;
-        if (studio.Config.GameNup is { } nup && File.Exists(nup))
+        if (Workspace.GameFiles.Of(studio.Config) is { Romfs: null } nup)
         {
-            var fi = new FileInfo(nup);
+            var fi = new FileInfo(nup.Path);
             dump = $"nup|{fi.FullName.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
         }
-        else dump = $"romfs|{van.Description.ToLowerInvariant()}|{van.Count}";
+        else dump = "romfs|" + van.Key.ToLowerInvariant();
         return $"{dump}|audio v{SchemaVersion}|app {typeof(AudioCatalog).Assembly.GetName().Version}";
     }
 
@@ -170,7 +170,7 @@ public sealed class AudioCatalog
     /// disk more readers only make it seek), the CPU threads the shared policy allows (Throttle.Cpu) unpack and parse.
     public static AudioCatalog Read(Studio studio)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var streams = van.Paths.Where(p => p.StartsWith(Res + "Stream/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var banks = van.Paths.Where(p => p.StartsWith(Res, StringComparison.Ordinal) && p.EndsWith(".bars.zs", StringComparison.Ordinal) && !p.Contains("/Stream/", StringComparison.Ordinal))
                              .OrderBy(p => p, StringComparer.Ordinal).ToList();

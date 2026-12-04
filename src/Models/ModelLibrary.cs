@@ -121,7 +121,7 @@ public sealed class FolderSource : IModelSource
     public byte[] Read(ModelEntry e) => File.ReadAllBytes(e.DiskPath!);
 }
 
-/// The romfs inside a NUP dump, read without extracting. Base is layered under updates (newest wins).
+/// The romfs inside a game dump (a .nup read without extracting, or a romfs folder). Base is layered under updates (newest wins).
 public sealed class NupSource : IModelSource, IDisposable
 {
     public NupReader Reader { get; }
@@ -129,10 +129,12 @@ public sealed class NupSource : IModelSource, IDisposable
     public IReadOnlyList<ModelEntry> Entries { get; }
     readonly object _lock = new();
 
-    public NupSource(string nupPath, bool modelsOnly = true)
+    public NupSource(string nupPath, bool modelsOnly = true) : this(new NupReader(nupPath), modelsOnly) { }
+
+    public NupSource(NupReader reader, bool modelsOnly)
     {
-        Reader = new NupReader(nupPath);
-        long ticks = File.GetLastWriteTimeUtc(Reader.FilePath).Ticks;
+        Reader = reader;
+        long ticks = reader.IsFolder ? 0 : File.GetLastWriteTimeUtc(Reader.FilePath).Ticks;
         var layered = new Dictionary<string, ModelEntry>(StringComparer.Ordinal);
         foreach (var p in Reader.Packages.Where(p => p.HasRomFs && p.Kind is 0 or 1).OrderBy(p => p.Kind).ThenBy(p => p.Version))
         {
@@ -140,7 +142,7 @@ public sealed class NupSource : IModelSource, IDisposable
             string pre = "";
             if (modelsOnly) { if (Reader.ResolveDir(p.RomFsDir, "Model") is { } m) { dir = m; pre = "Model"; } else continue; }
             foreach (var (idx, rel) in Reader.GatherFiles(dir, pre))
-                layered[rel] = new ModelEntry { RomfsPath = rel, Source = this, StoredSize = (long)Reader.Files[idx].Size, ModifiedTicks = ticks, NupFileIndex = idx };
+                layered[rel] = new ModelEntry { RomfsPath = rel, Source = this, StoredSize = (long)Reader.Files[idx].Size, ModifiedTicks = Reader.IsFolder ? Reader.Files[idx].ModifiedTicks : ticks, NupFileIndex = idx };
         }
         Entries = layered.Values.OrderBy(e => e.RomfsPath, StringComparer.Ordinal).ToList();
     }

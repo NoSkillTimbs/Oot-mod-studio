@@ -29,6 +29,9 @@ public static partial class ModelSwap
     {
         if (IsPlayer(targetId))
         {
+            // the other Link: his own actor has the setup (no character shows Link's models)
+            if (IsPlayer(sourceId) && sourceModel == Mods.ResourcePaths.Model(sourceId, sourceId))
+                return sourceId == targetId ? new(null, [], "he already shows his own model") : new(sourceId, [targetId], null);
             var actor = index.CharacterFor(sourceModel, adult: targetId == "Player_Adult");
             return actor == null ? new(null, [], $"no character in the game uses this model ({sourceModel}), so there is no skeleton, cloth and animation setup to give the player")
                                  : new(actor, [targetId], null);

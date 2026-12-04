@@ -41,6 +41,9 @@ public static class SetupActions
             case ReadinessVerb.ChooseDump:
                 if (host.PickFile("Choose your game dump", "Game dumps (*.nup)|*.nup|All files|*.*") is { } nup) SetDump(host, nup, openDump);
                 break;
+            case ReadinessVerb.ChooseRomfs:
+                if (host.PickFolder("Your dump's romfs folder", cfg.GameRomfs) is { } folder) SetRomfs(host, folder, openDump);
+                break;
             case ReadinessVerb.ChooseSizeTable:
                 if (host.PickFolder("The RESTBL Calculator's Data folder (it holds oot\\)", cfg.DataRoot) is { } data)
                 {
@@ -96,13 +99,29 @@ public static class SetupActions
 
     /// Sets the dump; Changed has the window read it again (the catalog starts, with a meter in the row).
     /// <paramref name="open"/>: also open it in Files › Workshop, in one action (it used to take Open, then "Use as
-    /// game dump"): the Workshop's "Choose game dump…" and "Use the path above". A checklist passes false.
+    /// game dump"): the Workshop's "Choose romfs…", "Choose .nup…" and "Use the path above". A checklist passes false.
     public static void SetDump(ISetupHost host, string nup, bool open = true)
     {
         host.Config.GameNup = nup;
         host.Changed(SetupItem.GameDump);
         if (open) host.OpenDump(nup);
     }
+
+    /// Sets an extracted romfs folder (or a folder holding it) as the game dump; says what is wrong when it isn't one.
+    public static void SetRomfs(ISetupHost host, string folder, bool open = true)
+    {
+        if (RomfsDump.Find(folder, out var why) is not { } romfs) { host.Say(Tone.Warn, why!); return; }
+        host.Config.GameRomfs = romfs.Folder;
+        host.Changed(SetupItem.GameDump);
+        if (RomfsNote(host.Config, romfs) is { } note) host.Say(Tone.Info, note);
+        if (open) host.OpenDump(romfs.Newest().Folder);
+    }
+
+    /// What to know about the romfs folder that is set: why the .nup is read instead, or which other folder of the dump is. Null: nothing.
+    internal static string? RomfsNote(StudioConfig cfg, RomfsDump romfs) =>
+        GameFiles.Of(cfg)?.Why is { } why ? why
+        : romfs.Newest() is { } newest && newest != romfs ? $"Version {newest.VersionName} is used, from {newest.Update ?? newest.Folder}."
+        : null;
 
     static void UseFound(ISetupHost host, StudioConfig main, SetupItem? only = null, bool openDump = true)
     {

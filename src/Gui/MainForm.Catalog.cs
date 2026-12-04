@@ -5,6 +5,7 @@ using OotModStudio.Mods;
 using OotModStudio.Preview;
 using OotModStudio.Preview.Animation;
 using OotModStudio.Preview.Render;
+using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
@@ -26,10 +27,13 @@ public sealed partial class MainForm
     async Task LoadCatalog()
     {
         // no dump (or its file gone): the tabs say so, with a way to set it, instead of "Loading" for ever
-        if (DumpProblem(_cfg.GameNup) is { } problem) { ShowCatalogWait(problem, _cfg.GameNup); return; }
-        string nup = _cfg.GameNup!;
-        var fi = new FileInfo(nup);
-        string key = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{_cfg.DataRoot}";
+        if (GameFiles.Of(_cfg) is not { } files)
+        {
+            string? set = string.IsNullOrWhiteSpace(_cfg.GameNup) ? _cfg.GameRomfs : _cfg.GameNup;
+            ShowCatalogWait(DumpProblem(set) ?? CatalogWait.DumpMissing, set);
+            return;
+        }
+        string key = $"{files.Stamp}|{_cfg.DataRoot}";
         if (_catalog != null && _catalogFor == key) return;
         try
         {
@@ -43,7 +47,7 @@ public sealed partial class MainForm
             });
             var catalog = await Task.Run(() =>
             {
-                using var src = CatalogSource.FromNup(nup, zsDic);
+                using var src = CatalogSource.For(files, zsDic);
                 return GameCatalog.LoadOrBuild(src, prog);
             });
             _status.Text = "";
@@ -89,7 +93,7 @@ public sealed partial class MainForm
         string what = characters ? "Characters" : "Items";
         return state switch
         {
-            CatalogWait.NoDump => new("Set your game dump first", $"{what} are read from your game dump (.nup). Set it and they show up here.", "Set game dump…"),
+            CatalogWait.NoDump => new("Set your game dump first", $"{what} are read from your game dump. Set it and they show up here.", "Set game dump…"),
             CatalogWait.DumpMissing => new("The game dump wasn't found", $"Nothing is at {detail} any more. Set the game dump again in Settings.", "Set game dump…"),
             CatalogWait.Failed => new($"{what} couldn't be loaded", detail ?? "Something went wrong reading the game dump.", "Retry"),
             _ => new("Loading the catalog…", detail ?? "Characters and animations are indexed once (about ten seconds), then load instantly.", null),

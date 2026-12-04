@@ -219,7 +219,7 @@ public static class GameText
     /// and the Talk tab share one result. Slow the first time (unpacks each mod's archive once and merges): any thread.
     public static MergedText Merged(Studio studio, string language, IReadOnlyList<(string Name, string Root)> mods)
     {
-        var vanilla = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        var vanilla = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         return Merged(studio.Game, vanilla, DialogueStore.ArchivePath(studio, language), mods);
     }
 

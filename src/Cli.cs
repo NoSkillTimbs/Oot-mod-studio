@@ -105,7 +105,8 @@ public static class Cli
           bntx-test <png> <out.bntx.zs>                    encode a texture the way the game stores it
           voice-swap ... [--roundtrip]                     (--roundtrip: rewrite the bank unchanged, a writer test)
           toolbox <file> [--romfs path]                  open a file in Switch Toolbox (sets the romfs it uses)
-          config [key value]                               show or set DataRoot, ToolboxExe, GameRomfs, ModRoot, Version
+          config [key value]                               show or set DataRoot, ToolboxExe, GameNup, GameRomfs, ModRoot, Version
+                                                           (game dump: GameRomfs an extracted romfs folder; GameNup a .nup, optional)
         """;
 
     public static int Run(string[] argv)
@@ -608,6 +609,7 @@ public static class Cli
     // ---------------------------------------------------------------- Models
     public static IModelSource OpenSource(string path) =>
         File.Exists(path) && path.EndsWith(".nup", StringComparison.OrdinalIgnoreCase) ? new NupSource(path) :
+        RomfsDump.At(path) != null ? new NupSource(NupReader.OfFolders([RomfsListing.Of(path)]), modelsOnly: true) :
         Directory.Exists(path) ? new FolderSource(path) : throw new FileNotFoundException("No folder or .nup at " + path);
 
     static int Models(Studio studio, List<string> a)
@@ -930,8 +932,8 @@ public static class Cli
     {
         if (writeCache) { Import.Check.SwapCheck.Report(studio, plan, output); return true; }
         var cfg = studio.Config;
-        if (cfg.GameNup is not { } nup || !File.Exists(nup)) throw new InvalidOperationException("Set the game dump (.nup) first.");
-        using var src = Catalog.CatalogSource.FromNup(nup, Containers.ZsDictionaries.DataPack(cfg.DataRoot));
+        var dump = GameFiles.Of(cfg) ?? throw new InvalidOperationException("Set the game dump first.");
+        using var src = Catalog.CatalogSource.For(dump, Containers.ZsDictionaries.DataPack(cfg.DataRoot));
         if (Catalog.GameCatalog.TryLoad(Catalog.GameCatalog.CachePath(src, cacheDir), src.CacheKey) is not { } cat)
         {
             output.WriteLine("checks skipped: the game catalog isn't cached for this dump (open the app once, or pass --catalog-cache to build it now; that writes the app's catalog cache)");
@@ -1102,7 +1104,7 @@ public static class Cli
         string sub = Need(a, 0, "items subcommand");
         a.RemoveAt(0);
         string modName = Opt(a, "--mod") ?? "Item Swaps";
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump (.nup) or romfs is needed to read OoT model names.");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed to read OoT model names.");
         var vanilla = studio.Vanilla ?? throw new InvalidOperationException("Set GameNup or GameRomfs first.");
         string file = Need(a, 0, "replacement file");
         // Which vanilla item does this replace? Same file name under Model/, unless given.
@@ -1134,7 +1136,7 @@ public static class Cli
         if (Flag(a, "--nearest-bones")) p.Weights = "nearest";
         bool keep = Flag(a, "--keep-colours") | Flag(a, "--keep-colors");
         string file = Path.GetFullPath(Need(a, 0, "3D file")), item = Need(a, 1, "item model or item name"), modFolder = Path.GetFullPath(Need(a, 2, "mod folder"));
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump (.nup) is needed to read OoT model names.");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed to read OoT model names.");
         var vanilla = studio.Vanilla ?? throw new InvalidOperationException("Set GameNup or GameRomfs first.");
         string rp = vanilla.Resolve(item.Contains('/') ? item : "Model/" + item) ?? vanilla.Resolve($"Model/{item}.{item}.bfres.zs")
                     ?? throw new FileNotFoundException($"{item} isn't a game model: give its romfs path (Model/X.X.bfres.zs) or its model name.");
@@ -1157,6 +1159,12 @@ public static class Cli
         {
             var prop = typeof(StudioConfig).GetProperties().FirstOrDefault(p => p.Name.Equals(a[0], StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("Unknown setting " + a[0]);
             object? val = prop.PropertyType == typeof(int?) ? ParseVersion(a[1]) : prop.PropertyType == typeof(bool) ? bool.Parse(a[1]) : a[1];
+            // the game dump: a .nup or a romfs folder, whichever of the two names it is given to
+            if (prop.Name is nameof(StudioConfig.GameNup) or nameof(StudioConfig.GameRomfs) && Directory.Exists(a[1]))
+            {
+                if (RomfsDump.Find(a[1], out var why) is { } romfs) { prop = typeof(StudioConfig).GetProperty(nameof(StudioConfig.GameRomfs))!; val = romfs.Folder; }
+                else if (prop.Name == nameof(StudioConfig.GameNup) || Toolbox.ToolboxBridge.ExternalStringTable(a[1]) == null) throw new ArgumentException(why);
+            }
             prop.SetValue(cfg, val);
             cfg.Save();
         }

@@ -1,75 +1,62 @@
 using OotModStudio.Models;
-using OotModStudio.Nup;
 
 namespace OotModStudio.Mods;
 
 /// Read access to the vanilla game files (base + newest update) for pack merging and path checks.
-/// Backed by the .nup dump (layered, read in place) or by an extracted romfs folder.
+/// Read in place from the game dump: a .nup, or an extracted romfs folder.
 public sealed class VanillaStore : IDisposable
 {
-    readonly NupShare.Lease? _lease;   // the one parsed copy of the dump, shared with the catalog and the Workshop
-    NupSource? _nup => _lease?.Source;
-    readonly string? _romfs;
-    readonly IReadOnlyDictionary<string, ModelEntry>? _index;
-    readonly HashSet<string>? _folderPaths;
+    readonly NupShare.Lease _lease;   // the one listed copy of the dump, shared with the catalog and the Workshop
+    readonly IReadOnlyDictionary<string, ModelEntry> _index;
 
     public string Description { get; }
+
+    /// Identifies the dump's files, the same for every store on them.
+    public string Key { get; }
 
     VanillaStore(NupShare.Lease lease)
     {
         _lease = lease;
         _index = lease.Index;
         Description = lease.Source.Description;
+        Key = $"{Description}|{Count}{(lease.Source.Reader.IsFolder ? "|" + lease.Key : "")}";
     }
 
-    VanillaStore(string romfs)
-    {
-        _romfs = romfs;
-        _folderPaths = Directory.EnumerateFiles(romfs, "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(romfs, f).Replace('\\', '/')).ToHashSet(StringComparer.Ordinal);
-        Description = romfs;
-    }
-
-    public static VanillaStore? Open(string? nupPath, string? romfs)
+    /// <param name="update">a partial update's romfs, laid over <paramref name="romfs"/></param>
+    public static VanillaStore? Open(string? nupPath, string? romfs, string? update = null)
     {
         if (!string.IsNullOrEmpty(nupPath) && File.Exists(nupPath)) return new VanillaStore(NupShare.Acquire(nupPath));
-        if (!string.IsNullOrEmpty(romfs) && Directory.Exists(romfs)) return new VanillaStore(romfs);
+        if (!string.IsNullOrEmpty(romfs) && Directory.Exists(romfs)) return new VanillaStore(NupShare.Acquire(romfs, update));
         return null;
     }
 
-    public int Count => _index?.Count ?? _folderPaths!.Count;
+    public int Count => _index.Count;
 
     /// Every romfs path in the game files.
-    public IEnumerable<string> Paths => _index?.Keys ?? (IEnumerable<string>)_folderPaths!;
+    public IEnumerable<string> Paths => _index.Keys;
 
-    public bool Exists(string romfsPath) => _index?.ContainsKey(romfsPath) ?? _folderPaths!.Contains(romfsPath);
+    public bool Exists(string romfsPath) => _index.ContainsKey(romfsPath);
 
     public byte[]? Read(string romfsPath)
     {
-        if (_index != null) return _index.TryGetValue(romfsPath, out var e) ? _nup!.Read(e) : null;
-        var p = Path.Combine(_romfs!, romfsPath);
-        return File.Exists(p) ? File.ReadAllBytes(p) : null;
+        if (!_index.TryGetValue(romfsPath, out var e)) return null;
+        try { return _lease.Source.Read(e); }
+        catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException) { return null; }   // taken out of the folder since
     }
 
     /// The first <paramref name="count"/> bytes of a game file (all of it when it is shorter), without reading the
     /// rest: a zstd frame header says which dictionary the file is packed with. Null when the game has no such file.
     public byte[]? ReadHead(string romfsPath, int count)
     {
-        if (_index != null)
+        if (!_index.TryGetValue(romfsPath, out var e)) return null;
+        try
         {
-            if (!_index.TryGetValue(romfsPath, out var e)) return null;
-            if (e.NupFileIndex < 0 || _nup == null) { var all = _nup?.Read(e) ?? e.Source.Read(e); return all.Length > count ? all[..count] : all; }
-            using var s = _nup.Reader.OpenFile(e.NupFileIndex);
+            using var s = _lease.Source.Reader.OpenFile(e.NupFileIndex);
             var buf = new byte[(int)Math.Min(count, e.StoredSize > 0 ? e.StoredSize : count)];
             int n = s.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
             return n == buf.Length ? buf : buf[..n];
         }
-        var p = Path.Combine(_romfs!, romfsPath);
-        if (!File.Exists(p)) return null;
-        using var fs = File.OpenRead(p);
-        var b = new byte[(int)Math.Min(count, fs.Length)];
-        int got = fs.ReadAtLeast(b, b.Length, throwOnEndOfStream: false);
-        return got == b.Length ? b : b[..got];
+        catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 
     /// The game's path for <paramref name="romfsPath"/>: itself when the game has it; else the one game file it names
@@ -78,7 +65,7 @@ public sealed class VanillaStore : IDisposable
     public string? Resolve(string romfsPath)
     {
         if (Exists(romfsPath)) return romfsPath;
-        var keys = (IEnumerable<string>?)_index?.Keys ?? _folderPaths!;
+        var keys = _index.Keys;
         string dir = romfsPath.Contains('/') ? romfsPath[..(romfsPath.LastIndexOf('/') + 1)] : "";
         string name = romfsPath[dir.Length..];
         var names = new List<string> { name };
@@ -98,7 +85,7 @@ public sealed class VanillaStore : IDisposable
     public string? SuggestPath(string romfsPath)
     {
         string name = Path.GetFileName(romfsPath);
-        var keys = (IEnumerable<string>?)_index?.Keys ?? _folderPaths!;
+        var keys = _index.Keys;
         // compared as spans: the file name of every game path used to be cut out as a new string, for each question
         // (a mod with 150 new sound files made 1.6 GB of them)
         string? exact = keys.FirstOrDefault(k => Path.GetFileName(k.AsSpan()).Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -113,5 +100,5 @@ public sealed class VanillaStore : IDisposable
         return exact;
     }
 
-    public void Dispose() => _lease?.Dispose();
+    public void Dispose() => _lease.Dispose();
 }

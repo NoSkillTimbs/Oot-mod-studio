@@ -229,7 +229,7 @@ public sealed class ExportPlayableDialog : Form
     /// Fills the character list from the game's actors (the index is built in the background once per dump).
     async void LoadActors()
     {
-        if (_studio.Vanilla == null) { _fromActor.Enabled = false; _log.AppendText("Set the game dump (.nup) in Settings to export.\r\n"); return; }
+        if (_studio.Vanilla == null) { _fromActor.Enabled = false; _log.AppendText("Set the game dump in Settings to export.\r\n"); return; }
         try
         {
             var idx = await ActorIndex.ForAsync(_studio);
@@ -313,7 +313,7 @@ public sealed class ExportPlayableDialog : Form
 
     async Task RunExport()
     {
-        if (_studio.Vanilla == null) { Say("Set the game dump (.nup) in Settings first."); return; }
+        if (_studio.Vanilla == null) { Say("Set the game dump in Settings first."); return; }
         string dest = _dest.Text.Trim();
         if (dest.Length == 0) { Say("Pick a destination."); return; }
         LibraryMod? mod = _fromMod.Checked ? (_mods.SelectedItem as ModItem)?.Mod : null;

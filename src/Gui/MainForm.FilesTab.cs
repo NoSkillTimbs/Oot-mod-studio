@@ -151,16 +151,16 @@ public sealed partial class MainForm
     void LoadGameNames()
     {
         if (!_studio.HasGame) return;
-        string key = Catalog.DumpCache.KeyFor(_studio) ?? "romfs|" + _cfg.GameRomfs + "|" + _cfg.DataRoot;
+        string key = Workspace.GameFiles.Of(_cfg)?.Stamp + "|" + _cfg.DataRoot;
         if (_gameNamesFor == key && (_gameNamesLoading != null || _gameNames != null)) return;
         if (_gameNamesFor != key) { _gameNames = null; _modelNames.Clear(); }
         _gameNamesFor = key;
         var studio = _studio;
-        string? diskKey = Catalog.DumpCache.KeyFor(studio);
         _gameNamesLoading = Workspace.Throttle.Background(() =>
         {
             try
             {
+                string? diskKey = Catalog.DumpCache.KeyFor(studio);
                 var names = Catalog.DumpCache.Load<Dictionary<string, string>>("gamenames", diskKey, 1);
                 if (names == null)
                 {

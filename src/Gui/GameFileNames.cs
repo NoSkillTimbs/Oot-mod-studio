@@ -196,7 +196,7 @@ public static class GameFileNames
     /// A package of the dump: "Base game", "Update", "Add-on content"…
     public static string Package(string kindName) => kindName switch
     {
-        "base" => "Base game", "update" => "Update", "addon" => "Add-on content", "addon_update" => "Add-on content update",
+        "game" => "Game", "base" => "Base game", "update" => "Update", "addon" => "Add-on content", "addon_update" => "Add-on content update",
         "system" => "System data", _ => Words(kindName),
     };
 

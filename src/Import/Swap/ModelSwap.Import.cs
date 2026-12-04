@@ -181,7 +181,7 @@ public static partial class ModelSwap
     /// Everything the re-fitted cutscene archives are made from, as one key: <see cref="CutsceneRetarget.Bake"/> reads
     /// each archive and Link's model from the game, and the finished model's skeleton (bone names, parents and rest
     /// transforms: it reads no mesh); the app's own build (its module id, so a changed re-fit never reuses files made
-    /// by another build of the app) and the archive list. The game is told apart by its dump (path, size, time).
+    /// by another build of the app) and the archive list. The game is told apart by its dump (<see cref="Studio.DumpKey"/>; a nup's size and time too).
     /// A rebuild whose key matches the record's keeps the files (ImportPipeline.Build).
     public static string CutsceneKey(Studio studio, IReadOnlyList<string> archives, byte[] model)
     {
@@ -190,9 +190,8 @@ public static partial class ModelSwap
         void F(float x) => h.AppendData(BitConverter.GetBytes(x));
         S("cutscene-key 1");
         S(typeof(CutsceneRetarget).Assembly.ManifestModule.ModuleVersionId.ToString());
-        string? nup = studio.Config.GameNup;
-        S(nup ?? "");
-        if (nup != null && File.Exists(nup)) { var fi = new FileInfo(nup); S($"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}"); }
+        S(studio.DumpKey);
+        if (studio.Config.GameNup is { } nup && File.Exists(nup))   // a nup replaced at the same path { var fi = new FileInfo(nup); S($"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}"); }
         S(string.Join("\n", archives));
         var m = Preview.PreviewModelLoader.Load(model);
         foreach (var b in m.Bones)

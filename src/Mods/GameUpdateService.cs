@@ -53,19 +53,21 @@ public sealed class GameUpdateService : IDisposable
         return d;
     }
 
-    string CurrentNup => Studio.Config.GameNup is { } n && File.Exists(n) ? n : throw new InvalidOperationException("No game dump is set (Settings → game dump, or `config GameNup <file.nup>`).");
+    /// The .nup when it holds the same version as the romfs: its checksums save reading the files.
+    string? Current => GameFiles.Of(Studio.Config) is { } f ? f.Nup ?? f.Path : null;
+    string CurrentDump => Current ?? throw new InvalidOperationException("No game dump is set (Settings → game dump, or `config GameNup <file.nup>` / `config GameRomfs <folder>`).");
 
     // ------------------------------------------------------------------ 1. detect
 
     public UpdateStatus Detect(string? newNup = null)
     {
-        var dump = Dump(newNup ?? CurrentNup);
+        var dump = Dump(newNup ?? CurrentDump);
         var g = Game;
         int calcMax = g.CalculatorVersions.Length > 0 ? g.CalculatorVersions.Max() : 0;
         int hi = dump.Highest.Version;
         bool newer = hi > calcMax;
         string? oldPath = null; int? oldHi = null;
-        if (newNup != null && Studio.Config.GameNup is { } cur && File.Exists(cur) && !PathsEqual.Same(cur, newNup))
+        if (newNup != null && Current is { } cur && !PathsEqual.Same(cur, newNup))
         {
             oldPath = cur;
             try { oldHi = Dump(cur).Highest.Version; } catch (Exception) { oldHi = null; }
@@ -88,10 +90,10 @@ public sealed class GameUpdateService : IDisposable
     /// RESTBL Calculator knows). Null with <paramref name="message"/> saying why when there is nothing to compare.
     public GameUpdateReport? Scan(string? newNup, int? from, out string message, bool buildData = true, IProgress<UpdateProgress>? progress = null, CancellationToken ct = default)
     {
-        var dump = Dump(newNup ?? CurrentNup);
+        var dump = Dump(newNup ?? CurrentDump);
         int to = dump.Highest.Version;
         GameDump? old = null;
-        if (newNup != null && Studio.Config.GameNup is { } cur && File.Exists(cur) && !PathsEqual.Same(cur, newNup)) old = Dump(cur);
+        if (newNup != null && Current is { } cur && !PathsEqual.Same(cur, newNup)) old = Dump(cur);
         int? want = from ?? old?.Highest.Version;
         if (want == null)
         {
@@ -159,7 +161,7 @@ public sealed class GameUpdateService : IDisposable
         GameFileSet Get(GameSource? s, string identity)
         {
             if (s == null) throw new InvalidDataException("The scan doesn't say where its files came from: scan again.");
-            GameFileSet set = s.Kind == "nup" ? Dump(s.Path).FilesFor(s.Version) : new FolderFileSet(s.Path, s.Version);
+            GameFileSet set = s.Kind == "nup" || RomfsDump.Find(s.Path, out _)?.Versions().Any(v => v.Version == s.Version) == true ? Dump(s.Path).FilesFor(s.Version) : new FolderFileSet(s.Path, s.Version);
             if (set.Identity != identity) throw new InvalidDataException($"{s} has changed since the scan: scan again.");
             return set;
         }

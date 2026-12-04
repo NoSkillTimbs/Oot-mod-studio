@@ -66,7 +66,8 @@ public static partial class ModModelChoices
         if (PlayerSwapModel().Match(romfsPath) is { Success: true } s)
         {
             string age = s.Groups["age"].Value;
-            string who = WithoutEra(FriendlyNames.For(s.Groups["project"].Value));
+            string source = s.Groups["project"].Value;
+            string who = source.StartsWith("Player_", StringComparison.Ordinal) ? Player(source["Player_".Length..]) : WithoutEra(FriendlyNames.For(source));
             string? tunic = s.Groups["tunic"].Value switch { "_Goron" => "Goron Tunic", "_Zora" => "Zora Tunic", _ => null };
             return new(romfsPath, $"{Player(age)}'s body ({who}{(tunic != null ? ", " + tunic : "")})", ModModelKind.PlayerBody, age);
         }

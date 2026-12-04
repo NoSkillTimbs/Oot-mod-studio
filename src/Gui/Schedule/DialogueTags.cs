@@ -27,7 +27,7 @@ public sealed class DialogueTags
     public static Task<DialogueTags> For(Studio studio, string language, string? modRoot) => Task.Run(() =>
     {
         string dump = studio.DumpKey;                       // opens the dump when it is not open: off the caller's thread
-        if (dump.Length == 0) throw new InvalidOperationException("The game dump is needed (Settings: game .nup or romfs).");
+        if (dump.Length == 0) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var key = (dump, language, string.IsNullOrWhiteSpace(modRoot) ? "" : Path.GetFullPath(modRoot));
         foreach (var old in Scans.Keys) if (old.Dump != dump) Scans.TryRemove(old, out _);     // another dump's: not asked for again
         Lazy<Task<DialogueTags>> Start((string Dump, string Language, string Mod) k) => new(() => Task.Run(() => Scan(studio, k.Language, k.Mod.Length > 0 ? k.Mod : null)));

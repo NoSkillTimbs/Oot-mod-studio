@@ -150,7 +150,7 @@ public static class ImportPipeline
         // body: refused before anything else is read, for the import screen and the CLI alike
         if (OotModStudio.Import.Source.N64.ZobjReader.EquipmentRefusal(loaded?.File ?? sourceFile) is { } equipment)
             throw new ImportRefusedException(equipment, "This is gear from an N64 mod (a sword, shield or similar), not a character, and N64 gear can't be brought in yet. Import the mod's play-as character model instead (.zobj or .pak).");
-        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump (.nup) in Settings first; game model names live there.");
+        if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Set the game dump in Settings first; game model names live there.");
         var tTarget = ImportTimer.Time("fit/target model read");
         var raw = studio.Vanilla?.Read(romfsPath) ?? throw new FileNotFoundException($"{romfsPath} isn't in the game dump.");
         var plain = studio.Game.Decompress(raw, romfsPath);
@@ -508,7 +508,7 @@ public static class ImportPipeline
             tNames.Dispose();
             req.ReadGameTexture = n => van.Read(pre + n + suf) is { } raw ? studio.Game.Decompress(raw, pre + n + suf) : null;
         }
-        else throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        else throw new InvalidOperationException("Set the game dump in Settings first.");
 
         progress?.Report((0.70, "writing the game model"));
         BuildResult result;

@@ -34,6 +34,8 @@ public static class SwapFit
         float? ht = Height(target), hc = Height(candidate);
         float ratio = ht is { } a && hc is { } b ? b / a : float.NaN;
         if (!IsHumanoid(catalog, candidate)) return new(candidate, false, "not humanoid", ratio);
+        // one Link as the other: the same rig at another age
+        if (Swap.ModelSwap.IsPlayer(target.Id) && Swap.ModelSwap.IsPlayer(candidate.Id)) return new(candidate, true, null, ratio);
         if (hc == null) return new(candidate, false, "no head bone", ratio);
         if (ht == null) return new(candidate, true, null, ratio);      // nothing to compare against
         if (MathF.Abs(ratio - 1) > HeightTolerance)

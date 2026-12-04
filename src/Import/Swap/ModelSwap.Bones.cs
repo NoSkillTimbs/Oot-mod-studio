@@ -71,6 +71,9 @@ public static partial class ModelSwap
                 object? doc; try { doc = BymlDoc.Parse(b); } catch { continue; }
                 foreach (var (s, _) in Strings(doc, "")) attach.Add(s);
             }
+        // a Link's back and hip points are placed for his own body already; only the hands follow the other Link's grip
+        // (young Link straps his shield to the forearm, adult Link holds it in the hand)
+        if (plan.LinkOnLink) attach.RemoveWhere(n => !n.StartsWith("Weapon_", StringComparison.Ordinal));
         foreach (var c in sb)
         {
             if (!attach.Contains(c.Name) || c.Skinned || !target.TryGetValue(c.Name, out var l) || sb.Any(x => x.Parent == c.Index)) continue;
@@ -101,7 +104,8 @@ public static partial class ModelSwap
         var turns = options.AttachOffsets != null ? options.AttachTurns ?? new Dictionary<string, Vector3>(StringComparer.Ordinal) : EquipmentOffsets.Turns(plan.KeptAttach);
         // nothing given: the attach points the mod has never set are fitted when the model is made (EquipmentFit);
         // the ones it keeps (fitted, set by hand or reset) stay as they are
-        plan.FitsEquipment = plan.IsPlayer && options.FitEquipment && options.AttachOffsets == null && unreadable == null;
+        // (young Link keeps the attach points the game gives him: they are placed for his body)
+        plan.FitsEquipment = plan.IsPlayer && plan.SourceActor != "Player_Child" && options.FitEquipment && options.AttachOffsets == null && unreadable == null;
         if (unreadable != null && plan.IsPlayer)
         {
             string warning = UnreadableOffsetsWarning(unreadable);
@@ -156,24 +160,27 @@ public static partial class ModelSwap
 
     /// The target's ControllerSet with the source's cloth: its Cloth*, HelperBoneList, its helper bone groups after
     /// the target's groups whose bones all exist on the new skeleton; the members its entries name are copied in.
+    /// <paramref name="sameNames"/> (a Link on a Link): both name their groups alike, and the source's replace the target's.
+    /// (His settings name one member no pack of the game has, which is no fault of the swap.)
     internal static void ApplyCharacterCloth(List<string> notes, List<string> warnings, Dictionary<string, object?> cs, Dictionary<string, object?>? charCs,
-                                             Dictionary<string, byte[]> files, Dictionary<string, byte[]> charFiles, HashSet<string> bones, string whose)
+                                             Dictionary<string, byte[]> files, Dictionary<string, byte[]> charFiles, HashSet<string> bones, string whose, bool sameNames = false)
     {
         foreach (var key in cs.Keys.Where(k => k.StartsWith("Cloth", StringComparison.Ordinal)).ToList()) cs.Remove(key);
         foreach (var key in ClothLists) cs[key] = charCs?.GetValueOrDefault(key) is List<object?> l ? Clone(l) : new List<object?>();
         if (charCs != null) foreach (var (key, v) in charCs) if (key.StartsWith("Cloth", StringComparison.Ordinal) && !cs.ContainsKey(key)) cs[key] = Clone(v);
 
+        var theirs = charCs?.GetValueOrDefault("HelperBoneControlBoneGroup") as List<object?> ?? [];
+        var taken = sameNames ? theirs.OfType<Dictionary<string, object?>>().Select(d => d.GetValueOrDefault("Name") as string).ToHashSet() : [];
         var groups = new List<object?>();
         var dropped = new List<string>();
         if (cs.GetValueOrDefault("HelperBoneControlBoneGroup") is List<object?> mine)
             foreach (var e in mine)
             {
-                if (e is not Dictionary<string, object?> d || d.GetValueOrDefault("FilePath") is not string fp) continue;
+                if (e is not Dictionary<string, object?> d || d.GetValueOrDefault("FilePath") is not string fp || taken.Contains(d.GetValueOrDefault("Name") as string)) continue;
                 var doc = Doc(files, ResourcePaths.Member(fp));
                 var names = doc == null ? null : Strings(doc, "").Select(x => x.Value).Where(x => !x.Contains('/')).ToList();
                 if (names is { Count: > 0 } && names.All(bones.Contains)) groups.Add(e); else dropped.Add(d.GetValueOrDefault("Name") as string ?? fp);
             }
-        var theirs = charCs?.GetValueOrDefault("HelperBoneControlBoneGroup") as List<object?> ?? [];
         groups.AddRange(theirs.Select(Clone));
         cs["HelperBoneControlBoneGroup"] = groups;
         if (dropped.Count > 0 && !notes.Any(n => n.Contains(whose + " helper bone groups")))
@@ -191,7 +198,7 @@ public static partial class ModelSwap
         {
             var m = queue.Dequeue();
             if (!seen.Add(m)) continue;
-            if (!charFiles.TryGetValue(m, out var b)) { if (!files.ContainsKey(m)) warnings.Add($"{m}: named by the character's settings but in neither pack"); continue; }
+            if (!charFiles.TryGetValue(m, out var b)) { if (!files.ContainsKey(m) && !sameNames) warnings.Add($"{m}: named by the character's settings but in neither pack"); continue; }
             if (files.TryGetValue(m, out var have))
             {
                 if (!have.AsSpan().SequenceEqual(b) && !notes.Any(n => n.Contains(m))) notes.Add($"{m}: {whose} pack has its own copy (kept); the character's differs");
@@ -228,6 +235,7 @@ public static partial class ModelSwap
             list.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["FilePath"] = ResourcePaths.WorkRef(member), ["Name"] = name });
         }
 
+        if (plan.LinkOnLink) return;   // both Links' cloth is named by the same scheme: a piece only one has stays his
         var tCloth = ClothNames(tCs).Concat(eventCloth).Distinct().ToList(); var sCloth = sCs != null ? ClothNames(sCs) : [];
         foreach (var name in tCloth)
         {

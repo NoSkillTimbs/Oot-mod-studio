@@ -135,7 +135,7 @@ public static class VoiceSwap
     /// Per-language banks (NV_&lt;lang&gt;_Custom_X) use <paramref name="language"/>, then USen, then any language.
     public static VoiceBank? VoiceBankFor(Studio studio, string characterModelId, string language = DefaultLanguage, IEnumerable<string>? actorNames = null)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         string id = ModelId(characterModelId);
         var banks = van.Paths.Where(p => p.StartsWith(Res + "NV_", StringComparison.Ordinal) && p.EndsWith(".bars.zs", StringComparison.Ordinal) && !p.Contains("/Stream/"))
                              .ToHashSet(StringComparer.Ordinal);
@@ -303,7 +303,7 @@ public static class VoiceSwap
     {
         string target = TargetBank(targetModelId) ?? throw new NotSupportedException(
             $"Voice replacement works for Young Link (Player_Child) and Adult Link (Player_Adult) only, not {ModelId(targetModelId)}.");
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var bank = VoiceBankFor(studio, sourceCharacterId, language, actorNames)
                    ?? throw new InvalidOperationException($"No NPC voice bank found for {ModelId(sourceCharacterId)}.");
         string barsPath = $"{Res}{target}.bars.zs";
@@ -425,7 +425,7 @@ public static class VoiceSwap
     /// <paramref name="language"/> is the one written (a note says so). The bank is shared by every actor of the type.
     public static VoicePlan PlanNpc(Studio studio, string sourceCharacterId, string targetActorOrModel, string language = DefaultLanguage, IEnumerable<string>? actorNames = null)
     {
-        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump (.nup) in Settings first.");
+        var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var tgt = VoiceBankFor(studio, targetActorOrModel, language)
                   ?? throw new InvalidOperationException($"No NPC voice bank found for {ModelId(targetActorOrModel)}.");
         var bank = VoiceBankFor(studio, sourceCharacterId, language, actorNames)
