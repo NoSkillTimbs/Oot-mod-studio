@@ -70,3 +70,6 @@ This library is not part of this repository.
   page found; both come with Switch Toolbox).
 - What the tegra_swizzle build links (the project is MIT and pure Rust; its dependencies were not checked).
 - The year on Ryujinx's copyright line (its licence page could not be reached).
+
+## Guide artwork
+`src/Gui/Guide/fairy.png` was drawn by this project's author and is covered by the project's licence.
