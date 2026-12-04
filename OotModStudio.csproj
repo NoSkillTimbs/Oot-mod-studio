@@ -51,6 +51,11 @@
     <None Include="lib\syroot\tegra_swizzle_x64.dll" CopyToOutputDirectory="PreserveNewest" Link="tegra_swizzle_x64.dll" />
   </ItemGroup>
 
+  <!-- The licence files go with every build. -->
+  <ItemGroup>
+    <None Include="LICENSE;NOTICE.md;THIRD-PARTY-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The guide's fairy (Gui\Guide). -->
   <ItemGroup>
     <EmbeddedResource Include="src\Gui\Guide\fairy.png" LogicalName="Guide.fairy.png" />

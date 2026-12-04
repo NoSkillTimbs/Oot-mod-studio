@@ -1,7 +1,7 @@
 # Third-party notices
 
 OoT Mod Studio is licensed under the GNU Affero General Public License v3.0 (see `LICENSE`).
-It uses the components below. Each component's licence text is at the address given.
+It uses the components below. The licence texts are in `THIRD-PARTY-LICENSES.txt`.
 
 ## Ryujinx: ASTC texture decoder (MIT)
 Used for: `src/Preview/Textures` (ASTCDecoder.cs, ASTCDecoderException.cs, ASTCPixel.cs, BitArrayStream.cs,
@@ -36,6 +36,10 @@ https://github.com/assimp/assimp/blob/master/LICENSE
 AssimpNet: Copyright (c) 2012-2020 AssimpNet - Nicholas Woodfield. Licence: MIT (5.0.0-beta1,
 https://www.nuget.org/packages/AssimpNet/5.0.0-beta1/License).
 
+## .NET, CommunityToolkit.HighPerformance and GLFW
+Included with the built app. .NET and CommunityToolkit: MIT, (c) .NET Foundation and Contributors. GLFW: zlib/libpng
+licence, (c) 2002-2006 Marcus Geelnard, (c) 2006-2019 Camilla Löwy.
+
 ## Syroot.Maths (MIT)
 Copyright (c) 2017-2018 Syroot. https://gitlab.com/Syroot/Maths/raw/master/LICENSE
 This library is not part of this repository.
@@ -55,6 +59,8 @@ code or assets from those projects are included.
 Used for: building the game's resource size table. `src/Restbl` is adapted from these projects by BladesawStudios:
 RSTBTool (RestblCalculator.Core), RstbSharp, SarcSharp and ZsDicSharp (https://github.com/BladesawStudios).
 Licence: GNU AGPL v3.0, https://www.gnu.org/licenses/agpl-3.0.html. None of their built libraries are included.
+RESTBL Calculator: Mindstormman (development), with reverse engineering by Lord Bubbles and dt-12345
+(https://gamebanana.com/tools/24830). SarcSharp and ZsDicSharp: also brendanhessels.
 
 ## Switch Toolbox and Syroot libraries (GPL-3.0 / MIT)
 Used for: reading and writing the game's model and texture containers. Switch Toolbox, GPL-3.0,
