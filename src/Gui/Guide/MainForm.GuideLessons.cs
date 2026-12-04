@@ -114,7 +114,7 @@ public sealed partial class MainForm
             { Enter = () => Find(_chars, GuideLink, select: true), Done = () => _chars.RightTabs?.Selected == 1 },
         new("Choose Dampé", "Turn off **Only good fits**: Dampé is shorter than Link. Then open **Graveyard** and click **Dampé**.", () => GuideSpot.Around(_chars.Swap?.OnlyGood, _chars.Swap?.Sources))
             { Enter = () => SwapList(_chars, GuideLink), Done = () => _chars.Swap?.Sources.Selected?.Entry.Id == GuideDampe, Width = 420 },
-        SwapStep(_chars, GuideLink, GuideDampe, "Press this button. It builds Dampé into a new mod, which takes a little while."),
+        SwapStep(_chars, GuideLink, GuideDampe, "Press this button. It builds Dampé into a new mod, which takes two to four minutes."),
         TurnOnStep(_chars),
     ])
     { Missing = CatalogMissing, Begin = () => NewGuideMod("Dampé") };
