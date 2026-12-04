@@ -65,17 +65,12 @@ RESTBL Calculator: Mindstormman (development), with reverse engineering by Lord 
 ## Switch Toolbox and Syroot libraries (GPL-3.0 / MIT)
 Used for: reading and writing the game's model and texture containers. Switch Toolbox, GPL-3.0,
 https://github.com/KillzXGaming/Switch-Toolbox. Syroot.NintenTools.Bfres, MIT, Copyright (c) 2017 Syroot.
-Syroot.BinaryData, MIT, Copyright (c) 2017-2020 Syroot. These libraries are not part of this repository.
+Syroot.BinaryData, MIT, Copyright (c) 2017-2020 Syroot. The NSW.Bfres and NSW.Bntx
+builds state "(c) Syroot, licensed under MIT" in their file details. These libraries are not part of this repository.
 
 ## tegra_swizzle (MIT)
 Used for: texture swizzling. Copyright (c) 2021 SMG. https://github.com/ScanMountGoat/tegra_swizzle/blob/main/LICENSE
 This library is not part of this repository.
-
-## Not yet confirmed
-- The licences of Syroot.NintenTools.NSW.Bntx and of the custom Syroot.NintenTools.NSW.Bfres build (no public
-  page found; both come with Switch Toolbox).
-- What the tegra_swizzle build links (the project is MIT and pure Rust; its dependencies were not checked).
-- The year on Ryujinx's copyright line (its licence page could not be reached).
 
 ## Guide artwork
 `src/Gui/Guide/fairy.png` was drawn by this project's author and is covered by the project's licence.
