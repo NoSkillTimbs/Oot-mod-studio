@@ -80,7 +80,7 @@ Work in progress. The automated test project is not included in this repository.
 
 ## Libraries a build needs
 
-The build also needs these libraries in a `lib\` folder next to `OotModStudio.csproj` (the folder is not part of this repository): `Syroot.NintenTools.NSW.Bfres`, `Syroot.NintenTools.NSW.Bntx`, `Syroot.Maths`, `Syroot.BinaryData` (in `lib\syroot\`; MIT, with the exceptions `NOTICE.md` lists as not yet confirmed), plus the native `tegra_swizzle_x64.dll` (MIT). Their licences are given in `NOTICE.md`.
+The build also needs these libraries in a `lib\` folder next to `OotModStudio.csproj` (the folder is not part of this repository): `Syroot.NintenTools.NSW.Bfres`, `Syroot.NintenTools.NSW.Bntx`, `Syroot.Maths`, `Syroot.BinaryData` (in `lib\syroot\`; MIT), plus the native `tegra_swizzle_x64.dll` (MIT). Their licences are given in `NOTICE.md`.
 
 ## Build
 
