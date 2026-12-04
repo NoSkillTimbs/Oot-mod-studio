@@ -207,8 +207,8 @@ public sealed partial class MainForm
 
     // the views need this window (its log, its loaders), so they are made on first use rather than with the fields
     CatalogView? _charsView, _itemsView;
-    CatalogView _chars => _charsView ??= new() { Kinds = [CatalogKind.Character], Characters = true, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fillWhenOpen: true) };
-    CatalogView _items => _itemsView ??= new() { Kinds = [CatalogKind.Item, CatalogKind.Weapon, CatalogKind.Equipment], Characters = false, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fillWhenOpen: true) };
+    CatalogView _chars => _charsView ??= new() { Kinds = [CatalogKind.Character], Characters = true, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true) };
+    CatalogView _items => _itemsView ??= new() { Kinds = [CatalogKind.Item, CatalogKind.Weapon, CatalogKind.Equipment], Characters = false, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true) };
 
     /// Models shown in the previews, kept by size: clamp(RAM/32, 64-256 MB) (a Link model is 40+ MB, most are 5-15).
     readonly PreviewModelCache _modelCache = new(PreviewBudget.ModelBytes);
@@ -220,9 +220,8 @@ public sealed partial class MainForm
     {
         bool characters = v.Characters;
         var page = new TabPage(title);
-        // the Studio design thins both menus (about 80%) so the preview gets the room
-        var left = new SidePanel(leftTitle, Theme.StudioLook ? 304 : 380, DockStyle.Left);
-        var right = new SidePanel(rightTitle, Theme.StudioLook ? 352 : 440, DockStyle.Right);
+        var left = new SidePanel(leftTitle, 304, DockStyle.Left);
+        var right = new SidePanel(rightTitle, 352, DockStyle.Right);
 
         v.Category.SelectedIndexChanged += (_, _) => FillCatalogList(v);
         var searchTimer = new System.Windows.Forms.Timer { Interval = 200 };
@@ -275,7 +274,6 @@ public sealed partial class MainForm
         {
             if (v.Clips.SelectFirst()) return;   // selecting plays it
             Log(v.Selected == null ? (characters ? "Pick a character first, then an animation." : "Pick an item first, then an animation.")
-                : v.Clips.Tab == 1 ? "No imported animations for this character yet (Import animation… adds one)."
                 : $"No animations listed for this {(characters ? "character" : "item")} (try turning off \"Hide animations that stretch this model\").");
         };
         v.PlayOn.SelectedIndexChanged += async (_, _) => await ChangePlayOn(v);
@@ -283,7 +281,7 @@ public sealed partial class MainForm
         // Characters: the right panel is "Animations | Swap model" (the last one used opens); Items: "Item | Swap
         // model". The animations scroll in their own page.
         var animHost = new Panel { Dock = DockStyle.Fill };
-        animHost.Controls.Add(v.Clips.Box);   // 5 rows until its header is clicked
+        animHost.Controls.Add(v.Clips.Box);
         var rtop = new Panel { Dock = DockStyle.Top, AutoSize = true };
         // Player bar under the preview (like a video player): play/pause, scrub, frame, speed, loop.
         v.Frame.Controls.Add(v.Player.Bar);
@@ -717,8 +715,8 @@ public sealed partial class MainForm
         PlayedCopy = PlayedCopyOf,
     };
 
-    ClipList NewClipList(bool fillWhenOpen, bool setPicker = false) =>
-        new(new ClipList.Services(() => _catalog, _clipHealth, Sets, Log, UI), fillWhenOpen, setPicker);
+    ClipList NewClipList(bool fill, bool setPicker = false) =>
+        new(new ClipList.Services(() => _catalog, _clipHealth, Sets, Log, UI), fill, setPicker);
 
     /// The window's services for the clip players.
     sealed class ClipHost(MainForm form) : IClipHost

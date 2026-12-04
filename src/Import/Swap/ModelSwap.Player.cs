@@ -247,7 +247,7 @@ public static partial class ModelSwap
             _ => "her clothing texture recoloured to",
         };
         if (plan.KokiriLook is { } k)
-            foreach (var (from, tex) in k.Textures) plan.Add(ResourcePaths.Texture(tex), $"{What(k, from)} Link's Kokiri tunic (the Kokiri tint option; the player model uses it)", true, new SwapSource.TunicTexture(k, from, tex));
+            foreach (var (from, tex) in k.Textures) plan.Add(ResourcePaths.Texture(tex), $"{What(k, from)} Link's Kokiri tunic (the player model uses it)", true, new SwapSource.TunicTexture(k, from, tex));
         foreach (var t in plan.Tunics)
         {
             plan.Add(ResourcePaths.Model(project, t.Fmdb), $"the {t.Variant} tunic: the player model with its clothes in {t.Variant} colours", true, new SwapSource.TunicModel(t));

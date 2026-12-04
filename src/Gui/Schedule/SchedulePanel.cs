@@ -262,9 +262,8 @@ public sealed partial class SchedulePanel : UserControl
         Dock = DockStyle.Fill;
 
         // the same framed column as the other tabs' left panels; the list scrolls itself, so the body doesn't
-        // the Studio design: the Characters menu narrower, so the timeline gets the width (240 px: room for a quest
-        // step's name; it was 170)
-        var left = new SidePanel("Characters", Theme.StudioLook ? 240 : 310, DockStyle.Left);
+        // the Characters menu is narrow, so the timeline gets the width (240 px: room for a quest step's name)
+        var left = new SidePanel("Characters", 240, DockStyle.Left);
         left.Body.AutoScroll = false;
         left.Body.Controls.Add(_list); left.Body.Controls.Add(_hits); left.Body.Controls.Add(_moveBtn);
         left.Body.Controls.Add(_changedOnly); left.Body.Controls.Add(_flat); left.Body.Controls.Add(_variants);
@@ -304,7 +303,7 @@ public sealed partial class SchedulePanel : UserControl
         bottom.Controls.Add(lower);
         bottom.Controls.Add(_rail);
 
-        var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 9, 11, 9) };   // top and bottom line up with the side frame
+        var right = new Panel { Dock = DockStyle.Fill };
         _right = right; _bottom = bottom;
         right.Controls.Add(_searchPage);
         right.Controls.Add(bottom);
@@ -314,18 +313,15 @@ public sealed partial class SchedulePanel : UserControl
         right.Controls.Add(tools);
         right.Controls.Add(_header);
         right.Controls.Add(_status);
-        if (Theme.StudioLook)
-        {
-            // the Studio design: the timeline docked along the bottom, as in animation software, with its hint and
-            // its sizing bar above it; the toolbar and the Day / Talk / Places details sit above, filling the rest
-            _timelineRow.Dock = DockStyle.Bottom;
-            _split.Dock = DockStyle.Bottom;
-            _hint.Dock = DockStyle.Bottom;
-            // the whole schedule area in one carved frame, as the side menus are
-            right.Padding = new Padding(14, 12, 14, 12);
-            right.Paint += (_, e) => Ornaments.DrawFrame(e.Graphics, new RectangleF(2, 2, right.Width - 5, right.Height - 5), right.DeviceDpi / 96f);
-            right.Resize += (_, _) => right.Invalidate();
-        }
+        // the timeline docked along the bottom, as in animation software, with its hint and its sizing bar above it; the
+        // toolbar and the Day / Talk / Places details sit above, filling the rest
+        _timelineRow.Dock = DockStyle.Bottom;
+        _split.Dock = DockStyle.Bottom;
+        _hint.Dock = DockStyle.Bottom;
+        // the whole schedule area in one carved frame, as the side menus are
+        right.Padding = new Padding(14, 12, 14, 12);
+        right.Paint += (_, e) => Ornaments.DrawFrame(e.Graphics, new RectangleF(2, 2, right.Width - 5, right.Height - 5), right.DeviceDpi / 96f);
+        right.Resize += (_, _) => right.Invalidate();
         Controls.Add(right);
         Controls.Add(left);
 

@@ -49,13 +49,6 @@ public static class Theme
     /// Hyrule's colour or Dark's, by the palette in use.
     static Color Pick(Color hyrule, Color dark) => Warm ? hyrule : dark;
 
-    /// The Studio menu design, over whichever palette is picked (its colours are never
-    /// changed): underlined left-aligned navigation with back/forward and search, a gear for Settings, flat cards,
-    /// slab buttons, fades between pages (200 ms out, InOutCubic). Off: the gold-framed design.
-    public static bool StudioLook { get; private set; }
-
-    /// Turns the Studio design on or off (repaints like a theme change).
-    public static void SetDesign(bool studioLook) { if (StudioLook == studioLook) return; StudioLook = studioLook; Sky.Reset(); Changed?.Invoke(); }
     static Color C(int r, int g, int b) => Color.FromArgb(r, g, b);
 
     // Two palettes. Hyrule: warm brown pause-menu look with metallic gold trim.
@@ -85,16 +78,16 @@ public static class Theme
     /// Section and panel titles (the theme's gold).
     public static Color Heading => Gold;
     public static Color Ornament => Pick(C(122, 90, 46), C(96, 140, 236));
-    // Header gradient: darkest at the top.
+    // Part of the recorded palette; the header draws the carved band below.
     public static Color HeaderTop => Pick(C(14, 10, 6), C(2, 6, 24));
     public static Color HeaderBottom => Pick(C(56, 40, 25), C(16, 40, 120));
     public static Color TabActiveTop => Pick(C(92, 64, 38), C(44, 78, 176));
     public static Color StageCenter => Pick(C(36, 27, 19), C(14, 34, 104));
-    /// The hover wash of the Studio design (grey at 1/8 over whatever is under it): the
+    /// The hover wash (grey at 1/8 over whatever is under it): the
     /// theme's text colour at 1/8 over Surface, so it suits every palette.
     public static Color Hover => Mix(Surface, Text, .10f);
 
-    // ---- the Studio design's carved band (the header). Hyrule: the trim's gradient, top to bottom, with dark ink;
+    // ---- the carved band (the header). Hyrule: the trim's gradient, top to bottom, with dark ink;
     // Dark: a rigid, see-through blue metal plate (the file-select screen's) with white ink outlined in black.
 
     /// The band's five stops, top to bottom (the trim's colours; Dark's are the metal's, with alpha).
@@ -138,7 +131,7 @@ public static class Theme
     }
 
     /// Fills <paramref name="c"/> with what is behind it: its parent's colour, or, when the parent is see-through (the
-    /// Studio design's carved panels and Dark sky), the parent's own painting (carving, sky) under it.
+    /// carved panels and Dark sky), the parent's own painting (carving, sky) under it.
     public static void ClearToParent(Control c, Graphics g)
     {
         var parent = c.Parent;
@@ -191,14 +184,12 @@ public static class Theme
         return b;
     }
 
-    /// A pen of the trim. The pen keeps its own copy of the brush, so the one made here is released at once
+    /// A pen of the trim. Frames are hairlines: it draws at half of <paramref name="width"/>, never under 1 px. The pen keeps its own copy of the brush, so the one made here is released at once
     /// (it used to be left for the finalizer on every paint).
     public static Pen GoldPen(RectangleF area, float width = 2.6f, float angle = 35f)
     {
-        // Studio frames are hairlines: half the trim's width, never under 1 px
-        if (StudioLook) width = Math.Max(1f, width * 0.5f);
         using var brush = GoldBrush(area, angle);
-        return new Pen(brush, width);
+        return new Pen(brush, Math.Max(1f, width * 0.5f));
     }
 
     /// A pen of the trim <paramref name="px96"/> wide at 96 dpi, at <paramref name="c"/>'s DPI (frames and rims of
@@ -343,14 +334,11 @@ public static class Theme
         Current = Normalize(mode);
         Version++;
         Sky.Reset();
-        // every pop-up menu that doesn't bring its own renderer (right-click menus, the game picker, the Schedules
-        // menus) draws through this one: the Studio design in the theme's colours, Windows' look otherwise
+        // every pop-up menu that doesn't bring its own renderer (the game picker, the Schedules menus) draws through
+        // this one, in the theme's colours
         if (ToolStripManager.Renderer is not MenuLook) ToolStripManager.Renderer = new MenuLook();
         Changed?.Invoke();
     }
-
-    /// Sets the palette and the design together, with one repaint (startup, the tests).
-    public static void Set(Mode mode, bool studioLook) { StudioLook = studioLook; Set(mode); }
 
     public static void Apply(Control root)
     {
@@ -438,7 +426,7 @@ public static class Theme
         {
             case ToggleSwitch t: t.BackColor = t.Parent?.BackColor ?? Back; t.Invalidate(); return;
             case TextBox tb: tb.BackColor = Surface; tb.ForeColor = Text; if (tb.BorderStyle == BorderStyle.Fixed3D) tb.BorderStyle = BorderStyle.FixedSingle; PlaceholderPainter.Attach(tb); FieldFrame.Attach(tb); tb.Invalidate(); return;
-            case FoldingTree ft when StudioLook: ft.BackColor = Surface; ft.ForeColor = Text; ft.BorderStyle = BorderStyle.None; return;   // the Studio dropdown: no box
+            case FoldingTree ft: ft.BackColor = Surface; ft.ForeColor = Text; ft.BorderStyle = BorderStyle.None; return;   // a dropdown: no box
             case ListBox lb: lb.BackColor = Surface; lb.ForeColor = Text; lb.BorderStyle = BorderStyle.FixedSingle; FieldFrame.Attach(lb); return;
             case RichTextBox: c.BackColor = Surface; c.ForeColor = Text; return;
             case ComboBox cb: cb.BackColor = Surface; cb.ForeColor = Text; cb.FlatStyle = FlatStyle.Flat; FieldFrame.Attach(cb); cb.Invalidate(); return;
@@ -475,26 +463,16 @@ public static class Theme
             case Button b:
                 string? tag = b.Tag as string;
                 b.FlatStyle = FlatStyle.Flat;
-                b.FlatAppearance.BorderColor = tag switch { "primary" or "accent" => Accent, "danger" => Bad, _ => Border };
-                b.BackColor = tag == "primary" ? Accent : Surface;
                 b.ForeColor = tag switch { "primary" => OnAccent, "danger" => Bad, "accent" => AccentText, _ => Text };
-                if (StudioLook)
-                {
-                    // Studio's buttons: filled slabs with no visible frame (the theme's own colours: SurfaceAlt, the
-                    // primary one Accent); hover lifts the fill a step and a press a step more (instant)
-                    // an accent button keeps Surface under it: its teal text is 4.4:1 on Hyrule's SurfaceAlt
-                    var fill = tag == "primary" ? Accent : tag == "accent" ? Surface : SurfaceAlt;
-                    b.BackColor = fill;
-                    b.FlatAppearance.BorderColor = tag switch { "primary" => Accent, "accent" => AccentText, "danger" => Bad, _ => SurfaceAlt };
-                    b.FlatAppearance.BorderSize = 1;
-                    b.FlatAppearance.MouseOverBackColor = Mix(fill, Text, .10f);
-                    b.FlatAppearance.MouseDownBackColor = Mix(fill, Text, .20f);
-                }
-                else
-                {
-                    b.FlatAppearance.MouseOverBackColor = Color.Empty;
-                    b.FlatAppearance.MouseDownBackColor = Color.Empty;
-                }
+                // filled slabs with no visible frame (the theme's own colours: SurfaceAlt, the primary one Accent);
+                // hover lifts the fill a step and a press a step more (instant)
+                // an accent button keeps Surface under it: its teal text is 4.4:1 on Hyrule's SurfaceAlt
+                var fill = tag == "primary" ? Accent : tag == "accent" ? Surface : SurfaceAlt;
+                b.BackColor = fill;
+                b.FlatAppearance.BorderColor = tag switch { "primary" => Accent, "accent" => AccentText, "danger" => Bad, _ => SurfaceAlt };
+                b.FlatAppearance.BorderSize = 1;
+                b.FlatAppearance.MouseOverBackColor = Mix(fill, Text, .10f);
+                b.FlatAppearance.MouseDownBackColor = Mix(fill, Text, .20f);
                 b.Paint -= PaintDisabledButton; b.Paint += PaintDisabledButton;
                 if (b.Text == MoreGlyph) AdoptMore(b);
                 if (MoreButtons.TryGetValue(b, out _)) { b.Paint -= PaintMoreDots; b.Paint += PaintMoreDots; }   // dots over a disabled face too
@@ -527,7 +505,7 @@ public static class Theme
                 tc.Invalidate();
                 return;
             case Panel card when card.Tag as string is "card" or "result": card.BackColor = Surface; card.ForeColor = Text; card.Invalidate(); return;
-            // the Studio design's carved panels show their carving through the body (its own controls stay solid)
+            // the carved panels show their carving through the body (its own controls stay solid)
             case SidePanel side: side.BackColor = Back; side.Body.BackColor = Ornaments.Carves || Sky.On ? Color.Transparent : Back; side.ForeColor = Text; side.Invalidate(); return;
             case HeaderTabs or PreviewFrame or SubTabs or TerminalBar: c.Invalidate(); return;
             case TabBox box: box.BackColor = Back; box.ForeColor = Text; box.Invalidate(); return;
@@ -535,7 +513,7 @@ public static class Theme
             default:
                 c.BackColor = c is TabPage or Form or SplitContainer or SplitterPanel ? Back : c is Splitter ? Border : c.BackColor == Color.Transparent ? c.BackColor : Back;
                 c.ForeColor = Text;
-                // the Studio design's Dark sky: pages and the window paint it, plain containers let it show through
+                // the Dark sky: pages and the window paint it, plain containers let it show through
                 // (a scrolling one stays solid: a see-through one smears as it scrolls)
                 if (c is TabPage or Form) Sky.Hook(c);
                 if (Sky.On && c.GetType() is var ty && (ty == typeof(Panel) || ty == typeof(FlowLayoutPanel) || ty == typeof(TableLayoutPanel) || c is Shell2.ContextBar)
@@ -568,15 +546,12 @@ public static class Theme
     }
 }
 
-/// The pop-up menus (every right-click menu, the game picker, the working-mod menu): in Studio a dark slab with a
-/// hairline frame, the hovered item a step lighter with a ruby bar at its left edge (as the Studio design's own lists mark the
-/// picked row), white text, grey for what is off. A short fade in from 70% (menus are opened constantly). In the other
-/// themes it is Windows' professional renderer with the colours each menu set, as before.
+/// The pop-up menus (every right-click menu, the game picker, the working-mod menu): a dark slab with a hairline frame,
+/// the hovered item a step lighter with a bar at its left edge (as the app's own lists mark the picked row), white text,
+/// grey for what is off. A short fade in from 70% (menus are opened constantly).
 internal sealed class MenuLook : ToolStripProfessionalRenderer
 {
-    public MenuLook() : base(MenuColorTable.StudioLook()) { RoundedEdges = false; }
-
-    static bool On => Theme.StudioLook;
+    public MenuLook() : base(new MenuColorTable()) { RoundedEdges = false; }
 
     // ---- the fade in: pop-ups come in by opacity (hotkey pop-up, tooltips). Menus are opened often, so the menu is
     // there on its first frame (from 70%) and full within 80 ms (ease-out); closing is instant. (It came in from 0 over
@@ -598,7 +573,7 @@ internal sealed class MenuLook : ToolStripProfessionalRenderer
         long start = 0;
         dd.Opening += (_, e) =>
         {
-            if (!On || !SystemInformation.UIEffectsEnabled || e.Cancel) return;
+            if (!SystemInformation.UIEffectsEnabled || e.Cancel) return;
             try { dd.Opacity = StartOpacity; } catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception) { return; }
             start = Environment.TickCount64;
             timer?.Dispose();
@@ -618,21 +593,21 @@ internal sealed class MenuLook : ToolStripProfessionalRenderer
     protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
     {
         Hook(e.ToolStrip);   // a strip that took this renderer without Initialize (the manager's) fades from its next opening
-        if (!On || e.ToolStrip is not ToolStripDropDown) { base.OnRenderToolStripBackground(e); return; }
+        if (e.ToolStrip is not ToolStripDropDown) { base.OnRenderToolStripBackground(e); return; }
         using var b = new SolidBrush(Theme.Surface);
         e.Graphics.FillRectangle(b, e.AffectedBounds);
     }
 
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
     {
-        if (!On || e.ToolStrip is not ToolStripDropDown) { base.OnRenderToolStripBorder(e); return; }
+        if (e.ToolStrip is not ToolStripDropDown) { base.OnRenderToolStripBorder(e); return; }
         using var p = new Pen(Theme.Border);
         e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
     }
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
-        if (!On || e.ToolStrip is not ToolStripDropDown) { base.OnRenderMenuItemBackground(e); return; }
+        if (e.ToolStrip is not ToolStripDropDown) { base.OnRenderMenuItemBackground(e); return; }
         if (!e.Item.Selected || !e.Item.Enabled) return;
         var r = new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height);
         using (var b = new SolidBrush(Theme.Hover)) e.Graphics.FillRectangle(b, r);
@@ -642,25 +617,22 @@ internal sealed class MenuLook : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        if (On)
-        {
-            var own = e.Item.ForeColor;
-            bool unset = own.IsSystemColor || own.IsEmpty || own == SystemColors.ControlText;
-            // an item coloured for another theme (made before a switch) reads in this one's text colour too
-            e.TextColor = !e.Item.Enabled ? Theme.Muted : unset || Theme.Contrast(own, Theme.Surface) < 3 ? Theme.Text : own;
-        }
+        var own = e.Item.ForeColor;
+        bool unset = own.IsSystemColor || own.IsEmpty || own == SystemColors.ControlText;
+        // an item coloured for another theme (made before a switch) reads in this one's text colour too
+        e.TextColor = !e.Item.Enabled ? Theme.Muted : unset || Theme.Contrast(own, Theme.Surface) < 3 ? Theme.Text : own;
         base.OnRenderItemText(e);
     }
 
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
     {
-        if (On) e.ArrowColor = e.Item?.Enabled == false ? Theme.Muted : Theme.Text;
+        e.ArrowColor = e.Item?.Enabled == false ? Theme.Muted : Theme.Text;
         base.OnRenderArrow(e);
     }
 
     protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
     {
-        if (!On || e.ToolStrip is not ToolStripDropDown) { base.OnRenderSeparator(e); return; }
+        if (e.ToolStrip is not ToolStripDropDown) { base.OnRenderSeparator(e); return; }
         int y = e.Item.Height / 2;
         using var p = new Pen(Theme.Border);
         e.Graphics.DrawLine(p, 8, y, e.Item.Width - 8, y);
@@ -668,8 +640,7 @@ internal sealed class MenuLook : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
     {
-        if (!On) { base.OnRenderItemCheck(e); return; }
-        // a ruby tick, no box
+        // a tick, no box
         var r = e.ImageRectangle;
         var g = e.Graphics;
         var was = g.SmoothingMode;

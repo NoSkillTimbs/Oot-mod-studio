@@ -6,7 +6,7 @@ using OotModStudio.Import.Check;
 namespace OotModStudio.Gui;
 
 /// One character that can be swapped in.
-/// <param name="Name">its display name (bold in the list)</param>
+/// <param name="Name">its display name</param>
 /// <param name="Good">a good fit (about the target's height, with arms and legs): listed first</param>
 /// <param name="FitLine">line 2: "Good fit · 98% of Malon's height", or "Poor fit: 25% taller" (Warn)</param>
 /// <param name="InYourMods">one of the user's mods that are on changes this character's model</param>
@@ -15,19 +15,19 @@ namespace OotModStudio.Gui;
 /// <param name="Which">which one, when other sources have the same name: where the game places it, else its model
 /// (<see cref="SwapSourceList.TellApart"/>); null when the name is its own</param>
 /// <param name="Place">the heading it is listed under in the Characters menu (its region, "Link", or its type);
-/// the Studio design groups the sources by it</param>
+/// the sources are grouped by it</param>
 public sealed record SwapSource(CatalogEntry Entry, string Name, bool Good, string FitLine, bool InYourMods = false, string? Unusable = null, string? Which = null, string? Place = null);
 
-/// The swap sources, owner-drawn: rows of 2L + S, the name in bold (+ "in your
-/// mods"), then how well it fits. Good fits first. Poor fits follow the panel's switch (1.5.2: it replaced the folded "Poor fits (34): may look stretched ▸"): <see cref="OnlyGood"/> on (the default)
-/// lists the good fits only, plus any poor fit a search finds or that is picked, marked as poor; off lists them all,
-/// the poor ones under a plain "Poor fits: may look stretched". Sources that can't become Link are greyed, below the
-/// ones that can, with the reason as line 2. Keys: Up/Down/Home/End/Page keys move, Enter or a double-click swaps
-/// (not on a greyed row). Sizes come from L and S only, worked out when painting and laying out.
+/// The swap sources, owner-drawn as a dropdown: a title strip, then the sources grouped by where each is found, every
+/// group under a header that folds it. A row has the name (+ "in your mods"), then how well it fits. In each group good
+/// fits come first. Poor fits follow the panel's switch: <see cref="OnlyGood"/> on (the default) lists the good fits
+/// only, plus any poor fit a search finds or that is picked; off lists them all. Sources that can't become Link are
+/// greyed, below the ones that can, with the reason as line 2. Keys: Up/Down/Home/End/Page keys move, Enter or a
+/// double-click swaps (not on a greyed row). Sizes come from L and S only, worked out when painting and laying out.
 public sealed class SwapSourceList : Control
 {
     /// A line of the list: a group header (<see cref="Source"/> null) or a source.
-    public sealed record Row(string Text, SwapSource? Source, bool Poor, string? Group = null)
+    public sealed record Row(string Text, SwapSource? Source, string Group)
     {
         public bool IsHeader => Source == null;
     }
@@ -37,52 +37,21 @@ public sealed class SwapSourceList : Control
 
     // ------------------------------------------------------------------ the pure rules (tested)
 
-    /// The list's lines: "Good fits (n)" and its sources; then, with <paramref name="poorOpen"/> (the switch off), a
-    /// plain "Poor fits: may look stretched" and every poor fit; with it on, only the poor fits a search finds (or
-    /// <paramref name="keep"/>, the one picked) under that heading. In each group the usable sources come first, in
-    /// the given order.
-    public static List<Row> Lines(IReadOnlyList<SwapSource> items, bool poorOpen, string filter = "") => Lines(items, poorOpen, filter, CharacterWords);
-
-    /// The words of the two groups' headers: "Good fits" / "Poor fits" and the poor group's warning.
-    /// <param name="Good">the first group ("Good fits"; items: "Same kind")</param>
-    /// <param name="Poor">the second group ("Poor fits"; items: "Other items")</param>
-    /// <param name="PoorNote">after the second group's count ("may look stretched"; items: "may not sit right")</param>
-    /// <param name="Hidden">what the hidden ones are called ("239 poor fits hidden"; items: "other items")</param>
+    /// The words for the sources the switch hides.
+    /// <param name="Hidden">what they are called ("239 poor fits hidden"; items: "other items")</param>
     /// <param name="Switch">the switch's words ("Only good fits"; items: "Only the same kind")</param>
-    public sealed record Words(string Good, string Poor, string PoorNote, string Hidden = "poor fits", string Switch = "Only good fits");
+    public sealed record Words(string Hidden, string Switch);
 
-    /// The Characters swap's group words.
-    public static readonly Words CharacterWords = new("Good fits", "Poor fits", "may look stretched", "poor fits", "Only good fits");
-    /// The Items swap's: the same kind of item first (a sword for a sword), then the other items.
-    public static readonly Words ItemWords = new("Same kind", "Other items", "may not sit right", "other items", "Only the same kind");
-
-    /// <see cref="Lines(IReadOnlyList{SwapSource}, bool, string)"/> with the headers in <paramref name="words"/>.
-    public static List<Row> Lines(IReadOnlyList<SwapSource> items, bool poorOpen, string filter, Words words, SwapSource? keep = null)
-    {
-        string f = filter.Trim();
-        var shown = f.Length == 0 ? items : items.Where(s => s == keep || TextOf(s).Contains(f, StringComparison.OrdinalIgnoreCase)).ToList();
-        static IEnumerable<SwapSource> Usable(IEnumerable<SwapSource> g) => g.OrderBy(s => s.Unusable == null ? 0 : 1);   // stable
-        var good = Usable(shown.Where(s => s.Good)).ToList();
-        var poor = Usable(shown.Where(s => !s.Good && (poorOpen || f.Length > 0 || s == keep))).ToList();
-        var rows = new List<Row>();
-        if (good.Count > 0)
-        {
-            rows.Add(new($"{words.Good} ({good.Count})", null, false));
-            rows.AddRange(good.Select(s => new Row(TextOf(s), s, false)));
-        }
-        if (poor.Count > 0)
-        {
-            rows.Add(new($"{words.Poor}: {words.PoorNote}", null, true));
-            rows.AddRange(poor.Select(s => new Row(TextOf(s), s, true)));
-        }
-        return rows;
-    }
+    /// The Characters swap's words.
+    public static readonly Words CharacterWords = new("poor fits", "Only good fits");
+    /// The Items swap's: the same kind of item (a sword for a sword), and the other items.
+    public static readonly Words ItemWords = new("other items", "Only the same kind");
 
     /// How many sources the switch hides: the poor ones, with it on and no search (the one picked is shown).
     public static int HiddenCount(IReadOnlyList<SwapSource> items, bool poorOpen, string filter, SwapSource? keep = null) =>
         poorOpen || filter.Trim().Length > 0 ? 0 : items.Count(s => !s.Good && s != keep);
 
-    /// The Studio design's lines: grouped by where each source is found, as the Characters menu is: "Link" first,
+    /// The list's lines: grouped by where each source is found, as the Characters menu is: "Link" first,
     /// then the regions by name, then other people, creatures, enemies, mini-bosses, bosses. In each group good fits
     /// come first, then poor ones, the usable before the greyed. A group in <paramref name="shut"/> shows only its
     /// header ("Kakariko Village (14)"); a search opens every group.
@@ -96,9 +65,9 @@ public sealed class SwapSourceList : Control
         var rows = new List<Row>();
         foreach (var g in shown.GroupBy(s => s.Place ?? "Others").OrderBy(g => Order(g.Key)).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            rows.Add(new($"{g.Key} ({g.Count()})", null, false, g.Key));
+            rows.Add(new($"{g.Key} ({g.Count()})", null, g.Key));
             if (f.Length > 0 || !shut.Contains(g.Key))
-                rows.AddRange(g.OrderBy(s => s.Good ? 0 : 1).ThenBy(s => s.Unusable == null ? 0 : 1).Select(s => new Row(TextOf(s), s, !s.Good, g.Key)));
+                rows.AddRange(g.OrderBy(s => s.Good ? 0 : 1).ThenBy(s => s.Unusable == null ? 0 : 1).Select(s => new Row(TextOf(s), s, g.Key)));
         }
         return rows;
     }
@@ -110,12 +79,12 @@ public sealed class SwapSourceList : Control
         "Link" => -100, "Other people" => 2, "Creatures" => 3, "Others" => 3, "Enemies" => 4, "Mini-bosses" => 5, "Bosses" => 6, _ => 0,
     };
 
-    /// The order of the place groups (Studio design), and the one group that starts open; the rest start folded.
+    /// The order of the place groups, and the one group that starts open; the rest start folded.
     /// Characters: <see cref="CharacterPlaceOrder"/> and "Link"; Items: the same kind's group first and open.
     public Func<string, int> PlaceOrder { get; set; } = CharacterPlaceOrder;
     public Func<string, bool> PlaceStartsOpen { get; set; } = g => g == "Link";
 
-    /// The group every same-kind item source is listed under (Items, Studio design): first, and open.
+    /// The group every same-kind item source is listed under (Items): first, and open.
     public const string SameKindPlace = "Same kind";
 
     /// The place groups fold as they start again (another target: the groups it lists are others).
@@ -163,9 +132,6 @@ public sealed class SwapSourceList : Control
         return which;
     }
 
-    /// A source row's height: two lines and half a line (2L + S).
-    public static int RowHeightFor(int l, int s) => 2 * l + s;
-
     // ------------------------------------------------------------------ state
 
     List<SwapSource> _items = [];
@@ -196,9 +162,8 @@ public sealed class SwapSourceList : Control
 
     public IReadOnlyList<SwapSource> Items => _items;
 
-    /// The group headers' words (Characters: "Good fits" / "Poor fits"; Items: <see cref="ItemWords"/>).
-    public Words GroupWords { get => _words; set { _words = value; Relayout(); } }
-    Words _words = CharacterWords;
+    /// What the switch and the hidden line say (Characters or Items: <see cref="ItemWords"/>).
+    public Words GroupWords { get; set; } = CharacterWords;
     public IReadOnlyList<Row> Rows => _rows;
     /// What the list says when it has no lines.
     public string EmptyText { get => _empty; set { _empty = value; Invalidate(); } }
@@ -233,15 +198,14 @@ public sealed class SwapSourceList : Control
     /// Back to the first line (another character's sources).
     public void ScrollToTop() { _top = 0; Invalidate(); }
 
-    /// The selected source (null: none). Setting one hidden in the folded poor fits opens them.
+    /// The selected source (null: none). Setting one in a folded group opens the group.
     public SwapSource? Selected
     {
         get => _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Source : null;
         set
         {
             if (value == Selected) return;
-            if (value != null && value.Good && _goodShut) _goodShut = false;
-            if (value != null && Theme.StudioLook) _shutPlaces.Remove(value.Place ?? "Others");
+            if (value != null) _shutPlaces.Remove(value.Place ?? "Others");
             // a poor fit picked with the switch on (from a search) stays listed while it is picked
             _rows = Build(value);
             _selected = value == null ? -1 : _rows.FindIndex(r => r.Source == value);
@@ -258,30 +222,16 @@ public sealed class SwapSourceList : Control
         if (Selected is { Unusable: null } s) Activated?.Invoke(s);
     }
 
-    /// The lines as shown: <see cref="Lines"/>, with the good fits folded away under their header when the
-    /// Studio design has them shut (a search shows them all, as it opens the poor fits).
+    /// The lines as shown (<see cref="LinesByPlace"/>). The first sources given fold every group but the ones that
+    /// start open.
     List<Row> Build(SwapSource? keep)
     {
-        if (Theme.StudioLook)
+        if (!_placesSeeded && _items.Count > 0)
         {
-            if (!_placesSeeded && _items.Count > 0)
-            {
-                _placesSeeded = true;
-                foreach (var g in _items.Select(s => s.Place ?? "Others").Distinct(StringComparer.OrdinalIgnoreCase)) if (!PlaceStartsOpen(g)) _shutPlaces.Add(g);
-            }
-            return LinesByPlace(_items, _shutPlaces, _filter, PlaceOrder, onlyGood: !_poorOpen, keep);
+            _placesSeeded = true;
+            foreach (var g in _items.Select(s => s.Place ?? "Others").Distinct(StringComparer.OrdinalIgnoreCase)) if (!PlaceStartsOpen(g)) _shutPlaces.Add(g);
         }
-        var rows = Lines(_items, _poorOpen, _filter, _words, keep);
-        if (Theme.StudioLook && _goodShut && _filter.Trim().Length == 0) rows.RemoveAll(r => !r.IsHeader && !r.Poor);
-        return rows;
-    }
-
-    void ToggleGood()
-    {
-        _goodShut = !_goodShut;
-        Relayout();
-        _selected = _rows.FindIndex(r => r.IsHeader && !r.Poor);
-        Invalidate();
+        return LinesByPlace(_items, _shutPlaces, _filter, PlaceOrder, onlyGood: !_poorOpen, keep);
     }
 
     void Relayout()
@@ -299,11 +249,10 @@ public sealed class SwapSourceList : Control
 
     int L => Metrics.L(this);
     int S => Metrics.S(this);
-    /// A source row: 2L + S.
-    /// (The Studio design packs its dropdown rows a little tighter: 2L + S/2.)
-    public int RowHeight => Theme.StudioLook ? 2 * L + S / 2 : RowHeightFor(L, S);
-    /// A group header: L + S (Studio design: 2L, as its dropdown headers are as tall as its rows).
-    public int HeaderHeight => Theme.StudioLook ? 2 * L : L + S;
+    /// A source row: 2L + S/2.
+    public int RowHeight => 2 * L + S / 2;
+    /// A group header: 2L.
+    public int HeaderHeight => 2 * L;
     int HeightOf(Row r) => r.IsHeader ? HeaderHeight : RowHeight;
     int TotalHeight => _rows.Sum(HeightOf) + NoteHeight;
 
@@ -326,21 +275,18 @@ public sealed class SwapSourceList : Control
         TextRenderer.DrawText(g, _note, font, new Rectangle(2 * s, y, Math.Max(1, w - 3 * s), NoteHeight), Theme.Muted,
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
-    int ThumbWidth => Theme.StudioLook ? Math.Max(3, S / 2) : Math.Max(4, S);
+    int ThumbWidth => Math.Max(3, S / 2);
 
-    // ---- the Studio design: a dropdown. A title strip at the top (it doesn't scroll), then each group under
+    // ---- the dropdown. A title strip at the top (it doesn't scroll), then each group under
     // a chevron header that folds it; rows split by hairlines, names grey until hovered or picked. No frame.
 
-    /// The title strip's words (Studio design).
+    /// The title strip's words.
     public string Title { get; set { field = value; Invalidate(); } } = "Characters that can be swapped in";
 
-    /// The title strip's height: 0 in the gold-framed design.
-    int Head => Theme.StudioLook ? 2 * L : 0;
+    /// The title strip's height.
+    int Head => 2 * L;
     /// The scrolling area's height.
     int View => Math.Max(0, ClientSize.Height - Head);
-
-    /// The good fits are folded (Studio design: every group header folds its group).
-    bool _goodShut;
 
     /// The place groups that are folded. Every group but Link starts folded; a group is opened (or folded) by its
     /// header, and stays as it is while the same character's sources are refilled.
@@ -371,16 +317,15 @@ public sealed class SwapSourceList : Control
     /// Where the scroll thumb is drawn (empty: everything fits).
     internal Rectangle ThumbBounds => ThumbRect();
 
-    /// The gold frame's pen, and the room kept clear inside it.
-    float FramePen => Metrics.Px(this, 1.4f);
-    int FrameRoom => (int)Math.Ceiling(FramePen) + Math.Max(1, S / 4);
+    /// The room kept clear round the scroll thumb's track.
+    int ThumbRoom => Metrics.Px(this, 1.4f) + Math.Max(1, S / 4);
 
-    /// The thumb runs in a track inside the frame (clear of its corners), at the right.
+    /// The thumb runs in a track at the right.
     Rectangle ThumbRect()
     {
         int total = TotalHeight, view = View;
         if (total <= view || view <= 0) return Rectangle.Empty;
-        int room = FrameRoom, track = Math.Max(1, view - 2 * room);
+        int room = ThumbRoom, track = Math.Max(1, view - 2 * room);
         int h = Math.Min(track, Math.Max(L, (int)((long)track * view / total)));
         int y = Head + room + (int)((long)(track - h) * _top / Math.Max(1, total - view));
         return new Rectangle(ClientSize.Width - room - ThumbWidth, y, ThumbWidth, h);
@@ -406,21 +351,17 @@ public sealed class SwapSourceList : Control
 
     protected override bool IsInputKey(Keys k) => (k & Keys.KeyCode) is Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown or Keys.Enter or Keys.Space || base.IsInputKey(k);
 
-    /// The rows the keys stop on: every source (and the Studio design's group headers, which fold).
-    bool Stop(int i) => i >= 0 && i < _rows.Count && (!_rows[i].IsHeader || Theme.StudioLook);
+    /// The rows the keys stop on: every source, and the group headers, which fold.
+    bool Stop(int i) => i >= 0 && i < _rows.Count;
 
     /// Opens or closes the group under header <paramref name="i"/>.
     void ToggleGroup(int i)
     {
-        if (Theme.StudioLook && _rows[i].Group is { } place)
-        {
-            if (!_shutPlaces.Remove(place)) _shutPlaces.Add(place);
-            Relayout();
-            _selected = _rows.FindIndex(r => r.IsHeader && r.Group == place);
-            Invalidate();
-            return;
-        }
-        if (!_rows[i].Poor && Theme.StudioLook) ToggleGood();   // the poor fits' heading is plain: the switch shows or hides them
+        string place = _rows[i].Group;
+        if (!_shutPlaces.Remove(place)) _shutPlaces.Add(place);
+        Relayout();
+        _selected = _rows.FindIndex(r => r.IsHeader && r.Group == place);
+        Invalidate();
     }
 
     void MoveTo(int i)
@@ -482,7 +423,7 @@ public sealed class SwapSourceList : Control
         base.OnMouseMove(e);
         if (_dragThumb)
         {
-            int view = View, total = TotalHeight, track = Math.Max(1, view - 2 * FrameRoom), h = ThumbRect().Height;
+            int view = View, total = TotalHeight, track = Math.Max(1, view - 2 * ThumbRoom), h = ThumbRect().Height;
             _top = _dragTop + (int)((long)(e.Y - _dragFrom) * (total - view) / Math.Max(1, track - h));
             ClampTop(); Invalidate();
             return;
@@ -515,11 +456,12 @@ public sealed class SwapSourceList : Control
 
     // ------------------------------------------------------------------ painting (Theme colours and fonts only)
 
-    /// The Studio design's dropdown (a metric picker): the title strip, chevron headers, hairline rows.
-    void PaintStudioLook(Graphics g)
+    /// The title strip, chevron headers, hairline rows.
+    protected override void OnPaint(PaintEventArgs e)
     {
+        var g = e.Graphics;
         g.Clear(Theme.Surface);
-        int l = L, s = S, w = ClientSize.Width - (ThumbRect().IsEmpty ? 0 : ThumbWidth + 2 * FrameRoom), head = Head;
+        int l = L, s = S, w = ClientSize.Width - (ThumbRect().IsEmpty ? 0 : ThumbWidth + 2 * ThumbRoom), head = Head;
         var regular = Theme.Shared(Theme.FontKind.Ui, Font.SizeInPoints - 0.5f);
         var small = Theme.Shared(Theme.FontKind.Ui, Math.Max(6f, Font.SizeInPoints - 1.5f));
         const TextFormatFlags One = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
@@ -541,8 +483,8 @@ public sealed class SwapSourceList : Control
                 bool sel = i == _selected, hov = i == _hover;
                 if (r.IsHeader)
                 {
-                    // ⌄ Good fits (12)   /   › Poor fits (3)
-                    bool open = _filter.Trim().Length > 0 || (r.Group != null ? !_shutPlaces.Contains(r.Group) : r.Poor || !_goodShut);
+                    // ⌄ Kakariko Village (14)   /   › Enemies (3)
+                    bool open = _filter.Trim().Length > 0 || !_shutPlaces.Contains(r.Group);
                     if (sel || hov) using (var b = new SolidBrush(Theme.Hover)) g.FillRectangle(b, box);
                     float c = l * .32f, cx = pad + c, cy = y + h / 2f;
                     var was = g.SmoothingMode;
@@ -552,9 +494,7 @@ public sealed class SwapSourceList : Control
                             ? [new PointF(cx - c, cy - c / 2), new PointF(cx, cy + c / 2), new PointF(cx + c, cy - c / 2)]
                             : [new PointF(cx - c / 2, cy - c), new PointF(cx + c / 2, cy), new PointF(cx - c / 2, cy + c)]);
                     g.SmoothingMode = was;
-                    // the header's words without the old ▸/▾ (the chevron says it)
-                    string text = r.Text.TrimEnd('▸', '▾', ' ');
-                    TextRenderer.DrawText(g, text, regular, new Rectangle(pad + 2 * (int)c + s, y, w - pad - 2 * (int)c - 2 * s, h), r.Poor && r.Group == null ? Theme.Warn : Theme.Text, One);
+                    TextRenderer.DrawText(g, r.Text, regular, new Rectangle(pad + 2 * (int)c + s, y, w - pad - 2 * (int)c - 2 * s, h), Theme.Text, One);
                     g.DrawLine(hair, 0, y + h - 1, ClientSize.Width, y + h - 1);
                     if (sel && Focused) DrawFocus(g, box);
                 }
@@ -598,89 +538,9 @@ public sealed class SwapSourceList : Control
         }
         g.ResetClip();
         // the title strip: a step lighter than the rows, with a hairline under it
-        if (head > 0)
-        {
-            using (var b = new SolidBrush(Theme.Mix(Theme.Surface, Theme.Text, .07f))) g.FillRectangle(b, 0, 0, ClientSize.Width, head);
-            TextRenderer.DrawText(g, Title, regular, new Rectangle(pad, 0, ClientSize.Width - 2 * pad, head), Theme.Text, One);
-            g.DrawLine(hair, 0, head - 1, ClientSize.Width, head - 1);
-        }
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        if (Theme.StudioLook) { PaintStudioLook(g); return; }
-        g.Clear(Theme.Surface);
-        int l = L, s = S, w = ClientSize.Width - ThumbWidth - 2 * FrameRoom;
-        var bold = Theme.Shared(Theme.FontKind.Ui, Font.SizeInPoints - 0.5f, FontStyle.Bold);
-        var small = Theme.Shared(Theme.FontKind.Ui, Math.Max(6f, Font.SizeInPoints - 1.5f));
-        const TextFormatFlags One = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
-        if (_rows.Count == 0)
-        {
-            TextRenderer.DrawText(g, _empty, Font, new Rectangle(2 * s, s, Math.Max(1, ClientSize.Width - 4 * s), Math.Max(1, ClientSize.Height - 2 * s)), Theme.Muted,
-                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter);
-        }
-        int y = -_top;
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            var r = _rows[i];
-            int h = HeightOf(r);
-            if (y + h > 0 && y < ClientSize.Height)
-            {
-                var box = new Rectangle(0, y, w, h);
-                if (r.IsHeader)
-                {
-                    bool sel = i == _selected;
-                    if (sel || i == _hover && r.Poor) using (var b = new SolidBrush(Theme.SurfaceAlt)) g.FillRectangle(b, box);
-                    TextRenderer.DrawText(g, r.Text, bold, new Rectangle(s, y, w - 2 * s, h), r.Poor ? Theme.Warn : Theme.Gold, One);
-                    using var rule = new Pen(Theme.Border, Metrics.Px(this, 1));
-                    g.DrawLine(rule, s, y + h - 1, w - s, y + h - 1);
-                    if (sel && Focused) DrawFocus(g, box);
-                }
-                else
-                {
-                    var src = r.Source!;
-                    bool sel = i == _selected, grey = src.Unusable != null || !Enabled;
-                    if (sel) using (var b = new SolidBrush(Theme.SurfaceAlt)) g.FillRectangle(b, box);
-                    else if (i == _hover) using (var b = new SolidBrush(Theme.Mix(Theme.Surface, Theme.SurfaceAlt, .5f))) g.FillRectangle(b, box);
-                    if (sel) using (var a = new SolidBrush(Theme.Accent)) g.FillRectangle(a, 0, y, Math.Max(3, s / 2), h);
-                    int x = s + Math.Max(3, s / 2);
-                    var line1 = new Rectangle(x, y + s / 2, w - x - s, l);
-                    var line2 = new Rectangle(x, y + s / 2 + l, w - x - s, l);
-                    var name = TextRenderer.MeasureText(g, src.Name, bold, line1.Size, One);
-                    TextRenderer.DrawText(g, src.Name, bold, line1, grey ? Theme.Muted : Theme.Text, One);
-                    int after = line1.X + name.Width + s;
-                    // "in your mods" first (it is short), then which one this is, in the room that is left
-                    if (src.InYourMods && after < line1.Right)
-                    {
-                        const string Mine = "in your mods";
-                        TextRenderer.DrawText(g, Mine, small, new Rectangle(after, line1.Y, line1.Right - after, l), Theme.Gold, One);
-                        after += TextRenderer.MeasureText(g, Mine, small, Size.Empty, One).Width + s;
-                    }
-                    if (src.Which != null && after < line1.Right)
-                        TextRenderer.DrawText(g, src.Which, small, new Rectangle(after, line1.Y, line1.Right - after, l), Theme.Muted, One);
-                    string two = src.Unusable ?? src.FitLine;
-                    TextRenderer.DrawText(g, two, small, line2, src.Unusable != null ? Theme.Muted : src.Good ? Theme.Muted : Theme.Warn, One);
-                    if (sel && Focused) DrawFocus(g, box);
-                }
-            }
-            y += h;
-        }
-        DrawNote(g, y, w);
-        var thumb = ThumbRect();
-        if (!thumb.IsEmpty)
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = ThumbShape(thumb);
-            using var b = new SolidBrush(Theme.Ornament);
-            g.FillPath(b, path);
-        }
-        // the gold frame every new surface gets
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float pw = FramePen;
-        var frame = new RectangleF(pw / 2, pw / 2, ClientSize.Width - pw, ClientSize.Height - pw);
-        using var pen = Theme.GoldPen(frame, pw);
-        g.DrawRectangle(pen, frame.X, frame.Y, frame.Width, frame.Height);
+        using (var b = new SolidBrush(Theme.Mix(Theme.Surface, Theme.Text, .07f))) g.FillRectangle(b, 0, 0, ClientSize.Width, head);
+        TextRenderer.DrawText(g, Title, regular, new Rectangle(pad, 0, ClientSize.Width - 2 * pad, head), Theme.Text, One);
+        g.DrawLine(hair, 0, head - 1, ClientSize.Width, head - 1);
     }
 
     void DrawFocus(Graphics g, Rectangle box)

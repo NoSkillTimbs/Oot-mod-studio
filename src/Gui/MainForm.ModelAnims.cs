@@ -11,7 +11,7 @@ namespace OotModStudio.Gui;
 public sealed partial class MainForm
 {
     ClipView? _modelAnimsView;
-    ClipView _modelAnims => _modelAnimsView ??= new() { Player = new ClipPlayer(_clipHost), Clips = NewClipList(fillWhenOpen: false, setPicker: true) };
+    ClipView _modelAnims => _modelAnimsView ??= new() { Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: false, setPicker: true) };
 
     /// The animations section under the Models tab's file list: animation set, search, clips, Import animation.
     Control ModelAnimationsPanel()

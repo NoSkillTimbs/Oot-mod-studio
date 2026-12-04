@@ -7,7 +7,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-// The Studio design's navigation behaviour (a top bar with back / forward, search and a gear):
+// The window's navigation behaviour (a top bar with back / forward, search and a gear):
 //  * back / forward through every place visited (a section, and its sub-tab), also on the mouse's side buttons and
 //    Alt+Left / Alt+Right, as a browser;
 //  * the search box is the command palette (CommandPalette.cs): Ctrl+K anywhere, it finds a
@@ -40,7 +40,7 @@ public sealed partial class MainForm
     internal static readonly Keys[] PaletteKeys = [Keys.Control | Keys.K, Keys.Control | Keys.Shift | Keys.F];
 
     /// Wires the history, the palette and the gear to the header (called once the tabs and header exist).
-    void InitStudioLookNav(HeaderTabs header, HeadlessTabs tabs)
+    void InitNav(HeaderTabs header, HeadlessTabs tabs)
     {
         AddAudioTab(header, tabs);   // the Audio tab (1.5.2, MainForm.AudioTab.cs), after Items, built when first shown
         header.IconIndex = tabs.TabPages.Cast<TabPage>().ToList().FindIndex(p => p.Text == "Settings");
@@ -410,8 +410,6 @@ public sealed partial class MainForm
     {
         yield return new("Look: Hyrule", "Setting", "Settings › Appearance", ["theme", "hyrule", "light", "warm", "look", "colour"], () => PickLook(Theme.Mode.Hyrule));
         yield return new("Look: Dark", "Setting", "Settings › Appearance", ["theme", "dark", "night", "look", "colour"], () => PickLook(Theme.Mode.Dark));
-        yield return new($"New menu layout: {(_cfg.StudioLookStyle ? "turn off" : "turn on")}", "Setting", "Settings › Appearance", ["layout", "menus", "design"],
-            () => _studioLookToggle.Checked = !_studioLookToggle.Checked);
         yield return new($"Windows title bar: {(_cfg.WindowsTitleBar ? "turn off" : "turn on")}", "Setting", "Settings › Appearance", ["title bar", "frame", "borderless", "caption"],
             () => UseWindowsTitleBar(!_cfg.WindowsTitleBar));
         yield return new($"{HairSetting}: {(_cfg.HairOverEquipment ? "turn off" : "turn on")}", "Setting", "Settings › Mods", ["hair", "long hair", "ponytail", "equipment", "shield"],
@@ -797,7 +795,6 @@ public sealed class NavSearch : Control
         var r = new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f);
         _box.BackColor = Theme.Mix(Theme.Surface, Theme.Back, .3f);
         _box.ForeColor = Theme.Text;
-        bool band = Theme.StudioLook;   // the gold-framed design's header isn't the band: plain muted ink
         if (_shown > 0.01f)
         {
             // the open box: a pill in the theme's field colours, fading in with the stretch
@@ -809,12 +806,12 @@ public sealed class NavSearch : Control
         }
         else if (_hover || Focused)
         {
-            using var wash = new SolidBrush(Color.FromArgb(36, band ? Theme.BandInk : Theme.Text));
+            using var wash = new SolidBrush(Color.FromArgb(36, Theme.BandInk));
             g.FillEllipse(wash, r);
         }
         // the magnifier, at the right end (where the closed button is)
         float d = Height * .36f, cx = Width - Height / 2f - d * .12f, cy = Height / 2f - d * .12f;
-        bool onBand = band && _shown < 0.5f;
+        bool onBand = _shown < 0.5f;
         var ink = onBand ? Theme.BandInk : Theme.Muted;
         float pw = Math.Max(1.6f, Height / 14f);
         if (onBand && Theme.BandOutlined)
@@ -830,8 +827,7 @@ public sealed class NavSearch : Control
 
 /// The page change (the old page's opacity to 0 over 200 ms, InOutCubic, while the new one
 /// comes in under it): a picture of the old page, in a borderless click-through window over the content, fades away.
-/// Off when Windows' animations are off, when the window isn't on screen (tests, minimised), and in the gold-framed
-/// design (which switches instantly, as before).
+/// Off when Windows' animations are off and when the window isn't on screen (tests, minimised).
 /// The picture is taken straight into a bitmap the layered window shows (UpdateLayeredWindow): no Form is made per
 /// change, nothing is painted with GDI+, and each step of the fade only changes the window's alpha. One window per
 /// main window, kept hidden between changes. (It was a new Form per change: ~55 ms before the page changed, then
@@ -843,7 +839,7 @@ public static class PageFade
 
     public static void Cover(Control area)
     {
-        if (!Theme.StudioLook || !SystemInformation.UIEffectsEnabled) return;
+        if (!SystemInformation.UIEffectsEnabled) return;
         if (area.FindForm() is not { } form || !form.TopLevel || !form.Visible || form.WindowState == FormWindowState.Minimized || !area.IsHandleCreated) return;
         var screen = area.RectangleToScreen(area.ClientRectangle);
         if (screen.Width < 8 || screen.Height < 8) return;

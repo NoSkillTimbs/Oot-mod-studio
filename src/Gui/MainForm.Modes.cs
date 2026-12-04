@@ -56,7 +56,7 @@ public sealed partial class MainForm
             GoTo = page => ShowTab(page),
         };
         RegisterGamePages();
-        // every page, now and added later (the Audio tab is inserted by InitStudioLookNav), gets its host
+        // every page, now and added later (the Audio tab is inserted by InitNav), gets its host
         _pages.Track(tabs);
         if (_filesInner != null) _pages.Track(_filesInner);
         tabs.SelectedIndexChanged += (_, _) => ShowGame();

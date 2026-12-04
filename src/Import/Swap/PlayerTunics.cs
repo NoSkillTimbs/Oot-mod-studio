@@ -29,7 +29,7 @@ namespace OotModStudio.Import.Swap;
 ///    <see cref="MinApart"/> of her own accent goes that far past it (<see cref="AccentTarget"/>), so the Kokiri (her own),
 ///    Goron and Zora looks always tell apart;
 ///  * her irises, when the user asks (<see cref="TunicChoice.Eyes"/>);
-///  * in the Kokiri tunic only with <see cref="TunicChoice.KokiriTint"/> (the player model's own textures renamed to
+///  * in the Kokiri tunic only when her clothes are already red or blue, or with <see cref="TunicChoice.KokiriTint"/> (the player model's own textures renamed to
 ///    Kokiri copies); else she keeps her own look there.
 public static class PlayerTunics
 {
@@ -252,7 +252,10 @@ public static class PlayerTunics
         armors.Select(a => Look(fmdb, pick, a, a[(a.LastIndexOf('_') + 1)..], $"{fmdb}_{a[(a.LastIndexOf('_') + 1)..]}", choice, kokiri)).Where(t => t != null).Select(t => t!).ToList();
 
     /// The Kokiri tint (<see cref="TunicChoice.KokiriTint"/>): the player model's own textures that take the Kokiri colour.
-    public static Tunic? Kokiri(string fmdb, Selection pick, TunicChoice choice) => choice.KokiriTint ? Look(fmdb, pick, "", "Kokiri", fmdb, choice, null) : null;
+    /// Unasked, only clothes that already look like the Goron or Zora tunic, and nothing of her body.
+    public static Tunic? Kokiri(string fmdb, Selection pick, TunicChoice choice) =>
+        choice.KokiriTint ?? pick.Surface?.LooksLikeATunic == true
+            ? Look(fmdb, choice.KokiriTint == null ? pick with { Accent = [], Eyes = [] } : pick, "", "Kokiri", fmdb, choice, null) : null;
 
     static Tunic? Look(string fmdb, Selection pick, string armor, string variant, string tunicFmdb, TunicChoice choice, Tunic? kokiri)
     {

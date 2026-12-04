@@ -84,7 +84,7 @@ public sealed partial class MainForm
     TabPage BuildAudioTab() => _audioPage = new TabPage("Audio");
 
     /// Puts the Audio tab after Items (the header's tabs follow) and builds it the first time it shows. Called once,
-    /// with the header and the tabs made (InitStudioLookNav).
+    /// with the header and the tabs made (InitNav).
     void AddAudioTab(HeaderTabs header, HeadlessTabs tabs)
     {
         if (tabs.TabPages.Cast<TabPage>().Any(p => p.Text == "Audio")) return;
@@ -153,7 +153,7 @@ public sealed partial class MainForm
     {
         if (_tabAudio != null || _audioPage is not { } page) return;
         page.SuspendLayout();
-        var left = new SidePanel("Every sound", Theme.StudioLook ? 30f : 34f, DockStyle.Left);
+        var left = new SidePanel("Every sound", 30f, DockStyle.Left);
         var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Origin = AudioOrigin.AudioTab, ShowsAnimations = false };
         left.Body.Controls.Add(panel);
         left.Body.AutoScroll = false;

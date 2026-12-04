@@ -1,7 +1,7 @@
 namespace OotModStudio.Gui;
 
 /// A list under a header that folds: "▾ Parts (14 of 14 shown)" with the list below, "▸ …" with it folded away (or
-/// cut down to a few rows). One control for every such list: the preview's Parts, the clip lists, the import
+/// cut down to a few rows). One control for every such list: the preview's Parts, a mod's files, the import
 /// screen's parts. The host supplies the body (any list control), the caption and the body's height for each state.
 public sealed class FoldingList : Panel
 {

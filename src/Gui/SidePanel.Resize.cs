@@ -13,7 +13,7 @@ public interface IPanelWidthStore
 
 /// A side menu's inner edge (the one facing the preview) drags to resize it:
 /// - the edge is a strip a few pixels wide over the frame's inner border (<see cref="Edge"/>), with the resize cursor;
-///   it draws nothing of its own (the panel shows through), so both looks and both designs keep their frame;
+///   it draws nothing of its own (the panel shows through), so both looks keep their frame;
 /// - the width is kept between <see cref="WidthRange"/>'s ends: no narrower than the narrowest the panel gives way to
 ///   on a small window (60% of its own width), no wider than leaves the centre its room;
 /// - it is remembered as a share of the page (<see cref="IPanelWidthStore"/>), so another window size or DPI keeps the

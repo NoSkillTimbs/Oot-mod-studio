@@ -243,14 +243,14 @@ public sealed partial class MainForm
 
     static void StyleViewport(ModelViewport vp)
     {
-        // the Studio design's stage is black in every scheme (the model reads best on it)
-        vp.VignetteCenter = Theme.StudioLook ? Color.FromArgb(28, 28, 28) : Theme.StageCenter;
-        vp.VignetteEdge = Theme.StudioLook ? Color.Black : ControlPaint.Dark(Theme.StageCenter, 0.35f);
+        // the stage is black in every scheme (the model reads best on it)
+        vp.VignetteCenter = Color.FromArgb(28, 28, 28);
+        vp.VignetteEdge = Color.Black;
         vp.VignetteRim = Color.FromArgb(235, Theme.StageRim);
         vp.VignetteFeather = 0.022f;
         vp.VignetteOutside = Theme.Back;
-        // the Studio design: a liquid-glass rounded rectangle filling the preview (PreviewFrame/Glass draw the same)
-        vp.GlassFrame = Theme.StudioLook;
+        // a liquid-glass rounded rectangle filling the preview (PreviewFrame/Glass draw the same)
+        vp.GlassFrame = true;
         vp.GlassRadius = 18f * vp.DeviceDpi / 96f;
         vp.GlassWidth = 10f * vp.DeviceDpi / 96f;
         if (vp.Parent?.Parent is PreviewFrame f) f.PerformLayout();

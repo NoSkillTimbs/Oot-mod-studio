@@ -54,6 +54,20 @@ public sealed class TunicSurface
         }
     }
 
+    /// Her clothes are mostly the Goron tunic's red or the Zora tunic's blue already. Red is the narrower: brown leather isn't it.
+    public bool LooksLikeATunic
+    {
+        get
+        {
+            double Share(double hue, double within, double chroma) => Samples.Where(s =>
+            {
+                var (_, a, b) = Lab(s.R, s.G, s.B);
+                return Math.Sqrt(a * a + b * b) >= chroma && Apart(PlayerTunics.HueOf(s.R, s.G, s.B), hue) <= within;
+            }).Sum(s => (double)s.Area) / Samples.Sum(s => (double)s.Area);
+            return Share(5, 15, 28) > 0.5 || Share(220, 30, 18) > 0.5;
+        }
+    }
+
     /// How her clothes changed under a recolour.
     /// <param name="Seen">share of her clothes whose colour changed clearly (over <see cref="Clear"/>)</param>
     /// <param name="Off">share of her clothes left in a colour that isn't the tunic's (a clear colour over <see cref="OffHue"/> from its hue)</param>

@@ -202,7 +202,7 @@ public static class Cli
                         Console.WriteLine($"posed with {clipName} frame {frame} ({clip.FrameCount} frames), {(source == null ? "same skeleton" : $"retargeted, match {binding.MatchScore:P0}, height ratio {binding.HeightRatio:F2}")}");
                         pose = h => h.SetPose(p);
                     }
-                    // --glass: the Studio design's liquid-glass frame on a black stage (the live preview's look)
+                    // --glass: the liquid-glass frame on a black stage (the live preview's look)
                     bool glass = Flag(args, "--glass");
                     Gui.RenderShot.Save(model, png, textures: Flag(args, "--untextured") ? null : tex, setup: pose == null && !glass ? null : vp =>
                     {

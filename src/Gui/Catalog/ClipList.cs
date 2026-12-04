@@ -159,25 +159,23 @@ public sealed class ModSets
     public void RaiseChanged() => Changed?.Invoke();
 }
 
-/// The list of a character's clips, shared by the Characters, Items and Models tabs: search, the two tabs
+/// The list of a character's clips, shared by the Characters, Items and Models tabs: search, the two columns
 /// (the game's clips / ones mods added), hiding clips that stretch the model, and the background check that finds
 /// those. The tab tells it whose clips to list (<see cref="Show"/>) and plays what is picked (<see cref="Picked"/>).
 public sealed class ClipList
 {
     public sealed record Services(Func<GameCatalog?> Catalog, ClipHealthStore Health, ModSets Sets, Action<string> Log, Action<Action> Ui);
 
-    const int FoldedRows = 5, OpenRows = 15;
+    const int ShownRows = 15;
     /// The mark of a game clip a mod replaced with another motion (as ＋ marks an imported one).
     public const string ReplacedMark = "⇄";
 
     readonly Services _s;
-    readonly SubTabs _tabs = new("Base animations", "Imported animations");
-    readonly FoldingList? _fold;   // the gold-framed design's folding header (the Studio design shows two columns)
     readonly System.Windows.Forms.Timer _searchTimer = new() { Interval = 200 };
     readonly HashSet<string> _scanFailed = new(StringComparer.Ordinal);
     List<ClipRef> _rows = [];
-    List<ClipRef> _rowsImp = [];          // the Studio design's second column: the imported clips
-    ListView? _picked;                     // the column the selection is in (Studio design)
+    List<ClipRef> _rowsImp = [];          // the second column: the imported clips
+    ListView? _picked;                     // the column the selection is in
     readonly Label _nativeHead = new() { Dock = DockStyle.Top, AutoSize = false, UseMnemonic = false, Tag = "gold" };
     readonly Label _importHead = new() { Dock = DockStyle.Top, AutoSize = false, UseMnemonic = false, Tag = "gold" };
     PreviewModel? _playedOn, _madeFor;
@@ -186,42 +184,31 @@ public sealed class ClipList
     int _base, _imported, _bad;
     CancellationTokenSource? _scanCts; string _scanKey = "";
 
-    /// <param name="fillWhenOpen">Unfolded, the list takes the rest of its panel; else 15 rows.</param>
+    /// <param name="fill">The list takes the rest of its panel; else 15 rows.</param>
     /// <param name="setPicker">Show a picker to list one animation set only (the Models tab).</param>
-    public ClipList(Services services, bool fillWhenOpen, bool setPicker = false)
+    public ClipList(Services services, bool fill, bool setPicker = false)
     {
         _s = services;
-        bool split = Theme.StudioLook;
-        if (split)
+        // the game's clips and the imported ones side by side, in a smaller type, each column with its own header and
+        // count; a clip picked in one column clears the other
+        foreach (var lv in new[] { List, ImportedList })
         {
-            // the Studio design: the game's clips and the imported ones side by side, in a smaller type, each
-            // column with its own header and count; a clip picked in one column clears the other
-            foreach (var lv in new[] { List, ImportedList })
-            {
-                lv.Font = Theme.UiFont(8.5f);
-                lv.Columns.Add("Animation", 150); lv.Columns.Add("Frames", 52);
-                ListColumns.Fill(lv);
-            }
-            List.RetrieveVirtualItem += (_, e) => e.Item = RowItem(e.ItemIndex, _rows);
-            ImportedList.RetrieveVirtualItem += (_, e) => e.Item = RowItem(e.ItemIndex, _rowsImp);
-            void PickedIn(ListView lv, ListView other)
-            {
-                if (_quiet || lv.SelectedIndices.Count == 0) return;
-                _picked = lv;
-                _quiet = true;
-                try { other.SelectedIndices.Clear(); } finally { _quiet = false; }
-                if (Selected is { } r) Picked?.Invoke(r);
-            }
-            List.SelectedIndexChanged += (_, _) => { PickedIn(List, ImportedList); SelectionChanged?.Invoke(); };
-            ImportedList.SelectedIndexChanged += (_, _) => { PickedIn(ImportedList, List); SelectionChanged?.Invoke(); };
+            lv.Font = Theme.UiFont(8.5f);
+            lv.Columns.Add("Animation", 150); lv.Columns.Add("Frames", 52);
+            ListColumns.Fill(lv);
         }
-        else
+        List.RetrieveVirtualItem += (_, e) => e.Item = RowItem(e.ItemIndex, _rows);
+        ImportedList.RetrieveVirtualItem += (_, e) => e.Item = RowItem(e.ItemIndex, _rowsImp);
+        void PickedIn(ListView lv, ListView other)
         {
-            List.Columns.Add("Animation", 220); List.Columns.Add("Frames", 60); List.Columns.Add("Set", 110);
-            ListColumns.Fill(List);
-            List.RetrieveVirtualItem += (_, e) => e.Item = RowItem(e.ItemIndex, _rows);
-            List.SelectedIndexChanged += (_, _) => { if (!_quiet && Selected is { } r) Picked?.Invoke(r); SelectionChanged?.Invoke(); };
+            if (_quiet || lv.SelectedIndices.Count == 0) return;
+            _picked = lv;
+            _quiet = true;
+            try { other.SelectedIndices.Clear(); } finally { _quiet = false; }
+            if (Selected is { } r) Picked?.Invoke(r);
         }
+        List.SelectedIndexChanged += (_, _) => { PickedIn(List, ImportedList); SelectionChanged?.Invoke(); };
+        ImportedList.SelectedIndexChanged += (_, _) => { PickedIn(ImportedList, List); SelectionChanged?.Invoke(); };
         // rows say the game's names (and what a replaced clip plays now) in a tooltip; a right-click picks the row
         // and asks the tab for its menu
         foreach (var lv in new[] { List, ImportedList })
@@ -246,49 +233,23 @@ public sealed class ClipList
             SetPick.SelectedIndexChanged += (_, _) => { if (!_quiet) Refill(); };
         }
 
-        if (split)
+        // two columns: "Native (n)" over the game's clips, "Imported (n)" over the ones mods added
+        var grid = new TableLayoutPanel { Dock = fill ? DockStyle.Fill : DockStyle.Top, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        if (!fill) grid.Height = 26 + ShownRows * 22;
+        foreach (var (lv, head, col) in new[] { (List, _nativeHead, 0), (ImportedList, _importHead, 1) })
         {
-            // two columns: "Native (n)" over the game's clips, "Imported (n)" over the ones mods added
-            var grid = new TableLayoutPanel { Dock = fillWhenOpen ? DockStyle.Fill : DockStyle.Top, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            if (!fillWhenOpen) grid.Height = 26 + OpenRows * 22;
-            foreach (var (lv, head, col) in new[] { (List, _nativeHead, 0), (ImportedList, _importHead, 1) })
-            {
-                var cell = new Panel { Dock = DockStyle.Fill, Margin = new Padding(col == 0 ? 0 : 2, 0, col == 0 ? 2 : 0, 0) };
-                head.Height = Shell2.Metrics.Lines(head, 1.5);
-                head.TextAlign = ContentAlignment.MiddleLeft;
-                cell.Controls.Add(lv);
-                cell.Controls.Add(head);
-                grid.Controls.Add(cell, col, 0);
-            }
-            Box = grid;
-            UpdateHeads();
+            var cell = new Panel { Dock = DockStyle.Fill, Margin = new Padding(col == 0 ? 0 : 2, 0, col == 0 ? 2 : 0, 0) };
+            head.Height = Shell2.Metrics.Lines(head, 1.5);
+            head.TextAlign = ContentAlignment.MiddleLeft;
+            cell.Controls.Add(lv);
+            cell.Controls.Add(head);
+            grid.Controls.Add(cell, col, 0);
         }
-        else
-        {
-        // the box: two tabs on top (the game's clips / imported ones), then a header that folds the list to 5 rows
-        var box = new Panel { Dock = DockStyle.Top };
-        var inner = new TabBox { Dock = DockStyle.Fill };
-        _fold = new FoldingList(List, open: false) { Dock = DockStyle.Fill, SizesItself = false };
-        _fold.Header.Padding = new Padding(4, 5, 0, 0);
-        _fold.Caption = open => $"{_rows.Count:N0} animation{(_rows.Count == 1 ? "" : "s")}  — click to {(open ? "show 5" : "show more")}";
-        _fold.BodyHeight = open => 26 + (open ? OpenRows : FoldedRows) * RowHeight() + 4;   // the column header, the rows
-        _fold.Relaid += () =>
-        {
-            _tabs.SetText(0, $"Base animations ({_base:N0})");
-            _tabs.SetText(1, $"Imported animations ({_imported:N0})");
-            if (_fold.Open && fillWhenOpen) box.Dock = DockStyle.Fill;
-            else { box.Dock = DockStyle.Top; box.Height = _tabs.Height + _fold.ContentHeight + 1; }
-        };
-        _tabs.SelectedChanged += i => { Tab = i; List.SelectedIndices.Clear(); Refill(); };
-        inner.Controls.Add(_fold);
-        box.Controls.Add(inner);
-        box.Controls.Add(_tabs);
-        Box = box;
-        _fold.Relayout();
-        }
+        Box = grid;
+        UpdateHeads();
 
         Action changed = () => { if (Character != null) Refill(); };
         Action repaint = List.Invalidate;   // rows take their colours from the theme when they are drawn
@@ -303,10 +264,10 @@ public sealed class ClipList
     public ToggleField HideStretched { get; } = new("Hide animations that stretch this model", true);
     public Label HealthNote { get; } = new() { Dock = DockStyle.Top, Height = 20, Tag = "muted", AutoEllipsis = true };
     public ListView List { get; } = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable, VirtualMode = true };
-    /// The Studio design's second column: the clips mods added.
+    /// The second column: the clips mods added.
     public ListView ImportedList { get; } = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable, VirtualMode = true };
 
-    /// The tabs, the folding header and the list (Studio design: the two columns).
+    /// The two columns, each under its header.
     public Control Box { get; }
 
     void UpdateHeads()
@@ -322,8 +283,6 @@ public sealed class ClipList
     public CatalogEntry? Character { get; private set; }
     public IReadOnlyList<ClipRef> Rows => _rows;
     public int RowCount => _rows.Count;
-    /// 0 = the game's clips, 1 = ones mods added.
-    public int Tab { get; private set; }
     /// The set picked in <see cref="SetPick"/>; null when every set is listed (always, without a picker).
     public AnimArchive? PickedSet => (SetPick?.SelectedItem as SetItem)?.Set;
     public ClipRef? Selected =>
@@ -383,7 +342,7 @@ public sealed class ClipList
         Refill();
     }
 
-    /// Fills the list from the search box, the tab and the switches, and starts the stretch check when this
+    /// Fills the list from the search box and the switches, and starts the stretch check when this
     /// character hasn't been checked on this model.
     public void Refill()
     {
@@ -392,7 +351,7 @@ public sealed class ClipList
             _rows = []; _rowsImp = []; _base = _imported = _bad = 0;
             List.VirtualListSize = 0; ImportedList.VirtualListSize = 0;
             List.Invalidate(); ImportedList.Invalidate();
-            _fold?.Relayout(); UpdateHeads();
+            UpdateHeads();
             HealthNote.Text = "";
             SelectionChanged?.Invoke();
             return;
@@ -401,7 +360,6 @@ public sealed class ClipList
         List.VirtualListSize = _rows.Count;
         ImportedList.VirtualListSize = _rowsImp.Count;
         List.Invalidate(); ImportedList.Invalidate();
-        _fold?.Relayout();   // the header's and the tabs' counts
         UpdateHeads();
         StartScan();
         ShowHealthNote();
@@ -414,7 +372,7 @@ public sealed class ClipList
         int at = _rows.FindIndex(r => which(r));
         if (at < 0)
         {
-            // the Studio design: an imported clip is in the second column
+            // an imported clip is in the second column
             int imp = _rowsImp.FindIndex(r => which(r));
             if (imp < 0) return false;
             ImportedList.SelectedIndices.Clear(); ImportedList.SelectedIndices.Add(imp); ImportedList.EnsureVisible(imp);
@@ -441,7 +399,7 @@ public sealed class ClipList
 
     // ------------------------------------------------------------------ rows
 
-    /// The one place rows are worked out: every clip of the listed sets, filtered and sorted, then split by tab.
+    /// The one place rows are worked out: every clip of the listed sets, filtered and sorted, then split into the two columns.
     List<ClipRef> Compose(ClipRef? keep)
     {
         var catalog = _s.Catalog()!;
@@ -452,14 +410,8 @@ public sealed class ClipList
             foreach (var r in all) if (_s.Health.Get(mk, r.Archive.Path, r.Clip.Name) > ClipHealth.Threshold) bad.Add(r);
         _bad = bad.Count;
         var rows = CatalogRules.ClipRows(all, Search.Text, _s.Sets.IsImported, HideStretched.Checked && bad.Count > 0 ? bad.Contains : null, keep);
-        if (Theme.StudioLook && _fold == null)
-        {
-            // both columns at once: the game's clips here, the imported ones beside them
-            (_rowsImp, _, _) = CatalogRules.OnTab(rows, 1, _s.Sets.IsImported);
-            (rows, _base, _imported) = CatalogRules.OnTab(rows, 0, _s.Sets.IsImported);
-            return rows;
-        }
-        (rows, _base, _imported) = CatalogRules.OnTab(rows, Tab, _s.Sets.IsImported);
+        (_rowsImp, _, _) = CatalogRules.OnTab(rows, 1, _s.Sets.IsImported);
+        (rows, _base, _imported) = CatalogRules.OnTab(rows, 0, _s.Sets.IsImported);
         return rows;
     }
 
@@ -470,7 +422,7 @@ public sealed class ClipList
         var playing = Selected;
         var rows = Compose(playing);
         ImportedList.VirtualListSize = _rowsImp.Count; ImportedList.Invalidate(); UpdateHeads();
-        if (rows.Count == _rows.Count) { _rows = rows; List.Invalidate(); _fold?.Relayout(); return; }
+        if (rows.Count == _rows.Count) { _rows = rows; List.Invalidate(); return; }
         _rows = rows;
         _quiet = true;
         try
@@ -481,24 +433,19 @@ public sealed class ClipList
         }
         finally { _quiet = false; }
         List.Invalidate();
-        _fold?.Relayout();
     }
 
     ListViewItem RowItem(int index, List<ClipRef> rows)
     {
-        if (index < 0 || index >= rows.Count) { var blank = new ListViewItem("") { BackColor = Theme.Surface }; blank.SubItems.Add(""); blank.SubItems.Add(""); return blank; }
+        if (index < 0 || index >= rows.Count) { var blank = new ListViewItem("") { BackColor = Theme.Surface }; blank.SubItems.Add(""); return blank; }
         var c = rows[index];
         bool imported = _s.Sets.IsImported(c), stretches = StretchOf(c) > ClipHealth.Threshold;
         var replaced = imported ? null : ReplacedBy(c);   // a game clip a mod replaced: marked as the imported ones are
         var item = new ListViewItem((imported ? "＋ " : replaced != null ? ReplacedMark + " " : "") + (stretches ? "⚠ " : "") + c.Clip.Name) { BackColor = Theme.Surface, ForeColor = imported || replaced != null ? Theme.Gold : stretches ? Theme.Muted : Theme.Text };
         item.ToolTipText = (replaced != null ? replaced.Tip + "\n" : "") + $"{c.Archive.Path} · {c.Clip.Name}";
         item.SubItems.Add($"{c.Clip.Frames}{(c.Clip.Loop ? " ↻" : "")}");
-        item.SubItems.Add(CatalogRules.ShortArchive(c.Archive.Name));
         return item;
     }
-
-    // the list's real row height when it has rows, else an estimate from the font
-    int RowHeight() => List.VirtualListSize > 0 && List.IsHandleCreated ? Math.Max(16, List.GetItemRect(0).Height) : Math.Max(19, List.Font.Height + 6);
 
     void ShowHealthNote(string? progress = null)
     {

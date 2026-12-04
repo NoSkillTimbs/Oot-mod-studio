@@ -53,8 +53,8 @@ public sealed partial class MainForm : Form
         return true;
     }
 
-    /// Sets a config's palette and design (Program, before the window is built; the window's constructor again).
-    internal static void ApplyLook(StudioConfig c) => Theme.Set(ThemeModeOf(c), c.StudioLookStyle);
+    /// Sets a config's palette (Program, before the window is built; the window's constructor again).
+    internal static void ApplyLook(StudioConfig c) => Theme.Set(ThemeModeOf(c));
 
     /// The app icon (from the exe), for every window the app opens.
     internal static Icon? AppIcon { get; private set; }
@@ -104,7 +104,7 @@ public sealed partial class MainForm : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "OoT Mod Studio";
-        // the look before any control is made: the shell's controls size themselves for the Studio design
+        // the look before any control is made: the shell's controls take their colours and sizes from it
         MigrateLook(_cfg);   // a saved Light mode is Hyrule now
         ApplyLook(_cfg);
         Font = Theme.UiFont(9.5f);   // every control inherits the program typeface
@@ -115,7 +115,7 @@ public sealed partial class MainForm : Form
 
         // the pages are built in the order below (each may use what the one before it set up), then shown in the
         // header's order (TabNames, MainForm.FilesTab.cs): Mods · Characters · Items · Audio · Schedules ·
-        // Files (Models | Workshop) · Settings. Audio is put in after Items by InitStudioLookNav (MainForm.AudioTab.cs)
+        // Files (Models | Workshop) · Settings. Audio is put in after Items by InitNav (MainForm.AudioTab.cs)
         var mods = BuildModsTab();
         var characters = BuildCharactersTab();
         var schedules = BuildSchedulesTab();
@@ -140,7 +140,7 @@ public sealed partial class MainForm : Form
         _tabs = tabs;
         InitFrame(header);   // the banner is the window's top edge, with its caption buttons (MainForm.Frame.cs)
         InitGameSwitch(header, tabs);   // the game button at the header's right end (MainForm.Modes.cs)
-        InitStudioLookNav(header, tabs);   // back / forward, search, the Settings gear, page fades (MainForm.Nav.cs)
+        InitNav(header, tabs);   // back / forward, search, the Settings gear, page fades (MainForm.Nav.cs)
         // Activity (part B's bar, TerminalBar.cs): a one-line bar that opens into the log, closed on every tab
         _log.BorderStyle = BorderStyle.None;
         var termBody = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 2, 10, 4) };

@@ -156,7 +156,7 @@ public class ModelViewport : GLControl
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)] public Color VignetteEdge { get => _vEdge; set { _vEdge = value; Invalidate(); } }
     /// Feathered rim drawn on the oval boundary; its alpha is the rim opacity.
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)] public Color VignetteRim { get => _vRim; set { _vRim = value; Invalidate(); } }
-    /// The vignette as a liquid-glass rounded rectangle filling the view (the Studio design), not the oval.
+    /// The vignette as a liquid-glass rounded rectangle filling the view (the app's 3D previews), not the oval.
     [DefaultValue(false)] public bool GlassFrame { get; set { field = value; Invalidate(); } }
     /// The glass rectangle's corner radius, px.
     [DefaultValue(18f)] public float GlassRadius { get; set { field = value; Invalidate(); } } = 18f;

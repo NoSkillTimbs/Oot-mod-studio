@@ -75,7 +75,7 @@ public sealed partial class MainForm
 
     /// The panel's sources for the selected item: every other item (never a character, never the item itself), the
     /// same kind first (ItemModelSwap.Candidates), "in your mods" from the load order, the ones that can't be used
-    /// greyed with the reason. Grouped by the item's group in the Studio design.
+    /// greyed with the reason. Grouped by the item's group.
     void FillItemSwapSources(CatalogView v)
     {
         if (v.Swap is not { } panel) return;

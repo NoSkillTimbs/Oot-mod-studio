@@ -4,15 +4,15 @@ using System.Runtime.CompilerServices;
 
 namespace OotModStudio.Gui;
 
-/// The Studio design's Dark sky (canvas "OoT Mod Studio – Hyrule Ornaments"): the file-select screen's night,
+/// The Dark scheme's sky (canvas "OoT Mod Studio – Hyrule Ornaments"): the file-select screen's night,
 /// near-black at the top through dark blue to a saturated blue along the bottom fifth, with brushed high cloud
 /// (cirrus streaks round brighter, puffier cores) strung unevenly along a band in the upper half, all leaning the
 /// same way. One picture the size of the window, made once per size; every control that shows the sky draws its own
 /// part of it, so the sky reads as one behind them. The side panels lay their surface over it at 80%.
 public static class Sky
 {
-    /// The sky is shown: the Studio design in the Dark scheme.
-    public static bool On => Theme.StudioLook && Theme.Current == Theme.Mode.Dark;
+    /// The sky is shown: the Dark scheme.
+    public static bool On => Theme.Current == Theme.Mode.Dark;
 
     static Bitmap? _sky;
     static Size _size;

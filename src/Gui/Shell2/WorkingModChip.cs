@@ -164,7 +164,7 @@ public sealed class ChipMenu : ToolStripDropDownMenu
         ShowCheckMargin = true;
         BackColor = Theme.Surface;
         ForeColor = Theme.Text;
-        Renderer = Theme.StudioLook ? new MenuLook() : new ToolStripProfessionalRenderer(MenuColorTable.WorkingModMenu());
+        Renderer = new MenuLook();
         string? cur = currentRoot;
         bool IsCurrent(LibraryMod m) => cur != null && PathsEqual.Same(m.Folder, cur);
 

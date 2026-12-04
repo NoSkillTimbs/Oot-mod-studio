@@ -122,18 +122,16 @@ public class FoldingTree : ListBox
     {
         DrawMode = DrawMode.OwnerDrawFixed;
         IntegralHeight = false;
-        BorderStyle = Theme.StudioLook ? BorderStyle.None : BorderStyle.FixedSingle;
+        BorderStyle = BorderStyle.None;
         FitRows();
         Theme.Changed += Invalidate;
-        Theme.Changed += Restyle;   // (a lambda here was never unsubscribed: it kept every closed window's lists alive)
     }
 
-    // the Studio design: a dropdown (no box, chevron headers, hairline rows, names grey until hovered)
+    // a dropdown (no box, chevron headers, hairline rows, names grey until hovered)
     int _hoverRow = -1;
 
     void HoverRow(MouseEventArgs e)
     {
-        if (!Theme.StudioLook) return;
         int i = IndexFromPoint(e.Location);
         if (i == _hoverRow) return;
         if (_hoverRow >= 0 && _hoverRow < Items.Count) Invalidate(GetItemRectangle(_hoverRow));
@@ -147,14 +145,12 @@ public class FoldingTree : ListBox
         _hoverRow = -1;
     }
 
-    /// A row: the taller of the list's line and its bold heading line, and a third of it again (22 px at 100%; it
-    /// was 22 px at every size, so at 150% the rows were cramped).
+    /// A row: about twice the taller of the list's line and its bold one.
     int RowHeight()
     {
         _bold ??= new Font(Font, FontStyle.Bold);
         int line = Math.Max(Shell2.Metrics.L(Font), Shell2.Metrics.L(_bold));
-        // the dropdown rows are roomier: about twice a line
-        return Theme.StudioLook ? (int)Math.Round(line * 1.9) : line + (int)Math.Round(line / 3.0);
+        return (int)Math.Round(line * 1.9);
     }
 
     /// Rows of <see cref="RowHeight"/>, stretched by a pixel or two so a whole number of them fills the list: the
@@ -375,37 +371,7 @@ public class FoldingTree : ListBox
         var g = e.Graphics;
         bool sel = (e.State & DrawItemState.Selected) != 0;
         var b = e.Bounds;
-        if (Theme.StudioLook) { DrawStudioLook(g, r, b, sel, e.Index == _hoverRow); return; }
-        var bg = r.Kind == Kind.Heading ? Theme.SurfaceAlt : sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.18f) : Theme.Surface;
-        using (var fill = new SolidBrush(bg)) g.FillRectangle(fill, b);
-        if (sel && r.Kind == Kind.Item) using (var a = new SolidBrush(Theme.Accent)) g.FillRectangle(a, b.X, b.Y, 3, b.Height);
-        if (sel && r.Kind != Kind.Item && Focused) using (var p = new Pen(Theme.Accent)) g.DrawRectangle(p, b.X, b.Y, b.Width - 1, b.Height - 1);
-
-        int x = b.X + 6 + r.Depth * 14;
-        if (r.Kind != Kind.Item)
-        {
-            // the fold arrow
-            float cx = x + 4, cy = b.Y + b.Height / 2f;
-            PointF[] tri = r.Open ? [new(cx - 4, cy - 2), new(cx + 4, cy - 2), new(cx, cy + 3)] : [new(cx - 2, cy - 4), new(cx + 3, cy), new(cx - 2, cy + 4)];
-            using var ab = new SolidBrush(r.Kind == Kind.Heading ? Theme.Gold : Theme.Muted);
-            var smooth = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.FillPolygon(ab, tri);
-            g.SmoothingMode = smooth;
-            x += 14;
-        }
-        var font = r.Kind == Kind.Heading ? _bold ??= new Font(Font, FontStyle.Bold) : Font;
-        // measured as drawn (with the renderer's padding), so the number is never cut to "…"
-        int rw = r.Right.Length > 0 ? TextRenderer.MeasureText(g, r.Right, Font).Width : 0;
-        if (rw > 0) TextRenderer.DrawText(g, r.Right, Font, new Rectangle(b.Right - rw - 4, b.Y, rw, b.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.Right);
-        bool gold = r.Kind == Kind.Heading || r.Entry?.Gold == true;
-        string text = (r.Entry?.Gold == true ? "• " : "") + r.Text;
-        TextRenderer.DrawText(g, text, font, new Rectangle(x, b.Y, b.Right - rw - 8 - x, b.Height), gold ? Theme.Gold : Theme.Text,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-    }
-
-    void DrawStudioLook(Graphics g, Row r, Rectangle b, bool sel, bool hov)
-    {
+        bool hov = e.Index == _hoverRow;
         bool heading = r.Kind != Kind.Item;
         var bg = sel || hov ? Theme.Mix(Theme.Surface, Theme.Text, .08f) : Theme.Surface;
         using (var fill = new SolidBrush(bg)) g.FillRectangle(fill, b);
@@ -436,9 +402,8 @@ public class FoldingTree : ListBox
     }
 
     protected override void OnFontChanged(EventArgs e) { _bold?.Dispose(); _bold = null; base.OnFontChanged(e); FitRows(); }
-    void Restyle() { var want = Theme.StudioLook ? BorderStyle.None : BorderStyle.FixedSingle; if (BorderStyle != want) BorderStyle = want; FitRows(); }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Invalidate; Theme.Changed -= Restyle; _bold?.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Invalidate; _bold?.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }
 
     /// "Child 2" before "Child 10".
     internal sealed class NaturalOrder : IComparer<string>

@@ -7,8 +7,8 @@ namespace OotModStudio.Gui;
 // half of it. Each control sizes itself only in OnLayout, OnFontChanged, OnDpiChangedAfterParent and after
 // ScaleControl, so the window's AutoScale pass can't scale it twice.
 
-/// Top navigation: centered section names, the active one raised like a tab cut into the header.
-/// Switching is instant (sections are changed constantly, so no animation). Two lines of its title font tall.
+/// Top navigation: centered section names, the active one a recessed tab in the header's carved band.
+/// Switching is instant (sections are changed constantly, so no animation). 2.4 lines of its title font tall.
 public sealed class HeaderTabs : Control
 {
     readonly List<string> _items = [];
@@ -21,7 +21,7 @@ public sealed class HeaderTabs : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         Dock = DockStyle.Top;
-        Font = Theme.StudioLook ? Theme.TitleFont(11.5f) : Theme.TitleFont(13f);
+        Font = Theme.TitleFont(11.5f);
         TabStop = true;
         AccessibleRole = AccessibleRole.PageTabList;
         AccessibleName = "Sections";
@@ -195,8 +195,8 @@ public sealed class HeaderTabs : Control
     {
         if (!CaptionButtons) return;
         var b = Captions;
-        var ink = Theme.StudioLook ? Theme.BandInk : Theme.Text;
-        bool outlined = Theme.StudioLook && Theme.BandOutlined;
+        var ink = Theme.BandInk;
+        bool outlined = Theme.BandOutlined;
         float a = Math.Max(7f, Height * 0.2f), pw = Math.Max(1f, Height / 40f);
         var was = g.SmoothingMode;
         foreach (var part in new[] { WindowFrame.Part.Min, WindowFrame.Part.Max, WindowFrame.Part.Close })
@@ -259,7 +259,7 @@ public sealed class HeaderTabs : Control
 
     int Gap => 2 * Metrics.S(this);   // the least room either side of a name
 
-    // ---- the Studio design (canvas "OoT Mod Studio – Hyrule Ornaments"): the carved band (Hyrule: the
+    // ---- the bar's look (canvas "OoT Mod Studio – Hyrule Ornaments"): the carved band (Hyrule: the
     // trim's gradient; Dark: a rigid see-through blue metal plate with white, black-outlined ink), the app icon and
     // name, then ‹ the sections › (the arrows step one section and stop at the ends), the picked section a recessed
     // dark tab, and at the right the search (a magnifier that opens into a box) and the Settings gear. Switching is
@@ -288,11 +288,11 @@ public sealed class HeaderTabs : Control
 
     int IconSide => (int)Math.Round(Height * 0.56);
 
-    /// The room the brand takes at the left (icon, name, a gap): 0 in the gold-framed design.
-    int BrandWidth => Theme.StudioLook ? 2 * Metrics.S(this) + IconSide + Metrics.S(this) + TextRenderer.MeasureText(Brand, BrandFont).Width + 2 * Metrics.S(this) : 0;
+    /// The room the brand takes at the left (icon, name, a gap).
+    int BrandWidth => 2 * Metrics.S(this) + IconSide + Metrics.S(this) + TextRenderer.MeasureText(Brand, BrandFont).Width + 2 * Metrics.S(this);
 
     /// The brand without its name (the app icon alone), for a banner too narrow for every section's name.
-    int BrandIconWidth => Theme.StudioLook ? 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this) : 0;
+    int BrandIconWidth => 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this);
 
     /// How the sections fit (every section always shows, there is no overflow):
     /// Names: every name; NamesNoBrand: every name, the brand's text left out; IconsAndPicked: icons, the picked
@@ -346,7 +346,7 @@ public sealed class HeaderTabs : Control
     }
 
     /// The width of a section drawn as its icon alone.
-    int IconTabWidth => (int)Math.Round(Height * (Theme.StudioLook ? 0.95 : 1.1));
+    int IconTabWidth => (int)Math.Round(Height * 0.95);
 
     /// The section is drawn as its icon (no name) at this fit.
     bool IconOnly(int i) => Fitted == TabFit.Icons || Fitted == TabFit.IconsAndPicked && i != _selected;
@@ -360,7 +360,7 @@ public sealed class HeaderTabs : Control
     /// The last section the arrows reach (the gear's section is reached by the gear).
     int LastNamed => IconIndex == _items.Count - 1 ? _items.Count - 2 : _items.Count - 1;
 
-    /// The search control placed at the right end, left of the gear (Studio design; hidden otherwise). It keeps
+    /// The search control placed at the right end, left of the gear. It keeps
     /// its own width (it opens and closes); the bar places its right edge.
     public Control? Search { get; set { field = value; if (value != null && !Controls.Contains(value)) Controls.Add(value); if (_items.Count > 0) Arrange(); } }
 
@@ -381,10 +381,10 @@ public sealed class HeaderTabs : Control
     bool CanPrev => _selected > 0 && _selected <= LastNamed;
     bool CanNext => _selected < LastNamed;
 
-    /// 2.0 × the title font's line (2.4 in the Studio design).
+    /// 2.4 × the title font's line.
     void Fit()
     {
-        int h = Theme.StudioLook ? (int)Math.Round(2.4 * Metrics.L(this)) : 2 * Metrics.L(this);
+        int h = (int)Math.Round(2.4 * Metrics.L(this));
         if (Height != h) Height = h;
     }
 
@@ -400,69 +400,46 @@ public sealed class HeaderTabs : Control
     {
         var text = _items.Select(t => TextRenderer.MeasureText(t, BoldFont).Width).ToArray();
         int s = Metrics.S(this);
-        if (Search != null && !Search.Visible) Search.Visible = true;   // both designs: the command palette (Ctrl+K)
+        if (Search != null && !Search.Visible) Search.Visible = true;   // the command palette (Ctrl+K)
         int icon = IconTabWidth;
-        if (Theme.StudioLook)
-        {
-            int h = Height;
-            _rects = new Rectangle[_items.Count];
-            int names = Math.Max(1, _items.Count - (IconIndex >= 0 ? 1 : 0));
-            int right = Width - RightReserve - CaptionReserve;
-            int gear = IconIndex >= 0 ? h : 0;
-            int searchW = Search?.Height ?? 0;   // the closed search: a round button
-            int namesW = text.Where((_, i) => i != IconIndex).Sum();
-            int end = right - gear - searchW - 2 * s;   // the sections stop here: never under the search or the gear
-            int picked = _selected >= 0 && _selected < text.Length && _selected != IconIndex ? text[_selected] : 0;
-            // the widest fit that leaves every section in view: names, then names without the brand's
-            // name, then icons with the picked section's name, then icons alone
-            int Need(TabFit f) => f switch
-            {
-                TabFit.Names or TabFit.NamesNoBrand => namesW + names * Gap,
-                TabFit.IconsAndPicked => names * icon + picked + s,
-                _ => names * icon,
-            };
-            int BrandAt(TabFit f) => f == TabFit.Names ? BrandWidth : BrandIconWidth;
-            Fitted = new[] { TabFit.Names, TabFit.NamesNoBrand, TabFit.IconsAndPicked }.FirstOrDefault(f => Need(f) <= end - BrandAt(f), TabFit.Icons);
-            int left = BrandAt(Fitted);
-            int WidthOf(int i) => IconOnly(i) ? icon : IconAndName(i) ? icon + text[i] + s : text[i];
-            int content = Enumerable.Range(0, _items.Count).Where(i => i != IconIndex).Sum(WidthOf);
-            int padA = Fitted is TabFit.Names or TabFit.NamesNoBrand ? Math.Clamp((end - left - content) / names, Gap, 3 * s) : 0;
-            // the sections centred on the banner; a narrow window slides them right of the brand, and they never
-            // reach the search (closed) or the gear
-            int group = content + names * padA;
-            int x = Math.Max(left, Math.Min((Width - group) / 2, end - group));
-            _prev = new Rectangle(x, 0, 0, h);
-            for (int i = 0; i < _items.Count; i++)
-            {
-                if (i == IconIndex) continue;
-                int w = WidthOf(i) + padA;
-                _rects[i] = new Rectangle(x, 0, w, h); x += w;
-            }
-            _next = new Rectangle(x, 0, 0, h);
-            NamesRight = x + s;
-            if (IconIndex >= 0 && IconIndex < _items.Count) { _rects[IconIndex] = new Rectangle(right - h, 0, h, h); right -= h; }
-            SearchRight = right - s;
-            SearchPlaced?.Invoke();
-            return;
-        }
-        _prev = _next = Rectangle.Empty;
-        // a narrow window: the tabs give up padding, then show their icons (the picked one with its name), rather
-        // than push the last one under the game button
-        text = _items.Select(t => TextRenderer.MeasureText(t, Font).Width).ToArray();
-        int search = Search != null ? Search.Height + s : 0;   // the palette's magnifier, right of the tabs
-        int room = Width - RightReserve - CaptionReserve - search - 2 * s;
-        int pickedW = _selected >= 0 && _selected < text.Length ? text[_selected] : 0;
-        Fitted = text.Sum() + text.Length * Gap <= room ? TabFit.Names
-               : text.Length * icon + pickedW + s <= room ? TabFit.IconsAndPicked : TabFit.Icons;
-        var widths = Enumerable.Range(0, text.Length).Select(i => IconOnly(i) ? icon : IconAndName(i) ? icon + text[i] + s : text[i]).ToArray();
-        int pad = Fitted == TabFit.Names ? Math.Clamp((room - widths.Sum()) / Math.Max(1, text.Length), Gap, 5 * s) : 0;
-        widths = widths.Select(w => w + pad).ToArray();
-        int total = widths.Sum(), x0 = Math.Max(s, (Width - RightReserve - CaptionReserve - search - total) / 2);
-        int top = Math.Max(2, s / 2);
+        int h = Height;
         _rects = new Rectangle[_items.Count];
-        for (int i = 0; i < _items.Count; i++) { _rects[i] = new Rectangle(x0, top, widths[i], Height - top); x0 += widths[i]; }
-        NamesRight = x0 + s;
-        SearchRight = Width - RightReserve - CaptionReserve - s;
+        int names = Math.Max(1, _items.Count - (IconIndex >= 0 ? 1 : 0));
+        int right = Width - RightReserve - CaptionReserve;
+        int gear = IconIndex >= 0 ? h : 0;
+        int searchW = Search?.Height ?? 0;   // the closed search: a round button
+        int namesW = text.Where((_, i) => i != IconIndex).Sum();
+        int end = right - gear - searchW - 2 * s;   // the sections stop here: never under the search or the gear
+        int picked = _selected >= 0 && _selected < text.Length && _selected != IconIndex ? text[_selected] : 0;
+        // the widest fit that leaves every section in view (GUI-UI1): names, then names without the brand's
+        // name, then icons with the picked section's name, then icons alone
+        int Need(TabFit f) => f switch
+        {
+            TabFit.Names or TabFit.NamesNoBrand => namesW + names * Gap,
+            TabFit.IconsAndPicked => names * icon + picked + s,
+            _ => names * icon,
+        };
+        int BrandAt(TabFit f) => f == TabFit.Names ? BrandWidth : BrandIconWidth;
+        Fitted = new[] { TabFit.Names, TabFit.NamesNoBrand, TabFit.IconsAndPicked }.FirstOrDefault(f => Need(f) <= end - BrandAt(f), TabFit.Icons);
+        int left = BrandAt(Fitted);
+        int WidthOf(int i) => IconOnly(i) ? icon : IconAndName(i) ? icon + text[i] + s : text[i];
+        int content = Enumerable.Range(0, _items.Count).Where(i => i != IconIndex).Sum(WidthOf);
+        int padA = Fitted is TabFit.Names or TabFit.NamesNoBrand ? Math.Clamp((end - left - content) / names, Gap, 3 * s) : 0;
+        // the sections centred on the banner; a narrow window slides them right of the brand, and they never
+        // reach the search (closed) or the gear
+        int group = content + names * padA;
+        int x = Math.Max(left, Math.Min((Width - group) / 2, end - group));
+        _prev = new Rectangle(x, 0, 0, h);
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (i == IconIndex) continue;
+            int w = WidthOf(i) + padA;
+            _rects[i] = new Rectangle(x, 0, w, h); x += w;
+        }
+        _next = new Rectangle(x, 0, 0, h);
+        NamesRight = x + s;
+        if (IconIndex >= 0 && IconIndex < _items.Count) { _rects[IconIndex] = new Rectangle(right - h, 0, h, h); right -= h; }
+        SearchRight = right - s;
         SearchPlaced?.Invoke();
     }
 
@@ -522,8 +499,11 @@ public sealed class HeaderTabs : Control
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
-    void PaintStudioLook(Graphics g)
+    protected override void OnPaint(PaintEventArgs e)
     {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (_rects.Length != _items.Count || _prev.IsEmpty) Arrange();
         if (Sky.On) Sky.PaintBehind(this, g);   // Dark: the metal is see-through
         Theme.PaintBand(g, ClientRectangle);
         int s = Metrics.S(this);
@@ -554,7 +534,7 @@ public sealed class HeaderTabs : Control
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
             if (IconOnly(i) || IconAndName(i))
             {
-                PaintIconTab(g, i, r, sel, onBand: true);
+                PaintIconTab(g, i, r, sel);
                 continue;
             }
             if (sel) TextRenderer.DrawText(g, _items[i], BoldFont, r, Theme.Gold, flags);
@@ -572,23 +552,22 @@ public sealed class HeaderTabs : Control
 
     /// A section as its icon, or its icon and name (the picked one when the others are icons). Without an icon font
     /// the first two letters stand in.
-    void PaintIconTab(Graphics g, int i, Rectangle r, bool sel, bool onBand, Color? plain = null)
+    void PaintIconTab(Graphics g, int i, Rectangle r, bool sel)
     {
         int s = Metrics.S(this), icon = IconTabWidth;
         string glyph = IconOf(_items[i]) is { } gl && IconFont != null ? gl : _items[i][..Math.Min(2, _items[i].Length)];
         var font = IconFont is { } f && IconOf(_items[i]) != null ? f : BoldFont;
-        var color = plain ?? (sel ? Theme.Gold : Theme.BandInk);
+        var color = sel ? Theme.Gold : Theme.BandInk;
         var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         bool both = IconAndName(i);
         int iconW = both ? icon : r.Width;
         var ir = new Rectangle(both ? r.X + (r.Width - (icon + TextRenderer.MeasureText(_items[i], BoldFont).Width + s)) / 2 : r.X, r.Y, iconW, r.Height);
-        if (onBand && !sel) Theme.BandText(g, glyph, font, ir, color, flags);
+        if (!sel) Theme.BandText(g, glyph, font, ir, color, flags);
         else TextRenderer.DrawText(g, glyph, font, ir, color, flags);
         if (!both) return;
         var tr = new Rectangle(ir.Right, r.Y, r.Right - ir.Right, r.Height);
         var tf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        if (onBand && !sel) Theme.BandText(g, _items[i], Font, tr, color, tf);
-        else TextRenderer.DrawText(g, _items[i], sel ? BoldFont : Font, tr, color, tf);
+        TextRenderer.DrawText(g, _items[i], BoldFont, tr, color, tf);
     }
 
     /// The settings icon: a toothed ring around a hole (outlined in the band's style when it sits on the band).
@@ -611,58 +590,10 @@ public sealed class HeaderTabs : Control
         g.DrawPath(p, path);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (Theme.StudioLook) { if (_rects.Length != _items.Count || _prev.IsEmpty) Arrange(); PaintStudioLook(g); return; }
-        using (var bg = new LinearGradientBrush(ClientRectangle, Theme.HeaderTop, Theme.HeaderBottom, 90f)) g.FillRectangle(bg, ClientRectangle);
-        int rule = Metrics.Px(this, 3);
-        using (var line = Theme.GoldPen(new RectangleF(0, Height - rule, Width, rule), rule, 0f)) g.DrawLine(line, 0, Height - rule / 2f - 0.5f, Width, Height - rule / 2f - 0.5f);
-        for (int i = 0; i < _rects.Length; i++)
-        {
-            var r = _rects[i];
-            bool sel = i == _selected, hov = i == _hover;
-            if (sel)
-            {
-                using var path = RoundedTop(r, Metrics.Px(this, 6));
-                using var b = new LinearGradientBrush(r, Theme.TabActiveTop, Theme.Back, 90f);
-                g.FillPath(b, path);
-                using var p = Theme.GoldPen(this, r, 2.4f, 90f);
-                g.DrawPath(p, path);
-                // open the bottom edge into the content below (the context bar's Back fill)
-                using var cover = new SolidBrush(Theme.Back);
-                int edge = Metrics.Px(this, 2);
-                g.FillRectangle(cover, r.X + edge, Height - rule - 1, r.Width - 2 * edge, rule + 2);
-            }
-            var color = sel ? Theme.Gold : hov ? Theme.Text : Theme.Muted;
-            if (IconOnly(i) || IconAndName(i)) { PaintIconTab(g, i, r, sel, onBand: false, color); continue; }
-            TextRenderer.DrawText(g, _items[i], Font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-        if (Focused && _selected < _rects.Length)
-        {
-            var r = _rects[_selected];
-            int k = Metrics.Px(this, 6);
-            using var p = new Pen(Color.FromArgb(120, Theme.Gold)) { DashStyle = DashStyle.Dot };
-            g.DrawRectangle(p, r.X + k, r.Y + k, r.Width - 2 * k, r.Height - 2 * k - rule);
-        }
-        PaintCaptionButtons(g);
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _captionTipWait.Dispose(); _captionTip.Dispose(); _tip.Dispose(); _iconFont?.Dispose(); _icon?.Dispose(); _bold?.Dispose(); }
         base.Dispose(disposing);
-    }
-
-    static GraphicsPath RoundedTop(Rectangle r, int rad)
-    {
-        var p = new GraphicsPath();
-        p.AddLine(r.Left, r.Bottom, r.Left, r.Top + rad);
-        p.AddArc(r.Left, r.Top, rad * 2, rad * 2, 180, 90);
-        p.AddArc(r.Right - rad * 2 - 1, r.Top, rad * 2, rad * 2, 270, 90);
-        p.AddLine(r.Right - 1, r.Top + rad, r.Right - 1, r.Bottom);
-        return p;
     }
 }
 
@@ -747,22 +678,12 @@ public sealed class GameButton : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         // pressed: drawn 1 px smaller, so the button answers the click
         var r = new RectangleF(_down ? 1.5f : 0.5f, _down ? 1.5f : 0.5f, Width - (_down ? 3f : 1f), Height - (_down ? 3f : 1f));
-        if (Theme.StudioLook)
-        {
-            // a dark pill sunk into the band, rimmed in the band's ink; hover lifts it a step, a press a step more
-            using (var path = Theme.Pill(r))
-            {
-                var well = Theme.TabRecess;
-                using (var fill = new SolidBrush(_down ? Theme.Mix(well, Theme.Text, .16f) : _hover ? Theme.Mix(well, Theme.Text, .08f) : well)) g.FillPath(fill, path);
-                using var pen = new Pen(Theme.BandOutlined ? Color.FromArgb(200, 255, 255, 255) : Theme.BandInk, Focused ? Metrics.Px(this, 2) : Metrics.Px(this, 1.5f));
-                g.DrawPath(pen, path);
-            }
-        }
-        else
+        // a dark pill sunk into the band, rimmed in the band's ink; hover lifts it a step, a press a step more
         using (var path = Theme.Pill(r))
         {
-            using (var fill = new SolidBrush(_hover ? Theme.Mix(Theme.Surface, Theme.Gold, 0.12f) : Theme.Surface)) g.FillPath(fill, path);
-            using var pen = Theme.GoldPen(this, r, _hover || Focused ? 2f : 1.4f);
+            var well = Theme.TabRecess;
+            using (var fill = new SolidBrush(_down ? Theme.Mix(well, Theme.Text, .16f) : _hover ? Theme.Mix(well, Theme.Text, .08f) : well)) g.FillPath(fill, path);
+            using var pen = new Pen(Theme.BandOutlined ? Color.FromArgb(200, 255, 255, 255) : Theme.BandInk, Focused ? Metrics.Px(this, 2) : Metrics.Px(this, 1.5f));
             g.DrawPath(pen, path);
         }
         int pad = Pad(Height), arrowRoom = Metrics.Px(this, 12);
@@ -771,19 +692,13 @@ public sealed class GameButton : Control
         var flags = TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         TextRenderer.DrawText(g, Game, Font, text, Theme.Heading, flags | TextFormatFlags.Bottom);
         TextRenderer.DrawText(g, Platform, SmallFont, sub, Theme.Muted, flags | TextFormatFlags.Top);
-        // the drop-down arrow (Studio: a thin chevron)
+        // the drop-down arrow: a thin chevron
         float a = Metrics.Px(this, 5), ax = Width - pad - Metrics.Px(this, 4), ay = Height / 2f;
-        if (Theme.StudioLook)
-        {
-            using var chev = new Pen(Theme.Muted, Math.Max(1.4f, Metrics.Px(this, 2) * .8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            g.DrawLines(chev, [new PointF(ax - a * .8f, ay - a * .35f), new PointF(ax, ay + a * .45f), new PointF(ax + a * .8f, ay - a * .35f)]);
-            return;
-        }
-        using var arrow = new SolidBrush(Theme.Text);
-        g.FillPolygon(arrow, [new PointF(ax - a, ay - a / 2), new PointF(ax + a, ay - a / 2), new PointF(ax, ay + a * 0.7f)]);
+        using var chev = new Pen(Theme.Muted, Math.Max(1.4f, Metrics.Px(this, 2) * .8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLines(chev, [new PointF(ax - a * .8f, ay - a * .35f), new PointF(ax, ay + a * .45f), new PointF(ax + a * .8f, ay - a * .35f)]);
     }
 
-    /// A rectangle with corners of radius <paramref name="rad"/> (Studio's slabs).
+    /// A rectangle with corners of radius <paramref name="rad"/>.
     internal static GraphicsPath Rounded(RectangleF r, float rad)
     {
         var p = new GraphicsPath();
@@ -799,7 +714,7 @@ public sealed class GameButton : Control
     protected override void Dispose(bool disposing) { if (disposing && _ownsSmall) _small?.Dispose(); base.Dispose(disposing); }
 }
 
-/// The centre of a section: an oval-framed stage for the 3D preview, with the subject's name,
+/// The centre of a section: a glass-framed stage for the 3D preview, with the subject's name,
 /// an ornamented divider and a short description under it, and control hints along the bottom.
 /// The caption and hint heights follow their fonts' lines (Shell2.Metrics), not fixed pixels; when the frame is
 /// short, parts are left out rather than drawn over each other (<see cref="Parts"/>).
@@ -826,7 +741,7 @@ public sealed class PreviewFrame : Panel
     /// is kept free anyway, at its own height.
     public int BottomReserve { get; set; }
 
-    /// False once a viewport (which paints its own oval) fills the stage.
+    /// False once a viewport (which paints its own glass) fills the stage.
     public bool DrawsOval { get; set; } = true;
 
     // fonts at the window's scale now (Theme.FontScale): a frame painted after a move to a screen of another DPI (or
@@ -847,12 +762,8 @@ public sealed class PreviewFrame : Panel
         base.OnLayout(e);
         var r = Oval;
         if (r.Width <= 0 || r.Height <= 0) { _stage.Bounds = Rectangle.Empty; return; }
-        // The stage covers the oval's bounding box; the viewport paints its own vignette to match.
-        // Studio design: the glass rectangle; a live viewport paints the whole glass itself, a placeholder sits
-        // inside the rim this frame paints.
-        if (Theme.StudioLook) { _stage.Bounds = DrawsOval ? Rectangle.Inflate(r, -GlassWidth - Metrics.Px(this, 2), -GlassWidth - Metrics.Px(this, 2)) : r; return; }
-        _stage.Bounds = DrawsOval ? Rectangle.Inflate(r, -Metrics.Px(this, 4), -Metrics.Px(this, 4))
-            : Rectangle.Intersect(Rectangle.Inflate(r, Metrics.Px(this, 24), Metrics.Px(this, 8)), new Rectangle(0, 0, Width, Math.Max(0, Height - Reserve)));
+        // a live viewport paints the whole glass itself, a placeholder sits inside the rim this frame paints
+        _stage.Bounds = DrawsOval ? Rectangle.Inflate(r, -GlassWidth - Metrics.Px(this, 2), -GlassWidth - Metrics.Px(this, 2)) : r;
     }
 
     /// Where each part of the frame goes (an empty rectangle: that part is left out).
@@ -870,7 +781,7 @@ public sealed class PreviewFrame : Panel
         get
         {
             int gap = Gap, title = TitleLine, line = Metrics.L(BodyFont), hint = HintHeight;
-            int d = Metrics.Px(this, 6);   // the rule's diamonds: the rule is as tall as they are
+            int d = Metrics.Px(this, 6);   // half the rule's height
             int above = Math.Max(gap / 2, d), below = Math.Max(gap, d + 1);
             int bottom = Height - Reserve, room = bottom - 2 * gap;
             int lines = 3;
@@ -881,9 +792,8 @@ public sealed class PreviewFrame : Panel
             if (Need() > room) withHint = false;
             if (Need() > room) withTitle = false;
             int ovalH = Math.Max(0, room - Caption() - (withHint ? hint : 0));
-            // the oval is 0.82 as wide as tall; the Studio design's glass rectangle takes the whole width
-            int w = Theme.StudioLook ? Math.Max(0, Width - 2 * gap) : Math.Max(0, Math.Min(Width - 3 * gap, (int)(ovalH * 0.82)));
-            // the Studio design keeps room round the glass for the carved vine (Hyrule)
+            // the glass rectangle takes the whole width, with room kept round it for the carved vine (Hyrule)
+            int w = Math.Max(0, Width - 2 * gap);
             int vine = Ornaments.Carves ? Metrics.Px(this, 30) : 0;
             if (vine > 0) { w = Math.Max(0, w - 2 * vine); ovalH = Math.Max(0, ovalH - vine); }
             var oval = w > 0 && ovalH > 0 ? new Rectangle((Width - w) / 2, gap + vine, w, ovalH) : Rectangle.Empty;
@@ -939,33 +849,16 @@ public sealed class PreviewFrame : Panel
         var oval = a.Oval;
         // the carved vine converging on the glass (Hyrule); drawn whether the stage is the placeholder or a
         // live viewport (which paints the glass itself, inside the stage)
-        if (Theme.StudioLook && oval.Width > 0 && oval.Height > 0) Ornaments.DrawConvergingVine(g, oval, ClientRectangle, DeviceDpi / 96f);
-        if (Theme.StudioLook && DrawsOval && oval.Width > 0 && oval.Height > 0) Glass.Paint(g, oval, GlassRadius, GlassWidth);
-        else if (DrawsOval && oval.Width > 0 && oval.Height > 0)
+        if (oval.Width > 0 && oval.Height > 0)
         {
-            // soft halo behind the stage (Studio: none, a flat stage)
-            if (!Theme.StudioLook)
-            using (var halo = new GraphicsPath())
-            {
-                halo.AddEllipse(Rectangle.Inflate(oval, Metrics.Px(this, 18), Metrics.Px(this, 18)));
-                using var pb = new PathGradientBrush(halo) { CenterColor = Color.FromArgb(70, Theme.Ornament), SurroundColors = [Color.FromArgb(0, Theme.Back)] };
-                g.FillPath(pb, halo);
-            }
-            using (var fill = new SolidBrush(Theme.StageCenter)) g.FillEllipse(fill, oval);
-            using (var rim = Theme.GoldPen(this, oval, 3.5f)) g.DrawEllipse(rim, oval);
+            Ornaments.DrawConvergingVine(g, oval, ClientRectangle, DeviceDpi / 96f);
+            if (DrawsOval) Glass.Paint(g, oval, GlassRadius, GlassWidth);
         }
-        if (a.Rule.Width > 0 && Theme.StudioLook)
+        if (a.Rule.Width > 0)
         {
-            // the Studio design: a rule with curled ends under the title
+            // a rule with curled ends under the title
             float dk = DeviceDpi / 96f, rw = Math.Min(a.Rule.Width, 420 * dk);
             Ornaments.DrawRule(g, new RectangleF(a.Rule.Left + (a.Rule.Width - rw) / 2, a.Rule.Top + a.Rule.Height / 2f - 8 * dk, rw, 16 * dk), dk);
-        }
-        else if (a.Rule.Width > 0)
-        {
-            int d = a.Rule.Height / 2, y = a.Rule.Top + d, left = a.Rule.Left + d, right = a.Rule.Right - d, cx = (left + right) / 2;
-            using (var p = Theme.GoldPen(this, a.Rule, 2.4f, 0f)) g.DrawLine(p, left, y, right, y);
-            using var b = Theme.GoldBrush(a.Rule, 0f);
-            Diamond(g, b, left, y, d); Diamond(g, b, right, y, d); Diamond(g, b, cx, y, Math.Max(1, d - Metrics.Px(this, 1)));
         }
     }
 
@@ -978,9 +871,6 @@ public sealed class PreviewFrame : Panel
     /// The glass rectangle's corner radius and rim width at this frame's DPI (the viewport's shader gets the same).
     public int GlassRadius => Metrics.Px(this, 18);
     public int GlassWidth => Metrics.Px(this, 10);
-
-    static void Diamond(Graphics g, Brush b, int x, int y, int r) =>
-        g.FillPolygon(b, [new Point(x - r, y), new Point(x, y - r), new Point(x + r, y), new Point(x, y + r)]);
 }
 
 /// A side menu: titled, scrollable column with the header drawn in the title font.
@@ -1020,7 +910,7 @@ public sealed partial class SidePanel : Panel
 
     public string Title { get => _title.Text; set { _title.Text = value; NameEdge(); } }
 
-    /// The room under the title for its curled rule (Studio design).
+    /// The room under the title for its curled rule.
     int RuleRoom => Metrics.Px(this, 16);
 
     /// The width the panel asks for before Yield shares out a narrow window.
@@ -1029,21 +919,17 @@ public sealed partial class SidePanel : Panel
     /// Raised when <see cref="NaturalWidth"/> changed (font, DPI, AutoScale).
     public event Action? NaturalWidthChanged;
 
-    /// The title one line of its font plus a gap; the frame's room S + 2 px at the window's edge, 3 px inside.
+    /// The title one line of its font plus a gap; the frame's room S + 2 px on every side.
     void FitChrome()
     {
         int s = Metrics.S(this), lt = Metrics.L(_title.Font);
         var titlePad = new Padding(s + Metrics.Px(this, 1), s, 0, 0);
         if (_title.Padding != titlePad) _title.Padding = titlePad;
-        // the Studio design: a curled rule under the title (RuleRoom px)
-        int titleH = lt + s + (Theme.StudioLook ? RuleRoom : 0);
+        int titleH = lt + s + RuleRoom;   // a curled rule under the title
         if (_title.Height != titleH) _title.Height = titleH;
-        int outer = s + Metrics.Px(this, 2), inner = Metrics.Px(this, 3);
-        // the Studio design frames the whole panel, so its room is the same on every side
-        if (Theme.StudioLook) inner = outer;
-        var pad = new Padding(_dock == DockStyle.Left ? outer : inner, outer, _dock == DockStyle.Right ? outer : inner, outer);
+        int edge = s + Metrics.Px(this, 2);
+        var pad = new Padding(edge);
         if (Padding != pad) Padding = pad;
-        int edge = s + Metrics.Px(this, 2);   // 10, 4, 10, 10 px at 100%, as before
         var body = new Padding(edge, s / 2, edge, edge);
         if (Body.Padding != body) Body.Padding = body;
     }
@@ -1102,36 +988,23 @@ public sealed partial class SidePanel : Panel
         Fit();
     }
 
-    // The Studio design's look (sky, surface, carving, frame, rule) is drawn once into a picture and copied from it:
+    // The panel's look (sky, surface, carving, frame, rule) is drawn once into a picture and copied from it:
     // every see-through label and panel in the body repaints its piece of it (Backdrop).
     readonly Backdrop _look = new();
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        if (!Theme.StudioLook) { base.OnPaintBackground(e); return; }
         var form = Sky.On ? FindForm() : null;
         var at = form != null ? form.PointToClient(PointToScreen(Point.Empty)) : Point.Empty;
         var key = (Theme.Version, BackColor, DeviceDpi, Padding, _title.Bottom, at, form?.ClientSize ?? Size.Empty, Sky.Stamp.Made);
         _look.Paint(e.Graphics, Size, key, g =>
         {
             using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, new Rectangle(Point.Empty, Size));
-            PaintStudioLook(g);
+            PaintLook(g);
         });
     }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        if (Theme.StudioLook) return;   // drawn with the background (OnPaintBackground)
-        // drawn just outside the padding box so docked content never covers it
-        int k = Metrics.Px(this, 2);
-        var r = new Rectangle(Padding.Left - k, Padding.Top - k, Width - Padding.Horizontal + k + 1, Height - Padding.Vertical + k + 1);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var p = Theme.GoldPen(this, r, 2.6f);
-        e.Graphics.DrawRectangle(p, r);
-    }
-
-    void PaintStudioLook(Graphics g)
+    void PaintLook(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         // the carved panel: corner carving fading toward the middle (Hyrule), the double frame with gold
@@ -1194,7 +1067,7 @@ public static class ListColumns
 }
 
 
-/// Small folder tabs that sit on top of a bordered box (see <see cref="TabBox"/>): the selected tab opens into it.
+/// The second-level tabs over their pages (see <see cref="TabBox"/>): plain names on a hairline, the picked one underlined.
 /// 1.75 lines of its font tall.
 public sealed class SubTabs : Control
 {
@@ -1221,7 +1094,7 @@ public sealed class SubTabs : Control
         set
         {
             if (value < 0 || value >= _items.Count || value == _selected) return;
-            // the Studio design: the page under the tabs fades from the old one (the page change)
+            // the page under the tabs fades from the old one (the page change)
             // (not where the tabs are alone in their parent, as Files' strip: the pages are elsewhere, nothing to fade)
             if (Parent != null && IsHandleCreated && Parent.Controls.Count > 1) PageFade.Cover(Parent);
             _selected = value;
@@ -1278,75 +1151,32 @@ public sealed class SubTabs : Control
         var g = e.Graphics;
         Theme.ClearToParent(this, g);   // the parent may be see-through (carving, the Dark sky)
         Measure();
-        if (Theme.StudioLook)
-        {
-            // Studio's second-level navigation: plain names on a hairline, the picked one white with a ruby
-            // underline as wide as its name; hover only brightens the name (instant, as the header)
-            using (var hair = new Pen(Theme.Border)) g.DrawLine(hair, 0, Height - 1, Width, Height - 1);
-            int line = Metrics.Px(this, 2);
-            for (int i = 0; i < _rects.Length; i++)
-            {
-                var r = _rects[i];
-                bool sel = i == _selected;
-                TextRenderer.DrawText(g, _items[i], Font, r, sel || i == _hover ? Theme.Text : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                if (sel)
-                {
-                    int tw = TextRenderer.MeasureText(_items[i], Font).Width;
-                    using var a = new SolidBrush(Theme.GoldSolid);
-                    g.FillRectangle(a, r.X + (r.Width - tw) / 2, Height - line, tw, line);
-                    if (Focused)
-                    {
-                        using var p = new Pen(Color.FromArgb(140, Theme.Text)) { DashStyle = DashStyle.Dot };
-                        int inset = Metrics.Px(this, 4);
-                        g.DrawRectangle(p, r.X + inset, r.Y + inset, r.Width - 2 * inset - 1, r.Height - 2 * inset - line);
-                    }
-                }
-            }
-            return;
-        }
-        using var border = new Pen(Theme.Border);
-        int baseY = Height - 1, bar = Metrics.Px(this, 2), k = Metrics.Px(this, 4);
+        // hover only brightens the name (instant, as the header)
+        using (var hair = new Pen(Theme.Border)) g.DrawLine(hair, 0, Height - 1, Width, Height - 1);
+        int line = Metrics.Px(this, 2);
         for (int i = 0; i < _rects.Length; i++)
         {
             var r = _rects[i];
             bool sel = i == _selected;
-            using (var b = new SolidBrush(sel ? Theme.Surface : Theme.Back)) g.FillRectangle(b, r.X, r.Y, r.Width, r.Height);
-            g.DrawLine(border, r.Left, r.Top, r.Right - 1, r.Top);
-            g.DrawLine(border, r.Left, r.Top, r.Left, baseY);
-            g.DrawLine(border, r.Right - 1, r.Top, r.Right - 1, baseY);
-            if (sel) using (var a = new SolidBrush(Theme.Accent)) g.FillRectangle(a, r.X + 1, r.Top + 1, r.Width - 2, bar);
-            var color = sel ? Theme.Text : i == _hover ? Theme.Text : Theme.Muted;
-            TextRenderer.DrawText(g, _items[i], Font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            if (sel && Focused)
+            TextRenderer.DrawText(g, _items[i], Font, r, sel || i == _hover ? Theme.Text : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (!sel) continue;
+            int tw = TextRenderer.MeasureText(_items[i], Font).Width;
+            using var a = new SolidBrush(Theme.GoldSolid);
+            g.FillRectangle(a, r.X + (r.Width - tw) / 2, Height - line, tw, line);
+            if (Focused)
             {
                 using var p = new Pen(Color.FromArgb(140, Theme.Text)) { DashStyle = DashStyle.Dot };
-                g.DrawRectangle(p, r.X + k, r.Y + k + 1, r.Width - 2 * k - 1, r.Height - 2 * k - 2);
+                int inset = Metrics.Px(this, 4);
+                g.DrawRectangle(p, r.X + inset, r.Y + inset, r.Width - 2 * inset - 1, r.Height - 2 * inset - line);
             }
-        }
-        // the box's top edge, open under the selected tab
-        var s = _selected < _rects.Length ? _rects[_selected] : Rectangle.Empty;
-        if (s.IsEmpty) g.DrawLine(border, 0, baseY, Width, baseY);
-        else
-        {
-            g.DrawLine(border, 0, baseY, s.Left, baseY);
-            g.DrawLine(border, s.Right - 1, baseY, Width, baseY);
         }
     }
 }
 
-/// The box under a <see cref="SubTabs"/> strip: draws its left, right and bottom edges (the tabs draw the top).
+/// The box under a <see cref="SubTabs"/> strip. It draws no edge of its own: the tabs' hairline is the only one.
 public sealed class TabBox : Panel
 {
     public TabBox() { SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true); Padding = new Padding(1, 0, 1, 1); }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        if (Theme.StudioLook) return;   // the sub-tabs' hairline is the only edge: Studio has no boxed tab pages
-        using var p = new Pen(Theme.Border);
-        e.Graphics.DrawLine(p, 0, 0, 0, Height - 1);
-        e.Graphics.DrawLine(p, Width - 1, 0, Width - 1, Height - 1);
-        e.Graphics.DrawLine(p, 0, Height - 1, Width - 1, Height - 1);
-    }
 }
 
 /// A TabControl that shows no tab strip or border; the HeaderTabs control drives it.
@@ -1409,8 +1239,8 @@ public abstract class IconButton : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var bg = new SolidBrush(_hover ? Color.FromArgb(40, HoverColor) : Theme.StudioLook ? Theme.SurfaceAlt : Theme.Surface)) g.FillRectangle(bg, rect);
-        using (var border = new Pen(_hover ? HoverColor : Theme.StudioLook ? Theme.SurfaceAlt : Theme.Border)) g.DrawRectangle(border, rect);
+        using (var bg = new SolidBrush(_hover ? Color.FromArgb(40, HoverColor) : Theme.SurfaceAlt)) g.FillRectangle(bg, rect);
+        using (var border = new Pen(_hover ? HoverColor : Theme.SurfaceAlt)) g.DrawRectangle(border, rect);
         // the icon is drawn on a 24 px grid and scaled to the button's height
         float k = Height / 24f;
         var state = g.Save();
@@ -1425,7 +1255,7 @@ public abstract class IconButton : Control
 }
 
 
-/// The liquid-glass frame of the Studio design's 3D preview, in GDI+ (the placeholder; the live viewport's shader,
+/// The liquid-glass frame of the 3D preview, in GDI+ (the placeholder; the live viewport's shader,
 /// GlShaders.VignetteFs shape 1, draws the same): a rounded rectangle with a soft shadow under it, a stage lighter in
 /// the middle, and a clear rim with a bright lip, a sheen where the light (top left) catches it, a shaded far edge and
 /// a dark refraction line where the glass meets the stage. Every colour comes from the theme.

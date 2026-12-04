@@ -2,14 +2,14 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui;
 
-/// The Studio design's Ocarina of Time ornaments (canvas "OoT Mod Studio – Hyrule Ornaments"), drawn in the
+/// The app's Ocarina of Time ornaments (canvas "OoT Mod Studio – Hyrule Ornaments"), drawn in the
 /// theme's own colours: spirals, the gold curls in a frame's corners, the curled rule under a title, the carving that
 /// grows from a panel's corners, and the vine that converges on the 3D preview's glass frame. The carving is the
 /// pause menu's carved wood, so the Dark scheme (the file-select sky) has none (<see cref="Carves"/>).
 public static class Ornaments
 {
     /// Whether the scheme carries carving (Hyrule; Dark has the sky instead).
-    public static bool Carves => Theme.StudioLook && Theme.Current != Theme.Mode.Dark;
+    public static bool Carves => Theme.Current != Theme.Mode.Dark;
 
     /// Adds a spiral to <paramref name="p"/>: <paramref name="turns"/> turns from radius <paramref name="r"/> inward,
     /// turning one way or the other (<paramref name="dir"/> ±1), starting at angle <paramref name="start"/>.

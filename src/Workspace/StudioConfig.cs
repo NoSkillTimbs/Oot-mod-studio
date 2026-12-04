@@ -37,9 +37,6 @@ public sealed class StudioConfig
     /// The builds whose first start already asked about a desktop shortcut (NewBuildShortcut): each
     /// "&lt;exe folder&gt;|&lt;version&gt;", so a new folder or a new version is asked once, whatever the answer was.
     public List<string> ShortcutAskedBuilds { get; set; } = [];
-    /// The Studio menu design (layout, navigation and animations; the colours stay the theme's). On by default
-    /// in this build; the main app's config.json is shared and that app ignores the setting.
-    public bool StudioLookStyle { get; set; } = true;
     public bool PreviewTextured { get; set; } = true;
     public bool PreviewSkeleton { get; set; }
     public bool? Light3D { get; set; }               // light 3D previews (no MSAA, textures up to 1024 px, 30 fps); null = automatic (on below 8 GB RAM or a weak GPU)
@@ -119,7 +116,7 @@ public sealed class StudioConfig
     internal static StudioConfig Load(string file)
     {
         string? text = null;
-        var read = LibraryFile.Read(file, t => { var c = JsonSerializer.Deserialize<StudioConfig>(t) ?? throw new InvalidDataException("the file holds no settings"); text = t; c.TakeEarlierNames(Parse(t)); return c; });
+        var read = LibraryFile.Read(file, t => { var c = JsonSerializer.Deserialize<StudioConfig>(t) ?? throw new InvalidDataException("the file holds no settings"); text = t; return c; });
         var cfg = read.Found ? read.Value! : new StudioConfig();
         cfg._read = read;
         cfg._file = file;
@@ -133,18 +130,6 @@ public sealed class StudioConfig
     /// The settings as this copy last read or wrote them, field by field (null: made in code, or the file wasn't
     /// there): a save puts on the file only the fields changed here since then (<see cref="Merge"/>).
     JsonObject? _seen;
-
-    /// The layout setting's earlier name in saved files: a file written before the rename holds the value under it.
-    /// Read-only: never written back (a save drops it from the file).
-    internal const string EarlierStyleName = "Adrenal" + "inStyle";
-
-    /// An old file's value under <see cref="EarlierStyleName"/> goes to <see cref="StudioLookStyle"/> (unless the file also
-    /// holds the new name, which wins).
-    void TakeEarlierNames(JsonObject? file)
-    {
-        if (file == null || file.ContainsKey(nameof(StudioLookStyle)) || file[EarlierStyleName] is not JsonValue v) return;
-        try { StudioLookStyle = v.GetValue<bool>(); } catch (InvalidOperationException) { }   // not a true/false: the default stays
-    }
 
     static JsonObject? Parse(string text) { try { return JsonNode.Parse(text) as JsonObject; } catch (JsonException) { return null; } }
 
@@ -206,7 +191,6 @@ public sealed class StudioConfig
                     result = Merge(_seen, mine, onDisk, out var theirs);
                     TakeOver(result, theirs);
                 }
-                result.Remove(EarlierStyleName);   // only the new name is written
                 if (!LibraryFile.TrySave(disk, result.ToJsonString(Indented), out problem)) return false;
                 _read = disk;
                 _seen = (JsonObject)result.DeepClone();

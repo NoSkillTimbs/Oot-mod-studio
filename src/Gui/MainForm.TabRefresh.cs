@@ -34,7 +34,7 @@ public sealed partial class MainForm
         return pill;
     }
 
-    /// Called once the header's tabs exist (InitStudioLookNav): the pill follows the tab shown, F5 refreshes.
+    /// Called once the header's tabs exist (InitNav): the pill follows the tab shown, F5 refreshes.
     void InitTabRefresh(HeadlessTabs tabs)
     {
         if (_chip == null || _refreshPill != null) return;

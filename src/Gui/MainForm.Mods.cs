@@ -1112,7 +1112,6 @@ public sealed partial class MainForm
     // ================================================================== Settings: library, dump, targets, dark mode
     readonly TextBox _sLibrary = new() { Width = 700 }, _sNup = new() { Width = 700 };
     readonly FlowLayoutPanel _targetsPanel = new() { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
-    readonly ToggleSwitch _studioLookToggle = new();
 
 
     void RefreshTargets()
@@ -1273,8 +1272,8 @@ public sealed partial class MainForm
     TabPage BuildModsTabNew()
     {
         var page = new TabPage("Mods");
-        var left = new SidePanel("Mod Library", Theme.StudioLook ? 344 : 430, DockStyle.Left);
-        var right = _modDetailsSide = new SidePanel("Details", Theme.StudioLook ? 376 : 470, DockStyle.Right) { Visible = false };
+        var left = new SidePanel("Mod Library", 344, DockStyle.Left);
+        var right = _modDetailsSide = new SidePanel("Details", 376, DockStyle.Right) { Visible = false };
 
         // ---- toolbar: [Add mod ▾] [Find a mod] [⋯]
         var toolbar = ModsToolbar(out var add, out var find, out var more);

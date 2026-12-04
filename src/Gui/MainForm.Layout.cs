@@ -293,7 +293,7 @@ public sealed partial class MainForm : IPanelWidthStore
         _onlyChanged.CheckedChanged += (_, _) => ApplyFilter();
         _filter.Dock = DockStyle.Top; _filter.PlaceholderText = "Search (e.g. Malon, Npc_, Enemy_, Hookshot)";
         _models.Dock = DockStyle.Fill;
-        if (Theme.StudioLook) TwoColumns(_models);   // the Studio design: two columns of file names, half the width each
+        TwoColumns(_models);   // two columns of file names, half the width each
         left.Body.Controls.Add(_models);
         var top = new Panel { Dock = DockStyle.Top, AutoSize = true };
         Stack(top,
@@ -316,9 +316,10 @@ public sealed partial class MainForm : IPanelWidthStore
         AddModelPlayerBar();
 
         _details.Dock = DockStyle.Fill; _details.BorderStyle = BorderStyle.None; _details.Font = Theme.UiFont(9.5f);
-        // the Studio design reads the details as two columns (the box keeps the text, out of sight)
-        if (Theme.StudioLook) { var grid = TwoColumnLines(_details); grid.Font = Theme.UiFont(8.5f); right.Body.Controls.Add(grid); }
-        else right.Body.Controls.Add(_details);
+        // the details read as two columns (the box keeps the text, out of sight)
+        var detailLines = TwoColumnLines(_details);
+        detailLines.Font = Theme.UiFont(8.5f);
+        right.Body.Controls.Add(detailLines);
         var actions = new Panel { Dock = DockStyle.Top, AutoSize = true };
         _modelsTargetMod.SelectedIndexChanged += (_, _) => OnTargetModPicked(_modelsTargetMod);
         _modelsTargetMod.DropDown += (_, _) => FillTargetCombo(_modelsTargetMod);
@@ -946,9 +947,6 @@ public sealed partial class MainForm : IPanelWidthStore
         _lookHyrule.CheckedChanged += (_, _) => { if (_lookHyrule.Checked) PickLook(Theme.Mode.Hyrule); };
         _lookDark.CheckedChanged += (_, _) => { if (_lookDark.Checked) PickLook(Theme.Mode.Dark); };
         ShowLook();
-        // the menu design is separate from the colours: any theme, either design
-        _studioLookToggle.SetQuiet(_cfg.StudioLookStyle);
-        _studioLookToggle.CheckedChanged += (_, _) => { _cfg.StudioLookStyle = _studioLookToggle.Checked; _cfg.Save(); Theme.SetDesign(_cfg.StudioLookStyle); };
         // 3D preview quality (StudioConfig.Light3D): Automatic (light on a PC with little memory or a weak GPU), Light, Full
         _light3D.Items.Clear();
         _light3D.Items.AddRange([.. Light3DChoices]);
@@ -962,7 +960,6 @@ public sealed partial class MainForm : IPanelWidthStore
         };
         Stack(looksCard.Body,
             LookRow(),
-            SwitchRow("New menu layout", "Menus in the current layout, with Hyrule carvings. Colours stay as above.", _studioLookToggle),
             ChoiceRow("3D preview", Light3DHint, _light3D));
 
         // the Switch game's files, mods and tools show only while the Switch game is picked; every other game gets
@@ -971,22 +968,18 @@ public sealed partial class MainForm : IPanelWidthStore
         _switchSettings.AddRange([Spaced(BuildSetupCard()), Spaced(gameCard), Spaced(modsCard), Spaced(BuildToolUpdatesCard())]);
         _modeSettings = Spaced(BuildModeSettingsCard());
         Control[] cards = [.. _switchSettings, _modeSettings, looksCard, Spaced(BuildAppCard())];
-        if (Theme.StudioLook)
-        {
-            // the Studio design: the cards in two columns across the page's width (alternating left and right)
-            var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1 };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            var colL = new Panel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 7, 0) };
-            var colR = new Panel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(7, 0, 0, 0) };
-            Stack(colL, [.. cards.Where((_, i) => i % 2 == 0)]);
-            Stack(colR, [.. cards.Where((_, i) => i % 2 == 1)]);
-            grid.Controls.Add(colL, 0, 0);
-            grid.Controls.Add(colR, 1, 0);
-            column.Controls.Add(grid);
-            scroll.Resize += (_, _) => { column.Width = Math.Max(600, scroll.ClientSize.Width - 24); column.Left = 12; };
-        }
-        else Stack(column, cards);
+        // the cards in two columns across the page's width (alternating left and right)
+        var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1 };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        var colL = new Panel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 7, 0) };
+        var colR = new Panel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(7, 0, 0, 0) };
+        Stack(colL, [.. cards.Where((_, i) => i % 2 == 0)]);
+        Stack(colR, [.. cards.Where((_, i) => i % 2 == 1)]);
+        grid.Controls.Add(colL, 0, 0);
+        grid.Controls.Add(colR, 1, 0);
+        column.Controls.Add(grid);
+        scroll.Resize += (_, _) => { column.Width = Math.Max(600, scroll.ClientSize.Width - 24); column.Left = 12; };
         page.Controls.Add(scroll);
         _settingsScroll = scroll;
         // the cards settle to their rows' heights whenever the page's width changes or it is shown, and
@@ -1114,11 +1107,10 @@ public sealed partial class MainForm : IPanelWidthStore
 
         public CardPanel() => SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
 
-        /// The Studio design frames each card like the side panels: the double frame with gold corner curls.
+        /// Each card is framed like the side panels: the double frame with gold corner curls.
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (!Theme.StudioLook) return;
             float k = DeviceDpi / 96f;
             Ornaments.DrawFrame(e.Graphics, new RectangleF(1, 1, Width - 3, Height - 3), k);
         }

@@ -9,7 +9,7 @@ public sealed partial class MainForm
 {
     static new ContextMenuStrip Menu(params (string Text, Action? Click)[] items)   // (hides the unused MainMenu-era Form.Menu)
     {
-        var m = new ContextMenuStrip { Renderer = Theme.StudioLook ? new MenuLook() : new ToolStripProfessionalRenderer(MenuColorTable.ContextMenus()) { RoundedEdges = false }, ShowImageMargin = false };
+        var m = new ContextMenuStrip { Renderer = new MenuLook(), ShowImageMargin = false };
         foreach (var (text, click) in items)
         {
             if (text == "-") { m.Items.Add(new ToolStripSeparator()); continue; }

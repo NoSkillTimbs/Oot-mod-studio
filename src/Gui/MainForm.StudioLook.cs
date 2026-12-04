@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace OotModStudio.Gui;
 
-// The Studio design's list layouts (canvas "OoT Mod Studio – Hyrule Ornaments"): lists that read better as two
+// The window's list layouts (canvas "OoT Mod Studio – Hyrule Ornaments"): lists that read better as two
 // columns scaled to the panel's width (Files' model list and its details).
 public sealed partial class MainForm
 {

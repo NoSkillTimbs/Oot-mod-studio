@@ -15,7 +15,8 @@ namespace OotModStudio.Import.Swap;
 ///  * <see cref="Accent"/>: the "accent" (the saturated, not skin-toned markings of her body and fins: Ruto's blue) takes
 ///    the colour; null = automatic (on when she has almost no clothing, and on every Zora).
 ///  * <see cref="Eyes"/>: her irises take the colour too (off by default).
-///  * <see cref="KokiriTint"/>: the Kokiri tunic tints her too (green); off, she keeps her own look in it (the rule).
+///  * <see cref="KokiriTint"/>: the Kokiri tunic turns her clothes green too; null = automatic (only when they are
+///    already the Goron or Zora tunic's colour, so the three looks tell apart); off, she keeps her own look in it.
 ///  * <see cref="GoronHue"/> / <see cref="ZoraHue"/> / <see cref="KokiriHue"/>: the tunic colours (degrees); null = Link's
 ///    own tunic texture's colour from the game.
 public sealed record TunicChoice
@@ -24,7 +25,7 @@ public sealed record TunicChoice
     public IReadOnlyList<string>? Materials { get; init; }
     public bool? Accent { get; init; }
     public bool Eyes { get; init; }
-    public bool KokiriTint { get; init; }
+    public bool? KokiriTint { get; init; }
     public double? GoronHue { get; init; }
     public double? ZoraHue { get; init; }
     public double? KokiriHue { get; init; }
@@ -50,7 +51,7 @@ public sealed record TunicChoice
             if (Materials != null) parts.Add("materials=" + string.Join(",", Materials));
             if (Accent != null) parts.Add("accent=" + (Accent.Value ? "on" : "off"));
             if (Eyes) parts.Add("eyes=on");
-            if (KokiriTint) parts.Add("kokiri=on");
+            if (KokiriTint != null) parts.Add("kokiri=" + (KokiriTint.Value ? "on" : "off"));
             foreach (var (v, h) in new[] { ("goron", GoronHue), ("zora", ZoraHue), ("kokiri-hue", KokiriHue) })
                 if (h is { } x) parts.Add($"{v}={x.ToString("0.#", CultureInfo.InvariantCulture)}");
             return parts.Count == 0 ? "auto" : string.Join(";", parts);
@@ -75,7 +76,7 @@ public sealed record TunicChoice
                 "materials" => c with { Materials = v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList() },
                 "accent" => c with { Accent = v.ToLowerInvariant() == "auto" ? null : On(v) },
                 "eyes" => c with { Eyes = On(v) },
-                "kokiri" => c with { KokiriTint = On(v) },
+                "kokiri" => c with { KokiriTint = v.ToLowerInvariant() == "auto" ? null : On(v) },
                 "goron" => c with { GoronHue = Hue(v) },
                 "zora" => c with { ZoraHue = Hue(v) },
                 "kokiri-hue" => c with { KokiriHue = Hue(v) },
@@ -91,7 +92,8 @@ public sealed record TunicChoice
     ///   --tunic-materials Mt_Cloth,Mt_Pants   these materials take the colour (instead of the automatic choice)
     ///   --tunic-accent on|off|auto       the body/fin accent takes the colour (auto: when she has almost no clothing, and on every Zora)
     ///   --tunic-eyes                     her irises take the colour too
-    ///   --tunic-kokiri-tint              the Kokiri tunic tints her too (green)
+    ///   --tunic-kokiri-tint              the Kokiri tunic tints her too (green), whatever her colours
+    ///   --tunic-kokiri-own               she keeps her own look in the Kokiri tunic, whatever her colours
     ///   --tunic-hue goron=12,zora=230,kokiri=120   the tunic colours in degrees
     ///   --tunic "<Text>"                 the whole choice in the record's form
     public static TunicChoice? FromArgs(IList<string> args)
@@ -113,6 +115,7 @@ public sealed record TunicChoice
         if (Value("--tunic-accent") is { } a) c = C() with { Accent = a.ToLowerInvariant() switch { "on" => true, "off" => false, _ => null } };
         if (args.Remove("--tunic-eyes")) c = C() with { Eyes = true };
         if (args.Remove("--tunic-kokiri-tint")) c = C() with { KokiriTint = true };
+        if (args.Remove("--tunic-kokiri-own")) c = C() with { KokiriTint = false };
         if (Value("--tunic-hue") is { } h)
         {
             var p = Parse(string.Join(";", h.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim().StartsWith("kokiri=", StringComparison.OrdinalIgnoreCase) ? "kokiri-hue=" + x.Trim()[7..] : x)));
@@ -121,7 +124,7 @@ public sealed record TunicChoice
         return c;
     }
 
-    public const string Help = "[--tunic-off] [--tunic-materials <material,...>] [--tunic-accent on|off|auto] [--tunic-eyes] [--tunic-kokiri-tint] [--tunic-hue goron=<deg>,zora=<deg>,kokiri=<deg>]";
+    public const string Help = "[--tunic-off] [--tunic-materials <material,...>] [--tunic-accent on|off|auto] [--tunic-eyes] [--tunic-kokiri-tint|--tunic-kokiri-own] [--tunic-hue goron=<deg>,zora=<deg>,kokiri=<deg>]";
 
     /// The choice the mod's build record keeps for the swap of <paramref name="sourceActor"/> onto
     /// <paramref name="targetActor"/> (null: none recorded).

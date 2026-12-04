@@ -268,7 +268,7 @@ public sealed class GoldFrame : Panel
         float px = Metrics.Px(this, 2);
         var r = new RectangleF(px / 2, px / 2, Width - px, Height - px);
         using var pen = Theme.GoldPen(r, px);
-        // on the very edge whatever the pen's width (the Studio design draws its frames as hairlines)
+        // on the very edge whatever the pen's width (frames are drawn as hairlines)
         float w = pen.Width;
         e.Graphics.DrawRectangle(pen, w / 2, w / 2, Width - w, Height - w);
     }
