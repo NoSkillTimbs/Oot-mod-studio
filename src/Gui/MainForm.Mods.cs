@@ -1288,6 +1288,9 @@ public sealed partial class MainForm
 
         // ---- the list
         var list = _modListView = new ModListView { Dock = DockStyle.Fill };
+        list.SetClosed(false, _cfg.YourModsClosed);
+        list.SetClosed(true, _cfg.ImportedModsClosed);
+        list.ClosedChanged += () => { _cfg.YourModsClosed = list.IsClosed(false); _cfg.ImportedModsClosed = list.IsClosed(true); _cfg.Save(); };
         find.TextChanged += (_, _) => list.Filter = find.Text;
         find.KeyDown += (_, e) => { if (e.KeyCode == Keys.Down) { e.SuppressKeyPress = true; list.Selected ??= list.ShownRows.FirstOrDefault()?.Mod; list.FocusTiles(); } };
         list.SelectedChanged += m => { if (m?.Name != _selectedMod?.Name) ShowModDetails(m); };   // keys and right-clicks only look at a mod

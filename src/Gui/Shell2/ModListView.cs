@@ -10,7 +10,7 @@ namespace OotModStudio.Gui.Shell2;
 /// a gold bar shows where it lands, then the tile flashes; a drag into the other column is refused and the ghost
 /// says why. Keys while a column has the focus: arrows move between tiles (across both columns), Alt+arrows move
 /// the mod in the load order, Space / Enter switch, Del deletes, F2 renames. An empty library shows [Add mod] and
-/// [Go to Characters]. The list only says what was asked (events); MainForm does it.
+/// [Go to Characters]. A click on a heading closes or opens its list. The list only says what was asked (events); MainForm does it.
 public sealed class ModListView : Panel
 {
     /// One mod's content.
@@ -24,7 +24,7 @@ public sealed class ModListView : Panel
     public const string CrossGroupRefusal = "Your own mods always load above imported ones, so a mod can only move within its own column.";
 
     readonly ModTileColumn _mine, _imported;
-    readonly Label _mineHeader, _importedHeader;
+    readonly ColumnHeader _mineHeader, _importedHeader;
     readonly List<ModTile> _all = [];
     readonly Panel _empty = new() { Visible = false };
     readonly Label _ghost = new() { Visible = false, AutoSize = true, UseMnemonic = false };
@@ -65,11 +65,53 @@ public sealed class ModListView : Panel
         _edgeScroll.Tick += (_, _) => EdgeScroll();
     }
 
-    Label Header(bool imported) => new()
+    ColumnHeader Header(bool imported)
     {
-        Text = GroupTitle(imported, 0), AutoSize = false, Tag = "gold", UseMnemonic = false, TextAlign = ContentAlignment.BottomLeft, AutoEllipsis = true,
-        ForeColor = Theme.Gold, BackColor = Color.Transparent, AccessibleRole = AccessibleRole.StaticText,
-    };
+        var h = new ColumnHeader
+        {
+            Text = GroupTitle(imported, 0), AutoSize = false, Tag = "gold", UseMnemonic = false, TextAlign = ContentAlignment.BottomLeft, AutoEllipsis = true,
+            ForeColor = Theme.Gold, BackColor = Color.Transparent, AccessibleRole = AccessibleRole.OutlineButton, Cursor = Cursors.Hand,
+        };
+        h.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) SetClosed(imported, !h.Closed); };
+        return h;
+    }
+
+    /// A column's heading with an arrow after the count: down while its list is open, left while it is closed.
+    internal sealed class ColumnHeader : Label
+    {
+        bool _closed;
+        public bool Closed { get => _closed; set { if (_closed == value) return; _closed = value; Invalidate(); } }
+
+        int TextWidth => TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+        /// The width the heading and its arrow need.
+        public int Needed => TextWidth + Metrics.L(this);
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            float k = Metrics.L(this) / 4.2f, cx = Math.Min(TextWidth + k, Width - k - 1), cy = Height - Font.Height / 2f - 1;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var b = new SolidBrush(ForeColor);
+            e.Graphics.FillPolygon(b, _closed ? new PointF[] { new(cx + k * .6f, cy - k), new(cx - k * .8f, cy), new(cx + k * .6f, cy + k) }
+                                              : new PointF[] { new(cx - k, cy - k * .6f), new(cx + k, cy - k * .6f), new(cx, cy + k * .8f) });
+        }
+    }
+
+    /// Whether a column's list was closed at its heading (Find shows its matches all the same).
+    public bool IsClosed(bool imported) => HeaderOf(imported).Closed;
+    internal ColumnHeader HeaderOf(bool imported) => imported ? _importedHeader : _mineHeader;
+    public void SetClosed(bool imported, bool closed)
+    {
+        if (IsClosed(imported) == closed) return;
+        HeaderOf(imported).Closed = closed;
+        ApplyFilter();
+        ClosedChanged?.Invoke();
+    }
+    /// A list was closed or opened.
+    public event Action? ClosedChanged;
+
+    /// Nothing of the column is drawn: it is closed and Find isn't looking through it.
+    bool Folded(bool imported) => IsClosed(imported) && _filter.Trim().Length == 0;
 
     // ------------------------------------------------------------------ what the list asks for
 
@@ -158,11 +200,12 @@ public sealed class ModListView : Panel
     {
         string f = _filter.Trim();
         foreach (var t in _all)
-            t.Shown = f.Length == 0 || t.Mod.Info.Name.Contains(f, StringComparison.OrdinalIgnoreCase) || t.Mod.Name.Contains(f, StringComparison.OrdinalIgnoreCase)
+            t.Shown = f.Length == 0 ? !Folded(t.Mod.IsImported) : t.Mod.Info.Name.Contains(f, StringComparison.OrdinalIgnoreCase) || t.Mod.Name.Contains(f, StringComparison.OrdinalIgnoreCase)
                       || (t.Mod.Info.Author?.Contains(f, StringComparison.OrdinalIgnoreCase) ?? false);
         foreach (var (col, header, imported) in new[] { (_mine, _mineHeader, false), (_imported, _importedHeader, true) })
         {
             int all = col.Tiles.Count, shown = col.Tiles.Count(t => t.Shown);
+            header.AccessibleDescription = header.Closed ? "Closed" : "Open";
             header.Text = GroupTitle(imported, all, f.Length == 0 ? null : shown);
             col.EmptyText = all > 0 && shown == 0 ? $"Nothing here matches “{f}”."
                 : imported ? "No imported mods yet. Mods you download and add show here." : "No mods of your own yet. Swap a character's model, or add an empty mod, and it shows here.";
@@ -204,6 +247,7 @@ public sealed class ModListView : Panel
     public void FlashLanding(string name)
     {
         if (RowOf(name) is not { } t) return;
+        SetClosed(t.Mod.IsImported, false);
         var col = ColumnOf(t);
         col.ScrollIntoView(t);
         col.Flash(t);
@@ -245,15 +289,19 @@ public sealed class ModListView : Panel
             base.OnLayout(levent);
             return;
         }
+        // a closed list is as narrow as its heading, and the open one takes the room
+        bool mineFolded = Folded(false), importedFolded = Folded(true);
         int colW = Math.Max(l, (w - s) / 2);
+        if (mineFolded && !importedFolded) colW = Math.Min(colW, _mineHeader.Needed);
+        else if (importedFolded && !mineFolded) colW = Math.Max(colW, w - s - _importedHeader.Needed);
         int hh = Metrics.Lines(this, 1.6);
         int top = Padding.Top;
         int bodyH = Math.Max(l, ClientSize.Height - Padding.Vertical - hh);
         int x1 = Padding.Left + colW + s, w1 = Math.Max(l, w - colW - s);
         SetBounds(_mineHeader, new Rectangle(Padding.Left, top, colW, hh));
         SetBounds(_importedHeader, new Rectangle(x1, top, w1, hh));
-        SetBounds(_mine, new Rectangle(Padding.Left, top + hh, colW, bodyH));
-        SetBounds(_imported, new Rectangle(x1, top + hh, w1, bodyH));
+        SetBounds(_mine, mineFolded ? new Rectangle(Padding.Left, top + hh, 0, 0) : new Rectangle(Padding.Left, top + hh, colW, bodyH));
+        SetBounds(_imported, importedFolded ? new Rectangle(x1, top + hh, 0, 0) : new Rectangle(x1, top + hh, w1, bodyH));
         base.OnLayout(levent);
     }
 

@@ -55,6 +55,9 @@ public sealed class StudioConfig
     public List<string> GuideAsked { get; set; } = [];
     public List<string> GuideRun { get; set; } = [];
     public List<string> GuideNoQuestion { get; set; } = [];
+    /// Mods tab: the two lists closed at their headings.
+    public bool YourModsClosed { get; set; }
+    public bool ImportedModsClosed { get; set; }
     public string? LastCharTab { get; set; }         // Characters' right panel: "Animations" or "Swap model"
     public bool AudioOnlyInvolved { get; set; } = true;   // Characters › Audio: "Only the characters in this swap" (1.5.2)
     public bool SwapOnlyGood { get; set; } = true;        // Characters › Swap model: "Only good fits" (1.5.2)
