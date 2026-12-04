@@ -210,6 +210,14 @@ public static partial class ModelSwap
                 turned = turned.Concat(held).ToList();
             }
         }
+        // helper bones that follow another part of the body than the target's of the same name (SwapParents)
+        if (options.Fit.FollowParents && SwapTracks.Reparented(tModelPlain, sAxis) is { Count: > 0 } reparented)
+        {
+            plan.Reparented.AddRange(reparented);
+            var tracks = SwapParents.Tracks(sb, reparented);
+            turned = turned.Concat(tracks).Distinct().ToList();
+            plan.Notes.Add($"{string.Join(", ", reparented.Select(r => $"{r.Bone} follows {r.To} (was {r.From})"))}, as on the target: its bind pose is unchanged, and the target's tracks for {string.Join(", ", tracks)} are left out of the animation sets");
+        }
         marks[4] = plan.Warnings.Count;
         TurnedPointWarnings(plan);
         marks[5] = plan.Warnings.Count - marks[4];
@@ -233,6 +241,12 @@ public static partial class ModelSwap
 
         // ---- the target's pack
         var sCs = CharacterControllerSet(sFiles, sComps, out string? csWhy);
+        if (sCs != null && plan.Reparented.Count > 0)
+        {
+            sCs = Clone(sCs);
+            int held = SwapParents.HoldHelpers(sCs, sFiles, sb, plan.Reparented, F);
+            if (held > 0) plan.Notes.Add($"helper bones: {held} setting(s) that turned those bones after the joint they now hang from are held at rest");
+        }
         if (player) PlanPlayerPack(studio, B, plan, tPack, tCompsRaw, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain, sourceMaterials);
         else PlanTargetPack(studio, B, plan, tPack, tComps, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain);
 

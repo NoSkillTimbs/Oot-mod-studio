@@ -50,6 +50,11 @@ public sealed class StudioConfig
 
     // ---- the shell
     public bool WelcomeSeen { get; set; }            // the first-run welcome card was closed with Done
+    /// The guide (Gui\Guide): the tabs whose first visit already offered their lessons, the tabs a lesson was run on,
+    /// and the tabs whose Guide pill goes straight to the lesson ("Do not show again").
+    public List<string> GuideAsked { get; set; } = [];
+    public List<string> GuideRun { get; set; } = [];
+    public List<string> GuideNoQuestion { get; set; } = [];
     public string? LastCharTab { get; set; }         // Characters' right panel: "Animations" or "Swap model"
     public bool AudioOnlyInvolved { get; set; } = true;   // Characters › Audio: "Only the characters in this swap" (1.5.2)
     public bool SwapOnlyGood { get; set; } = true;        // Characters › Swap model: "Only good fits" (1.5.2)

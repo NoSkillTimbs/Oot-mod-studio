@@ -24,7 +24,22 @@ public static class Theme
     /// The palette a saved or asked-for mode stands for: the old Light is Hyrule; anything unknown is Hyrule.
     public static Mode Normalize(Mode mode) => mode == Mode.Dark ? Mode.Dark : Mode.Hyrule;
 
-    public static Mode Current { get; private set; } = Mode.Hyrule;
+    public static Mode Current { get => _borrowed ?? _current; private set => _current = value; }
+    static Mode _current = Mode.Hyrule;
+    [ThreadStatic] static Mode? _borrowed;
+
+    /// The palette the app isn't using.
+    public static Mode Other => _current == Mode.Dark ? Mode.Hyrule : Mode.Dark;
+
+    /// Runs <paramref name="read"/> with every colour of this class as <paramref name="mode"/> has it, on this thread
+    /// only (the guide's box is painted in the other palette). The palette in use stays as it is.
+    public static T In<T>(Mode mode, Func<T> read)
+    {
+        var was = _borrowed;
+        _borrowed = Normalize(mode);
+        try { return read(); }
+        finally { _borrowed = was; }
+    }
 
     /// Both palettes are dark-grounded (Hyrule's brown, Dark's navy), so this is always true now. It was false only in
     /// the old Light mode; code that still picks a light-ground colour when it is false never takes that branch.

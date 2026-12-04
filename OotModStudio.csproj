@@ -51,6 +51,11 @@
     <None Include="lib\syroot\tegra_swizzle_x64.dll" CopyToOutputDirectory="PreserveNewest" Link="tegra_swizzle_x64.dll" />
   </ItemGroup>
 
+  <!-- The guide's fairy (Gui\Guide). -->
+  <ItemGroup>
+    <EmbeddedResource Include="src\Gui\Guide\fairy.png" LogicalName="Guide.fairy.png" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="OotModStudio.Tests" />
   </ItemGroup>

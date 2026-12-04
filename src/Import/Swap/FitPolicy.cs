@@ -42,6 +42,11 @@ public sealed record FitPolicy
     /// otherwise check-only as before the gear fit); --no-clip-shrink is still accepted; --no-clip-fix turns it off too.
     public bool ClipShrink { get; init; }
 
+    /// Helper bones that follow another part of the body on the swapped-in character than on Link follow his
+    /// (<see cref="SwapParents"/>: a sleeve hung from the collarbone then follows the arm). OFF by default: not confirmed
+    /// in game. --follow-parents turns it on for one run (--no-follow-parents wins).
+    public bool FollowParents { get; init; }
+
     /// Hair on, arm covers off: what a swap made without settings (a test, an old caller) gets.
     public static FitPolicy Default { get; } = new();
 
@@ -60,6 +65,8 @@ public sealed record FitPolicy
         if (args.Remove("--clip-pull")) p = p with { ClipPull = true };
         bool shrink = args.Remove("--clip-shrink"), noShrink = args.Remove("--no-clip-shrink");
         if (shrink && !noShrink) p = p with { ClipShrink = true }; else if (noShrink) p = p with { ClipShrink = false };
+        bool follow = args.Remove("--follow-parents"), noFollow = args.Remove("--no-follow-parents");
+        if (follow && !noFollow) p = p with { FollowParents = true };
         if (args.Remove("--no-clip-fix")) p = p with { ClipHide = false, ClipPull = false, ClipShrink = false };
         return p;
     }
@@ -68,5 +75,5 @@ public sealed record FitPolicy
     public PlayerFit.Settings Player(PlayerFit.Settings? baseSettings = null) => (baseSettings ?? PlayerFit.Default) with { ArmCovers = ArmCovers };
 
     /// This policy's part of a cache key: two operations with the same files and the same key fit the same.
-    public string CacheKey => $"hair {(HairOverEquipment ? "on" : "off")}; arm covers {(ArmCovers ? "on" : "off")}; clips {(ClipCheck ? "check" : "off")}{(ClipCheck && ClipHide ? "+hide" : "")}{(ClipCheck && ClipPull ? "+pull" : "")}{(ClipCheck && ClipHide && ClipShrink ? "+fit" : "")}";
+    public string CacheKey => $"hair {(HairOverEquipment ? "on" : "off")}; arm covers {(ArmCovers ? "on" : "off")}; clips {(ClipCheck ? "check" : "off")}{(ClipCheck && ClipHide ? "+hide" : "")}{(ClipCheck && ClipPull ? "+pull" : "")}{(ClipCheck && ClipHide && ClipShrink ? "+fit" : "")}{(FollowParents ? "; parents" : "")}";
 }

@@ -4,6 +4,9 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 
 ## Features
 
+* **Guide**
+  * Step-by-step lessons on each tab, offered on the first visit and again from the Guide button
+  * Every import setting explained: what it does and when to change it
 * **Mods**
   * Library of your mods, with on/off, load order and conflict checks
   * One-click install that merges mods and builds the size table (RESTBL) from your own game files
@@ -11,7 +14,9 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
   * Mod check: warns about crashes, clipping and outdated files
 * **Characters (player swaps)**
   * Put any game character on young or adult Link
-  * Tunic colours for Goron and Zora: on the character's clothing, or on body markings when there is little clothing
+  * Tunic colours for Goron and Zora: checked on every character, red and blue always visible
+  * Skirts tuned to the player's moves, with a warning when legs still show through
+  * Link without his cap (Adult, Young and Dark Link), with his own hair and its physics
   * Hair over equipment, leave parts out, restore the game's model
   * Equipment editor: position of the sword, shield and mask, and a size for every piece including gauntlets and boots
 * **Import**
@@ -44,7 +49,8 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 
 * Tunic colour settings in the app's window (command line only for now)
 * Swapped bodies fitted inside worn gauntlets and boots without clipping
-* Dress and skirt clipping: detection in the app and better skirt cloth for adult characters
+* Legs showing for a moment through some long skirts
+* Adult Link and young Link in place of each other
 * Climbing stretch on some swapped characters (sleeve cloth)
 * Skeleton drag and parts editor in the 3D preview
 * Models tab: category chips and an Equipment sub-tab

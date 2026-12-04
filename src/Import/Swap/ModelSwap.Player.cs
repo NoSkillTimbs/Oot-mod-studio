@@ -290,7 +290,7 @@ public static partial class ModelSwap
             if (calm && plan.Options.TuneDresses && plan.SourcePreview != null)
                 try
                 {
-                    if (PlayerDress.Tune(bytes, plan.SourcePreview, out var dress) is { } tuned)
+                    if (PlayerDress.Tune(bytes, plan.SourcePreview, out var dress, Check.DressChoice.For(bytes, plan, B)) is { } tuned)
                     {
                         bytes = tuned;
                         what.AddRange(dress.Select(d => $"{d.Mesh} tuned for the player (local range {d.RangeBefore * 100:0.#} -> {d.RangeAfter * 100:0.#} cm at full stiffness, collision ball {d.BallBefore * 100:0.#} -> {d.BallAfter * 100:0.#} cm, links {d.LinkBefore:0.##} -> {d.LinkAfter:0.##}, damping {d.DampBefore:0.###} -> {PlayerDress.Default.Damping:0.##}/s, air density {d.DensityBefore:0.##} -> {d.DensityAfter:0.##} kg/m2{(d.ThighFollowers > 0 ? $", {d.ThighFollowers} particles following the thighs so the knees stay inside" : "")})"));

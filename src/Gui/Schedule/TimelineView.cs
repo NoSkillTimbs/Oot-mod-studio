@@ -175,6 +175,9 @@ public sealed class TimelineView : Control
         return new Point((int)X(minute) + 1, Y(row) + row.Height / 2);
     }
 
+    /// That layer has a row.
+    internal bool Shows(CharacterSchedule s, int tableIndex) => _rows.Any(r => r.S == s && r.T?.Index == tableIndex);
+
     int Y(Row r) => RulerHeight + r.Top - _scrollY;
     RectangleF TrackRect(Row r) => new(LayerWidth, Y(r) + NodeInset, ViewWidth, r.Height - NodeInset * 2);
     Rectangle TracksArea => new(LayerWidth, RulerHeight, ViewWidth, ViewHeight);

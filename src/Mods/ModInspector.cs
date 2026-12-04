@@ -525,6 +525,9 @@ public static class ModInspector
         // tunics, head gear and back items, one finding per body part and piece (the import screen's sentences)
         if (game != null)
             foreach (var f in ClipFindings(studio, v)) res.Add(f);
+        // a playable character whose legs show through her long skirt in Link's moves
+        if (game != null)
+            foreach (var f in DressFindings.For(studio, v)) res.Add(f);
         // a player model without the hair material the game's mask code looks up crashes the game under any mask
         if (game != null)
             foreach (var f in HairFindings(studio, v)) res.Add(f);

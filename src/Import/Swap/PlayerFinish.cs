@@ -203,6 +203,8 @@ public static class PlayerFinish
             }
         }
         o.Warnings.AddRange(fit.Warnings);
+        // what is left of the legs showing through a long skirt, from the cloth and the model as they will be written
+        if (i.BodyFit) Check.DressCheck.Step(i, o);
         return o;
     }
 

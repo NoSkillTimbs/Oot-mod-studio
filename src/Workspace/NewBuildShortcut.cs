@@ -68,7 +68,7 @@ public sealed record ShortcutQuestion(string Title, string Text, IReadOnlyList<O
 /// The answer: <see cref="Create"/> ("Create shortcut"), and the older shortcuts (their .lnk paths) whose line stayed ticked.
 public sealed record ShortcutAnswer(bool Create, IReadOnlyList<string> Remove);
 /// Why nothing was asked (None: it was).
-public enum ShortcutSkip { None, UnderTests, NotOnlyCopy, BuildOutput, AlreadyAsked, AlreadyThere }
+public enum ShortcutSkip { None, UnderTests, NotOnlyCopy, BuildOutput, AlreadyAsked, AlreadyThere, InsideArchive }
 /// What happened, for a toast: the shortcut made (null: none), the older ones removed, and sentences for what failed.
 public sealed record ShortcutOutcome(ShortcutSkip Skipped, bool Asked, string? Created, IReadOnlyList<string> Removed, IReadOnlyList<string> Problems);
 
@@ -98,6 +98,18 @@ public static class NewBuildShortcut
     public static bool InBuildOutput(string exe) =>
         (Path.GetDirectoryName(Path.GetFullPath(exe)) ?? "").Split('\\', '/')
             .Any(p => p.Equals("bin", StringComparison.OrdinalIgnoreCase) || p.Equals("obj", StringComparison.OrdinalIgnoreCase));
+
+    /// Opened from inside a zip: the archive program runs a copy from a folder of its own under Temp (WinRAR's Rar$…,
+    /// 7-Zip's 7zO…, Windows' Temp1_name.zip or …name.zip.xyz) and removes it later.
+    public static bool InsideArchive(string exe)
+    {
+        var parts = (Path.GetDirectoryName(Path.GetFullPath(exe)) ?? "").Split('\\', '/');
+        int temp = Array.FindIndex(parts, p => p.Equals("Temp", StringComparison.OrdinalIgnoreCase) || p.Equals("Tmp", StringComparison.OrdinalIgnoreCase));
+        return temp >= 0 && parts.Skip(temp + 1).Any(p => p.StartsWith("Rar$", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("7zO", StringComparison.Ordinal) || p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || p.Contains(".zip.", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal const string ExtractFirst = "This copy was opened from inside a zip, so it can be out of date and disappears later. Extract the zip to a folder and start the app from there.";
 
     static bool SameFile(string a, string b) =>
         string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
@@ -143,6 +155,8 @@ public static class NewBuildShortcut
     {
         ShortcutOutcome Skip(ShortcutSkip why) => new(why, false, null, [], []);
         if (b.UnderTests) return Skip(ShortcutSkip.UnderTests);
+        // a shortcut to it would open an old copy, then nothing
+        if (InsideArchive(b.Exe)) return new(ShortcutSkip.InsideArchive, false, null, [], [ExtractFirst]);
         string key = Key(b.Exe, b.Version);
         if (!onDemand)
         {

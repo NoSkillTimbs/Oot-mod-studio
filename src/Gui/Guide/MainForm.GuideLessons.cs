@@ -1,0 +1,280 @@
+using OotModStudio.Catalog;
+using OotModStudio.Gui.Audio;
+using OotModStudio.Gui.Guide;
+using OotModStudio.Gui.Schedule;
+using OotModStudio.Gui.Shell2;
+using OotModStudio.Sound.Audio;
+
+namespace OotModStudio.Gui;
+
+// The guide's lessons. A step is its words, the control it lights up, what puts the app there, and what the user does.
+// "{mod}" in a step's words is the lesson's own mod.
+public sealed partial class MainForm
+{
+    internal const string GuideLink = "Player_Adult", GuideDampe = "Npc_Hylia_MU_Dampe", GuideRuto = "Npc_Zora_ZU_Ruto_Adult",
+                          GuideSword = "Weapon_Sword_Master", GuideShovel = "Npc_Equipment_011",
+                          GuideMido = "Npc_Kokiri_Mido_Child", GuideMalon = "Npc_Hylia_Malon_Adult", GuideMidoLine = "Talk_03";
+
+    internal IReadOnlyList<GuideLesson> LessonsFor(string tab) => tab switch
+    {
+        "Mods" => [ModsLesson()],
+        "Characters" => [DampeLesson(), RutoLesson()],
+        "Items" => [ItemsLesson()],
+        "Audio" => [AudioLesson()],
+        "Schedules" => [MidoLesson(), DayLesson(), TradeLesson()],
+        _ => [],
+    };
+
+    const string DumpMissing = "Your game dump isn’t set up yet. Choose it in Settings, then run this again.";
+
+    string? CatalogMissing() => _studio.Vanilla == null ? DumpMissing : _catalog == null ? "The app is still reading the game’s characters. Run this again in a few seconds." : null;
+    string? SchedulesMissing() => _studio.Vanilla == null ? DumpMissing : ScheduleEditsPending || _schedules?.Session.Pending.Count > 0 ? "You have changes here that aren’t saved. Save or undo them, then run this again." : null;
+
+    // ------------------------------------------------------------------ Mods
+
+    GuideLesson ModsLesson()
+    {
+        GuideSpot? Tiles(int n, bool power)
+        {
+            if (_modListView is not { } list) return null;
+            var tiles = list.ShownRows.Take(n).ToList();
+            if (tiles.Count == 0) return GuideSpot.Of(list);
+            var column = tiles[0].Column;
+            if (!power) return new(list, tiles.Select(t => t.Bounds).Aggregate(Rectangle.Union));
+            var at = column.PointOf(tiles[0], ModTileColumn.TilePart.Power);
+            int r = Metrics.L(column) * 3 / 4;
+            return new(column, new Rectangle(at.X - r, at.Y - r, 2 * r, 2 * r));
+        }
+        void Mods() => ShowTab("Mods");
+        int mods = 0, on = 0;
+        return new("Mods", "Add and install a mod", "Power buttons, load order and the timer", "It shows how to add mods, turn them on and install them.",
+        [
+            new("Add your first mod", "Press **Add mod** and choose a mod you downloaded. It starts switched off.", () => GuideSpot.Of(_addModButton))
+                { Enter = () => { Mods(); mods = _studio.Library.Mods.Count; }, Done = () => _studio.Library.Mods.Count > mods, Width = 440 },
+            new("The power button", "Click it to turn a mod on or off. Lit tiles are on, dark tiles are off. Turning a mod off doesn’t delete it.", () => Tiles(1, true))
+                { Enter = () => { Mods(); on = _studio.Library.Mods.Count(m => m.Enabled); }, Done = () => _studio.Library.Mods.Count(m => m.Enabled) != on },
+            new("Two mods on at once", "Most mods work together. If two change the same file, they are combined when possible. If not, both show **⚠** and the lower number wins. Change that in **Load order**.", () => Tiles(2, false)) { Enter = Mods, Width = 470 },
+            new("Why there’s a timer", "After you turn a mod on or off, the app waits 7 seconds before installing. Each click restarts the wait, so you can change several mods and install only once. **Install now** skips the wait. **Cancel** stops it.",
+                () => _countdownStrip is { Visible: true } strip ? GuideSpot.Of(strip) : GuideSpot.Of(_installPill)) { Enter = Mods, Width = 470 },
+            new("Install", "This shows whether the game has your mods. When it says **Install**, click it, then start the game.", () => GuideSpot.Of(_installPill)) { Enter = Mods },
+        ])
+        { Missing = () => _cfg.Targets.Any(t => t.Enabled) ? null : "No emulator is set up yet. Add one in Settings, then run this again." };
+    }
+
+    // ------------------------------------------------------------------ Characters and Items
+
+    GuideSpot? RowOf(CatalogView v, string id) =>
+        _catalog?.Get(id) is { } e && v.List.RectOf(e) is { } r ? new(v.List, r) : GuideSpot.Of(v.List);
+
+    /// Shows the list with the entry in it.
+    void Find(CatalogView v, string id, bool select)
+    {
+        ShowTab(v.Characters ? "Characters" : "Items");
+        if (_catalog?.Get(id) is not { } e) return;
+        // picking it and letting go opens its headings; a search finds it when a filter hides it
+        if (!select && v.Selected?.Id != id) { v.List.SelectedTag = e; v.List.SelectedTag = null; }
+        if (v.List.RectOf(e) == null) v.Search.Text = e.DisplayName;
+        if (!select || v.Selected?.Id == id) return;
+        v.List.SelectedTag = e;
+        _ = SelectCatalogEntry(v, e);
+    }
+
+    /// The swap page for that character or item, with the list instead of an old result.
+    void SwapList(CatalogView v, string id)
+    {
+        Find(v, id, select: true);
+        if (v.Characters) ShowCharactersSub("Swap model"); else ShowItemsSub("Swap model");
+        if (v.Swap is { HasCard: true } p) p.BackToList();
+    }
+
+    /// The "make the swap" step: the source is picked for whoever skipped the step before, once the list has been read.
+    GuideStep SwapStep(CatalogView v, string target, string source, string body)
+    {
+        bool pick = false;
+        GuideSpot? Button()
+        {
+            if (v.Swap is not { } p) return null;
+            if (pick && p.Sources.Items.FirstOrDefault(s => s.Entry.Id == source) is { } s) { pick = false; if (p.Sources.Selected == null) p.Sources.Selected = s; }
+            return GuideSpot.Of(p.Primary);
+        }
+        return new("Make the swap", body, Button) { Enter = () => { SwapList(v, target); pick = true; }, Done = () => v.Swap?.HasCard == true, Width = 430 };
+    }
+
+    GuideStep TurnOnStep(CatalogView v) =>
+        new("Turn it on", "Press **Turn on & install** to see it in game. The mod is called **{mod}**. To remove it, right-click it in **Mods** and choose **Delete**.",
+            () => v.Swap is { HasCard: true } p ? GuideSpot.Of(p.CardHost) : null) { Instead = () => v.Swap?.HasCard == true ? null : NothingMade };
+
+    const string NothingMade = "Nothing was made, because that step was skipped. Run this lesson again whenever you like.";
+
+    GuideLesson DampeLesson() => new("Characters", "Put Dampé on adult Link", "Your first model swap", "It puts Dampé on adult Link, in a test mod.",
+    [
+        new("Pick adult Link", "Click **Adult Link**. He is the one who changes.", () => RowOf(_chars, GuideLink))
+            { Enter = () => Find(_chars, GuideLink, select: false), Done = () => _chars.Selected?.Id == GuideLink },
+        new("Open Swap model", "Click **Swap model**. It lists everyone who can take his place.", () => GuideSpot.Of(_chars.RightTabs))
+            { Enter = () => Find(_chars, GuideLink, select: true), Done = () => _chars.RightTabs?.Selected == 1 },
+        new("Choose Dampé", "Turn off **Only good fits**: Dampé is shorter than Link. Then open **Graveyard** and click **Dampé**.", () => GuideSpot.Around(_chars.Swap?.OnlyGood, _chars.Swap?.Sources))
+            { Enter = () => SwapList(_chars, GuideLink), Done = () => _chars.Swap?.Sources.Selected?.Entry.Id == GuideDampe, Width = 420 },
+        SwapStep(_chars, GuideLink, GuideDampe, "Press this button. It builds Dampé into a new mod, which takes a little while."),
+        TurnOnStep(_chars),
+    ])
+    { Missing = CatalogMissing, Begin = () => NewGuideMod("Dampé") };
+
+    GuideLesson ItemsLesson() => new("Items", "Turn the Master Sword into a shovel", "Your first item swap", "It turns the Master Sword into a shovel, in a test mod.",
+    [
+        new("Pick the Master Sword", "Click **Master Sword**. Next, you’ll choose **Dampé’s Shovel** on the right.", () => RowOf(_items, GuideSword))
+            { Enter = () => Find(_items, GuideSword, select: false), Done = () => _items.Selected?.Id == GuideSword, Width = 430 },
+        new("Choose the shovel", "Turn off **Only the same kind**: a shovel isn’t a sword. Then open **Item · NPC gear** and click **Dampé’s Shovel**.", () => GuideSpot.Around(_items.Swap?.OnlyGood, _items.Swap?.Sources))
+            { Enter = () => SwapList(_items, GuideSword), Done = () => _items.Swap?.Sources.Selected?.Entry.Id == GuideShovel, Width = 430 },
+        SwapStep(_items, GuideSword, GuideShovel, "Press this button. Only the looks change: it still hits like the Master Sword."),
+        TurnOnStep(_items),
+    ])
+    { Missing = CatalogMissing, Begin = () => NewGuideMod("Shovel") };
+
+    // ------------------------------------------------------------------ Blender and the import window
+
+    /// An import window that isn't on screen (tests).
+    [ThreadStatic] internal static ImportScreen? ImportScreenForTests;
+
+    GuideLesson RutoLesson()
+    {
+        static ImportScreen? Screen() => ImportScreenForTests ?? Application.OpenForms.OfType<ImportScreen>().FirstOrDefault();
+        const string again = "Press **From a 3D file…** and choose the file you exported.";
+        string? exported = null;
+        GuideStep Setting(string title, string body, ImportScreen.Part part) =>
+            new(title, body, () => Screen()?.Spot(part))
+            {
+                Part = "Setting", Window = Screen, Where = again, Width = 480, Clear = () => Screen()?.Column,
+                Enter = () => Screen()?.Reveal(part), When = () => Screen()?.Has(part) ?? true,
+            };
+        return new("Characters", "Export and re-import adult Ruto", "Blender files and the import menu", "It exports adult Ruto for Blender and brings her back, in a test mod.",
+        [
+            new("Find adult Ruto", "Type **Ruto** here. Right-click adult Ruto and choose **Export to Blender (.glb)…**", () => GuideSpot.Of(_chars.Search))
+                { Enter = () => { ShowTab("Characters"); exported = _lastGlb; }, Done = () => _lastGlb != exported },
+            new("Bring her back", "You could change the file in Blender first. Press **From a 3D file…** and choose the file you just exported.", () => GuideSpot.Of(_chars.Swap?.FromFile))
+                { Enter = () => SwapList(_chars, GuideRuto), Done = () => Screen() != null },
+            new("The import window", "It fits your file onto a game character. The settings are on the left, your model is on the right. Next, I’ll explain each setting.", () => null)
+                { Window = Screen, Where = again, Clear = () => Screen()?.Column },
+            Setting("Replaces", "The character in the game who gets this model. Change it to put the model on someone else. Leave it on Ruto here.", ImportScreen.Part.Replaces),
+            Setting("Made from", "The game character your file was made from. The model keeps that character’s textures and colour settings. Pick **Nothing** for a model made from scratch. Leave it on Ruto here.", ImportScreen.Part.MadeFrom),
+            Setting("Quality", "How detailed the model is. Models are made of triangles: more look smoother, but are more work for the game. Pick a size, or drag the slider. Leave it on **Game-like** here: that’s as detailed as the game’s own Ruto.", ImportScreen.Part.Quality),
+            Setting("Keep the game’s head", "Uses your model’s body but the game’s own face, so eyes and mouth still move. Turn it on if your file has no working face. Leave it off here: Ruto’s file already has one.", ImportScreen.Part.Head),
+            Setting("Use the game’s skin weights", "Makes your model bend the way the game’s own one does, hair and cloth too. The app turns it on when your file is an edit of this character. Turn it off if you moved the model’s weights yourself. Leave it on here.", ImportScreen.Part.Weights),
+            Setting("Keep the file’s vertex colours", "Colours painted straight onto the model. The game uses them to shade skin and hair, not as paint. Turn it on only if you painted that shading yourself. Leave it off here.", ImportScreen.Part.Colours),
+            Setting("Nintendo 64 options", "Only for characters made for the Nintendo 64 game. The first uses the tunic colours their mod chose, instead of green, red and blue. The second stretches them to Link’s exact size, which changes how they look. Leave both off here.", ImportScreen.Part.N64),
+            Setting("Replace Link’s voice", "Gives Link this character’s voice as well as the looks. Turn it off to keep his own.", ImportScreen.Part.Voice),
+            Setting("Watch the file", "With this on, the preview updates each time you save the file in Blender. **Rebuild** also updates the mod on each save, once you have built it. Leave both as they are here.", ImportScreen.Part.Watch),
+            Setting("Parts", "The pieces of the model. Untick one to leave it out, like a hat. Pieces hidden in Blender start unticked. Leave them as they are here.", ImportScreen.Part.Parts),
+            Setting("Materials", "Says where each piece gets its colours. **⚠** means none were found and it will be grey. **Use flat detail maps** removes the game’s fine surface pattern: try it if that pattern looks smeared. Leave it as it is here.", ImportScreen.Part.Materials),
+            Setting("Bones", "Shows which bone of your file moves which part in game. There’s nothing to change here. If an arm or leg moves wrongly, look for it in this list, give its bone the game’s name in Blender, and save the file again.", ImportScreen.Part.Bones),
+            Setting("Checks", "Lists problems in the file, then plays the character’s moves and looks for stretching and parts poking through. **Show** points at one, **Try to correct** fixes it, **Ignore** hides it. You can build either way.", ImportScreen.Part.Checks),
+            Setting("Test animation", "Pick a move and the model in the preview plays it. Drag the preview to turn the model. Try a few before you build.", ImportScreen.Part.Animation),
+            Setting("Into mod", "The mod this model goes into. Leave it on **{mod}** here: that’s a new mod for this lesson, switched off.", ImportScreen.Part.IntoMod),
+            new("Build it", "Press **Build into mod**. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
+                { Window = Screen, Done = () => Screen()?.Result != null, Where = again, Clear = () => Screen()?.Column },
+            new("Where it is", "Ruto is in **{mod}**, switched off. Close the import window, then turn the mod on in **Mods** to see her in game. To remove it, right-click it there and choose **Delete**.", () => null) { Window = Screen, Clear = () => Screen()?.Column, Instead = () => Screen()?.Result != null ? null : NothingMade },
+        ])
+        { Missing = CatalogMissing, Begin = () => NewGuideMod("Ruto") };
+    }
+
+    // ------------------------------------------------------------------ Audio
+
+    GuideLesson AudioLesson()
+    {
+        AudioList? List() => _tabAudio?.Panel.List;
+        int Row(Func<AudioList.Row, bool> which)
+        {
+            var rows = List()?.Rows;
+            for (int i = 0; i < (rows?.Count ?? 0); i++) if (which(rows![i])) return i;
+            return -1;
+        }
+        int First(AudioList.Kind kind) => Row(r => r.Kind == kind && r.Category == AudioCategory.Music);
+        GuideSpot? Spot(AudioList.Kind kind, AudioList.Hit hit) => First(kind) is >= 0 and var i ? new(List()!, List()!.RectOf(i, hit)) : GuideSpot.Of(List());
+        // Music open, with its first group
+        void Open()
+        {
+            ShowTab("Audio");
+            if (List() is not { } l || First(AudioList.Kind.Sound) >= 0 || First(AudioList.Kind.Category) < 0) return;
+            if (First(AudioList.Kind.Group) < 0) l.Toggle(nameof(AudioCategory.Music));
+            if (First(AudioList.Kind.Sound) < 0 && First(AudioList.Kind.Group) is >= 0 and var g) l.Toggle(l.Rows[g].Key);
+        }
+        return new("Audio", "Replace a piece of music", "Hear it, then pick another", "It plays another tune in place of one of the game’s, in a test mod.",
+        [
+            new("Open Music", "Click **Music**, then the first sound under it. Press ▶ to hear it, then pick another from its drop-down.", () => Spot(AudioList.Kind.Category, AudioList.Hit.Header))
+                { Enter = () => ShowTab("Audio"), Done = () => List()?.Selected?.Category == AudioCategory.Music, Width = 440 },
+            new("Hear it", "Press ▶ to hear the game’s own sound. The second ▶ plays what you put in its place.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.None)) { Enter = Open, Width = 440 },
+            new("Pick another", "Open this drop-down and choose another sound.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.PickBox)) { Enter = Open, Done = () => AudioModel is { Dirty: true }, Width = 440 },
+            new("Apply to mod", "Press **Apply to mod**. It goes into **{mod}**, which is switched off. Turn that on in **Mods** to hear it in game, or right-click it there and choose **Delete**.", () => GuideSpot.Of(_tabAudio?.Panel.ApplyNow)) { Enter = () => ShowTab("Audio"), Width = 440 },
+        ])
+        {
+            Missing = () => _studio.Vanilla == null ? DumpMissing : AudioModel is { Dirty: true } ? "You have sound changes that aren’t applied. Apply or reset them, then run this again." : null,
+            Begin = () => NewGuideMod("Music"),
+        };
+    }
+
+    // ------------------------------------------------------------------ Schedules
+
+    /// Shows a character's Day (0) or Lines (1) page, reading the schedules first when they haven't been.
+    async void ShowSchedule(string name, int page)
+    {
+        ShowTab("Schedules");
+        if (_schedules is not { } p) return;
+        if (p.GuideShown?.Name != name && !await p.ShowCharacter(name) || IsDisposed) return;
+        if (p.GuidePage != SchedulePanel.SubPages[page]) p.ShowPage(page);
+    }
+
+    GuideStep FindInSchedules(string who, string name) =>
+        new($"Find {who}", $"This list has everyone with a place in the game. I opened **{who}** for you.", () => _schedules?.GuideList) { Enter = () => ShowSchedule(name, 0) };
+
+    GuideLesson MidoLesson()
+    {
+        bool pick = false;
+        // the line is picked once the page has read the game's text
+        GuideSpot? Editor()
+        {
+            if (_schedules is not { } p) return null;
+            if (pick && p.DialoguePage.Loaded && p.DialoguePage.SelectLabel(GuideMidoLine)) pick = false;
+            return GuideSpot.Around(p.DialoguePage.EditorBox, p.DialoguePage.BoxPreview);
+        }
+        bool Saved() => _guideMod is { } m && Directory.Exists(Path.Combine(m.Folder, "romfs")) && Directory.EnumerateFiles(Path.Combine(m.Folder, "romfs"), "*", SearchOption.AllDirectories).Any();
+        return new("Schedules", "Change what Mido says", "Dialogue text", "",
+        [
+            FindInSchedules("Mido", GuideMido),
+            new("Open his lines", "Click **Lines** to see everything he says.", () => _schedules?.GuideTabs)
+                { Enter = () => ShowSchedule(GuideMido, 0), Done = () => _schedules?.GuidePage == "Lines" },
+            new("Change what Mido says", "This is Mido blocking the way until you have a sword and shield. Type something new and watch it appear below, then press **Save** at the top.", Editor)
+                { Enter = () => { pick = true; ShowSchedule(GuideMido, 1); }, Done = Saved, Width = 430 },
+            new("Where it is", "Your words are in **{mod}**, switched off. Turn it on in **Mods** to read them in game. To remove it, right-click it there and choose **Delete**.", () => Saved() ? _schedules?.GuideTabs : null) { Width = 430, Instead = () => Saved() ? null : NothingMade },
+        ])
+        {
+            Missing = SchedulesMissing,
+            Begin = () => { NewGuideMod("Mido"); if (_schedules is { } p && _guideMod is { } m) p.DialoguePage.SaveInstead = m.Folder; },
+        };
+    }
+
+    GuideStep SaveStep() =>
+        new("Save", "When you have changes to keep, **Save** puts them into **{mod}**, switched off. Turn that on in **Mods** to see it in game, or right-click it there and choose **Delete**. What you don’t save is undone now.", () => _schedules?.GuideSave)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Width = 470 };
+
+    GuideLesson DayLesson() => new("Schedules", "Edit the timeline", "Where someone is, and when", "",
+    [
+        FindInSchedules("adult Malon", GuideMalon),
+        new("Move a piece of Malon’s day", "Drag this piece to another time. To undo it, press **Undo**.", () => _schedules?.GuidePiece)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count > 0 },
+        new("Undo", "Press **Undo** and the piece goes back.", () => _schedules?.GuideUndo)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count == 0 },
+        new("Change what she does", "Click the piece. Above the timeline, you can pick another animation for that time.", () => _schedules?.GuidePiece)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.TimelineControl.SelectedKey != null },
+        SaveStep(),
+    ])
+    { Missing = SchedulesMissing, Begin = () => NewGuideMod("Malon’s day") };
+
+    GuideLesson TradeLesson() => new("Schedules", "Swap two characters", "They trade places and days", "",
+    [
+        FindInSchedules("adult Malon", GuideMalon),
+        new("Trade places", "Press **Swap schedule…** and choose who Malon trades with. Each goes where the other would be.", () => _schedules?.GuideSwap)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count > 0 },
+        new("See both days", "The other one’s day shows under Malon’s. Press **Undo** to trade back.", () => _schedules?.GuideUndo) { Enter = () => ShowSchedule(GuideMalon, 0) },
+        SaveStep(),
+    ])
+    { Missing = SchedulesMissing, Begin = () => NewGuideMod("Trade") };
+}

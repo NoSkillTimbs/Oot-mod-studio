@@ -1267,6 +1267,7 @@ public sealed partial class MainForm
 
         // ---- toolbar: [Add mod ▾] [Find a mod] [⋯]
         var toolbar = ModsToolbar(out var add, out var find, out var more);
+        _addModButton = add;
         add.Click += (_, _) => AddModMenu().PopupAt(add, new Point(0, add.Height));
         Ui.Tip(more, "Library folder, fixes after a game update");
         more.Click += (_, _) => LibraryMoreMenu().PopupAt(more, new Point(0, more.Height));

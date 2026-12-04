@@ -18,6 +18,9 @@ public sealed class GameCloth
     public sealed record Local(int Particle, float MaxDistance, float Stiffness, int MaxOffset, int StiffnessOffset);
     public sealed record Collider(string Name, string Bone, Matrix4x4 Offset, Vector3 Start, Vector3 End, float Radius, int Index, int RadiusOffset = -1);
 
+    /// One step of a solve iteration.
+    public enum Pass { Links, Stretch, LocalRange, Collide }
+
     public sealed class Mesh
     {
         public required string Name { get; init; }
@@ -62,6 +65,9 @@ public sealed class GameCloth
         /// The reference position is the skin's: the rest pose only seeds the simulation and the bones' frames.
         public Vector3?[]? SkinRest { get; init; }
         public List<int> StretchStiffnessOffsets { get; } = [];
+        /// The order the file runs its constraint sets in (hclSimulateOperator's constraintExecution; -1 is the
+        /// collisions), as the steps this solver knows. Empty when it can't be read.
+        public List<Pass> Execution { get; } = [];
     }
 
     public List<Mesh> Meshes { get; } = [];
@@ -172,11 +178,13 @@ public sealed class GameCloth
                 Gravity = new Vector3(g.X, g.Y, g.Z) is { } gv && gv.LengthSquared() > 0 ? gv : new Vector3(0, -9.81f, 0),
             };
             var (cs, ncs, _) = cf.Arr(so, "staticConstraintSets");
+            var pass = new Pass?[ncs];
             for (int i = 0; i < ncs; i++)
             {
                 int c = t.SlotItem(cf.Elem(cs, i).Offset);
                 var co = cf.ItemObj(c);
                 string cls = t.TypeName(co.Type);
+                pass[i] = cls switch { "hclStandardLinkConstraintSet" => Pass.Links, "hclStretchLinkConstraintSet" => Pass.Stretch, "hclLocalRangeConstraintSet" => Pass.LocalRange, _ => null };
                 if (cls is "hclStandardLinkConstraintSet" or "hclStretchLinkConstraintSet")
                 {
                     var (la, nl, lt) = cf.Arr(co, "links");
@@ -210,6 +218,19 @@ public sealed class GameCloth
                             mesh.Locals.Add(new Local(p, cf.F32(o + fmax!.Value.Offset), st, o + fmax.Value.Offset, fst != null ? o + fst.Value.Offset : -1));
                         }
                     }
+                }
+            }
+            foreach (var (oi, cls) in m.Operators)
+            {
+                if (cls != "hclSimulateOperator" || mesh.Execution.Count > 0) continue;
+                var (ca, nc, _) = cf.Arr(cf.ItemObj(oi), "simulateOpConfigs");
+                if (nc == 0) continue;
+                var (xa, nx, _) = cf.Arr(cf.Elem(ca, 0), "constraintExecution");
+                for (int i = 0; i < nx; i++)
+                {
+                    int set = BinaryPrimitives.ReadInt32LittleEndian(t.Data.AsSpan(cf.Elem(xa, i).Offset));
+                    if (set == -1) mesh.Execution.Add(Pass.Collide);
+                    else if (set >= 0 && set < ncs && pass[set] is { } p) mesh.Execution.Add(p);
                 }
             }
             // the bones the simulated triangles carry (pair: bone offset = bone x 64, triangle offset = triangle x 6)
@@ -349,6 +370,18 @@ public sealed class GameCloth
                 }
                 P[i] += v * keep + g + acc * dt * dt;
             }
+            if (FileOrder && _m.Execution.Contains(Pass.Collide))
+            {
+                foreach (var p in _m.Execution)
+                    switch (p)
+                    {
+                        case Pass.Links: foreach (var l in _m.Links) Solve(l, false, true); break;
+                        case Pass.Stretch: foreach (var l in _m.Stretch) Solve(l, true, false); break;
+                        case Pass.LocalRange: LocalRange(); break;
+                        case Pass.Collide: Collide(); break;
+                    }
+                return;
+            }
             // one solve iteration: standard links, stretch links, then local range and collisions in the order
             // CollideLast says (the game's order isn't known; the measurements run both and keep the worse)
             foreach (var l in _m.Links) Solve(l, false, true);
@@ -360,6 +393,10 @@ public sealed class GameCloth
         /// Collisions after the local range (default) or before it: before it, the local range can pull a particle
         /// back into a leg that has swung through where the dress hangs.
         public bool CollideLast { get; set; } = true;
+
+        /// The file's own order of constraints and collisions (<see cref="Mesh.Execution"/>) instead of
+        /// <see cref="CollideLast"/>'s.
+        public bool FileOrder { get; set; }
 
         void LocalRange()
         {

@@ -150,7 +150,7 @@ public sealed partial class MainForm
         Gate.Bind(panel.Save, panel.Why, () => EquipSaveGate(v));
         Gate.Bind(panel.AutoFit, null, () => EquipAutoFitGate(v));
         // the Gauntlets and Boots rows under Mask, and the Size section above this one: saved with the same Save
-        if (v.Mask.Parent is TableLayoutPanel grid) AddGearRows(grid, EquipGearRows(v));
+        if (v.Mask.Parent is TableLayoutPanel grid) { AddGearRows(grid, EquipGearRows(v)); AddLinkCapRow(grid, v); }
         return new EquipSections(BuildGearSize(v), panel) { Dock = DockStyle.Top };
     }
 

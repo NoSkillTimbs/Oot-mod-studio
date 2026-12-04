@@ -78,6 +78,7 @@ public static class Cli
                                                            the English lines about Link take the character's name and pronouns)
                                                            (--no-equip-fit: the equipment keeps Link's placement; by default a
                                                            player swap fits the sword, shield and sheath to the new body)
+          link-cap off|on adult|child|dark <mod folder>     takes Link's cap off (his own hair from the opening, with its physics) or puts it back on
           equip-fit <mod folder> child|adult [--plan]       fit the equipment of the mod's player swap again (replaces the
                                                            positions it keeps, hand-set ones too); writes only its model
           face-ghost-fix <mod folder> [--parts scatter,hint,eyes,softedge] [--child] [--undo]
@@ -388,6 +389,7 @@ public static class Cli
                 case "swap": return Import.Swap.SwapCli.Run(studio, args);
                 case "equip-fit": return Import.Swap.SwapCli.RunEquipFit(studio, args);
                 case "gear-size": return Import.Swap.GearSizeCli.Run(studio, args);
+                case "link-cap": return Import.Swap.LinkCapCli.Run(studio, args);
                 case "hair-fit": return Import.Swap.SwapCli.RunHairFit(studio, args);
                 case "face-ghost-fix":
                 {

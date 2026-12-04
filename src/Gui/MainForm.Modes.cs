@@ -155,6 +155,7 @@ public sealed partial class MainForm
         if (_tabs == null || _pages == null) return;
         bool sw = _game == GameModes.SwitchOot;
         _gameButton.Game = GameLine(_game);
+        SyncGuidePill();
         _gameButton.Platform = PlatformLine(_game);
         Text = sw ? "OoT Mod Studio" : $"OoT Mod Studio — {ModesPanel.ShortTitle(_game)}";
         _pages.Apply(_game, CurrentPage);   // on Files: Models or Workshop

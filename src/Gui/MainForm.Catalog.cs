@@ -660,11 +660,14 @@ public sealed partial class MainForm
         v.Player.SetPlaying(false);
         v.Frame.Title = e.DisplayName;
         v.Frame.Description = $"{e.Id}   ·   {e.Bones} bones · {e.Shapes} meshes · {e.Materials} materials";
+        if (v.Characters) await SyncLinkCap(v, e, keepEdit: !newTarget);   // "Wear the cap" (MainForm.LinkCap.cs)
+        if (v.Selected != e) return;
         v.Viewport ??= CreateViewport(v.Frame);
         if (v.Viewport == null) return;
         v.Player.Attach(v.Viewport);
         bool mods = v.ShowMods.Checked;
         var (model, from) = await LoadCatalogModel(e, mods);
+        if (v.Characters) model = await WithLinkCap(v, e, model, from);
         if (v.Selected != e) return;   // the selection moved on while it loaded
         v.ModName = from?.Mod.Name;
         v.SourceModel = model;

@@ -35,6 +35,10 @@ namespace OotModStudio.Import.Swap;
 ///  * links at least <see cref="Settings.LinkStiffness"/>, so the sheet holds together;
 ///  * damping <see cref="Settings.Damping"/> of the velocity per second, so a swing settles within a few frames of landing;
 ///  * surface density at least <see cref="Settings.Density"/> kg/m2, so moving through the air no longer lifts the hem.
+/// ADULT characters (<see cref="AdultCuts"/>) need more than that: Link's adult run swings the thighs so far that a skirt
+/// following them a little (or both of them in the middle) is run through by every knee. Their skirt's reference goes with
+/// the nearer leg all the way from just under the hips, and behind the shins with the shin kicked up; the collision balls
+/// are as wide as the fabric's particles are apart, so a knee doesn't pass between two of them.
 /// Everything else in the file stays (collidables and their places, hair, the other garments).
 public static class PlayerDress
 {
@@ -54,7 +58,19 @@ public static class PlayerDress
     /// from all of it to this): the hem follows the thighs less than the knees do, so raised knees don't lift it far</param>
     /// <param name="ShinShare">below the knees, how much of that following goes to the shin instead of the thigh, growing to
     /// this at the ankles: the fabric in front of a shin swinging forward goes with it</param>
-    public sealed record Settings(float RangeShare, float Range, float Ball, float LinkStiffness, float Damping, float Density, float LegMargin = 0, float RangeStiffness = 1, float ThighShare = 0, float ThighHem = 1, float ShinShare = 0);
+    public sealed record Settings(float RangeShare, float Range, float Ball, float LinkStiffness, float Damping, float Density, float LegMargin = 0, float RangeStiffness = 1, float ThighShare = 0, float ThighHem = 1, float ShinShare = 0)
+    {
+        /// Where the thigh following is full, as a share of the way from the hips (0) to the knees (1).
+        public float FullBy { get; init; } = 1;
+        /// How wide the middle strip is that follows both thighs (as a share of the lean from one leg to the other).
+        public float Middle { get; init; } = 0.6f;
+        /// The <see cref="ShinShare"/> of the fabric behind the legs, full from a little below the knees (0: as in front).
+        public float ShinBack { get; init; }
+        /// Collision balls up to this many times the fabric's own particle spacing (0: <see cref="Ball"/> is the cap).
+        public float BallSpacing { get; init; }
+        /// The leg colliders widened by this many times the particle spacing: drawn fabric sags between its particles.
+        public float MarginSpacing { get; init; }
+    }
 
     /// Picked from the measurements (DressPhysicsTests.Measure over 11 dressed characters, young Link's and adult Link's
     /// walk, run, roll, jump, jump attack and ledge fall): the loosest values that keep young Zelda's and young Malon's
@@ -65,6 +81,14 @@ public static class PlayerDress
     /// the middle of the thigh under it.
     public static readonly Settings Default = new(RangeShare: 0.12f, Range: 0.08f, Ball: 0.03f, LinkStiffness: 0.8f, Damping: 0.95f, Density: 5f,
                                                   ThighShare: 0.9f, ThighHem: 0.7f, ShinShare: 0.3f);
+
+    /// An adult's skirt that ends between the knees and the ankles, on narrow hips: it goes with the legs.
+    public static readonly Settings Adult = Default with { ThighShare = 1, ThighHem = 1, ShinShare = 0, FullBy = 0.15f, Middle = 0.2f, ShinBack = 0.9f, BallSpacing = 1, MarginSpacing = 1 / 3f };
+
+    /// What an adult's long skirt may get; the cut decides which (<see cref="Check.DressChoice"/> plays each on her own
+    /// skirt): the young characters' limits (also the best for a tight skirt on wide legs), going with the legs, and a hem at
+    /// the floor (it stays behind when the shins kick up).
+    public static readonly IReadOnlyList<Settings> AdultCuts = [Default, Adult, Adult with { ShinBack = 0, ThighHem = 0.6f }];
 
     public sealed record Change(string Mesh, float RangeBefore, float RangeAfter, float StiffBefore, float BallBefore, float BallAfter, float LinkBefore, float LinkAfter, float DampBefore, float DensityBefore, float DensityAfter, int ThighFollowers = 0);
 
@@ -85,7 +109,8 @@ public static class PlayerDress
     /// The cloth file with its long garments tuned for the player, or null when none needs it.
     public static byte[]? Tune(byte[] bphcl, Preview.PreviewModel model, out List<Change> changes, Settings? settings = null)
     {
-        var (RangeShare, Range, Ball, LinkStiffness, Damping, Density, LegMargin, RangeStiffness, ThighShare, ThighHem, ShinShare) = settings ?? Default;
+        var set = settings ?? Default;
+        var (RangeShare, Range, _, LinkStiffness, Damping, Density, _, RangeStiffness, ThighShare, _, _) = set;
         changes = [];
         var cf = new ClothFile(bphcl);
         var gc = new GameCloth(cf);
@@ -95,6 +120,8 @@ public static class PlayerDress
         foreach (var m in gc.Meshes)
         {
             if (!IsLong(m, model)) continue;
+            float spacing = m.Links.Count > 0 ? m.Links.Average(l => l.Rest) : 0;
+            float Ball = set.BallSpacing > 0 && spacing > 0 ? set.BallSpacing * spacing : set.Ball, LegMargin = set.LegMargin + set.MarginSpacing * spacing;
             float len = m.Rest.Max(p => p.Y) - m.Rest.Min(p => p.Y);
             float cap = Math.Min(Range, Math.Max(0.06f, len * RangeShare));
             float rb = m.Locals.Count > 0 ? m.Locals.Max(l => l.MaxDistance) : 0, sb = m.Locals.Count > 0 ? m.Locals.Min(l => l.Stiffness) : 1;
@@ -115,7 +142,7 @@ public static class PlayerDress
             // constraint sets whose constraints carry no stiffness of their own use the set's
             foreach (int so in m.SetStiffnessOffsets)
                 if (MathF.Abs(cf.F32(so) - RangeStiffness) > 1e-3f) cf.SetF32(so, RangeStiffness);
-            int followers = ThighShare > 0 ? FollowThighs(cf, m, model, ThighShare, ThighHem, ShinShare) : 0;
+            int followers = ThighShare > 0 ? FollowThighs(cf, m, model, set) : 0;
             for (int i = 0; i < m.Radius.Length; i++) if (m.Radius[i] > Ball) cf.SetF32(m.RadiusOffsets[i], Ball);
             if (tuneBall) SetMaxRadius(cf, m, Math.Min(bb, Ball));
             for (int k = 0; k < m.Links.Count; k++)
@@ -136,12 +163,13 @@ public static class PlayerDress
     }
 
     /// The dress's skin (its simulation mesh's reference positions) blended toward the nearer thigh, from none at the hips
-    /// to <paramref name="share"/> at the knees (and <paramref name="hem"/> of that at the ankles): the local range then
+    /// to <see cref="Settings.ThighShare"/> at the knees (and <see cref="Settings.ThighHem"/> of that at the ankles): the local range then
     /// lets the fabric go where a swinging knee pushes it instead of pulling it back into the leg. Fabric between the legs
     /// (the front and back middle: a tabard) follows both thighs, each by how near it is. Returns how many particles
     /// follow a thigh (0: the file's skin isn't one ClothSkin writes, or its skeleton has no thighs).
-    static int FollowThighs(ClothFile cf, GameCloth.Mesh m, Preview.PreviewModel model, float share, float hem, float shin)
+    static int FollowThighs(ClothFile cf, GameCloth.Mesh m, Preview.PreviewModel model, Settings set)
     {
+        var (share, hem, shin) = (set.ThighShare, set.ThighHem, set.ShinShare);
         var mesh = cf.Meshes.FirstOrDefault(x => x.Name == m.Name);
         if (mesh == null || ClothSkin.Read(cf, mesh) is not { } skin) return 0;
         int hl = model.Bone("Leg_1_L"), hr = model.Bone("Leg_1_R"), kl = model.Bone("Leg_2_L"), kr = model.Bone("Leg_2_R");
@@ -160,17 +188,24 @@ public static class PlayerDress
             var p = m.Rest[i];
             float h = Math.Clamp((hipY - p.Y) / Math.Max(1e-3f, hipY - kneeY), 0, 1);
             float below = Math.Clamp((kneeY - p.Y) / Math.Max(1e-3f, kneeY - ankleY), 0, 1);
+            if (set.FullBy < 1) h = Math.Min(1, h / set.FullBy);
             float s = share * h * (1 - (1 - hem) * below);
             if (s < 0.01f) continue;
             // the nearer thigh across the body; in the middle (within a third of the way to either), both
             float dl = HorizontalDistance(p, P(hl), P(kl)), dr = HorizontalDistance(p, P(hr), P(kr));
             float lean = (dr - dl) / Math.Max(1e-4f, dr + dl);                  // 1: on the left leg, -1: on the right
-            float toLeft = Math.Clamp(0.5f + lean / 0.6f, 0, 1);
+            float toLeft = Math.Clamp(0.5f + lean / set.Middle, 0, 1);
             int total = v.Influences.Sum(x => x.W);
             var inf = v.Influences.Where(x => x.W > 0).Select(x => (x.Sub, W: (int)MathF.Round(x.W * (1 - s) * 255f / Math.Max(1, total)))).ToList();
             var legs = new List<(int Sub, int W)>();
             // below the knee part of it goes to the nearer shin
             float toShin = hasShins ? shin * below : 0;
+            if (hasShins && set.ShinBack > 0)
+            {
+                float axisZ = toLeft >= 0.5f ? (P(kl).Z + P(hl).Z) / 2 : (P(kr).Z + P(hr).Z) / 2;
+                float behind = Math.Clamp(0.5f - (p.Z - axisZ) / 0.12f, 0, 1);
+                toShin = (shin + (set.ShinBack - shin) * behind) * Math.Min(1, below * 2.5f);
+            }
             float sThigh = s * (1 - toShin);
             if (toLeft > 0.02f) legs.Add((subL >= 0 ? subL : subL = skin.SubsetOf(cf, "Leg_1_L"), (int)MathF.Round(sThigh * toLeft * 255)));
             if (toLeft < 0.98f) legs.Add((subR >= 0 ? subR : subR = skin.SubsetOf(cf, "Leg_1_R"), (int)MathF.Round(sThigh * (1 - toLeft) * 255)));

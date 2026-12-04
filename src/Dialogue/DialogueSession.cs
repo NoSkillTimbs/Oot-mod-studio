@@ -133,6 +133,9 @@ public sealed class DialogueSession
         return true;
     }
 
+    /// Back to the default: the working mod's text, then the library's.
+    internal void ChooseNone() => (Source, SourceChosen) = (null, false);
+
     /// Two mod folders are the same (null and blank: the game's own text; <see cref="InGame"/> only itself).
     public static bool SameMod(string? a, string? b) => a == InGame || b == InGame ? a == b : Workspace.PathsEqual.Same(a, b);
 

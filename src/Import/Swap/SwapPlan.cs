@@ -202,6 +202,9 @@ public sealed class SwapPlan
     internal SwapAxes.Frames? AxisFrames { get; set; }
     /// The source's game model as the preview reads it (its bind pose: what her cloth file was made against).
     internal Preview.PreviewModel? SourcePreview { get; set; }
+    /// Helper bones hung from the body part they follow on the target (<see cref="SwapParents"/>; only with
+    /// <see cref="FitPolicy.FollowParents"/>).
+    public List<ReparentedBone> Reparented { get; } = [];
     /// The source's skinning matrices (the new model keeps exactly these).
     public int SourceMatrices { get; set; }
     /// The new model's size against the target's animation skeleton (<see cref="SwapSize"/>).
@@ -238,6 +241,7 @@ public sealed class SwapPlan
         foreach (var (k, v) in EventNames) p.EventNames[k] = v;
         p.Cutscenes.AddRange(Cutscenes);
         p.AxisTurns.AddRange(AxisTurns);
+        p.Reparented.AddRange(Reparented);
         p.Files.AddRange(Files);
         return p;
     }
@@ -251,6 +255,7 @@ public sealed class SwapPlan
         if (Size is { } z) sb.AppendLine("  " + (IsPlayer ? SwapSize.DescribePlayer(Name, z.Model, z.Skeleton, z.Ratio) : SwapSize.Describe(Name, z.Model, TargetActor, z.Skeleton, z.Ratio, z.Scaled) + (z.Scaled ? $" ({z.Clips} clips)" : "")));
         sb.AppendLine($"  bones: the source's own skeleton, {SourceMatrices} skinning matrices kept; {AddedBones.Count} of the target's bones added without skinning:");
         foreach (var b in AddedBones) sb.AppendLine($"    + {b.Bone} (under {b.Parent}): {b.Why}");
+        foreach (var r in Reparented) sb.AppendLine($"    ~ {r.Bone}: follows {r.To} as on the target (was {r.From})");
         foreach (var (b, why) in PlacedBones) sb.AppendLine($"    ~ {b}: {why}");
         foreach (var (from, to) in MaterialRenames) sb.AppendLine($"  material {from} renamed {to} (the target's name for it)");
         foreach (var (b, d) in AttachOffsets) sb.AppendLine($"  equipment: attach bone {EquipmentOffsets.PlainName(b)} moved {EquipmentOffsets.Cm(d)} (the new model's own axes: x left/right, y up/down, z front/back)");

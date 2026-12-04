@@ -498,7 +498,18 @@ public sealed class DialoguePanel : UserControl
 
     /// Saves the staged edits into the studio's text layer (see <see cref="WriteInto(string)"/> for the answers; no
     /// mod is written).
-    public DialogueWriteResult SaveToLayer() => WriteInto(DialogueSession.LayerTarget);
+    public DialogueWriteResult SaveToLayer() => WriteInto(SaveInstead ?? DialogueSession.LayerTarget);
+
+    /// A mod Save writes the text into instead of the text layer (a guide lesson's own mod); null: the layer.
+    internal string? SaveInstead { get; set; }
+
+    /// Whose text shows follows the working mod again, after a lesson saved text into its own mod.
+    internal void FollowWorkingModText()
+    {
+        if (!_session.SourceChosen) return;
+        _session.ChooseNone();
+        if (_started) Reload();
+    }
 
     /// After a write. Into the mod the text came from: the written lines are the baseline now. Into another mod:
     /// the tab shows that mod's text, so that "edited" and "changed from the game" are measured against one mod.

@@ -58,7 +58,7 @@ public static class ClipPoses
     static readonly ConcurrentDictionary<string, (AnimationArchive Archive, long Used)> Archives = new(StringComparer.Ordinal);
     static long _use;
 
-    static AnimationArchive Archive(string key, byte[] bytes)
+    internal static AnimationArchive Archive(string key, byte[] bytes)
     {
         string k = $"{key}|{bytes.Length}|{System.IO.Hashing.XxHash64.HashToUInt64(bytes):x16}";
         long use = Interlocked.Increment(ref _use);

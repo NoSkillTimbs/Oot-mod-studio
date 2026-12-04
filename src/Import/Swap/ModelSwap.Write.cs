@@ -382,7 +382,7 @@ public static partial class ModelSwap
             var added = plan.AddedBones.Select(b => b.Bone).ToList();
             var placed = plan.PlacedBones.Select(b => b.Bone).ToList();
             string key = new SwapMemory.Key().Add("model").Add(source).Add(donor).Add(added).Add(placed).Add(plan.ModelProject).Add(plan.Fmdb).Add(plan.NewModel)
-                .Add(plan.MaterialRenames).Add(offsets).Add(turns).Add(plan.AxisTurns.Select(t => t.ToString())).Add(plan.LeftOut.Order(StringComparer.Ordinal)).ToString();
+                .Add(plan.MaterialRenames).Add(offsets).Add(turns).Add(plan.AxisTurns.Select(t => t.ToString())).Add(plan.LeftOut.Order(StringComparer.Ordinal)).Add(plan.Reparented.Select(r => r.ToString())).ToString();
             return SwapMemory.ModelBytes(key, notes =>
             {
                 // the parts left out go first, from the source model: every copy made from the new model lacks them
@@ -395,6 +395,8 @@ public static partial class ModelSwap
                     model = SwapAxes.Apply(model, plan.AxisTurns, out var ar, keep);
                     notes.Add($"model: {string.Join(", ", ar.Turned)} given the target's axes ({ar.Locals} bone transforms, {ar.InverseBinds} inverse binds rewritten; every vertex unchanged)");
                 }
+                // last: the bones' places are read from the model as it now is
+                model = SwapParents.Apply(model, plan.Reparented);
                 if (rep.Moved.Count > 0) notes.Add($"model: equipment attach bone(s) moved: {string.Join("; ", rep.Moved.Select(b => $"{b} {EquipmentOffsets.Cm(offsets.GetValueOrDefault(b))}{(turns.TryGetValue(b, out var r) ? " turned " + EquipmentOffsets.Deg(r) : "")}"))}");
                 foreach (var n in rep.NotMoved) notes.Add("model: equipment offset left out: " + n);
                 return model;

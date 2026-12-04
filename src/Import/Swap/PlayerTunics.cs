@@ -20,7 +20,10 @@ namespace OotModStudio.Import.Swap;
 ///    ".N" variant suffix: Hylian Woman 2's CmnTex_Chara_Mt_Cloth_Npc_Hylia_WN_001_Alb.1) count too; their copies get a
 ///    name of the swap's own (<see cref="NewName"/>), so a shared game texture is never overwritten. By default the
 ///    torso/skirt only: textures only shoes or trousers use stay hers unless the user names those materials;
-///  * her accent, when she has almost no clothing (under <see cref="LittleClothing"/> of her surface, adult Ruto): the
+///    Weapons, tools and effects drawn with her model keep their colours. When the usual recolour hardly shows on her
+///    (clothes already that colour, black, grey or white) or leaves part of them in another hue, the clothes are dyed
+///    more strongly, by the gentlest strength that shows (<see cref="TunicSurface.StrengthFor"/>);
+///  * her accent (never a child's), when she has almost no clothing (under <see cref="LittleClothing"/> of her surface) and on every Zora: the
 ///    saturated, not skin-toned markings of her body and fin albedos (<see cref="FindAccent"/>, <see cref="AccentMask"/>),
 ///    turned to the tunic's hue with a soft edge, her pale base skin left as it is. A tunic whose hue is within
 ///    <see cref="MinApart"/> of her own accent goes that far past it (<see cref="AccentTarget"/>), so the Kokiri (her own),
@@ -51,6 +54,10 @@ public static class PlayerTunics
         public AccentKey? Accent { get; init; }
         /// The user's hue for this tunic (null: Link's tunic texture's).
         public double? Hue { get; init; }
+        /// Her clothes' colours as they lie on her body (null: not measured), for how strong the recolour must be.
+        public TunicSurface? Surface { get; init; }
+        /// The part of a texture the accent may change (one value per pixel, 0..1); missing: all of it.
+        public IReadOnlyDictionary<string, float[]> Regions { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
         /// Source texture -> the name the player model uses for it, where the Kokiri tint renamed it.
         public IReadOnlyDictionary<string, string> InModel { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
@@ -59,7 +66,13 @@ public static class PlayerTunics
     public sealed record AccentKey(double Hue, double SatLow, double SatHigh, double Share);
 
     /// What takes the tunic colour, and why (a note for the plan).
-    public sealed record Selection(List<string> Clothing, List<string> Accent, List<string> Eyes, AccentKey? Key, string Why);
+    public sealed record Selection(List<string> Clothing, List<string> Accent, List<string> Eyes, AccentKey? Key, string Why)
+    {
+        /// <see cref="Tunic.Surface"/>
+        public TunicSurface? Surface { get; init; }
+        /// <see cref="Tunic.Regions"/>
+        public IReadOnlyDictionary<string, float[]> Regions { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
+    }
 
     /// Materials that are skin, face, hair, eyes or teeth (never recoloured as clothing).
     static readonly Regex BodyMaterial = new("Eye|Face|Skin|Hair|Teeth|Brow|Lash|Mouth|Tongue|Nail", RegexOptions.IgnoreCase);
@@ -69,6 +82,11 @@ public static class PlayerTunics
     static readonly Regex LegsAndFeet = new("Shoe|Boot|Pants|Trouser|Sock|Legging|Glove", RegexOptions.IgnoreCase);
     /// Body materials whose albedo is never an accent (face, eyes, hair, mouth).
     static readonly Regex NotAccent = new("Eye|Face|Hair|Teeth|Brow|Lash|Mouth|Tongue|Nail", RegexOptions.IgnoreCase);
+    /// Weapons, tools and effects drawn with her model: they keep their colours.
+    static readonly Regex Tool = new("Weapon|Sword|Blade|Knife|Broom|Organ|Score|DekuStick|Dm_Item|Npc_Equipment|BossHead|CrystalHead|RockIce|Glitter|Snow", RegexOptions.IgnoreCase);
+    /// Body textures whose material says nothing of it (the skulltula father's face and hand are his Mt_Body, with neither
+    /// the skin lookup texture nor a face material; the Deku Tree's child is bark).
+    static readonly HashSet<string> BodyByTexture = new(StringComparer.Ordinal) { "Mt_Body_Npc_Hylia_MSP_001_Alb", "Mt_Body_Npc_U_DekuTreeChild_Alb" };
     static readonly Regex EyeMaterial = new("Eye_Inner|Eye_Side_Inner|Iris", RegexOptions.IgnoreCase);
     /// An albedo texture name: "…_Alb", or with a variant suffix "…_Alb.1".
     static readonly Regex AlbName = new(@"_Alb(\.\d+)?$");
@@ -79,8 +97,15 @@ public static class PlayerTunics
     /// table), whatever it is named (Dampé's Mt_Body). Skin never takes the tunic's colour as clothing.
     static bool IsSkin(List<string> textures) => textures.Any(t => t.Contains("Skin_LUT", StringComparison.Ordinal));
 
+    /// A Zora: the skin reads the Zora's skin lookup texture (humans read _A, Gorons _C).
+    static bool IsZora(List<(string Name, List<string> Textures)> mats) => mats.Any(m => m.Textures.Any(t => t.Contains("Skin_LUT_B", StringComparison.Ordinal)));
+
+    /// A child, by the skin's texture (adults share children's eyes and teeth): only a child's clothes take the tunic's colour, never the body.
+    static bool IsChild(List<(string Name, List<string> Textures)> mats) => mats.Any(m => IsBody(m) && !NotAccent.IsMatch(m.Name) && m.Textures.Any(t => IsAlbedo(t) && ChildTexture.IsMatch(t)));
+    static readonly Regex ChildTexture = new("_Child(_|$)|_Kokiri_|_[MW]C_");
+
     /// Skin, face, hair, eyes or teeth: by name, or skin by its lookup texture.
-    static bool IsBody((string Name, List<string> Textures) m) => BodyMaterial.IsMatch(m.Name) || IsSkin(m.Textures);
+    static bool IsBody((string Name, List<string> Textures) m) => BodyMaterial.IsMatch(m.Name) || IsSkin(m.Textures) || m.Textures.Any(BodyByTexture.Contains);
 
     static List<(string Name, List<string> Textures)> Materials(byte[] plainModel) =>
         Preview.ResLoader.Load(plainModel).Models[0].Materials.Select(m => (m.Name, m.TextureRefs?.ToList() ?? [])).ToList();
@@ -103,6 +128,8 @@ public static class PlayerTunics
         if (choice.Off) return new([], [], [], null, "Goron and Zora tunics: off (the user's choice): all three tunics show her own look.");
         var mats = Materials(plainModel);
         var candidates = ClothingAlbedos(plainModel);
+        // a texture the game never shipped (the model names it all the same) has nothing to recolour
+        if (texture != null) candidates = candidates.Where(t => texture(t) != null).ToList();
         List<string> clothing;
         if (choice.Materials is { } named)
         {
@@ -111,20 +138,23 @@ public static class PlayerTunics
         }
         else
         {
-            // shoes and trousers stay hers: a texture only such materials use, or named for them
+            // shoes and trousers stay hers, and so do weapons and tools: a texture only such materials use, or named for them
             var users = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var (m, ts) in mats) foreach (var t in ts) (users.TryGetValue(t, out var l) ? l : users[t] = []).Add(m);
-            clothing = candidates.Where(t => !LegsAndFeet.IsMatch(t) && !users[t].All(m => LegsAndFeet.IsMatch(m))).ToList();
+            clothing = candidates.Where(t => !LegsAndFeet.IsMatch(t) && !users[t].All(m => LegsAndFeet.IsMatch(m)))
+                                 .Where(t => !Tool.IsMatch(t) && !users[t].All(m => Tool.IsMatch(m))).ToList();
         }
         var why = new List<string>();
         var left = candidates.Except(clothing).ToList();
         why.Add(clothing.Count > 0 ? $"her clothing ({string.Join(", ", clothing)})" : "no clothing of hers");
-        if (left.Count > 0 && choice.Materials == null) why.Add($"kept as they are: {string.Join(", ", left)} (shoes/trousers: name their materials to include them)");
+        if (left.Count > 0 && choice.Materials == null) why.Add($"kept as they are: {string.Join(", ", left)} (shoes, trousers, weapons and tools: name their materials to include them)");
 
-        // the accent: when asked, or when she has almost no clothing
-        double share = ClothingShare(preview ?? Preview.PreviewModelLoader.Load(plainModel), mats, candidates);
-        bool accentOn = choice.Accent ?? share < LittleClothing;
+        // the accent: when asked, when she has almost no clothing, and on every Zora (their highlights, clothed or not)
+        var model = preview ?? Preview.PreviewModelLoader.Load(plainModel);
+        double share = ClothingShare(model, mats, candidates);
+        bool zora = IsZora(mats), accentOn = !IsChild(mats) && (choice.Accent ?? (zora || share < LittleClothing));
         var accent = new List<string>();
+        var regions = new Dictionary<string, float[]>(StringComparer.Ordinal);
         AccentKey? key = null;
         if (accentOn && texture != null)
         {
@@ -132,8 +162,13 @@ public static class PlayerTunics
                             .Where(t => !clothing.Contains(t)).Distinct().ToList();
             var images = new List<byte[]>();
             foreach (var t in maybe)
-                if (texture(t) is { } b) try { images.Add(Image(b).Rgba); accent.Add(t); } catch (Exception e) when (e is InvalidDataException or NotSupportedException or IndexOutOfRangeException or ArgumentException) { }
+                if (Pixels(texture, t) is { } d) { images.Add(d.Rgba); accent.Add(t); }
             key = images.Count > 0 ? FindAccent(images) : null;
+            // a Zora's long head fin is drawn with the face's texture: the fin's part of it takes the colour, the face none
+            if (key != null && zora)
+                foreach (var t in mats.Where(m => m.Name.Contains("Face", StringComparison.OrdinalIgnoreCase)).SelectMany(m => m.Textures).Where(IsAlbedo).Where(t => !accent.Contains(t)).Distinct().ToList())
+                    if (Pixels(texture, t) is { } d && TunicSurface.Region(model, t, d.Width, d.Height, b => b.Contains("Fin", StringComparison.Ordinal), FinShare) is { } region)
+                    { accent.Add(t); regions[t] = region; }
             if (key == null) { why.Add($"no accent on her body ({(maybe.Count == 0 ? "no skin albedo" : "no saturated, not skin-toned markings")})"); accent.Clear(); }
             else why.Add($"her accent (clothing covers {share:P0} of her surface{(choice.Accent == true ? "; asked for" : "")}): the markings of hue {key.Hue:0} on {string.Join(", ", accent)} ({key.Share:P0} of those pixels)");
         }
@@ -144,7 +179,22 @@ public static class PlayerTunics
                        .Where(t => !t.Contains("Sclera", StringComparison.OrdinalIgnoreCase) && !clothing.Contains(t) && !accent.Contains(t)).Distinct().ToList();
             why.Add(eyes.Count > 0 ? $"her irises ({string.Join(", ", eyes)})" : "no iris texture found");
         }
-        return new(clothing, accent, eyes, key, "Goron and Zora tunics take: " + string.Join("; ", why) + ".");
+        // her clothes' colours over her body, when the clothes carry the look (a few trinkets beside the accent don't)
+        TunicSurface? surface = null;
+        if (texture != null && clothing.Count > 0 && (accent.Count == 0 || share >= LittleClothing))
+            surface = TunicSurface.Of(model, clothing.Select(t => (t, d: Pixels(texture, t))).Where(x => x.d != null).ToDictionary(x => x.t, x => (x.d!.Width, x.d.Height, x.d.Rgba), StringComparer.Ordinal));
+        return new(clothing, accent, eyes, key, "Goron and Zora tunics take: " + string.Join("; ", why) + ".") { Surface = surface, Regions = regions };
+    }
+
+    /// A face texture belongs to the fins when at least this share of what it draws is moved by fin bones.
+    const double FinShare = 0.25;
+
+    /// A texture's image, or null when there is none or it can't be read.
+    static Preview.DecodedTexture? Pixels(Func<string, byte[]?> texture, string name)
+    {
+        if (texture(name) is not { } b) return null;
+        try { return TextureDecoder.DecodeBntx(b)[0]; }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException or IndexOutOfRangeException or ArgumentException) { return null; }
     }
 
     /// The share of her surface (bind pose, LOD 0 triangle area) drawn with materials that use one of <paramref name="clothing"/>.
@@ -221,7 +271,7 @@ public static class PlayerTunics
         }
         return new Tunic(armor, variant, tunicFmdb, names)
         {
-            Parts = parts, Accent = pick.Key, Hue = choice.HueFor(variant),
+            Parts = parts, Accent = pick.Key, Hue = choice.HueFor(variant), Surface = pick.Surface, Regions = pick.Regions,
             // the copies are made from the untinted model (ModelSwap.Maker), so no InModel names: kept for callers that rename twice
         };
     }
@@ -242,13 +292,23 @@ public static class PlayerTunics
     /// clothing and irises as <see cref="Recolour"/>, the accent as <see cref="RecolourAccent"/>.
     public static byte[] Make(byte[] plainBntx, Tunic t, string from, string to, (double Hue, double Saturation) colour)
     {
+        var d = TextureDecoder.DecodeBntx(plainBntx)[0];
+        return BntxBuilder.Build(to, d.Width, d.Height, Pixels(d.Rgba, t, from, colour));
+    }
+
+    /// The pixels of <see cref="Make"/> (a new array): her texture <paramref name="from"/> as the look has it.
+    public static byte[] Pixels(byte[] rgba, Tunic t, string from, (double Hue, double Saturation) colour)
+    {
         double hue = t.Hue ?? colour.Hue;
-        if (t.Parts.GetValueOrDefault(from, Part.Clothing) == Part.Accent && t.Accent is { } k)
+        switch (t.Parts.GetValueOrDefault(from, Part.Clothing))
         {
-            var d = TextureDecoder.DecodeBntx(plainBntx)[0];
-            return BntxBuilder.Build(to, d.Width, d.Height, RecolourAccent(d.Rgba, k, AccentTarget(k, hue, t.Variant)));
+            case Part.Accent when t.Accent is { } k:
+                return RecolourAccent(rgba, k, AccentTarget(k, hue, t.Variant), t.Regions.GetValueOrDefault(from));
+            case Part.Clothing when t.Surface?.StrengthFor(hue, colour.Saturation) is { } dye:
+                return Dye(rgba, dye, hue, colour.Saturation);
+            default:
+                return Recolour(rgba, hue, colour.Saturation);
         }
-        return Recolour(plainBntx, to, hue, colour.Saturation);
     }
 
     /// The player model (<paramref name="playerModel"/>) under the look's name with its textures pointing at the look's
@@ -267,9 +327,18 @@ public static class PlayerTunics
     public static byte[] Recolour(byte[] plainBntx, string newName, double targetHue, double targetSaturation)
     {
         var d = TextureDecoder.DecodeBntx(plainBntx)[0];
-        var rgba = d.Rgba.ToArray();
-        double main = MainHue(rgba) ?? targetHue;
-        double mean = MeanSaturation(rgba), k = mean > 0.01 ? Math.Clamp(targetSaturation / mean, 0.8, 1.8) : 1;
+        return BntxBuilder.Build(newName, d.Width, d.Height, Recolour(d.Rgba, targetHue, targetSaturation));
+    }
+
+    /// <see cref="Recolour(byte[], string, double, double)"/>'s pixels (a new array).
+    public static byte[] Recolour(byte[] source, double targetHue, double targetSaturation) =>
+        RecolourAs(source, MainHue(source) ?? targetHue, MeanSaturation(source), targetHue, targetSaturation);
+
+    /// The same for pixels of a texture whose main hue and mean saturation are known.
+    internal static byte[] RecolourAs(byte[] source, double main, double mean, double targetHue, double targetSaturation)
+    {
+        var rgba = source.ToArray();
+        double k = mean > 0.01 ? Math.Clamp(targetSaturation / mean, 0.8, 1.8) : 1;
         for (int i = 0; i < rgba.Length; i += 4)
         {
             ToHsv(rgba[i], rgba[i + 1], rgba[i + 2], out double h, out double s, out double v);
@@ -277,10 +346,45 @@ public static class PlayerTunics
             double off = (h - main + 540) % 360 - 180;                    // -180..180 from her main colour
             FromHsv((targetHue + off * Spread + 720) % 360, Math.Min(1, s * k), v, out rgba[i], out rgba[i + 1], out rgba[i + 2]);
         }
-        return BntxBuilder.Build(newName, d.Width, d.Height, rgba);
+        return rgba;
+    }
+
+    /// A stronger recolour, for clothes the usual one hardly changes or leaves in two hues.
+    /// <param name="Spread">how much of each colour's distance from her main colour is kept</param>
+    /// <param name="Tint">the saturation greys and whites get at least</param>
+    /// <param name="Gamma">brightness: under 1 lifts dark cloth, over 1 deepens pale cloth (black stays black)</param>
+    public readonly record struct DyeStrength(double Spread, double Tint, double Gamma);
+
+    /// The strengths tried, gentlest first (<see cref="TunicSurface.StrengthFor"/>).
+    internal static readonly DyeStrength[] Dyes =
+    [
+        new(0.04, 0, 1), new(0.04, 0, 0.75), new(0.04, 0, 0.6), new(0.04, 0.35, 1), new(0.04, 0, 0.5),
+        new(0.04, 0.45, 0.8), new(0.04, 0.6, 0.65), new(0.04, 0.6, 1.35), new(0.04, 0.7, 0.5),
+    ];
+
+    /// The pixels dyed (a new array).
+    public static byte[] Dye(byte[] source, DyeStrength dye, double targetHue, double targetSaturation) =>
+        Dye(source, dye, MainHue(source) ?? targetHue, MeanSaturation(source), targetHue, targetSaturation);
+
+    internal static byte[] Dye(byte[] source, DyeStrength dye, double main, double mean, double targetHue, double targetSaturation)
+    {
+        var rgba = source.ToArray();
+        double k = mean > 0.01 ? Math.Clamp(targetSaturation / mean, 0.8, 1.8) : 1;
+        for (int i = 0; i < rgba.Length; i += 4)
+        {
+            ToHsv(rgba[i], rgba[i + 1], rgba[i + 2], out double h, out double s, out double v);
+            if (s < 0.04 && dye.Tint == 0) continue;
+            double off = s < 0.04 ? 0 : (h - main + 540) % 360 - 180;
+            s = dye.Tint + (1 - dye.Tint) * Math.Min(1, s * k);
+            FromHsv((targetHue + off * dye.Spread + 720) % 360, s, Math.Pow(v, dye.Gamma), out rgba[i], out rgba[i + 1], out rgba[i + 2]);
+        }
+        return rgba;
     }
 
     // ------------------------------------------------------------------ the accent
+
+    /// Markings split from the base skin below this saturation are faint.
+    const double FaintMarkings = 0.27;
 
     /// Her accent over all of <paramref name="rgbas"/> (her body and fin albedos together): the saturation that splits
     /// her pale base from her markings (Otsu), and the markings' main hue. Null when there are none (under 1% of her
@@ -300,18 +404,25 @@ public static class PlayerTunics
             }
         if (px.Count == 0) return null;
         double t = Math.Max(0.15, Otsu(hist) / 255.0);
-        // the markings' hue: the peak of the saturated pixels' hues (5-degree bins, smoothed), then their mean near it
-        var bins = new double[72];
-        foreach (var p in px) if (p.S >= t) bins[(int)(p.H / 5) % 72] += p.S * p.V;
-        int peak = Enumerable.Range(0, 72).MaxBy(b => Enumerable.Range(-3, 7).Sum(o => bins[(b + o + 72) % 72]));
-        double centre = peak * 5 + 2.5, x = 0, y = 0;
-        foreach (var p in px)
-            if (p.S >= t && Apart(p.H, centre) <= 30) { double w = p.S * p.V; x += w * Math.Cos(p.H * Math.PI / 180); y += w * Math.Sin(p.H * Math.PI / 180); }
-        if (Math.Abs(x) + Math.Abs(y) < 1e-9) return null;
-        double hue = (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
-        double share = px.Count(p => p.S >= t && Apart(p.H, hue) <= BandFull) / (double)px.Count;
-        if (share < 0.01 || (hue >= 5 && hue <= 50)) return null;
-        return new AccentKey(hue, Math.Max(0.06, t - 0.08), t + 0.08, share);
+        return Markings(px, t, _ => true) ?? Markings(px, t, h => h >= 110 && h <= 295);
+
+        // skin-toned markings are no accent, but others beside them are, when their hue band can't reach the skin's
+        static AccentKey? Markings(List<(double H, double S, double V)> px, double t, Func<double, bool> among)
+        {
+            // the markings' hue: the peak of the saturated pixels' hues (5-degree bins, smoothed), then their mean near it
+            var bins = new double[72];
+            foreach (var p in px) if (p.S >= t && among(p.H)) bins[(int)(p.H / 5) % 72] += p.S * p.V;
+            int peak = Enumerable.Range(0, 72).MaxBy(b => Enumerable.Range(-3, 7).Sum(o => bins[(b + o + 72) % 72]));
+            double centre = peak * 5 + 2.5, x = 0, y = 0;
+            foreach (var p in px)
+                if (p.S >= t && Apart(p.H, centre) <= 30) { double w = p.S * p.V; x += w * Math.Cos(p.H * Math.PI / 180); y += w * Math.Sin(p.H * Math.PI / 180); }
+            if (Math.Abs(x) + Math.Abs(y) < 1e-9) return null;
+            double hue = (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
+            double share = px.Count(p => p.S >= t && Apart(p.H, hue) <= BandFull) / (double)px.Count;
+            if (share < 0.01 || (hue >= 5 && hue <= 50)) return null;
+            // faint markings (an ordinary Zora's pale teal) rise to full weight sooner, so all of the pattern turns
+            return new AccentKey(hue, Math.Max(0.06, t - 0.08), t < FaintMarkings ? t : t + 0.08, share);
+        }
     }
 
     /// Each pixel's accent weight 0..1: its saturation's place on the key's ramp times its hue's closeness to the
@@ -329,10 +440,11 @@ public static class PlayerTunics
     }
 
     /// The accent turned to <paramref name="targetHue"/> (each marking pixel's hue moved by the same angle, so her shading
-    /// and variation stay), blended by the mask; every pixel outside the mask is left byte for byte.
-    public static byte[] RecolourAccent(byte[] rgba, AccentKey key, double targetHue)
+    /// and variation stay), blended by the mask; every pixel outside the mask is left byte for byte. <paramref name="region"/> limits the mask.
+    public static byte[] RecolourAccent(byte[] rgba, AccentKey key, double targetHue, float[]? region = null)
     {
         var mask = AccentMask(rgba, key);
+        if (region != null) for (int i = 0; i < mask.Length; i++) mask[i] *= region[i];
         var o = rgba.ToArray();
         // by this texture's own marking hue: her body and fins differ (172 and 188 on Ruto), and both land on the tunic's
         double turn = targetHue - (mask.Any(m => m > 0.5f) ? MeanAccentHue(rgba, mask) : key.Hue);
@@ -421,6 +533,8 @@ public static class PlayerTunics
         if (Math.Abs(x) + Math.Abs(y) < 1e-6) return null;
         return (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
     }
+
+    internal static double HueOf(byte r, byte g, byte b) { ToHsv(r, g, b, out double h, out _, out _); return h; }
 
     static void ToHsv(byte r8, byte g8, byte b8, out double h, out double s, out double v)
     {

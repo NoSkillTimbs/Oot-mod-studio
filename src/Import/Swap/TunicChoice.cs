@@ -13,8 +13,8 @@ namespace OotModStudio.Import.Swap;
 ///  * <see cref="Materials"/>: the materials whose albedo textures take the colour; null = automatic (her clothing,
 ///    mainly torso and skirt: shoes and trousers only when named here).
 ///  * <see cref="Accent"/>: the "accent" (the saturated, not skin-toned markings of her body and fins: Ruto's blue) takes
-///    the colour; null = automatic (on when she has almost no clothing).
-///  * <see cref="Eyes"/>: her irises take the colour too (the fallback the user offered for Ruto).
+///    the colour; null = automatic (on when she has almost no clothing, and on every Zora).
+///  * <see cref="Eyes"/>: her irises take the colour too (off by default).
 ///  * <see cref="KokiriTint"/>: the Kokiri tunic tints her too (green); off, she keeps her own look in it (the rule).
 ///  * <see cref="GoronHue"/> / <see cref="ZoraHue"/> / <see cref="KokiriHue"/>: the tunic colours (degrees); null = Link's
 ///    own tunic texture's colour from the game.
@@ -89,7 +89,7 @@ public sealed record TunicChoice
     /// (the swap then keeps what the mod's record says, else the default).
     ///   --tunic-off                      no tunic colours (all tunics show her own look)
     ///   --tunic-materials Mt_Cloth,Mt_Pants   these materials take the colour (instead of the automatic choice)
-    ///   --tunic-accent on|off|auto       the body/fin accent takes the colour (auto: when she has almost no clothing)
+    ///   --tunic-accent on|off|auto       the body/fin accent takes the colour (auto: when she has almost no clothing, and on every Zora)
     ///   --tunic-eyes                     her irises take the colour too
     ///   --tunic-kokiri-tint              the Kokiri tunic tints her too (green)
     ///   --tunic-hue goron=12,zora=230,kokiri=120   the tunic colours in degrees

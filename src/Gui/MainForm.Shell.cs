@@ -600,6 +600,7 @@ public sealed partial class MainForm
         _installPill.Click += async (_, _) => await InstallPillClicked();
         bar.AddRight(_readyPill);
         bar.AddRight(_installPill);
+        AddGuidePill(bar);   // ✦ Guide, left of the install pill (Guide\MainForm.Guide.cs)
         _readyHide.Tick += (_, _) =>
         {
             _readyHide.Stop();

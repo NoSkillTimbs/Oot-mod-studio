@@ -90,6 +90,41 @@ public static class SwapTracks
         catch (Exception) { return []; }
     }
 
+    /// Helper bones both skeletons have that follow another main-body bone on the model than on the animations'
+    /// skeleton (<see cref="SwapParents"/>): the topmost of each chain, with the bone it followed and the one to follow.
+    /// Not the main body itself, the face rig, equipment attach points, or a bone whose new parent comes after it in the
+    /// file (the game works the bones out in file order). Head_2 is the head: the two are in one place.
+    public static List<ReparentedBone> Reparented(PreviewModel animSkeleton, PreviewModel model)
+    {
+        var res = new List<ReparentedBone>();
+        var face = Preview.Animation.ClipBinding.FaceBoneNames(model);
+        static string? Follows(PreviewModel m, int bone)
+        {
+            for (int p = m.Bones[bone].Parent; p >= 0; p = m.Bones[p].Parent)
+                if (Preview.Animation.ClipBinding.IsMainBody(m.Bones[p].Name)) return m.Bones[p].Name == "Head_2" ? "Head" : m.Bones[p].Name;
+            return null;
+        }
+        var done = new HashSet<int>();   // re-parented, and everything under them
+        for (int i = 0; i < model.Bones.Count; i++)
+        {
+            var b = model.Bones[i];
+            if (done.Contains(b.Parent)) { done.Add(i); continue; }
+            int a = animSkeleton.Bone(b.Name);
+            if (a < 0 || Preview.Animation.ClipBinding.IsMainBody(b.Name) || face.Contains(b.Name) || b.Name.StartsWith("Weapon", StringComparison.Ordinal)) continue;
+            if (Follows(model, i) is not { } from || Follows(animSkeleton, a) is not { } to || from == to || model.Bone(to) is not (>= 0 and var p) || p >= i) continue;
+            done.Add(i);
+            res.Add(new ReparentedBone(b.Name, from, to));
+        }
+        return res;
+    }
+
+    /// <see cref="Reparented(PreviewModel, PreviewModel)"/> from two plain model files; none when either can't be read.
+    public static List<ReparentedBone> Reparented(byte[] animSkeletonPlain, byte[] modelPlain)
+    {
+        try { return Reparented(PreviewModelLoader.Load(animSkeletonPlain), PreviewModelLoader.Load(modelPlain)); }
+        catch (Exception) { return []; }
+    }
+
     /// The renames that leave those tracks unbound (a name no skeleton has).
     public static Dictionary<string, string> Unbind(IEnumerable<string> tracks) =>
         tracks.ToDictionary(t => t, t => t + "_NotRetargeted", StringComparer.Ordinal);

@@ -9,6 +9,9 @@ public sealed partial class MainForm
 {
     const string ExportGlbText = "Export to Blender (.glb)…";
 
+    /// The last model exported in this run (the guide waits for it).
+    string? _lastGlb;
+
     static bool IsExportableModel(string romfsPath) =>
         romfsPath.Contains(".bfres", StringComparison.OrdinalIgnoreCase) && !romfsPath.Contains(".anim.", StringComparison.OrdinalIgnoreCase)
         && !romfsPath.EndsWith(".mc", StringComparison.OrdinalIgnoreCase);
@@ -35,6 +38,7 @@ public sealed partial class MainForm
                 var model = PreviewModelLoader.Load(plain, name);
                 return GltfExporter.Export(model, CreateTextureLibrary(ModFileIn(modRomfs)), glb);
             });
+            _lastGlb = glb;
             Log(GltfExporter.Describe(result));
             foreach (var w in result.Warnings) Log("  warning: " + w);
             Log("  In Blender: File > Import > glTF 2.0 (.glb/.gltf).");

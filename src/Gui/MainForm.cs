@@ -189,6 +189,7 @@ public sealed partial class MainForm : Form
         {
             // unsaved Schedules edits first (Cancel there keeps the window and its running jobs as they are), then a
             // running install is waited for: the window's lifetime decides (CloseHandlersLetClose, MainForm.Jobs.cs)
+            EndGuide();   // a lesson puts back what it changed before the unsaved edits are asked about
             if (!CloseHandlersLetClose()) { e.Cancel = true; return; }
             EndLife();   // the window's background work stops here, before the studio it uses is disposed
             _cfg.WindowBounds = WindowPlacement.Save(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState == FormWindowState.Maximized);
@@ -246,6 +247,7 @@ public sealed partial class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == Keys.Escape && StopGuideByKey()) return true;
         if (TabForKey(keyData) is int tab and >= 0 && _header != null && tab < _header.Items.Count) { _header.Selected = tab; return true; }
         if (_shortcuts.TryGetValue(keyData, out var run)) { run(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);

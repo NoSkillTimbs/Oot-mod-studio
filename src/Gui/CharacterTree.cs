@@ -205,6 +205,15 @@ public class FoldingTree : ListBox
         }
     }
 
+    /// The row of the entry with this Tag, in the list's coordinates; null when its heading is closed or it is scrolled
+    /// away.
+    internal Rectangle? RectOf(object tag)
+    {
+        for (int i = 0; i < Items.Count; i++)
+            if (Items[i] is Row { Entry: { } e } && Equals(e.Tag, tag)) return GetItemRectangle(i);
+        return null;
+    }
+
     /// Link, the playable character, leads every group he is in ("Link", "Young Link", "Adult Link", "Link (cutscene)").
     static bool IsLink(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, @"(^|\s)Link(?![a-z])");
 
