@@ -23,6 +23,7 @@ public sealed class StudioHost : IDisposable
     readonly object _catalogLock = new();
     readonly ConcurrentDictionary<string, StashedMod> _undoTokens = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, (string ETag, GltfPreviewResult Result)> _previewCache = new(StringComparer.Ordinal);
+    readonly ConcurrentDictionary<string, (string ETag, byte[] Glb)> _animCache = new(StringComparer.Ordinal);
 
     GameCatalog? _catalog;
     string _catalogDumpKey = "";
@@ -186,6 +187,7 @@ public sealed class StudioHost : IDisposable
         {
             Studio.ResetVanilla();
             _previewCache.Clear();
+            _animCache.Clear();
             lock (_catalogLock)
             {
                 _catalog = null;
@@ -198,6 +200,7 @@ public sealed class StudioHost : IDisposable
         {
             Studio.ResetLibrary();
             _previewCache.Clear();
+            _animCache.Clear();
         }
         Import.Source.BlendConverter.BlenderExe = Config.BlenderExe;
         _bus.Publish("config.changed", new { dumpChanged, libraryChanged });
@@ -421,7 +424,49 @@ public sealed class StudioHost : IDisposable
         return (decoded, EyeLayers.IsRedMask(decoded));
     }
 
-    Func<string, byte[]?> BuildScopedReader(string scope, string? modName, out string scopeKey)
+    public void ClearPreviewCaches()
+    {
+        _previewCache.Clear();
+        _animCache.Clear();
+    }
+
+    public (string ETag, byte[] Glb) GetOrBuildPreviewAnimationGlb(
+        string romfsPath,
+        string setPath,
+        string clipName,
+        string scope,
+        string? modName,
+        bool withModel,
+        CancellationToken ct)
+    {
+        if (!Studio.EnsureExternalStrings())
+            throw new InvalidOperationException("Game dump is required to resolve OoT BFRES names.");
+
+        var readRaw = BuildScopedReader(scope, modName, out string scopeKey);
+        string cacheKey = $"{Studio.DumpKey}|{scopeKey}|{romfsPath}|{setPath}|{clipName}|m={withModel}";
+        if (_animCache.TryGetValue(cacheKey, out var hit)) return hit;
+
+        byte[] modelRaw = readRaw(romfsPath) ?? throw new FileNotFoundException($"Model not found: {romfsPath}", romfsPath);
+        byte[] modelPlain = Studio.Game.Decompress(modelRaw, romfsPath);
+        var model = PreviewModelLoader.Load(modelPlain, Preview.Export.GltfExporter.ModelName(romfsPath));
+
+        byte[] setRaw = readRaw(setPath) ?? throw new FileNotFoundException($"Animation set not found: {setPath}", setPath);
+        byte[] setPlain = GameData.IsZstd(setRaw) ? Studio.Game.Decompress(setRaw, setPath) : setRaw;
+        string setName = Export.Anim.AnimExport.SetName(setPath);
+        var archive = Preview.Animation.AnimationArchive.Load(setPlain, setName);
+        var clip = archive.FindSkeletal(clipName)
+            ?? throw new FileNotFoundException($"Animation clip '{clipName}' not found in {setPath}.", clipName);
+
+        var binding = Preview.Animation.ClipBinding.Same(clip, model);
+        var tex = withModel ? new TextureLibrary(readRaw, (d, p) => Studio.Game.Decompress(d, p)) : null;
+        byte[] glb = AnimPreviewBuilder.BuildAnimationGlb(model, tex, archive, clip, binding, setName, withModel, ct);
+        string etag = "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey)))[..16].ToLowerInvariant() + "\"";
+        if (_animCache.Count > 64) _animCache.Clear();
+        _animCache[cacheKey] = (etag, glb);
+        return (etag, glb);
+    }
+
+    internal Func<string, byte[]?> BuildScopedReader(string scope, string? modName, out string scopeKey)
     {
         var van = Studio.Vanilla;
         if (scope.Equals("mod", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(modName))

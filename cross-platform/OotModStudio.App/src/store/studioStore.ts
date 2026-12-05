@@ -24,9 +24,11 @@ interface StudioState {
   activityOpen: boolean;
   selectedModId: string | null;
   selectedCatalogId: string | null;
+  selectedItemId: string | null;
   previewOpts: PreviewOptions;
   logs: LogEntry[];
   activeJobs: Record<string, JobEventDto>;
+  completedJobs: Record<string, JobEventDto>;
   toasts: ToastItem[];
   catalogState: CatalogStateDto | null;
   liveInstallStatus: InstallStatusDto | null;
@@ -39,6 +41,7 @@ interface StudioState {
   toggleActivity: (open?: boolean) => void;
   setSelectedModId: (id: string | null) => void;
   setSelectedCatalogId: (id: string | null) => void;
+  setSelectedItemId: (id: string | null) => void;
   togglePreviewOpt: (key: keyof PreviewOptions) => void;
   setPreviewOpts: (patch: Partial<PreviewOptions>) => void;
   pushLog: (entry: Omit<LogEntry, "id">) => void;
@@ -60,6 +63,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   activityOpen: false,
   selectedModId: null,
   selectedCatalogId: null,
+  selectedItemId: null,
   previewOpts: {
     textured: true,
     wireframe: false,
@@ -70,6 +74,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   },
   logs: [],
   activeJobs: {},
+  completedJobs: {},
   toasts: [],
   catalogState: null,
   liveInstallStatus: null,
@@ -86,6 +91,7 @@ export const useStudioStore = create<StudioState>((set) => ({
     set((s) => ({ activityOpen: open === undefined ? !s.activityOpen : open })),
   setSelectedModId: (selectedModId) => set({ selectedModId }),
   setSelectedCatalogId: (selectedCatalogId) => set({ selectedCatalogId }),
+  setSelectedItemId: (selectedItemId) => set({ selectedItemId }),
   togglePreviewOpt: (key) =>
     set((s) => ({ previewOpts: { ...s.previewOpts, [key]: !s.previewOpts[key] } })),
   setPreviewOpts: (patch) =>
@@ -97,12 +103,21 @@ export const useStudioStore = create<StudioState>((set) => ({
   upsertJob: (job) =>
     set((s) => {
       const next = { ...s.activeJobs };
+      const completed = { ...s.completedJobs };
       if (job.terminal) {
+        const merged = { ...(next[job.jobId] ?? {}), ...job };
         delete next[job.jobId];
+        completed[job.jobId] = merged;
+        const keys = Object.keys(completed);
+        if (keys.length > 20) {
+          for (const k of keys.slice(0, keys.length - 20)) {
+            delete completed[k];
+          }
+        }
       } else {
         next[job.jobId] = { ...(next[job.jobId] ?? {}), ...job };
       }
-      return { activeJobs: next };
+      return { activeJobs: next, completedJobs: completed };
     }),
   pushToast: (toast) => {
     const id = `toast-${++seq}`;

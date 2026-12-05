@@ -18,8 +18,10 @@ import { ContextBar } from "./components/shell/ContextBar";
 import { ActivityBar } from "./components/shell/ActivityBar";
 import { ToastStack } from "./components/shell/ToastStack";
 import { CommandPalette } from "./components/shell/CommandPalette";
+import { ImportModal } from "./components/import/ImportModal";
 import { ModsView } from "./views/ModsView";
 import { CharactersView } from "./views/CharactersView";
+import { ItemsView } from "./views/ItemsView";
 import { SettingsView } from "./views/SettingsView";
 import { ComingSoonView } from "./views/ComingSoonView";
 
@@ -47,6 +49,22 @@ export function App() {
   const [connection, setConnection] = useState<SidecarConnection | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [importModalState, setImportModalState] = useState<{
+    open: boolean;
+    sourcePath?: string | null;
+    targetRomfsPath?: string | null;
+  }>({ open: false });
+
+  const openImportModal = useCallback(
+    (opts: { sourcePath?: string; targetRomfsPath?: string } = {}) => {
+      setImportModalState({
+        open: true,
+        sourcePath: opts.sourcePath ?? null,
+        targetRomfsPath: opts.targetRomfsPath ?? null,
+      });
+    },
+    [],
+  );
 
   const activeTab = useStudioStore((s) => s.activeTab);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
@@ -194,10 +212,16 @@ export function App() {
             setActiveTab("Mods");
             await api.importMod(item.path);
             pushToast({ tone: "info", text: `Importing ${item.path.split(/[/\\]/).pop()}…` });
+          } else if (item.kind === "SourceModel" || item.kind === "OtrPack") {
+            openImportModal({ sourcePath: item.path });
+            pushToast({
+              tone: "info",
+              text: `Opened 3D import wizard for ${item.path.split(/[/\\]/).pop()}.`,
+            });
           } else {
             pushToast({
               tone: "warn",
-              text: `${item.path.split(/[/\\]/).pop()}: ${item.reason ?? `detected as ${item.kind} (full import opens in M2)`}`,
+              text: `${item.path.split(/[/\\]/).pop()}: ${item.reason ?? `detected as ${item.kind}`}`,
             });
           }
         }
@@ -205,7 +229,7 @@ export function App() {
         pushToast({ tone: "bad", text: err instanceof Error ? err.message : "Drop failed" });
       }
     },
-    [api, pushToast, refreshAll, setActiveTab],
+    [api, openImportModal, pushToast, refreshAll, setActiveTab],
   );
 
   useEffect(() => {
@@ -435,9 +459,20 @@ export function App() {
             onReorderMod={(id, idx) => void handleReorderMod(id, idx)}
             onDeleteMod={(m) => void handleDeleteMod(m)}
             onInstallNow={() => void handleInstallNow()}
+            onOpenImport={openImportModal}
           />
         ) : activeTab === "Characters" ? (
-          <CharactersView api={api} />
+          <CharactersView
+            api={api}
+            workingMod={workingMod}
+            onOpenImport={openImportModal}
+          />
+        ) : activeTab === "Items" ? (
+          <ItemsView
+            api={api}
+            workingMod={workingMod}
+            onOpenImport={openImportModal}
+          />
         ) : activeTab === "Settings" ? (
           <SettingsView
             api={api}
@@ -462,6 +497,18 @@ export function App() {
         onInstallNow={() => void handleInstallNow()}
         onSwitchTheme={(t) => void handleSwitchTheme(t)}
       />
+
+      {api && (
+        <ImportModal
+          open={importModalState.open}
+          api={api}
+          mods={mods}
+          workingMod={workingMod}
+          initialSourcePath={importModalState.sourcePath}
+          initialTargetRomfsPath={importModalState.targetRomfsPath}
+          onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
+        />
+      )}
     </div>
   );
 }

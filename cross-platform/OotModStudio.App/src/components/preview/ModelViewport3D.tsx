@@ -2,11 +2,34 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { createContactShadowMesh, createOotShaderMaterial, type OotMaterialExtras } from "../../lib/ootShaders";
+import {
+  createContactShadowMesh,
+  createOotShaderMaterial,
+  type OotMaterialExtras,
+} from "../../lib/ootShaders";
 import type { PreviewOptions } from "../../store/studioStore";
+
+export interface AnimationPlaybackControl {
+  playing: boolean;
+  speed: number;
+  loop: boolean;
+  fps: number;
+  seekFrame: number | null;
+  seekNonce: number;
+}
+
+export interface EquipmentGizmoPreview {
+  boneName: string;
+  offsetCm: [number, number, number];
+  turnDeg: [number, number, number];
+}
 
 interface ModelViewport3DProps {
   glbBuffer: ArrayBuffer | null;
+  animationGlbBuffer?: ArrayBuffer | null;
+  animationControl?: AnimationPlaybackControl;
+  onAnimationFrame?: (frame: number, totalFrames: number) => void;
+  equipmentGizmo?: EquipmentGizmoPreview | null;
   loading?: boolean;
   error?: string | null;
   emptyLabel?: string;
@@ -16,6 +39,10 @@ interface ModelViewport3DProps {
 
 export function ModelViewport3D({
   glbBuffer,
+  animationGlbBuffer = null,
+  animationControl,
+  onAnimationFrame,
+  equipmentGizmo = null,
   loading = false,
   error = null,
   emptyLabel = "Pick a model to preview it in 3D.",
@@ -24,8 +51,8 @@ export function ModelViewport3D({
 }: ModelViewport3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [modelGen, setModelGen] = useState(0);
 
-  // Refs for imperative Three.js scene objects
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -33,13 +60,24 @@ export function ModelViewport3D({
   const modelRootRef = useRef<THREE.Group | null>(null);
   const shadowMeshRef = useRef<THREE.Mesh | null>(null);
   const skeletonHelperRef = useRef<THREE.SkeletonHelper | null>(null);
-  const wireframeGroupRef = useRef<THREE.Group | null>(null);
+  const wireframeMeshesRef = useRef<THREE.Mesh[]>([]);
   const ootMaterialsRef = useRef<THREE.ShaderMaterial[]>([]);
+  const mixerRef = useRef<THREE.AnimationMixer | null>(null);
+  const activeActionRef = useRef<THREE.AnimationAction | null>(null);
+  const clipDurationRef = useRef<number>(0);
+  const gizmoGroupRef = useRef<THREE.Group | null>(null);
   const frameModelRef = useRef<() => void>(() => {});
+
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const animControlRef = useRef(animationControl);
+  animControlRef.current = animationControl;
+  const onAnimFrameRef = useRef(onAnimationFrame);
+  onAnimFrameRef.current = onAnimationFrame;
+  const gizmoRef = useRef(equipmentGizmo);
+  gizmoRef.current = equipmentGizmo;
 
-  // Initialize WebGL2 renderer & camera once (or when light3d AA mode changes)
+  // Initialize WebGL2 renderer & camera
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -75,10 +113,24 @@ export function ModelViewport3D({
     controls.target.set(0, 0.9, 0);
     controls.update();
 
+    // Create reusable gold attach-point gizmo marker for Equipment editor
+    const gizmoGroup = new THREE.Group();
+    gizmoGroup.visible = false;
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xe8c470, depthTest: false }),
+    );
+    sphere.renderOrder = 100;
+    const axes = new THREE.AxesHelper(0.18);
+    axes.renderOrder = 100;
+    gizmoGroup.add(sphere, axes);
+    scene.add(gizmoGroup);
+
     sceneRef.current = scene;
     cameraRef.current = camera;
     controlsRef.current = controls;
     rendererRef.current = renderer;
+    gizmoGroupRef.current = gizmoGroup;
 
     const handleResize = () => {
       const w = Math.max(1, container.clientWidth);
@@ -103,20 +155,76 @@ export function ModelViewport3D({
     renderer.domElement.addEventListener("dblclick", onDblClick);
 
     let rafId = 0;
-    let lastFrame = 0;
+    let lastRender = performance.now();
+    let lastTick = performance.now();
+    let lastReportedFrame = -1;
     const right = new THREE.Vector3();
     const up = new THREE.Vector3();
     const back = new THREE.Vector3();
     const lightDir = new THREE.Vector3();
+    const boneWorldPos = new THREE.Vector3();
+    const boneWorldQuat = new THREE.Quaternion();
+    const boneWorldScale = new THREE.Vector3();
+    const localOffset = new THREE.Vector3();
+    const localEuler = new THREE.Euler(0, 0, 0, "XYZ");
+    const localQuat = new THREE.Quaternion();
 
     const renderLoop = (now: number) => {
       rafId = requestAnimationFrame(renderLoop);
-      if (optionsRef.current.light3d && now - lastFrame < 33) return;
-      lastFrame = now;
+      if (optionsRef.current.light3d && now - lastRender < 33) return;
+      const dt = Math.min(0.1, (now - lastTick) / 1000);
+      lastTick = now;
+      lastRender = now;
+
+      // Advance AnimationMixer when playing
+      const mixer = mixerRef.current;
+      const action = activeActionRef.current;
+      const ctrl = animControlRef.current;
+      if (mixer && action && ctrl) {
+        const fps = Math.max(1, ctrl.fps || 30);
+        const totalFrames = Math.max(1, Math.round(clipDurationRef.current * fps));
+        if (ctrl.playing) {
+          mixer.update(dt * (ctrl.speed || 1));
+          const curFrame = Math.min(totalFrames, Math.floor(action.time * fps));
+          if (curFrame !== lastReportedFrame) {
+            lastReportedFrame = curFrame;
+            onAnimFrameRef.current?.(curFrame, totalFrames);
+          }
+        }
+      }
+
+      // Update interactive equipment attach-point gizmo on the target bone
+      const gizmo = gizmoRef.current;
+      const root = modelRootRef.current;
+      if (gizmo && root && gizmoGroupRef.current) {
+        const bone = root.getObjectByName(gizmo.boneName);
+        if (bone) {
+          bone.updateWorldMatrix(true, false);
+          bone.matrixWorld.decompose(boneWorldPos, boneWorldQuat, boneWorldScale);
+          localOffset.set(
+            gizmo.offsetCm[0] / 100,
+            gizmo.offsetCm[1] / 100,
+            gizmo.offsetCm[2] / 100,
+          );
+          localOffset.applyQuaternion(boneWorldQuat);
+          localEuler.set(
+            THREE.MathUtils.degToRad(gizmo.turnDeg[0]),
+            THREE.MathUtils.degToRad(gizmo.turnDeg[1]),
+            THREE.MathUtils.degToRad(gizmo.turnDeg[2]),
+          );
+          localQuat.setFromEuler(localEuler);
+          gizmoGroupRef.current.position.copy(boneWorldPos).add(localOffset);
+          gizmoGroupRef.current.quaternion.copy(boneWorldQuat).multiply(localQuat);
+          gizmoGroupRef.current.visible = true;
+        } else {
+          gizmoGroupRef.current.visible = false;
+        }
+      } else if (gizmoGroupRef.current) {
+        gizmoGroupRef.current.visible = false;
+      }
 
       controls.update();
 
-      // Camera-relative upper-left key light matching ModelViewport.DrawScene
       camera.matrixWorld.extractBasis(right, up, back);
       lightDir
         .set(0, 0, 0)
@@ -144,10 +252,11 @@ export function ModelViewport3D({
       sceneRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
+      gizmoGroupRef.current = null;
     };
   }, [options.light3d]);
 
-  // Parse and mount GLB whenever glbBuffer changes
+  // Parse and mount primary character/item GLB
   useEffect(() => {
     const scene = sceneRef.current;
     const camera = cameraRef.current;
@@ -155,6 +264,19 @@ export function ModelViewport3D({
     if (!scene || !camera || !controls) return;
 
     const cleanupPrevious = () => {
+      if (mixerRef.current) {
+        mixerRef.current.stopAllAction();
+        mixerRef.current = null;
+      }
+      activeActionRef.current = null;
+      clipDurationRef.current = 0;
+
+      for (const wm of wireframeMeshesRef.current) {
+        wm.parent?.remove(wm);
+        (wm.material as THREE.Material).dispose();
+      }
+      wireframeMeshesRef.current = [];
+
       if (modelRootRef.current) {
         scene.remove(modelRootRef.current);
         modelRootRef.current.traverse((obj) => {
@@ -177,16 +299,6 @@ export function ModelViewport3D({
         skeletonHelperRef.current.dispose();
         skeletonHelperRef.current = null;
       }
-      if (wireframeGroupRef.current) {
-        scene.remove(wireframeGroupRef.current);
-        wireframeGroupRef.current.traverse((obj) => {
-          if (obj instanceof THREE.LineSegments) {
-            obj.geometry.dispose();
-            (obj.material as THREE.Material).dispose();
-          }
-        });
-        wireframeGroupRef.current = null;
-      }
       ootMaterialsRef.current = [];
     };
 
@@ -203,8 +315,8 @@ export function ModelViewport3D({
 
         const root = gltf.scene;
         const createdMats: THREE.ShaderMaterial[] = [];
-        const wireGroup = new THREE.Group();
-        wireGroup.visible = optionsRef.current.wireframe;
+        const wireMeshes: THREE.Mesh[] = [];
+        const toAddWire: { parent: THREE.Object3D; wire: THREE.Mesh }[] = [];
 
         root.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
@@ -237,7 +349,7 @@ export function ModelViewport3D({
           createdMats.push(ootMat);
           origMat?.dispose();
 
-          // Lightweight wireframe overlay synced with mesh visibility
+          // Skinned-aware wireframe overlay so wireframe follows live AnimationMixer poses!
           const wireMat = new THREE.MeshBasicMaterial({
             color: 0x050505,
             wireframe: true,
@@ -245,24 +357,40 @@ export function ModelViewport3D({
             opacity: 0.42,
             depthTest: true,
           });
-          const wireMesh = new THREE.Mesh(obj.geometry, wireMat);
-          wireMesh.name = obj.name;
+          let wireMesh: THREE.Mesh;
+          if (obj instanceof THREE.SkinnedMesh) {
+            const sm = new THREE.SkinnedMesh(obj.geometry, wireMat);
+            sm.bind(obj.skeleton, obj.bindMatrix);
+            wireMesh = sm;
+          } else {
+            wireMesh = new THREE.Mesh(obj.geometry, wireMat);
+          }
+          wireMesh.position.copy(obj.position);
+          wireMesh.quaternion.copy(obj.quaternion);
+          wireMesh.scale.copy(obj.scale);
           wireMesh.userData.sourceMesh = obj;
-          wireMesh.visible = obj.visible;
-          wireGroup.add(wireMesh);
+          wireMesh.userData.isWireframeOverlay = true;
+          wireMesh.visible = optionsRef.current.wireframe && obj.visible;
+          if (obj.parent) {
+            toAddWire.push({ parent: obj.parent, wire: wireMesh });
+            wireMeshes.push(wireMesh);
+          }
         });
 
-        scene.add(root);
-        scene.add(wireGroup);
-        modelRootRef.current = root;
-        wireframeGroupRef.current = wireGroup;
-        ootMaterialsRef.current = createdMats;
+        for (const { parent, wire } of toAddWire) {
+          parent.add(wire);
+        }
 
-        // Compute bounds & contact shadow
+        scene.add(root);
+        modelRootRef.current = root;
+        wireframeMeshesRef.current = wireMeshes;
+        ootMaterialsRef.current = createdMats;
+        mixerRef.current = new THREE.AnimationMixer(root);
+
         root.updateMatrixWorld(true);
         const box = new THREE.Box3();
         root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.visible) {
+          if (obj instanceof THREE.Mesh && !obj.userData.isWireframeOverlay && obj.visible) {
             box.expandByObject(obj);
           }
         });
@@ -293,16 +421,14 @@ export function ModelViewport3D({
           frameModel();
         }
 
-        // Skeleton overlay
         const helper = new THREE.SkeletonHelper(root);
         helper.visible = optionsRef.current.skeleton;
         scene.add(helper);
         skeletonHelperRef.current = helper;
+        setModelGen((g) => g + 1);
       },
       (err) => {
-        if (!cancelled) {
-          console.error("GLTFLoader parse failed:", err);
-        }
+        if (!cancelled) console.error("GLTFLoader parse failed:", err);
       },
     );
 
@@ -312,7 +438,79 @@ export function ModelViewport3D({
     };
   }, [glbBuffer]);
 
-  // Sync live display toggles without re-parsing GLB
+  // Bind animation GLB clip onto the active character's AnimationMixer
+  useEffect(() => {
+    const mixer = mixerRef.current;
+    if (!mixer) return;
+    mixer.stopAllAction();
+    activeActionRef.current = null;
+    clipDurationRef.current = 0;
+
+    if (!animationGlbBuffer) {
+      modelRootRef.current?.traverse((obj) => {
+        if (obj instanceof THREE.SkinnedMesh && obj.skeleton) {
+          obj.skeleton.pose();
+        }
+      });
+      return;
+    }
+
+    let cancelled = false;
+    const loader = new GLTFLoader();
+    loader.parse(
+      animationGlbBuffer,
+      "",
+      (gltf) => {
+        if (cancelled || !mixerRef.current) return;
+        const clip = gltf.animations[0];
+        if (!clip) return;
+        const action = mixerRef.current.clipAction(clip);
+        const ctrl = animControlRef.current;
+        action.setLoop(
+          ctrl?.loop === false ? THREE.LoopOnce : THREE.LoopRepeat,
+          ctrl?.loop === false ? 1 : Infinity,
+        );
+        action.clampWhenFinished = true;
+        action.play();
+        activeActionRef.current = action;
+        clipDurationRef.current = clip.duration;
+        const fps = Math.max(1, ctrl?.fps || 30);
+        const totalFrames = Math.max(1, Math.round(clip.duration * fps));
+        mixerRef.current.setTime(0);
+        onAnimFrameRef.current?.(0, totalFrames);
+      },
+      (err) => {
+        if (!cancelled) console.error("Animation GLB parse failed:", err);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [animationGlbBuffer, modelGen]);
+
+  // Sync loop mode & explicit frame seek
+  useEffect(() => {
+    const action = activeActionRef.current;
+    const mixer = mixerRef.current;
+    if (!action || !mixer || !animationControl) return;
+    action.setLoop(
+      animationControl.loop ? THREE.LoopRepeat : THREE.LoopOnce,
+      animationControl.loop ? Infinity : 1,
+    );
+    if (animationControl.seekFrame != null) {
+      const fps = Math.max(1, animationControl.fps || 30);
+      action.time = Math.min(clipDurationRef.current, animationControl.seekFrame / fps);
+      mixer.update(0);
+    }
+  }, [
+    animationControl?.loop,
+    animationControl?.seekFrame,
+    animationControl?.seekNonce,
+    animationControl?.fps,
+  ]);
+
+  // Sync display toggles
   useEffect(() => {
     for (const mat of ootMaterialsRef.current) {
       mat.uniforms.uUseTex.value = options.textured ? 1 : 0;
@@ -323,7 +521,10 @@ export function ModelViewport3D({
     }
     if (shadowMeshRef.current) shadowMeshRef.current.visible = options.shadow;
     if (skeletonHelperRef.current) skeletonHelperRef.current.visible = options.skeleton;
-    if (wireframeGroupRef.current) wireframeGroupRef.current.visible = options.wireframe;
+    for (const wm of wireframeMeshesRef.current) {
+      const src = wm.userData.sourceMesh as THREE.Mesh | undefined;
+      wm.visible = options.wireframe && Boolean(src?.visible);
+    }
   }, [options.textured, options.wireframe, options.skeleton, options.shadow, options.vertexColors]);
 
   // Sync hidden part checkboxes
@@ -331,16 +532,14 @@ export function ModelViewport3D({
     const root = modelRootRef.current;
     if (!root) return;
     root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
+      if (!(obj instanceof THREE.Mesh) || obj.userData.isWireframeOverlay) return;
       const defaultHidden = Boolean(obj.userData?.hiddenByDefault);
       const cleanName = obj.name.replace(/ \[hidden\]$/, "");
       obj.visible = !defaultHidden && !hiddenMeshes.has(cleanName) && !hiddenMeshes.has(obj.name);
     });
-    if (wireframeGroupRef.current) {
-      for (const child of wireframeGroupRef.current.children) {
-        const src = child.userData.sourceMesh as THREE.Mesh | undefined;
-        if (src) child.visible = src.visible;
-      }
+    for (const wm of wireframeMeshesRef.current) {
+      const src = wm.userData.sourceMesh as THREE.Mesh | undefined;
+      wm.visible = optionsRef.current.wireframe && Boolean(src?.visible);
     }
   }, [hiddenMeshes, glbBuffer]);
 

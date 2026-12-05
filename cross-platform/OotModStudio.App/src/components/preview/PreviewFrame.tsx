@@ -1,18 +1,27 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { drawPreviewVines } from "../../lib/ornaments";
 import { useStudioStore, type PreviewOptions } from "../../store/studioStore";
-import { ModelViewport3D } from "./ModelViewport3D";
+import {
+  ModelViewport3D,
+  type AnimationPlaybackControl,
+  type EquipmentGizmoPreview,
+} from "./ModelViewport3D";
 
 interface PreviewFrameProps {
   title: string;
   description: string;
   badge?: string;
   glbBuffer: ArrayBuffer | null;
+  animationGlbBuffer?: ArrayBuffer | null;
+  animationControl?: AnimationPlaybackControl;
+  onAnimationFrame?: (frame: number, totalFrames: number) => void;
+  equipmentGizmo?: EquipmentGizmoPreview | null;
   loading?: boolean;
   error?: string | null;
   emptyLabel?: string;
   hiddenMeshes: Set<string>;
   topSlot?: ReactNode;
+  bottomSlot?: ReactNode;
 }
 
 const TOGGLE_ITEMS: { key: keyof PreviewOptions; label: string }[] = [
@@ -29,11 +38,16 @@ export function PreviewFrame({
   description,
   badge,
   glbBuffer,
+  animationGlbBuffer,
+  animationControl,
+  onAnimationFrame,
+  equipmentGizmo,
   loading,
   error,
   emptyLabel,
   hiddenMeshes,
   topSlot,
+  bottomSlot,
 }: PreviewFrameProps) {
   const theme = useStudioStore((s) => s.theme);
   const previewOpts = useStudioStore((s) => s.previewOpts);
@@ -68,10 +82,14 @@ export function PreviewFrame({
       {/* Liquid-glass 3D Stage */}
       <div
         ref={stageRef}
-        className="glass-stage w-full flex-1 min-h-[240px] max-w-[680px] mt-4 mb-2 relative z-10"
+        className="glass-stage w-full flex-1 min-h-[220px] max-w-[680px] mt-4 mb-2 relative z-10"
       >
         <ModelViewport3D
           glbBuffer={glbBuffer}
+          animationGlbBuffer={animationGlbBuffer}
+          animationControl={animationControl}
+          onAnimationFrame={onAnimationFrame}
+          equipmentGizmo={equipmentGizmo}
           loading={loading}
           error={error}
           emptyLabel={emptyLabel}
@@ -93,7 +111,7 @@ export function PreviewFrame({
       </div>
 
       {/* Title + Curled Gold Rule + Description */}
-      <div className="relative z-10 text-center w-full max-w-[520px] shrink-0">
+      <div className="relative z-10 text-center w-full max-w-[540px] shrink-0">
         <h1 className="text-[22px] font-bold leading-tight truncate" style={{ color: "var(--text)" }}>
           {title}
         </h1>
@@ -104,8 +122,9 @@ export function PreviewFrame({
         {topSlot && <div className="mt-1.5 flex justify-center">{topSlot}</div>}
       </div>
 
-      {/* Display Toggles + Hints */}
-      <div className="relative z-10 w-full flex flex-col items-center gap-1 mt-1.5 shrink-0">
+      {/* Optional Playback Bar + Display Toggles + Hints */}
+      <div className="relative z-10 w-full flex flex-col items-center gap-1.5 mt-1.5 shrink-0">
+        {bottomSlot}
         <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11.5px]">
           {TOGGLE_ITEMS.map(({ key, label }) => {
             const on = previewOpts[key];

@@ -18,6 +18,7 @@ interface ModsViewProps {
   onReorderMod: (id: string, newIndex: number) => void;
   onDeleteMod: (mod: ModDto) => void;
   onInstallNow: () => void;
+  onOpenImport: (opts: { sourcePath?: string; targetRomfsPath?: string }) => void;
 }
 
 export function ModsView({
@@ -30,6 +31,7 @@ export function ModsView({
   onReorderMod,
   onDeleteMod,
   onInstallNow,
+  onOpenImport,
 }: ModsViewProps) {
   const selectedModId = useStudioStore((s) => s.selectedModId);
   const setSelectedModId = useStudioStore((s) => s.setSelectedModId);
@@ -558,6 +560,13 @@ export function ModsView({
                   <Trash2 size={12} /> Delete
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => onOpenImport({ targetRomfsPath: activeModelPath ?? undefined })}
+                className="slab-btn w-full !py-1.5 !text-[11px]"
+              >
+                <Upload size={12} /> Import custom 3D model…
+              </button>
             </div>
 
             {/* Visible Parts (from PreviewModelMeta.partGroups) */}

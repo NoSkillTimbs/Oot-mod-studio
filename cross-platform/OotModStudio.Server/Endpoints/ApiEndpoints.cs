@@ -562,8 +562,12 @@ public static class ApiEndpoints
             }
 
             CatalogKind? kindFilter = Enum.TryParse<CatalogKind>(kind, true, out var k) ? k : null;
+            var scopedPool = cat.Entries.Where(e => kindFilter == null || e.Kind == kindFilter).ToList();
+            var categories = scopedPool.Select(e => e.Category).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+            var slots = scopedPool.Where(e => e.Slot != EquipmentSlot.None).Select(e => e.Slot.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+
             IEnumerable<CatalogEntry> results = string.IsNullOrWhiteSpace(q)
-                ? cat.Entries.Where(e => kindFilter == null || e.Kind == kindFilter)
+                ? scopedPool
                 : cat.Search(q, kindFilter);
             if (!string.IsNullOrWhiteSpace(category))
                 results = results.Where(e => e.Category.Equals(category, StringComparison.OrdinalIgnoreCase));
@@ -589,6 +593,8 @@ public static class ApiEndpoints
             {
                 state = host.CatalogState,
                 total = cat.Entries.Count,
+                categories,
+                slots,
                 entries = list,
             });
         });

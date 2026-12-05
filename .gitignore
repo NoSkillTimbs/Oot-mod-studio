@@ -37,6 +37,7 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+Library/
 
 ## Cross-platform Tauri / Web UI / Rust build outputs
 node_modules/

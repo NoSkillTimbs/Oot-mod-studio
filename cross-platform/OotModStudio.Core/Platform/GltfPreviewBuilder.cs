@@ -48,6 +48,9 @@ public static class GltfPreviewBuilder
 {
     const int Float = 5126, UShort = 5123, UInt = 5125, ArrayBuffer = 34962, ElementArrayBuffer = 34963;
 
+    public static Import.Mesh.ModelStats ScanModelStats(byte[] plainBfres, string fileName) =>
+        Import.Mesh.VanillaScan.Scan(ResLoader.Load(plainBfres), fileName);
+
     public static PreviewModelMeta BuildMeta(
         PreviewModel model,
         ITextureSource? textures,
@@ -346,8 +349,12 @@ public static class GltfPreviewBuilder
             var top = new HashSet<int>();
             if (nb > 0)
             {
-                var joints = new ushort[n * 4];
-                var weights = new float[n * 4];
+                bool hasSecondSet = m.Influences > 4;
+                var joints0 = new ushort[n * 4];
+                var weights0 = new float[n * 4];
+                ushort[]? joints1 = hasSecondSet ? new ushort[n * 4] : null;
+                float[]? weights1 = hasSecondSet ? new float[n * 4] : null;
+                bool anySecond = false;
                 var acc = new Dictionary<int, float>();
                 for (int v = 0; v < n; v++)
                 {
@@ -360,23 +367,47 @@ public static class GltfPreviewBuilder
                         if (bone < 0 || bone >= nb || !Finite(w) || w <= 0) continue;
                         acc[bone] = acc.GetValueOrDefault(bone) + w;
                     }
-                    var best = acc.OrderByDescending(kv => kv.Value).Take(4).ToArray();
+                    int take = hasSecondSet ? 8 : 4;
+                    var best = acc.OrderByDescending(kv => kv.Value).Take(take).ToArray();
                     if (best.Length == 0)
                     {
                         int fb = m.Bones.Length > v * m.Influences ? m.Bones[v * m.Influences] : 0;
                         best = [new(fb >= 0 && fb < nb ? fb : 0, 1f)];
                     }
                     float sum = best.Sum(kv => kv.Value);
+                    float wSum = 0f;
                     for (int k = 0; k < 4; k++)
                     {
-                        joints[v * 4 + k] = k < best.Length ? (ushort)best[k].Key : (ushort)0;
-                        weights[v * 4 + k] = k < best.Length ? best[k].Value / sum : 0;
+                        joints0[v * 4 + k] = k < best.Length ? (ushort)best[k].Key : (ushort)0;
+                        float wk = k < best.Length ? best[k].Value / sum : 0f;
+                        weights0[v * 4 + k] = wk;
+                        wSum += wk;
                     }
-                    weights[v * 4] += 1f - (weights[v * 4] + weights[v * 4 + 1] + weights[v * 4 + 2] + weights[v * 4 + 3]);
+                    if (hasSecondSet && joints1 != null && weights1 != null)
+                    {
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int idx8 = 4 + k;
+                            if (idx8 < best.Length)
+                            {
+                                joints1[v * 4 + k] = (ushort)best[idx8].Key;
+                                float wk = best[idx8].Value / sum;
+                                weights1[v * 4 + k] = wk;
+                                wSum += wk;
+                                if (wk > 0f) anySecond = true;
+                            }
+                        }
+                    }
+                    weights0[v * 4] += 1f - wSum;
                     top.Add(best[0].Key);
                 }
-                attrs["JOINTS_0"] = Accessor(View(Bytes(joints), ArrayBuffer), UShort, n, "VEC4");
-                attrs["WEIGHTS_0"] = Accessor(View(Bytes(weights), ArrayBuffer), Float, n, "VEC4");
+                attrs["JOINTS_0"] = Accessor(View(Bytes(joints0), ArrayBuffer), UShort, n, "VEC4");
+                attrs["WEIGHTS_0"] = Accessor(View(Bytes(weights0), ArrayBuffer), Float, n, "VEC4");
+                if (anySecond && joints1 != null && weights1 != null)
+                {
+                    attrs["JOINTS_1"] = Accessor(View(Bytes(joints1), ArrayBuffer), UShort, n, "VEC4");
+                    attrs["WEIGHTS_1"] = Accessor(View(Bytes(weights1), ArrayBuffer), Float, n, "VEC4");
+                }
             }
 
             var prim = new JsonObject
