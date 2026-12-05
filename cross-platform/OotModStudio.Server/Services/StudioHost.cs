@@ -423,7 +423,7 @@ public sealed class StudioHost : IDisposable
         int maxTexSize)
     {
         var (model, tex, hiddenMaterials, baseKey) = LoadPreviewContext(romfsPath, scope, modName, tunic, gauntlets, boots, detail);
-        string fullKey = $"{baseKey}|max={maxTexSize}";
+        string fullKey = $"pbr-v2|{baseKey}|max={maxTexSize}";
         if (_previewCache.TryGetValue(fullKey, out var hit)) return hit;
 
         var built = GltfPreviewBuilder.BuildGlb(model, tex, detail, maxTexSize, hiddenMaterials);

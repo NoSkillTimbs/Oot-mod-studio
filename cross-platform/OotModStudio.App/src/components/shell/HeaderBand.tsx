@@ -13,6 +13,33 @@ const NAV_TABS: { id: TopTab; label: string }[] = [
   { id: "Files", label: "Files" },
 ];
 
+const GAME_NAME_MAP: Record<string, string> = {
+  OcarinaOfTime: "Ocarina of Time",
+  MajorasMask: "Majora's Mask",
+  OcarinaOfTime3D: "Ocarina of Time 3D",
+  MajorasMask3D: "Majora's Mask 3D",
+};
+
+const PLATFORM_NAME_MAP: Record<string, string> = {
+  Switch2: "Switch 2",
+  Switch: "Switch",
+  N64: "Nintendo 64",
+  Ctr: "Nintendo 3DS",
+  "3DS": "Nintendo 3DS",
+};
+
+function formatGameLabel(raw?: string | null): string {
+  if (!raw) return "Ocarina of Time";
+  if (GAME_NAME_MAP[raw]) return GAME_NAME_MAP[raw];
+  return raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d)/g, "$1 $2");
+}
+
+function formatPlatformLabel(raw?: string | null): string {
+  if (!raw) return "Switch 2";
+  if (PLATFORM_NAME_MAP[raw]) return PLATFORM_NAME_MAP[raw];
+  return raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d)/g, "$1 $2");
+}
+
 interface HeaderBandProps {
   onOpenCommandPalette?: () => void;
   gameModes?: GameModeDto[];
@@ -144,10 +171,10 @@ export function HeaderBand({
           >
             <div className="text-left">
               <div className="text-[11.5px] font-bold leading-tight" style={{ color: "var(--gold)" }}>
-                {currentMode?.game || "Ocarina of Time"}
+                {formatGameLabel(currentMode?.game)}
               </div>
               <div className="text-[10px] leading-tight" style={{ color: "var(--muted)" }}>
-                {currentMode?.platform || "Switch 2 · Ryujinx"}
+                {formatPlatformLabel(currentMode?.platform)}
               </div>
             </div>
             <span className="text-[11px]" style={{ color: "var(--muted)" }}>
@@ -204,7 +231,7 @@ export function HeaderBand({
                             className="text-xs font-bold flex items-center gap-1.5"
                             style={{ color: active ? "var(--gold)" : "var(--text)" }}
                           >
-                            <span>{m.title || m.game}</span>
+                            <span>{m.title || formatGameLabel(m.game)}</span>
                             <span
                               className="px-1.5 py-0.2 rounded text-[9.5px] font-normal shrink-0"
                               style={{
@@ -213,7 +240,7 @@ export function HeaderBand({
                                 border: "1px solid var(--border)",
                               }}
                             >
-                              {m.platform}
+                              {formatPlatformLabel(m.platform)}
                             </span>
                           </div>
                           <div

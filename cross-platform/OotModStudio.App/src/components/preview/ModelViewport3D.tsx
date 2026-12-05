@@ -5,8 +5,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   createContactShadowMesh,
   createOotShaderMaterial,
+  materialPastelTint,
   type OotMaterialExtras,
 } from "../../lib/ootShaders";
+import { createHyruleStudioEnv, type PbrEnvironmentHandle } from "../../lib/pbrEnv";
 import type { PreviewOptions } from "../../store/studioStore";
 
 export interface AnimationPlaybackControl {
@@ -24,6 +26,18 @@ export interface EquipmentGizmoPreview {
   turnDeg: [number, number, number];
 }
 
+interface DualMaterialEntry {
+  mesh: THREE.Mesh;
+  classicMat: THREE.ShaderMaterial;
+  pbrMat: THREE.MeshStandardMaterial | null; // null for EyeLayer overlays (always use classicMat)
+  pbrAlbedo: THREE.Texture | null;
+  classicAlbedo: THREE.Texture | null;
+  origColor: THREE.Color;
+  pastelColor: THREE.Color;
+  hasVertexColors: boolean;
+  extras: OotMaterialExtras;
+}
+
 interface ModelViewport3DProps {
   glbBuffer: ArrayBuffer | null;
   animationGlbBuffer?: ArrayBuffer | null;
@@ -35,6 +49,8 @@ interface ModelViewport3DProps {
   emptyLabel?: string;
   options: PreviewOptions;
   hiddenMeshes: Set<string>;
+  cameraYawDeg?: number;
+  cameraPitchDeg?: number;
 }
 
 export function ModelViewport3D({
@@ -48,6 +64,8 @@ export function ModelViewport3D({
   emptyLabel = "Pick a model to preview it in 3D.",
   options,
   hiddenMeshes,
+  cameraYawDeg = 0,
+  cameraPitchDeg = 8,
 }: ModelViewport3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -57,11 +75,21 @@ export function ModelViewport3D({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const pbrEnvRef = useRef<PbrEnvironmentHandle | null>(null);
+  const pbrRigRef = useRef<{
+    group: THREE.Group;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    fillLight: THREE.HemisphereLight;
+  } | null>(null);
+
   const modelRootRef = useRef<THREE.Group | null>(null);
-  const shadowMeshRef = useRef<THREE.Mesh | null>(null);
+  const classicShadowRef = useRef<THREE.Mesh | null>(null);
+  const pbrShadowPlaneRef = useRef<THREE.Mesh | null>(null);
   const skeletonHelperRef = useRef<THREE.SkeletonHelper | null>(null);
   const wireframeMeshesRef = useRef<THREE.Mesh[]>([]);
   const ootMaterialsRef = useRef<THREE.ShaderMaterial[]>([]);
+  const dualEntriesRef = useRef<DualMaterialEntry[]>([]);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const activeActionRef = useRef<THREE.AnimationAction | null>(null);
   const clipDurationRef = useRef<number>(0);
@@ -76,8 +104,10 @@ export function ModelViewport3D({
   onAnimFrameRef.current = onAnimationFrame;
   const gizmoRef = useRef(equipmentGizmo);
   gizmoRef.current = equipmentGizmo;
+  const cameraAngleRef = useRef({ yawDeg: cameraYawDeg, pitchDeg: cameraPitchDeg });
+  cameraAngleRef.current = { yawDeg: cameraYawDeg, pitchDeg: cameraPitchDeg };
 
-  // Initialize WebGL2 renderer & camera
+  // Initialize WebGL2 renderer, procedural Hyrule HDR IBL, PBR light rig, & camera
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -97,6 +127,14 @@ export function ModelViewport3D({
     setWebglError(null);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.light3d ? 1.5 : 2));
     renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = optionsRef.current.pbr
+      ? THREE.ACESFilmicToneMapping
+      : THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     renderer.domElement.style.display = "block";
@@ -104,6 +142,38 @@ export function ModelViewport3D({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+
+    // Procedural sunlit Hyrule studio IBL (zero external HDR assets)
+    const envHandle = createHyruleStudioEnv(renderer);
+    pbrEnvRef.current = envHandle;
+    scene.environment = optionsRef.current.pbr ? envHandle.envMap : null;
+
+    // 3-point PBR studio light rig (toggled with Game PBR mode)
+    const pbrRigGroup = new THREE.Group();
+    const shadowMapDim = options.light3d ? 1024 : 2048;
+
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
+    keyLight.position.set(-2.4, 4.2, 3.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(shadowMapDim, shadowMapDim);
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.radius = 2.5;
+    pbrRigGroup.add(keyLight);
+    pbrRigGroup.add(keyLight.target);
+
+    const fillLight = new THREE.HemisphereLight(0xb8d4ff, 0x5c4c3b, 0.52);
+    pbrRigGroup.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe4f0ff, 0.92);
+    rimLight.position.set(2.8, 2.4, -3.2);
+    pbrRigGroup.add(rimLight);
+    pbrRigGroup.add(rimLight.target);
+
+    pbrRigGroup.visible = optionsRef.current.pbr;
+    scene.add(pbrRigGroup);
+    pbrRigRef.current = { group: pbrRigGroup, keyLight, rimLight, fillLight };
+
     const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 500);
     camera.position.set(0, 1.2, 3.2);
 
@@ -113,7 +183,7 @@ export function ModelViewport3D({
     controls.target.set(0, 0.9, 0);
     controls.update();
 
-    // Create reusable gold attach-point gizmo marker for Equipment editor
+    // Reusable gold attach-point gizmo marker for Equipment editor
     const gizmoGroup = new THREE.Group();
     gizmoGroup.visible = false;
     const sphere = new THREE.Mesh(
@@ -225,6 +295,7 @@ export function ModelViewport3D({
 
       controls.update();
 
+      // Update camera-relative key light direction for Classic & EyeLayer shaders
       camera.matrixWorld.extractBasis(right, up, back);
       lightDir
         .set(0, 0, 0)
@@ -246,6 +317,9 @@ export function ModelViewport3D({
       ro.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       renderer.domElement.removeEventListener("dblclick", onDblClick);
+      envHandle.dispose();
+      pbrEnvRef.current = null;
+      pbrRigRef.current = null;
       controls.dispose();
       renderer.dispose();
       rendererRef.current = null;
@@ -256,12 +330,13 @@ export function ModelViewport3D({
     };
   }, [options.light3d]);
 
-  // Parse and mount primary character/item GLB
+  // Parse and mount primary character/item GLB with dual Game PBR + Classic materials
   useEffect(() => {
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
-    if (!scene || !camera || !controls) return;
+    const renderer = rendererRef.current;
+    if (!scene || !camera || !controls || !renderer) return;
 
     const cleanupPrevious = () => {
       if (mixerRef.current) {
@@ -277,22 +352,33 @@ export function ModelViewport3D({
       }
       wireframeMeshesRef.current = [];
 
+      for (const pair of dualEntriesRef.current) {
+        pair.classicMat.dispose();
+        pair.pbrMat?.dispose();
+        pair.classicAlbedo?.dispose();
+      }
+      dualEntriesRef.current = [];
+
       if (modelRootRef.current) {
         scene.remove(modelRootRef.current);
         modelRootRef.current.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.geometry?.dispose();
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of mats) m?.dispose();
           }
         });
         modelRootRef.current = null;
       }
-      if (shadowMeshRef.current) {
-        scene.remove(shadowMeshRef.current);
-        shadowMeshRef.current.geometry.dispose();
-        (shadowMeshRef.current.material as THREE.Material).dispose();
-        shadowMeshRef.current = null;
+      if (classicShadowRef.current) {
+        scene.remove(classicShadowRef.current);
+        classicShadowRef.current.geometry.dispose();
+        (classicShadowRef.current.material as THREE.Material).dispose();
+        classicShadowRef.current = null;
+      }
+      if (pbrShadowPlaneRef.current) {
+        scene.remove(pbrShadowPlaneRef.current);
+        pbrShadowPlaneRef.current.geometry.dispose();
+        (pbrShadowPlaneRef.current.material as THREE.Material).dispose();
+        pbrShadowPlaneRef.current = null;
       }
       if (skeletonHelperRef.current) {
         scene.remove(skeletonHelperRef.current);
@@ -306,6 +392,7 @@ export function ModelViewport3D({
     if (!glbBuffer) return;
 
     let cancelled = false;
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const loader = new GLTFLoader();
     loader.parse(
       glbBuffer,
@@ -314,9 +401,11 @@ export function ModelViewport3D({
         if (cancelled || !sceneRef.current) return;
 
         const root = gltf.scene;
-        const createdMats: THREE.ShaderMaterial[] = [];
+        const createdClassicMats: THREE.ShaderMaterial[] = [];
+        const dualEntries: DualMaterialEntry[] = [];
         const wireMeshes: THREE.Mesh[] = [];
         const toAddWire: { parent: THREE.Object3D; wire: THREE.Mesh }[] = [];
+        const usePbr = optionsRef.current.pbr;
 
         root.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
@@ -327,26 +416,108 @@ export function ModelViewport3D({
           const extras: OotMaterialExtras = (origMat?.userData ?? {}) as OotMaterialExtras;
           const stdMat = origMat as THREE.MeshStandardMaterial | undefined;
           const hasVertexColors = Boolean(obj.geometry.getAttribute("color"));
+          const matName = origMat?.name || obj.name || "Material";
+          const isEyeLayer = extras.eyeLayer === "shadow" || extras.eyeLayer === "cornea";
 
-          const ootMat = createOotShaderMaterial({
-            name: origMat?.name || obj.name || "Material",
-            albedoMap: stdMat?.map ?? null,
+          // Clone lightweight Texture wrapper for Classic (NoColorSpace) so PBR keeps SRGBColorSpace intact!
+          const pbrAlbedo = stdMat?.map ?? null;
+          let classicAlbedo: THREE.Texture | null = null;
+          if (pbrAlbedo) {
+            pbrAlbedo.colorSpace = THREE.SRGBColorSpace;
+            pbrAlbedo.anisotropy = maxAniso;
+            pbrAlbedo.needsUpdate = true;
+            classicAlbedo = pbrAlbedo.clone();
+            classicAlbedo.colorSpace = THREE.NoColorSpace;
+            classicAlbedo.needsUpdate = true;
+          }
+
+          const classicMat = createOotShaderMaterial({
+            name: matName,
+            albedoMap: classicAlbedo,
             constantColor: stdMat?.color ? stdMat.color.clone() : null,
             extras,
             hasVertexColors,
             useTextures: optionsRef.current.textured,
             showVertexColors: optionsRef.current.vertexColors,
           });
+          // EyeLayer overlays must bypass ACESFilmic tone mapping so lid shadow & cornea Fresnel stay crisp
+          if (isEyeLayer) {
+            classicMat.toneMapped = false;
+          }
 
-          if (extras.eyeLayer === "shadow") obj.renderOrder = 10;
-          else if (extras.eyeLayer === "cornea") obj.renderOrder = 20;
+          let pbrMat: THREE.MeshStandardMaterial | null = null;
+          const origColor = stdMat?.color ? stdMat.color.clone() : new THREE.Color(1, 1, 1);
+          const tintVec = materialPastelTint(matName);
+          const pastelColor = new THREE.Color().setRGB(
+            tintVec.x,
+            tintVec.y,
+            tintVec.z,
+            THREE.LinearSRGBColorSpace,
+          );
+
+          if (!isEyeLayer) {
+            const hasPbrPackedMap = Boolean(stdMat?.roughnessMap || stdMat?.metalnessMap);
+            if (stdMat?.normalMap) {
+              stdMat.normalMap.anisotropy = maxAniso;
+            }
+            const showVc =
+              optionsRef.current.vertexColors &&
+              hasVertexColors &&
+              Boolean(extras.vertexColours);
+
+            pbrMat = new THREE.MeshStandardMaterial({
+              name: `${matName}_PBR`,
+              map: optionsRef.current.textured ? pbrAlbedo : null,
+              color: optionsRef.current.textured ? origColor : pastelColor,
+              normalMap: stdMat?.normalMap ?? null,
+              normalScale: new THREE.Vector2(1, 1),
+              roughnessMap: stdMat?.roughnessMap ?? null,
+              metalnessMap: stdMat?.metalnessMap ?? null,
+              roughness: hasPbrPackedMap
+                ? (stdMat?.roughness ?? 1.0)
+                : Math.max(stdMat?.roughness ?? 0.85, 0.72),
+              metalness: hasPbrPackedMap
+                ? (stdMat?.metalness ?? 1.0)
+                : Math.min(stdMat?.metalness ?? 0.0, 0.1),
+              aoMap: stdMat?.aoMap ?? null,
+              aoMapIntensity: stdMat?.aoMapIntensity ?? 0.72,
+              emissiveMap: stdMat?.emissiveMap ?? null,
+              emissive: stdMat?.emissive
+                ? stdMat.emissive.clone()
+                : new THREE.Color(0x000000),
+              emissiveIntensity: stdMat?.emissiveMap ? 1.25 : 1.0,
+              side: THREE.DoubleSide,
+              alphaTest: extras.alphaTest ? (extras.alphaRef ?? 0.5) : 0.0,
+              transparent: Boolean(extras.translucent && !extras.alphaTest),
+              vertexColors: showVc,
+              envMapIntensity: 1.05,
+            });
+            obj.castShadow = !extras.translucent;
+            obj.receiveShadow = true;
+          } else {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            if (extras.eyeLayer === "shadow") obj.renderOrder = 10;
+            else if (extras.eyeLayer === "cornea") obj.renderOrder = 20;
+          }
 
           if (extras.hiddenByGameDraw || hiddenDefault) {
             obj.visible = false;
           }
 
-          obj.material = ootMat;
-          createdMats.push(ootMat);
+          obj.material = usePbr && pbrMat ? pbrMat : classicMat;
+          createdClassicMats.push(classicMat);
+          dualEntries.push({
+            mesh: obj,
+            classicMat,
+            pbrMat,
+            pbrAlbedo,
+            classicAlbedo,
+            origColor,
+            pastelColor,
+            hasVertexColors,
+            extras,
+          });
           origMat?.dispose();
 
           // Skinned-aware wireframe overlay so wireframe follows live AnimationMixer poses!
@@ -384,7 +555,8 @@ export function ModelViewport3D({
         scene.add(root);
         modelRootRef.current = root;
         wireframeMeshesRef.current = wireMeshes;
-        ootMaterialsRef.current = createdMats;
+        ootMaterialsRef.current = createdClassicMats;
+        dualEntriesRef.current = dualEntries;
         mixerRef.current = new THREE.AnimationMixer(root);
 
         root.updateMatrixWorld(true);
@@ -397,24 +569,76 @@ export function ModelViewport3D({
         if (box.isEmpty()) box.setFromObject(root);
 
         if (!box.isEmpty()) {
-          const shadow = createContactShadowMesh(box);
-          shadow.visible = optionsRef.current.shadow;
-          scene.add(shadow);
-          shadowMeshRef.current = shadow;
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          box.getCenter(center);
+          box.getSize(size);
+          const radius = Math.max(size.length() * 0.5, 0.25);
+
+          // Classic soft radial contact shadow quad
+          const classicShadow = createContactShadowMesh(box);
+          classicShadow.visible = !optionsRef.current.pbr && optionsRef.current.shadow;
+          scene.add(classicShadow);
+          classicShadowRef.current = classicShadow;
+
+          // PBR real-time PCFSoft shadow-receiving ground plane (tracks animated poses!)
+          const planeSpan = Math.max(radius * 6.5, 4.0);
+          const shadowPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(planeSpan, planeSpan),
+            new THREE.ShadowMaterial({ opacity: 0.34, transparent: true, depthWrite: false }),
+          );
+          shadowPlane.rotation.x = -Math.PI / 2;
+          shadowPlane.position.set(center.x, box.min.y + Math.max(size.y, 1e-3) * 0.001, center.z);
+          shadowPlane.receiveShadow = true;
+          shadowPlane.renderOrder = -1;
+          shadowPlane.visible = optionsRef.current.pbr && optionsRef.current.shadow;
+          scene.add(shadowPlane);
+          pbrShadowPlaneRef.current = shadowPlane;
+
+          // Fit key & rim lights tightly to model bounds (generous margin for animated swings/backflips)
+          if (pbrRigRef.current) {
+            const { keyLight, rimLight } = pbrRigRef.current;
+            const lightDist = Math.max(radius * 4.5, 2.5);
+            keyLight.position.set(
+              center.x - lightDist * 0.52,
+              center.y + lightDist * 0.92,
+              center.z + lightDist * 0.68,
+            );
+            keyLight.target.position.copy(center);
+            keyLight.target.updateMatrixWorld();
+
+            const half = Math.max(radius * 2.15, 0.8);
+            keyLight.shadow.camera.left = -half;
+            keyLight.shadow.camera.right = half;
+            keyLight.shadow.camera.top = half;
+            keyLight.shadow.camera.bottom = -half;
+            keyLight.shadow.camera.near = Math.max(0.05, lightDist * 0.15);
+            keyLight.shadow.camera.far = lightDist * 3.5;
+            keyLight.shadow.camera.updateProjectionMatrix();
+
+            rimLight.position.set(
+              center.x + lightDist * 0.65,
+              center.y + lightDist * 0.55,
+              center.z - lightDist * 0.78,
+            );
+            rimLight.target.position.copy(center);
+            rimLight.target.updateMatrixWorld();
+          }
 
           const frameModel = () => {
-            const center = new THREE.Vector3();
-            const size = new THREE.Vector3();
-            box.getCenter(center);
-            box.getSize(size);
-            const radius = Math.max(size.length() * 0.5, 0.25);
             const fovRad = (camera.fov * Math.PI) / 180;
             const dist = (radius / Math.sin(fovRad / 2)) * 1.15;
+            const yawRad = THREE.MathUtils.degToRad(cameraAngleRef.current.yawDeg);
+            const pitchRad = THREE.MathUtils.degToRad(cameraAngleRef.current.pitchDeg);
             camera.near = Math.max(0.005, dist * 0.002);
             camera.far = Math.max(100, dist * 20);
             camera.updateProjectionMatrix();
             controls.target.copy(center);
-            camera.position.set(center.x, center.y + dist * 0.14, center.z + dist);
+            camera.position.set(
+              center.x + Math.sin(yawRad) * Math.cos(pitchRad) * dist,
+              center.y + Math.sin(pitchRad) * dist,
+              center.z + Math.cos(yawRad) * Math.cos(pitchRad) * dist,
+            );
             controls.update();
           };
           frameModelRef.current = frameModel;
@@ -510,22 +734,71 @@ export function ModelViewport3D({
     animationControl?.fps,
   ]);
 
-  // Sync display toggles
+  // Instant zero-reload sync for Game PBR / Classic & all viewport display toggles
   useEffect(() => {
-    for (const mat of ootMaterialsRef.current) {
-      mat.uniforms.uUseTex.value = options.textured ? 1 : 0;
-      const extras = mat.userData.ootExtras as OotMaterialExtras | undefined;
-      const hasVC = Boolean(mat.userData.hasVertexColors);
-      mat.uniforms.uVertexColour.value =
-        options.vertexColors && hasVC && extras?.vertexColours ? 1 : 0;
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    if (renderer) {
+      renderer.toneMapping = options.pbr
+        ? THREE.ACESFilmicToneMapping
+        : THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.1;
     }
-    if (shadowMeshRef.current) shadowMeshRef.current.visible = options.shadow;
-    if (skeletonHelperRef.current) skeletonHelperRef.current.visible = options.skeleton;
+    if (scene) {
+      scene.environment = options.pbr ? (pbrEnvRef.current?.envMap ?? null) : null;
+    }
+    if (pbrRigRef.current) {
+      pbrRigRef.current.group.visible = options.pbr;
+    }
+
+    for (const pair of dualEntriesRef.current) {
+      // Classic material uniforms
+      pair.classicMat.uniforms.uUseTex.value = options.textured ? 1 : 0;
+      const showVc =
+        options.vertexColors && pair.hasVertexColors && Boolean(pair.extras.vertexColours);
+      pair.classicMat.uniforms.uVertexColour.value = showVc ? 1 : 0;
+
+      // PBR material sync + instant swap
+      if (pair.pbrMat) {
+        const nextMap = options.textured ? pair.pbrAlbedo : null;
+        if (pair.pbrMat.map !== nextMap) {
+          pair.pbrMat.map = nextMap;
+          pair.pbrMat.needsUpdate = true;
+        }
+        pair.pbrMat.color.copy(options.textured ? pair.origColor : pair.pastelColor);
+        if (pair.pbrMat.vertexColors !== showVc) {
+          pair.pbrMat.vertexColors = showVc;
+          pair.pbrMat.needsUpdate = true;
+        }
+        pair.mesh.material = options.pbr ? pair.pbrMat : pair.classicMat;
+      } else {
+        // EyeLayer overlays always stay on classicMat
+        pair.mesh.material = pair.classicMat;
+      }
+    }
+
+    if (classicShadowRef.current) {
+      classicShadowRef.current.visible = !options.pbr && options.shadow;
+    }
+    if (pbrShadowPlaneRef.current) {
+      pbrShadowPlaneRef.current.visible = options.pbr && options.shadow;
+    }
+    if (skeletonHelperRef.current) {
+      skeletonHelperRef.current.visible = options.skeleton;
+    }
     for (const wm of wireframeMeshesRef.current) {
       const src = wm.userData.sourceMesh as THREE.Mesh | undefined;
       wm.visible = options.wireframe && Boolean(src?.visible);
     }
-  }, [options.textured, options.wireframe, options.skeleton, options.shadow, options.vertexColors]);
+  }, [
+    options.pbr,
+    options.textured,
+    options.wireframe,
+    options.skeleton,
+    options.shadow,
+    options.vertexColors,
+    modelGen,
+  ]);
 
   // Sync hidden part checkboxes
   useEffect(() => {

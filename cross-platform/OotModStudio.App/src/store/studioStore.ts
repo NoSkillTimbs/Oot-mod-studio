@@ -10,6 +10,7 @@ import type {
 } from "../lib/types";
 
 export interface PreviewOptions {
+  pbr: boolean;
   textured: boolean;
   wireframe: boolean;
   skeleton: boolean;
@@ -65,6 +66,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   selectedCatalogId: null,
   selectedItemId: null,
   previewOpts: {
+    pbr: true,
     textured: true,
     wireframe: false,
     skeleton: false,

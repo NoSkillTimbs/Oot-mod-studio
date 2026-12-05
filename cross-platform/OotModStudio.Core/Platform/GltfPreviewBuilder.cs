@@ -114,13 +114,25 @@ public static class GltfPreviewBuilder
             return accessors.Count - 1;
         }
 
-        // Prefetch albedo + eye-shadow mask textures in parallel
+        // Prefetch albedo + eye-shadow mask + Tier 1 PBR maps in parallel
+        var matPbrSlots = model.Materials.Select(ResolvePbrSlots).ToArray();
         if (textures is TextureLibrary lib)
         {
-            var want = model.Materials
-                .SelectMany(m => new[] { m.Albedo, EyeLayers.MaskTexture(m) })
-                .OfType<string>()
-                .Distinct(StringComparer.Ordinal);
+            var want = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < model.Materials.Count; i++)
+            {
+                var m = model.Materials[i];
+                var s = matPbrSlots[i];
+                if (m.Albedo != null) want.Add(m.Albedo);
+                if (EyeLayers.MaskTexture(m) is { } mk) want.Add(mk);
+                if (s.Normal != null) want.Add(s.Normal);
+                if (s.Roughness != null) want.Add(s.Roughness);
+                if (s.Metallic != null) want.Add(s.Metallic);
+                if (s.Spm != null) want.Add(s.Spm);
+                if (s.Occlusion != null) want.Add(s.Occlusion);
+                if (s.EmissiveColor != null) want.Add(s.EmissiveColor);
+                if (s.EmissiveMask != null) want.Add(s.EmissiveMask);
+            }
             lib.PrefetchAsync(want).GetAwaiter().GetResult();
         }
 
@@ -181,7 +193,19 @@ public static class GltfPreviewBuilder
         var materials = new JsonArray();
         var materialMetas = new List<PreviewMaterialMeta>();
         var textureIndex = new Dictionary<string, (int Tex, bool Alpha, bool Srgb, bool IsRed)>(StringComparer.Ordinal);
+        var normalTexIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ormTexIndex = new Dictionary<string, (int Tex, bool HasAo, bool HasRgh, bool HasMtl)>(StringComparer.Ordinal);
+        var emissiveTexIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         var failed = new HashSet<string>(StringComparer.Ordinal);
+        int pbrMaxSize = maxTexSize > 0 ? Math.Min(maxTexSize, 1024) : 1024;
+
+        int AddPngTexture(string name, int w, int h, byte[] rgba)
+        {
+            byte[] png = ImageCodec.EncodePng(w, h, rgba);
+            images.Add(new JsonObject { ["name"] = name, ["mimeType"] = "image/png", ["bufferView"] = View(png) });
+            gltfTextures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1, ["name"] = name });
+            return gltfTextures.Count - 1;
+        }
 
         (int Tex, bool Alpha, bool Srgb, bool IsRed)? EmbedTexture(string texName)
         {
@@ -194,21 +218,152 @@ public static class GltfPreviewBuilder
                 return null;
             }
             var (w, h, rgba) = ImageCodec.DownscaleIfNeeded(d.Width, d.Height, d.Rgba, maxTexSize);
-            byte[] png = ImageCodec.EncodePng(w, h, rgba);
-            images.Add(new JsonObject { ["name"] = texName, ["mimeType"] = "image/png", ["bufferView"] = View(png) });
-            gltfTextures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1, ["name"] = texName });
+            int idx = AddPngTexture(texName, w, h, rgba);
             bool alpha = false;
             for (int i = 3; i < rgba.Length; i += 4)
                 if (rgba[i] < 255) { alpha = true; break; }
             bool isRed = EyeLayers.IsRedMask(d);
-            var entry = (gltfTextures.Count - 1, alpha, d.Srgb, isRed);
+            var entry = (idx, alpha, d.Srgb, isRed);
             textureIndex[texName] = entry;
             return entry;
         }
 
-        foreach (var mat in model.Materials)
+        int? EmbedNormalTexture(string texName)
         {
-            var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 1.0 };
+            if (failed.Contains(texName)) return null;
+            if (normalTexIndex.TryGetValue(texName, out var known)) return known;
+            var d = textures?.Get(texName);
+            if (d == null)
+            {
+                failed.Add(texName);
+                return null;
+            }
+            var (w, h, src) = ImageCodec.DownscaleIfNeeded(d.Width, d.Height, d.Rgba, pbrMaxSize);
+            var rgba = EnsureUnitNormalZ(src);
+            int idx = AddPngTexture(texName, w, h, rgba);
+            normalTexIndex[texName] = idx;
+            return idx;
+        }
+
+        (int Tex, bool HasAo, bool HasRgh, bool HasMtl)? EmbedOrmTexture(PbrSlots slots)
+        {
+            if (slots.Occlusion == null && slots.Roughness == null && slots.Metallic == null && slots.Spm == null)
+                return null;
+            string key = $"orm|{slots.Occlusion}|{slots.Roughness}|{slots.Metallic}|{slots.Spm}";
+            if (ormTexIndex.TryGetValue(key, out var known)) return known;
+
+            DecodedTexture? ao = slots.Occlusion != null && !failed.Contains(slots.Occlusion) ? textures?.Get(slots.Occlusion) : null;
+            if (slots.Occlusion != null && ao == null) failed.Add(slots.Occlusion);
+
+            DecodedTexture? rgh = slots.Roughness != null && !failed.Contains(slots.Roughness) ? textures?.Get(slots.Roughness) : null;
+            if (slots.Roughness != null && rgh == null) failed.Add(slots.Roughness);
+
+            DecodedTexture? mtl = slots.Metallic != null && !failed.Contains(slots.Metallic) ? textures?.Get(slots.Metallic) : null;
+            if (slots.Metallic != null && mtl == null) failed.Add(slots.Metallic);
+
+            DecodedTexture? spm = (rgh == null && mtl == null && slots.Spm != null && !failed.Contains(slots.Spm)) ? textures?.Get(slots.Spm) : null;
+            if (slots.Spm != null && rgh == null && mtl == null && spm == null) failed.Add(slots.Spm);
+
+            if (ao == null && rgh == null && mtl == null && spm == null) return null;
+
+            int rawW = 1, rawH = 1;
+            foreach (var d in new[] { ao, rgh, mtl, spm })
+            {
+                if (d == null) continue;
+                if (d.Width > rawW) rawW = d.Width;
+                if (d.Height > rawH) rawH = d.Height;
+            }
+            int tw = rawW, th = rawH;
+            if (pbrMaxSize > 0 && (tw > pbrMaxSize || th > pbrMaxSize))
+            {
+                float scale = (float)pbrMaxSize / Math.Max(tw, th);
+                tw = Math.Max(1, (int)MathF.Round(tw * scale));
+                th = Math.Max(1, (int)MathF.Round(th * scale));
+            }
+
+            bool hasAo = ao != null;
+            bool hasRgh = rgh != null || spm != null;
+            bool hasMtl = mtl != null || spm != null;
+            byte defaultRgh = hasMtl ? (byte)140 : (byte)217;
+
+            var packed = new byte[tw * th * 4];
+            for (int y = 0; y < th; y++)
+            {
+                float v = th > 1 ? (y + 0.5f) / th : 0.5f;
+                for (int x = 0; x < tw; x++)
+                {
+                    float u = tw > 1 ? (x + 0.5f) / tw : 0.5f;
+                    int o = (y * tw + x) * 4;
+                    packed[o + 0] = ao != null ? SampleChannel(ao, u, v, 0) : (byte)255;
+                    if (spm != null)
+                    {
+                        // TotK-style _Spm: R = smoothness (1 - roughness), G = metallic
+                        packed[o + 1] = (byte)(255 - SampleChannel(spm, u, v, 0));
+                        packed[o + 2] = SampleChannel(spm, u, v, 1);
+                    }
+                    else
+                    {
+                        packed[o + 1] = rgh != null ? SampleChannel(rgh, u, v, 0) : defaultRgh;
+                        packed[o + 2] = mtl != null ? SampleChannel(mtl, u, v, 0) : (byte)0;
+                    }
+                    packed[o + 3] = 255;
+                }
+            }
+
+            string ormName = (slots.Roughness ?? slots.Metallic ?? slots.Occlusion ?? slots.Spm ?? "pbr") + "_ORM";
+            int idx = AddPngTexture(ormName, tw, th, packed);
+            var res = (idx, hasAo, hasRgh, hasMtl);
+            ormTexIndex[key] = res;
+            return res;
+        }
+
+        int? EmbedEmissiveTexture(string emcName, string? emmName)
+        {
+            string key = $"emc|{emcName}|{emmName}";
+            if (emissiveTexIndex.TryGetValue(key, out var known)) return known;
+            if (failed.Contains(emcName)) return null;
+            var emc = textures?.Get(emcName);
+            if (emc == null)
+            {
+                failed.Add(emcName);
+                return null;
+            }
+            var (w, h, rgbaSrc) = ImageCodec.DownscaleIfNeeded(emc.Width, emc.Height, emc.Rgba, pbrMaxSize);
+            byte[] rgba = (byte[])rgbaSrc.Clone();
+
+            DecodedTexture? emm = emmName != null && !failed.Contains(emmName) ? textures?.Get(emmName) : null;
+            if (emm != null)
+            {
+                for (int y = 0; y < h; y++)
+                {
+                    float v = h > 1 ? (y + 0.5f) / h : 0.5f;
+                    for (int x = 0; x < w; x++)
+                    {
+                        float u = w > 1 ? (x + 0.5f) / w : 0.5f;
+                        int m = SampleChannel(emm, u, v, 0);
+                        int o = (y * w + x) * 4;
+                        rgba[o + 0] = (byte)((rgba[o + 0] * m + 127) / 255);
+                        rgba[o + 1] = (byte)((rgba[o + 1] * m + 127) / 255);
+                        rgba[o + 2] = (byte)((rgba[o + 2] * m + 127) / 255);
+                        rgba[o + 3] = 255;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 3; i < rgba.Length; i += 4) rgba[i] = 255;
+            }
+
+            int idx = AddPngTexture(emcName, w, h, rgba);
+            emissiveTexIndex[key] = idx;
+            return idx;
+        }
+
+        for (int mi = 0; mi < model.Materials.Count; mi++)
+        {
+            var mat = model.Materials[mi];
+            var pbrSlots = matPbrSlots[mi];
+            var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 0.85 };
             var mo = new JsonObject { ["name"] = mat.Name, ["pbrMetallicRoughness"] = pbr, ["doubleSided"] = true };
 
             string? albedoName = mat.Albedo;
@@ -241,8 +396,51 @@ public static class GltfPreviewBuilder
                 pbr["baseColorFactor"] = Arr(0.5f, 0.5f, 0.5f, 1f);
             }
 
+            bool hasPbrMaps = false;
             if (eyeLayer == EyeLayer.Shadow || eyeLayer == EyeLayer.Cornea)
+            {
                 mo["alphaMode"] = "BLEND";
+            }
+            else
+            {
+                // Tier 1 PBR maps for all regular meshes (keep EyeLayer overlays untouched)
+                if (pbrSlots.Normal != null && EmbedNormalTexture(pbrSlots.Normal) is { } nrmIdx)
+                {
+                    mo["normalTexture"] = new JsonObject { ["index"] = nrmIdx, ["texCoord"] = 0, ["scale"] = 1.0 };
+                    hasPbrMaps = true;
+                }
+
+                if (EmbedOrmTexture(pbrSlots) is { } orm)
+                {
+                    if (orm.HasRgh || orm.HasMtl)
+                    {
+                        pbr["metallicRoughnessTexture"] = new JsonObject { ["index"] = orm.Tex, ["texCoord"] = 0 };
+                        pbr["roughnessFactor"] = 1.0;
+                        pbr["metallicFactor"] = orm.HasMtl ? 1.0 : 0.0;
+                        hasPbrMaps = true;
+                    }
+                    else if (mat.Name.Contains("Eye_Inner", StringComparison.OrdinalIgnoreCase))
+                    {
+                        pbr["roughnessFactor"] = 0.35;
+                    }
+                    if (orm.HasAo)
+                    {
+                        mo["occlusionTexture"] = new JsonObject { ["index"] = orm.Tex, ["texCoord"] = 0, ["strength"] = 0.72 };
+                        hasPbrMaps = true;
+                    }
+                }
+                else if (mat.Name.Contains("Eye_Inner", StringComparison.OrdinalIgnoreCase))
+                {
+                    pbr["roughnessFactor"] = 0.35;
+                }
+
+                if (pbrSlots.EmissiveColor != null && EmbedEmissiveTexture(pbrSlots.EmissiveColor, pbrSlots.EmissiveMask) is { } emIdx)
+                {
+                    mo["emissiveTexture"] = new JsonObject { ["index"] = emIdx, ["texCoord"] = 0 };
+                    mo["emissiveFactor"] = Arr(1f, 1f, 1f);
+                    hasPbrMaps = true;
+                }
+            }
 
             var extras = new JsonObject
             {
@@ -255,6 +453,12 @@ public static class GltfPreviewBuilder
                 ["alphaRef"] = mat.AlphaRef,
                 ["translucent"] = mat.Translucent,
                 ["vertexColours"] = mat.VertexColours,
+                ["hasPbrMaps"] = hasPbrMaps,
+                ["normalTexture"] = pbrSlots.Normal,
+                ["roughnessTexture"] = pbrSlots.Roughness,
+                ["metallicTexture"] = pbrSlots.Metallic,
+                ["occlusionTexture"] = pbrSlots.Occlusion,
+                ["emissiveTexture"] = eyeLayer == EyeLayer.None ? pbrSlots.EmissiveColor : null,
                 ["textures"] = new JsonObject([.. mat.Textures.Select(kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))]),
             };
             if (hiddenMaterials != null && hiddenMaterials.Contains(mat.Name))
@@ -524,6 +728,101 @@ public static class GltfPreviewBuilder
                 Textures: new Dictionary<string, string>(mat.Textures, StringComparer.Ordinal)));
         }
         return (mats, warnings);
+    }
+
+    sealed record PbrSlots(
+        string? Normal,
+        string? Roughness,
+        string? Metallic,
+        string? Spm,
+        string? Occlusion,
+        string? EmissiveColor,
+        string? EmissiveMask);
+
+    static PbrSlots ResolvePbrSlots(PreviewMaterial mat)
+    {
+        string? FindSampler(params string[] names)
+        {
+            foreach (var n in names)
+                if (mat.Textures.TryGetValue(n, out var v) && !string.IsNullOrWhiteSpace(v))
+                    return v;
+            return null;
+        }
+        string? FindSuffix(params string[] suffixes)
+        {
+            foreach (var v in mat.Textures.Values)
+                foreach (var s in suffixes)
+                    if (v.EndsWith(s, StringComparison.OrdinalIgnoreCase))
+                        return v;
+            return null;
+        }
+
+        string? nrm = FindSampler("_n0") ?? FindSuffix("_Nrm");
+        string? rgh = FindSampler("_rgh0", "_r0") ?? FindSuffix("_Rgh");
+        // Switch 2 OoT skin shaders (Mt_Face, Mt_Hand) pack skin roughness in the R channel of _gn0 (*_Gn2).
+        if (rgh == null && mat.Textures.TryGetValue("_gn0", out var gn0) && gn0.EndsWith("_Gn2", StringComparison.OrdinalIgnoreCase))
+            rgh = gn0;
+        string? mtl = FindSampler("_mt0", "_mtl0", "_m0") ?? FindSuffix("_Mtl");
+        string? spm = (rgh == null && mtl == null) ? FindSuffix("_Spm") : null;
+        string? ao = FindSampler("_ao0") ?? FindSuffix("_AO");
+        string? emc = FindSampler("_ec0", "_e0") ?? FindSuffix("_Emc");
+        string? emm = FindSampler("_emm0", "_em0") ?? FindSuffix("_Emm");
+
+        return new PbrSlots(nrm, rgh, mtl, spm, ao, emc, emm);
+    }
+
+    /// Reconstructs unit tangent-space Z for two-channel normal maps whose B channel was left at 1.0 (e.g. BC5 [R,G,1,1]).
+    static byte[] EnsureUnitNormalZ(byte[] srcRgba)
+    {
+        int pixels = srcRgba.Length / 4;
+        if (pixels == 0) return srcRgba;
+        int flatB = 0;
+        for (int i = 2; i < srcRgba.Length; i += 4)
+            if (srcRgba[i] >= 254) flatB++;
+        bool needsZ = flatB > (pixels * 95) / 100;
+
+        var dst = (byte[])srcRgba.Clone();
+        if (needsZ)
+        {
+            for (int i = 0; i + 3 < dst.Length; i += 4)
+            {
+                float nx = dst[i] / 127.5f - 1f;
+                float ny = dst[i + 1] / 127.5f - 1f;
+                float nz = MathF.Sqrt(MathF.Max(0f, 1f - nx * nx - ny * ny));
+                dst[i + 2] = (byte)Math.Clamp((int)MathF.Round((nz + 1f) * 127.5f), 128, 255);
+                dst[i + 3] = 255;
+            }
+        }
+        else
+        {
+            for (int i = 3; i < dst.Length; i += 4) dst[i] = 255;
+        }
+        return dst;
+    }
+
+    static byte SampleChannel(DecodedTexture tex, float u, float v, int channel)
+    {
+        int w = tex.Width, h = tex.Height;
+        if (w <= 0 || h <= 0) return 0;
+        if (w == 1 && h == 1) return tex.Rgba[channel];
+
+        float fx = u * w - 0.5f;
+        float fy = v * h - 0.5f;
+        int x0 = Math.Clamp((int)MathF.Floor(fx), 0, w - 1);
+        int y0 = Math.Clamp((int)MathF.Floor(fy), 0, h - 1);
+        int x1 = Math.Min(w - 1, x0 + 1);
+        int y1 = Math.Min(h - 1, y0 + 1);
+        float tx = Math.Clamp(fx - x0, 0f, 1f);
+        float ty = Math.Clamp(fy - y0, 0f, 1f);
+
+        byte c00 = tex.Rgba[(y0 * w + x0) * 4 + channel];
+        byte c10 = tex.Rgba[(y0 * w + x1) * 4 + channel];
+        byte c01 = tex.Rgba[(y1 * w + x0) * 4 + channel];
+        byte c11 = tex.Rgba[(y1 * w + x1) * 4 + channel];
+
+        float top = c00 + (c10 - c00) * tx;
+        float bot = c01 + (c11 - c01) * tx;
+        return (byte)Math.Clamp((int)MathF.Round(top + (bot - top) * ty), 0, 255);
     }
 
     static bool Finite(float f) => float.IsFinite(f);

@@ -298,6 +298,8 @@ export function ItemsView({ api, workingMod, onOpenImport }: ItemsViewProps) {
         loading={glbLoading}
         error={glbError instanceof Error ? glbError.message : null}
         hiddenMeshes={hiddenMeshes}
+        cameraYawDeg={32}
+        cameraPitchDeg={14}
         topSlot={
           selectedEntry && (
             <div

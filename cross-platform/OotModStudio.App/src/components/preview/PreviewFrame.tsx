@@ -20,11 +20,14 @@ interface PreviewFrameProps {
   error?: string | null;
   emptyLabel?: string;
   hiddenMeshes: Set<string>;
+  cameraYawDeg?: number;
+  cameraPitchDeg?: number;
   topSlot?: ReactNode;
   bottomSlot?: ReactNode;
 }
 
 const TOGGLE_ITEMS: { key: keyof PreviewOptions; label: string }[] = [
+  { key: "pbr", label: "Game PBR" },
   { key: "textured", label: "Textured" },
   { key: "wireframe", label: "Wireframe" },
   { key: "skeleton", label: "Skeleton" },
@@ -46,6 +49,8 @@ export function PreviewFrame({
   error,
   emptyLabel,
   hiddenMeshes,
+  cameraYawDeg,
+  cameraPitchDeg,
   topSlot,
   bottomSlot,
 }: PreviewFrameProps) {
@@ -95,6 +100,8 @@ export function PreviewFrame({
           emptyLabel={emptyLabel}
           options={previewOpts}
           hiddenMeshes={hiddenMeshes}
+          cameraYawDeg={cameraYawDeg}
+          cameraPitchDeg={cameraPitchDeg}
         />
         {badge && (
           <div

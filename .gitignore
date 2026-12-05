@@ -45,6 +45,7 @@ dist/
 cross-platform/dist/
 cross-platform/**/bin/
 cross-platform/**/obj/
+cross-platform/**/.local/
 cross-platform/OotModStudio.App/node_modules/
 cross-platform/OotModStudio.App/dist/
 cross-platform/OotModStudio.App/src-tauri/target/
