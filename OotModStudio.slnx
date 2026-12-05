@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="cross-platform/OotModStudio.Core/OotModStudio.Core.csproj" />
+  <Project Path="cross-platform/OotModStudio.Cli/OotModStudio.Cli.csproj" />
+  <Project Path="cross-platform/OotModStudio.Server/OotModStudio.Server.csproj" />
+</Solution>

@@ -1,4 +1,6 @@
+#if !OOT_CROSS_PLATFORM
 using System.Drawing;
+#endif
 using System.Globalization;
 using System.Text;
 using OotModStudio.Containers;
@@ -62,6 +64,9 @@ public static partial class ScheduleCli
             case "slots": return Slots(studio, a);
             case "screenshot":
             {
+#if OOT_CROSS_PLATFORM
+                throw new PlatformNotSupportedException("Offscreen WinForms 'schedule screenshot' is Windows-only.");
+#else
                 // screenshot <name> <out.png> [table hh:mm minutes AS] [--pin <name>] [--tab 0|1|2] [--size WxH] [--theme light|dark|hyrule] [--import-mod <folder> [--bind <clip>]]:
                 // the Schedules view, optionally after an insert, with a second character pinned underneath
                 string? pin = Opt(a, "--pin"), tab = Opt(a, "--tab"), size = Opt(a, "--size"), importMod = Opt(a, "--import-mod"), bind = Opt(a, "--bind");
@@ -73,6 +78,7 @@ public static partial class ScheduleCli
                 Gui.Schedule.SchedulePanel.SaveScreenshot(studio, a[0], a[1], edit, pin, sz, tab != null ? int.Parse(tab) : 0, importMod, bind);
                 Console.WriteLine("Saved " + Path.GetFullPath(a[1]));
                 return 0;
+#endif
             }
             case "byml-roundtrip": return BymlRoundTrip(studio, a);
             case "where": return WhereCmd(studio, a);
@@ -226,6 +232,9 @@ public static partial class ScheduleCli
 
     static int Png(Studio studio, List<string> a)
     {
+#if OOT_CROSS_PLATFORM
+        throw new PlatformNotSupportedException("Offscreen GDI 'schedule png' is Windows-only.");
+#else
         string? table = Opt(a, "--table");
         var all = ScheduleReader.ReadAll(studio);
         var s = all.FirstOrDefault(x => x.Name.Equals(a[0], StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"No schedule named {a[0]}");
@@ -233,6 +242,7 @@ public static partial class ScheduleCli
         Gui.Schedule.TimelineView.SavePng(s, deps, a[1], table);
         Console.WriteLine("Rendered " + Path.GetFullPath(a[1]));
         return 0;
+#endif
     }
 
     /// sequences <character> [--clip name]: the sequences of the character's sequence file with their clips.

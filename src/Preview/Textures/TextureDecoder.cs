@@ -221,6 +221,9 @@ public static class TextureDecoder
     /// because the native code reads past the end of the image for partial GOBs.
     public static unsafe byte[] Deswizzle(byte[] swizzled, int widthInBlocks, int heightInBlocks, int depth, int blockHeight, int bytesPerBlock, bool isOrin)
     {
+#if OOT_CROSS_PLATFORM
+        return OotModStudio.Platform.TegraSwizzle.DeswizzleBlockLinear(swizzled, widthInBlocks, heightInBlocks, depth, blockHeight, bytesPerBlock, isOrin);
+#else
         long outLen = (long)widthInBlocks * heightInBlocks * depth * bytesPerBlock;
         var dst = new byte[outLen];
         // Worst-case block-linear footprint: width rounded to 64 bytes, height to 8*blockHeight rows, plus slack.
@@ -234,6 +237,7 @@ public static class TextureDecoder
             DeswizzleBlockLinearNative((ulong)widthInBlocks, (ulong)heightInBlocks, (ulong)depth, s, (ulong)src.Length, d, (ulong)dst.Length,
                 (ulong)blockHeight, (ulong)bytesPerBlock, isOrin);
         return dst;
+#endif
     }
 
     // ------------------------------------------------------------------ ASTC

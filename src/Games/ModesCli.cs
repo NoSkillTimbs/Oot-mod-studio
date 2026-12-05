@@ -105,6 +105,9 @@ public static class ModesCli
                 return 0;
             case "screenshot":
             {
+#if OOT_CROSS_PLATFORM
+                throw new PlatformNotSupportedException("Offscreen WinForms 'modes screenshot' is Windows-only.");
+#else
                 // modes screenshot <out.png> [mode]: the Other games tab drawn offscreen (UI check; the 3D view stays empty)
                 string png = Need(args, 1, "png");
                 var cfg = ModesConfig.Load(Path.Combine(Path.GetTempPath(), AppPaths.Profile + "_modes_screenshot.json"));
@@ -120,6 +123,7 @@ public static class ModesCli
                 form.Close();
                 Console.WriteLine("saved " + png);
                 return 0;
+#endif
             }
             case "targets":
             {
@@ -205,9 +209,13 @@ public static class ModesCli
         }
         if (Opt(args, "--render") is { } png && readBack != null)
         {
+#if OOT_CROSS_PLATFORM
+            throw new PlatformNotSupportedException("Offscreen OpenGL '--render' is Windows-only.");
+#else
             var (pm, tex) = ModePreview.Build(readBack, Path.GetFileNameWithoutExtension(outFile));
             Gui.RenderShot.Save(pm, png, textures: tex);
             Console.WriteLine($"rendered the read-back model to {png}");
+#endif
         }
         Console.WriteLine($"done in {sw.Elapsed.TotalSeconds:0.0} s");
         return code;
@@ -310,9 +318,13 @@ public static class ModesCli
                 Console.WriteLine($"bounds {b.Min} .. {b.Max} (height {b.Max.Y - b.Min.Y:0.###} m)");
                 if (Opt(rest, "--render") is { } png)
                 {
+#if OOT_CROSS_PLATFORM
+                    throw new PlatformNotSupportedException("Offscreen OpenGL '--render' is Windows-only.");
+#else
                     var (pm, t) = ModePreview.Build(src, Path.GetFileNameWithoutExtension(file));
                     Gui.RenderShot.Save(pm, png, textures: t);
                     Console.WriteLine($"rendered to {png}");
+#endif
                 }
                 return 0;
             }

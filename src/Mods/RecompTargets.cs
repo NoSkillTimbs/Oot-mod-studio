@@ -1,4 +1,6 @@
+#if !OOT_CROSS_PLATFORM
 using Microsoft.Win32;
+#endif
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -477,6 +479,7 @@ public static class RecompTargets
             }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+#if !OOT_CROSS_PLATFORM
         if (registry && OperatingSystem.IsWindows())
         {
             foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
@@ -495,6 +498,7 @@ public static class RecompTargets
                 catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
             }
         }
+#endif
         return hints;
     }
 }

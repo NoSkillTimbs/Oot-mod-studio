@@ -1,0 +1,421 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   Authentic OoT Mod Studio Visual Language (Theme.cs — Hyrule & Dark, StudioLook)
+   ============================================================================ */
+:root,
+[data-theme="hyrule"] {
+  --back: rgb(30, 22, 16);
+  --surface: rgb(43, 33, 24);
+  --surface-panel: rgb(30, 22, 16);
+  --panel: rgb(30, 22, 16);
+  --surface-alt: rgb(58, 44, 31);
+  --text: rgb(241, 230, 207);
+  --muted: rgb(184, 168, 138);
+  --border: rgb(90, 70, 48);
+  --ornament: rgb(122, 90, 46);
+  --gold: rgb(232, 196, 112);
+  --gold-solid: rgb(214, 172, 86);
+  --accent: rgb(16, 165, 160);
+  --on-accent: rgb(6, 24, 28);
+  --warn: rgb(255, 190, 90);
+  --bad: rgb(255, 110, 120);
+  --good: rgb(110, 230, 190);
+  --band-ink: rgb(42, 26, 11);
+  --tab-recess: rgb(58, 42, 26);
+  --stage-center: rgb(36, 27, 19);
+  --stage-edge: rgb(18, 13, 9);
+  --band-bg: linear-gradient(
+    180deg,
+    rgb(122, 85, 32) 0%,
+    rgb(201, 154, 72) 28%,
+    rgb(242, 220, 158) 52%,
+    rgb(210, 165, 84) 78%,
+    rgb(124, 84, 32) 100%
+  );
+  --band-bottom-edge: rgb(74, 50, 20);
+  --recess-bg: linear-gradient(180deg, rgb(58, 42, 26) 0%, rgb(43, 33, 24) 100%);
+  --band-text-shadow: none;
+  --glass-rim-tint: rgba(214, 172, 86, 0.35);
+  --font-ui: "Gill Sans", "Optima", "Candara", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+[data-theme="dark"] {
+  --back: rgb(5, 12, 40);
+  --surface: rgb(18, 36, 98);
+  --surface-panel: rgba(18, 36, 98, 0.80);
+  --panel: rgba(18, 36, 98, 0.84);
+  --surface-alt: rgb(24, 46, 118);
+  --text: rgb(244, 247, 255);
+  --muted: rgb(160, 182, 230);
+  --border: rgb(70, 108, 200);
+  --ornament: rgb(96, 140, 236);
+  --gold: rgb(108, 232, 214);
+  --gold-solid: rgb(120, 162, 250);
+  --accent: rgb(64, 200, 190);
+  --on-accent: rgb(6, 24, 28);
+  --warn: rgb(255, 190, 90);
+  --bad: rgb(255, 110, 120);
+  --good: rgb(110, 230, 190);
+  --band-ink: rgb(255, 255, 255);
+  --tab-recess: rgb(14, 31, 92);
+  --stage-center: rgb(14, 34, 104);
+  --stage-edge: rgb(5, 12, 40);
+  --band-bg:
+    linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.10) 34%, rgba(255, 255, 255, 0) 100%),
+    linear-gradient(
+      180deg,
+      rgba(160, 186, 245, 0.86) 0%,
+      rgba(78, 110, 205, 0.80) 28%,
+      rgba(34, 62, 150, 0.76) 52%,
+      rgba(14, 30, 98, 0.88) 78%,
+      rgba(14, 30, 98, 0.88) 100%
+    );
+  --band-bottom-edge: linear-gradient(180deg, rgba(10, 22, 70, 0.90), rgba(120, 150, 230, 0.55));
+  --recess-bg: linear-gradient(180deg, rgb(14, 31, 92) 0%, rgb(18, 36, 98) 100%);
+  --band-text-shadow:
+    -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+    0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000;
+  --glass-rim-tint: rgba(120, 162, 250, 0.38);
+  --font-ui: "Gill Sans", "Optima", "Candara", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  background: var(--back);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+code,
+pre {
+  user-select: text;
+}
+
+/* Carved metallic BandStops header (Option A Integrated Overlay Header) */
+.carved-band {
+  background: var(--band-bg);
+  color: var(--band-ink);
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .carved-band {
+  box-shadow:
+    inset 0 1px 0 rgba(225, 236, 255, 0.85),
+    inset 0 2px 0 rgba(140, 170, 240, 0.35);
+}
+
+.carved-band::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--band-bottom-edge);
+  pointer-events: none;
+}
+
+.band-text {
+  color: var(--band-ink);
+  text-shadow: var(--band-text-shadow);
+}
+
+/* Recessed active tab (Theme.PaintRecess) */
+.band-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: var(--band-ink);
+  text-shadow: var(--band-text-shadow);
+  transition: background 90ms ease;
+  white-space: nowrap;
+}
+
+.band-tab:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="hyrule"] .band-tab:hover:not(.active) {
+  background: rgba(42, 26, 11, 0.13);
+}
+
+.band-tab.active {
+  background: var(--recess-bg);
+  color: var(--gold);
+  font-weight: 700;
+  text-shadow: none;
+  box-shadow: inset 0 6px 7px -2px rgba(0, 0, 0, 0.48);
+}
+
+.band-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--gold-solid);
+  z-index: 2;
+}
+
+/* Sunk GameButton pill */
+.game-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 4px 15px;
+  border-radius: 9999px;
+  background: var(--tab-recess);
+  border: 1.5px solid var(--band-ink);
+  cursor: pointer;
+  transition: filter 100ms ease;
+  text-align: left;
+  line-height: 1.15;
+}
+
+[data-theme="dark"] .game-btn {
+  border-color: rgba(255, 255, 255, 0.78);
+}
+
+.game-btn:hover {
+  filter: brightness(1.12);
+}
+
+/* ContextBar pills */
+.oms-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 12.5px;
+  background: var(--surface);
+  border: 1px solid var(--gold-solid);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 100ms ease;
+}
+
+.oms-pill:hover {
+  background: var(--surface-alt);
+}
+
+.oms-pill-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--surface) 88%, var(--warn) 12%);
+}
+
+.oms-pill-good {
+  border-color: var(--good);
+  color: var(--good);
+  background: color-mix(in srgb, var(--surface) 90%, var(--good) 10%);
+}
+
+.oms-pill-bad {
+  border-color: var(--bad);
+  color: var(--bad);
+  background: color-mix(in srgb, var(--surface) 88%, var(--bad) 12%);
+}
+
+/* Carved / Sky-translucent SidePanel */
+.side-panel {
+  position: relative;
+  border-radius: 6px;
+  background: var(--surface-panel);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* StudioLook slab buttons */
+.slab-btn {
+  border: 1px solid var(--surface-alt);
+  background: var(--surface-alt);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 90ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.slab-btn:hover:not(:disabled) {
+  filter: brightness(1.13);
+}
+
+.slab-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.slab-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.slab-btn.danger {
+  background: var(--surface);
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* Square Mod Tiles (ModTileColumn.cs) */
+.mod-tile {
+  position: relative;
+  border-radius: 3px;
+  padding: 8px 9px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 82px;
+  cursor: pointer;
+  transition: filter 90ms ease, box-shadow 90ms ease;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid transparent;
+}
+
+.mod-tile:hover {
+  filter: brightness(1.09);
+}
+
+.mod-tile.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mod-tile.working {
+  box-shadow: 0 0 0 2px var(--gold-solid);
+}
+
+.mod-tile.selected:not(.working) {
+  box-shadow: 0 0 0 1.5px var(--text);
+}
+
+.mod-tile .tile-muted {
+  color: var(--muted);
+}
+
+.mod-tile.on .tile-muted {
+  color: rgba(6, 24, 28, 0.72);
+}
+
+.power-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--muted);
+  color: var(--muted);
+  background: transparent;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 90ms ease;
+}
+
+.power-ring:hover {
+  transform: scale(1.08);
+}
+
+.mod-tile.on .power-ring {
+  background: var(--on-accent);
+  border-color: var(--on-accent);
+  color: var(--accent);
+}
+
+/* Liquid-glass 3D Preview Stage */
+.glass-stage {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 48%, var(--stage-center) 0%, var(--stage-edge) 100%);
+  box-shadow:
+    inset 0 0 0 10px var(--glass-rim-tint),
+    inset 2px 2px 0 0 rgba(255, 255, 255, 0.34),
+    inset -2px -2px 0 0 rgba(0, 0, 0, 0.34),
+    inset 0 0 0 11px rgba(0, 0, 0, 0.40),
+    0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* MagicMeter progress bar */
+.magic-meter-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+
+.magic-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--good));
+  transition: width 120ms linear;
+}
+
+@keyframes magic-glint {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.magic-meter-indeterminate {
+  width: 38%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--good), transparent);
+  animation: magic-glint 1.2s ease-in-out infinite;
+}
+
+/* Subtle themed scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-solid);
+}

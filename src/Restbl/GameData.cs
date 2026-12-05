@@ -83,8 +83,12 @@ public sealed class GameData : IDisposable
         {
             var here = Path.Combine(dir.FullName, "Data");
             if (Directory.Exists(Path.Combine(here, "oot"))) return here;
-            foreach (var sib in dir.EnumerateDirectories("RestblCalculator*"))
-                if (Directory.Exists(Path.Combine(sib.FullName, "Data", "oot"))) return Path.Combine(sib.FullName, "Data");
+            try
+            {
+                foreach (var sib in dir.EnumerateDirectories("RestblCalculator*"))
+                    if (Directory.Exists(Path.Combine(sib.FullName, "Data", "oot"))) return Path.Combine(sib.FullName, "Data");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         }
         return null;
     }

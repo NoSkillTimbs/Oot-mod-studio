@@ -37,3 +37,20 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+Library/
+
+## Cross-platform Tauri / Web UI / Rust build outputs
+node_modules/
+dist/
+cross-platform/dist/
+cross-platform/**/bin/
+cross-platform/**/obj/
+cross-platform/**/.local/
+cross-platform/OotModStudio.App/node_modules/
+cross-platform/OotModStudio.App/dist/
+cross-platform/OotModStudio.App/src-tauri/target/
+cross-platform/OotModStudio.App/src-tauri/gen/
+# Un-ignore TypeScript src/lib/ (matched by root lib/ rule above)
+!cross-platform/OotModStudio.App/src/lib/
+!cross-platform/OotModStudio.App/src/lib/**
+

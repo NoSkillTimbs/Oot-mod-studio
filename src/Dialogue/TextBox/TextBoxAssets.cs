@@ -1,4 +1,6 @@
+#if !OOT_CROSS_PLATFORM
 using System.Drawing.Imaging;
+#endif
 using System.Runtime.InteropServices;
 using OotModStudio.Catalog;
 using OotModStudio.Preview;
@@ -273,6 +275,10 @@ public sealed class TextBoxAssets
 
     static void SavePng(GameTexture tex, string path)
     {
+#if OOT_CROSS_PLATFORM
+        var png = OotModStudio.Platform.ImageCodec.EncodePng(tex.Width, tex.Height, tex.Rgba);
+        File.WriteAllBytes(path, png);
+#else
         using var bmp = new Bitmap(tex.Width, tex.Height, PixelFormat.Format32bppArgb);
         var data = bmp.LockBits(new Rectangle(0, 0, tex.Width, tex.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
@@ -290,10 +296,16 @@ public sealed class TextBoxAssets
         }
         finally { bmp.UnlockBits(data); }
         bmp.Save(path, ImageFormat.Png);
+#endif
     }
 
     static GameTexture FromPng(string name, string path)
     {
+#if OOT_CROSS_PLATFORM
+        var dec = OotModStudio.Platform.ImageCodec.Decode(File.ReadAllBytes(path), out var err)
+            ?? throw new InvalidDataException($"Could not read cached texture {path}: {err}");
+        return new GameTexture(name, dec.Width, dec.Height, dec.Rgba);
+#else
         using var bmp = new Bitmap(path);
         int w = bmp.Width, h = bmp.Height;
         var rgba = new byte[w * h * 4];
@@ -313,5 +325,6 @@ public sealed class TextBoxAssets
         }
         finally { bmp.UnlockBits(data); }
         return new GameTexture(name, w, h, rgba);
+#endif
     }
 }

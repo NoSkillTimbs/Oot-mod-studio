@@ -73,12 +73,16 @@ public static partial class AnimCli
             }
             case "screenshot":
             {
+#if OOT_CROSS_PLATFORM
+                throw new PlatformNotSupportedException("Offscreen WinForms 'anim screenshot' is Windows-only.");
+#else
                 // screenshot <source> <target model> <archive> <out.png> [--clip c] [--name n] [--frame f]: the Import animation window
                 string? c = Opt(a, "--clip"), n = Opt(a, "--name"), fr = Opt(a, "--frame"), sks = Opt(a, "--skeleton");
                 var q = new AnimImportRequest { Source = a[0], TargetModel = a[1], TargetArchive = a[2], SourceClip = c, Name = n ?? "Imported", Loop = true, HkxSkeleton = sks };
                 Gui.Schedule.AnimImportForm.SaveScreenshot(studio, q, a[3], fr != null ? float.Parse(fr, CultureInfo.InvariantCulture) : 20);
                 Console.WriteLine("Saved " + Path.GetFullPath(a[3]));
                 return 0;
+#endif
             }
             case "rawdump": return RawDump(File.ReadAllBytes(a[0]), a.Count > 1 ? int.Parse(a[1]) : 3);
             case "roundtrip": return RoundTrip(studio, a);
@@ -175,6 +179,9 @@ public static partial class AnimCli
     /// Posed renders of a clip on a model, sampled the way the Characters tab samples (ClipBinding.Same).
     public static List<string> RenderFrames(Studio studio, PreviewModel model, SkeletalClip clip, IEnumerable<float> frames, string prefix)
     {
+#if OOT_CROSS_PLATFORM
+        throw new PlatformNotSupportedException("Offscreen OpenGL 'RenderFrames' is Windows-only.");
+#else
         var tex = new Preview.Textures.TextureLibrary(rel => studio.Vanilla?.Read(rel), (d, p) => studio.Game.Decompress(d, p));
         tex.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
         var binding = ClipBinding.Same(clip, model);
@@ -189,5 +196,6 @@ public static partial class AnimCli
             res.Add(png);
         }
         return res;
+#endif
     }
 }

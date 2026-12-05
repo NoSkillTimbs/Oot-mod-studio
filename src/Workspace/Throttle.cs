@@ -74,6 +74,7 @@ public static class Throttle
 
     static bool SeekPenalty(string root)
     {
+        if (!OperatingSystem.IsWindows()) return false;
         // a UNC share (\\server\share\) is as slow to seek as a hard disk from here
         if (root.StartsWith(@"\\", StringComparison.Ordinal) || root.Length < 2 || root[1] != ':') return true;
         try

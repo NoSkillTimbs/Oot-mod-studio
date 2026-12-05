@@ -1,4 +1,6 @@
+#if !OOT_CROSS_PLATFORM
 using System.Drawing.Imaging;
+#endif
 using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -300,10 +302,14 @@ public static class GltfExporter
 
     static byte[] EncodePng(DecodedTexture d)
     {
+#if OOT_CROSS_PLATFORM
+        return OotModStudio.Platform.ImageCodec.EncodePng(d.Width, d.Height, d.Rgba);
+#else
         using var bmp = Png.ToBitmap(d);
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
         return ms.ToArray();
+#endif
     }
 
     static string SafeFile(string name)

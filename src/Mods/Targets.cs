@@ -56,14 +56,35 @@ public sealed class DeployTarget
     /// checks: it runs every few seconds for the Setup checklist.
     public static List<DeployTarget> Detect(string? appData = null)
     {
-        appData ??= Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var roots = new List<string>();
+        if (appData != null)
+        {
+            roots.Add(appData);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            roots.Add(System.IO.Path.Combine(home, "Library", "Application Support"));
+            roots.Add(System.IO.Path.Combine(home, ".local", "share"));
+        }
+        else
+        {
+            roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+        }
+
         var found = new List<DeployTarget>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in KnownEmulators)
         {
-            var root = System.IO.Path.Combine(appData, e.Folder);
-            if (!Directory.Exists(root)) continue;
-            if (e.Signs.Length > 0 && !e.Signs.Any(s => Directory.Exists(System.IO.Path.Combine(root, s)))) continue;
-            found.Add(new DeployTarget { Name = e.Name, Layout = e.Layout, Path = GameFolderFor(e.Layout, root) });
+            foreach (var baseDir in roots)
+            {
+                var root = System.IO.Path.Combine(baseDir, e.Folder);
+                if (!Directory.Exists(root)) continue;
+                if (e.Signs.Length > 0 && !e.Signs.Any(s => Directory.Exists(System.IO.Path.Combine(root, s)))) continue;
+                var gameFolder = GameFolderFor(e.Layout, root);
+                if (seen.Add(gameFolder))
+                    found.Add(new DeployTarget { Name = e.Name, Layout = e.Layout, Path = gameFolder });
+            }
         }
         return found;
     }
