@@ -20,6 +20,19 @@ public static class BlendConverter
     {
         if (BlenderExe != null && File.Exists(BlenderExe)) return BlenderExe;
         var candidates = new List<string>();
+        if (OperatingSystem.IsMacOS())
+        {
+            candidates.Add("/Applications/Blender.app/Contents/MacOS/Blender");
+            candidates.Add("/opt/homebrew/bin/blender");
+            candidates.Add("/usr/local/bin/blender");
+            return candidates.FirstOrDefault(File.Exists);
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            candidates.Add("/usr/bin/blender");
+            candidates.Add("/usr/local/bin/blender");
+            return candidates.FirstOrDefault(File.Exists);
+        }
         foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
         {
             var bf = Path.Combine(root, "Blender Foundation");

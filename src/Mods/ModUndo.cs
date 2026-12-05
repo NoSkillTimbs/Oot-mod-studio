@@ -213,6 +213,22 @@ public static class ModUndo
     /// is thrown as an IOException for the caller to log).
     public static void RecycleFolder(string path)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            string full = Path.GetFullPath(path);
+            if (!Directory.Exists(full) && !File.Exists(full)) return;
+            string trash = OperatingSystem.IsMacOS()
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".Trash")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "Trash", "files");
+            Directory.CreateDirectory(trash);
+            string baseName = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
+            string dest = Path.Combine(trash, baseName);
+            for (int i = 1; Directory.Exists(dest) || File.Exists(dest); i++)
+                dest = Path.Combine(trash, $"{baseName} ({i})");
+            if (Directory.Exists(full)) Directory.Move(full, dest);
+            else File.Move(full, dest);
+            return;
+        }
         var op = new ShFileOp
         {
             Func = FO_DELETE,

@@ -120,6 +120,11 @@ public static class ImageFiles
 
     static RgbaImage? DecodeSystemDrawing(byte[] data, out string? error)
     {
+#if OOT_CROSS_PLATFORM
+        return OotModStudio.Platform.ImageCodec.Decode(data, out error) is { } img
+            ? new RgbaImage(img.Width, img.Height, img.Rgba)
+            : null;
+#else
         error = null;
         try
         {
@@ -147,6 +152,7 @@ public static class ImageFiles
             return new RgbaImage(w, h, rgba);
         }
         catch (Exception e) { error = $"unreadable image ({e.Message})"; return null; }
+#endif
     }
 
     // ------------------------------------------------------------------ TGA

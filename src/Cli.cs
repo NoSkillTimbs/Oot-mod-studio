@@ -145,6 +145,9 @@ public static class Cli
                 case "item-import": return ItemImportCmd(studio, args);
                 case "render":
                 {
+#if OOT_CROSS_PLATFORM
+                    throw new PlatformNotSupportedException("Offscreen OpenGL 'render' is Windows-only; use 'export' to emit .glb or preview in the desktop app.");
+#else
                     // render <model file> <out.png> [--romfs-path Model/x.bfres.zs] [--mod-romfs folder]: the model's files
                     // (textures, animations) come from the mod's romfs (found from the file's path, or --mod-romfs) first,
                     // then the game, as export reads them
@@ -214,6 +217,7 @@ public static class Cli
                     });
                     Console.WriteLine($"Rendered {model.Name} ({model.Meshes.Sum(m => m.Indices.Length / 3):N0} tris, {model.Bones.Count} bones) to {png}");
                     return 0;
+#endif
                 }
                 case "export": return ExportCmd(studio, args);
                 // reduce-test <model file|romfs model path> <triangles> [--lods N] [--render prefix] [--mode balanced|proportional|error] [--borders auto|lock|simplify]

@@ -1,4 +1,6 @@
+#if !OOT_CROSS_PLATFORM
 using System.Drawing;
+#endif
 using System.Numerics;
 using OotModStudio.Import.Check;
 using OotModStudio.Preview;
@@ -145,6 +147,9 @@ public static class FaceRender
     /// names, as the game binds the target's clips), seen from the front.
     public static void Shot(PreviewModel model, ITextureSource? textures, SkeletalClip? clip, float frame, string png, int size = 520)
     {
+#if OOT_CROSS_PLATFORM
+        throw new PlatformNotSupportedException("Offscreen OpenGL 'FaceRender.Shot' is Windows-only.");
+#else
         Gui.RenderShot.Save(model, png, size, size, vignette: false, textures: textures, setup: vp =>
         {
             var pose = Pose.Bind(model);
@@ -157,11 +162,15 @@ public static class FaceRender
             vp.Camera.Yaw = 0; vp.Camera.Pitch = 0.05f; vp.Camera.Distance = 0.30f;
             vp.GroundShadow = false;
         });
+#endif
     }
 
     /// Lays the PNGs out in a grid with their labels.
     public static void Sheet(IReadOnlyList<(string Png, string Label)> cells, int columns, string outPng, int cell = 300)
     {
+#if OOT_CROSS_PLATFORM
+        throw new PlatformNotSupportedException("Offscreen GDI 'FaceRender.Sheet' is Windows-only.");
+#else
         if (cells.Count == 0) return;
         int rows = (cells.Count + columns - 1) / columns, label = 18;
         using var bmp = new Bitmap(columns * cell, rows * (cell + label));
@@ -175,5 +184,6 @@ public static class FaceRender
             g.DrawString(cells[i].Label, font, Brushes.White, x + 4, y + 2);
         }
         bmp.Save(outPng, System.Drawing.Imaging.ImageFormat.Png);
+#endif
     }
 }

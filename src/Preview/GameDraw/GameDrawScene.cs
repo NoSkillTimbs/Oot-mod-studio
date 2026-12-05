@@ -1,6 +1,8 @@
 using System.Numerics;
 using OotModStudio.Preview.Animation;
+#if !OOT_CROSS_PLATFORM
 using OotModStudio.Preview.Render;
+#endif
 
 namespace OotModStudio.Preview.GameDraw;
 
@@ -106,6 +108,7 @@ public sealed class GameDrawScene
     public static IEnumerable<PreviewMesh> Drawn(PreviewModel m, IReadOnlySet<string> hidden) =>
         m.Meshes.Where(x => x.Visible && !(x.Material >= 0 && x.Material < m.Materials.Count && hidden.Contains(m.Materials[x.Material].Name)));
 
+#if !OOT_CROSS_PLATFORM
     /// Puts the scene on a viewport whose Model is <see cref="Wearer"/>.
     public void Apply(ModelViewport vp)
     {
@@ -125,4 +128,5 @@ public sealed class GameDrawScene
         vp.DetailLevel = 0;
         vp.HelperRule = null;
     }
+#endif
 }

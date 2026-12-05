@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
+#if !OOT_CROSS_PLATFORM
 using Microsoft.Win32;
+#endif
 using OotModStudio.Games;
 using OotModStudio.Workspace;
 
@@ -323,6 +325,7 @@ public static class TargetAutoscan
     static List<string> UninstallLocations()
     {
         var res = new List<string>();
+#if !OOT_CROSS_PLATFORM
         if (!OperatingSystem.IsWindows()) return res;
         string[] names = ["Ship of Harkinian", "2 Ship", "Zelda64Recomp", "Zelda 64: Recompiled", "Azahar", "Citra", "Lime3DS",
                           .. DeployTarget.KnownEmulators.Select(e => e.Name), .. RecompTargets.Known.Select(r => r.Name)];
@@ -341,6 +344,7 @@ public static class TargetAutoscan
             }
             catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
         }
+#endif
         return res;
     }
 

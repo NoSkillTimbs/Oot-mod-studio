@@ -68,6 +68,9 @@ public static class MeshCli
 
         if (render != null)
         {
+#if OOT_CROSS_PLATFORM
+            throw new PlatformNotSupportedException("Offscreen OpenGL '--render' is Windows-only.");
+#else
             var baseModel = vanilla ?? Unskinned(meshes);
             var tex = vanilla == null ? null : new Preview.Textures.TextureLibrary(rel => studio.Vanilla?.Read(rel), (d, p) => studio.Game.Decompress(d, p));
             tex?.PrefetchAsync(baseModel.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
@@ -83,6 +86,7 @@ public static class MeshCli
                 Gui.RenderShot.Save(m, $"{render}_{tag}_wire.png", textures: null, setup: vp => vp.Wireframe = true);
                 Console.WriteLine($"  rendered {render}_{tag}.png, {render}_{tag}_wire.png");
             }
+#endif
         }
         return 0;
     }

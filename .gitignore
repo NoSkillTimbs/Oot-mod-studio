@@ -37,3 +37,14 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+
+## Cross-platform Tauri / Web UI / Rust build outputs
+node_modules/
+dist/
+cross-platform/**/bin/
+cross-platform/**/obj/
+cross-platform/OotModStudio.App/node_modules/
+cross-platform/OotModStudio.App/dist/
+cross-platform/OotModStudio.App/src-tauri/target/
+cross-platform/OotModStudio.App/src-tauri/gen/
+

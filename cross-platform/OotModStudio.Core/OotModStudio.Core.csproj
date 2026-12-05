@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);OOT_CROSS_PLATFORM</DefineConstants>
+    <NoWarn>MSB3277;NU1701;CA1416</NoWarn>
+    <RootNamespace>OotModStudio</RootNamespace>
+    <AssemblyName>OotModStudio.Core</AssemblyName>
+    <Version>1.5.4</Version>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.3" />
+    <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
+    <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+  </ItemGroup>
+
+  <!-- Pure-managed Syroot BFRES/BNTX libraries bootstrapped via scripts/bootstrap-syroot.sh -->
+  <ItemGroup>
+    <Reference Include="Syroot.NintenTools.NSW.Bfres">
+      <HintPath>..\..\lib\syroot\Syroot.NintenTools.NSW.Bfres.dll</HintPath>
+    </Reference>
+    <Reference Include="Syroot.NintenTools.NSW.Bntx">
+      <HintPath>..\..\lib\syroot\Syroot.NintenTools.NSW.Bntx.dll</HintPath>
+    </Reference>
+    <Reference Include="Syroot.Maths">
+      <HintPath>..\..\lib\syroot\Syroot.Maths.dll</HintPath>
+    </Reference>
+    <Reference Include="Syroot.BinaryData">
+      <HintPath>..\..\lib\syroot\Syroot.BinaryData.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Compile all non-GUI upstream domain files directly so upstream rebases stay clean -->
+  <ItemGroup>
+    <Compile Include="..\..\src\**\*.cs"
+             Exclude="..\..\src\Gui\**\*.cs;..\..\src\Preview\Render\**\*.cs;..\..\src\Program.cs;..\..\src\Dialogue\TextBox\TextBoxPainter.cs;..\..\src\Dialogue\TextBox\GameFont.cs;..\..\src\Preview\Textures\Png.cs;..\..\src\Sound\Audio\WavePlayer.cs;..\..\src\Workspace\DesktopShortcut.cs;..\..\src\Workspace\NewBuildShortcut.cs;..\..\src\Workspace\SingleInstance.cs"
+             Link="Upstream\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Pure domain helpers in src/Gui/Catalog with zero WinForms dependencies -->
+    <Compile Include="..\..\src\Gui\Catalog\PartGroups.cs" Link="Upstream\Gui\Catalog\PartGroups.cs" />
+    <Compile Include="..\..\src\Gui\Catalog\ClipPlayback.cs" Link="Upstream\Gui\Catalog\ClipPlayback.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OotModStudio.Server" />
+    <InternalsVisibleTo Include="OotModStudio.Cli" />
+    <InternalsVisibleTo Include="OotModStudio.Tests" />
+  </ItemGroup>
+
+</Project>

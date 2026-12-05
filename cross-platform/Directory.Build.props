@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Oot-mod-studio uses SHA-256 git hashes (64 hex chars), which .NET SourceLink rejects. -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>
