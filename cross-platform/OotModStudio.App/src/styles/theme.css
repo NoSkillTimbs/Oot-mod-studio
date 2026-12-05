@@ -8,6 +8,7 @@
   --back: rgb(30, 22, 16);
   --surface: rgb(43, 33, 24);
   --surface-panel: rgb(30, 22, 16);
+  --panel: rgb(30, 22, 16);
   --surface-alt: rgb(58, 44, 31);
   --text: rgb(241, 230, 207);
   --muted: rgb(184, 168, 138);
@@ -43,6 +44,7 @@
   --back: rgb(5, 12, 40);
   --surface: rgb(18, 36, 98);
   --surface-panel: rgba(18, 36, 98, 0.80);
+  --panel: rgba(18, 36, 98, 0.84);
   --surface-alt: rgb(24, 46, 118);
   --text: rgb(244, 247, 255);
   --muted: rgb(160, 182, 230);

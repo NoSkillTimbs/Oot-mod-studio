@@ -1,9 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, FolderOpen, Plus, Power, Search, Trash2, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  FolderOpen,
+  Package,
+  Plus,
+  Power,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import type { SidecarApi } from "../lib/api";
-import { pickFileDialog, revealInFileManager } from "../lib/native";
-import type { ModDto } from "../lib/types";
+import { pickFileDialog, pickFolderDialog, revealInFileManager } from "../lib/native";
+import type { ModCheckResponse, ModDto } from "../lib/types";
 import { useStudioStore } from "../store/studioStore";
 import { PreviewFrame } from "../components/preview/PreviewFrame";
 import { SidePanel } from "../components/shell/SidePanel";
@@ -19,6 +33,7 @@ interface ModsViewProps {
   onDeleteMod: (mod: ModDto) => void;
   onInstallNow: () => void;
   onOpenImport: (opts: { sourcePath?: string; targetRomfsPath?: string }) => void;
+  onOpenExportPlayable: (mod: ModDto) => void;
 }
 
 export function ModsView({
@@ -32,6 +47,7 @@ export function ModsView({
   onDeleteMod,
   onInstallNow,
   onOpenImport,
+  onOpenExportPlayable,
 }: ModsViewProps) {
   const selectedModId = useStudioStore((s) => s.selectedModId);
   const setSelectedModId = useStudioStore((s) => s.setSelectedModId);
@@ -39,6 +55,7 @@ export function ModsView({
   const countdownEndsAt = useStudioStore((s) => s.countdownEndsAt);
   const countdownSwitches = useStudioStore((s) => s.countdownSwitches);
   const clearCountdown = useStudioStore((s) => s.clearInstallCountdown);
+  const pushToast = useStudioStore((s) => s.pushToast);
 
   const [filter, setFilter] = useState("");
   const [newModPrompt, setNewModPrompt] = useState(false);
@@ -46,6 +63,9 @@ export function ModsView({
   const [pickedModelPath, setPickedModelPath] = useState<string | null>(null);
   const [hiddenParts, setHiddenParts] = useState<Set<string>>(new Set());
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [checkResult, setCheckResult] = useState<ModCheckResponse | null>(null);
+  const [checkingMod, setCheckingMod] = useState(false);
+  const [zippingMod, setZippingMod] = useState(false);
 
   // 7-second InstallCountdown ticker
   useEffect(() => {
@@ -86,7 +106,41 @@ export function ModsView({
   useEffect(() => {
     setPickedModelPath(selectedMod?.modelChoices?.[0]?.romfsPath ?? null);
     setHiddenParts(new Set());
+    setCheckResult(null);
   }, [selectedMod?.id]);
+
+  const handleCheckMod = async (mod: ModDto) => {
+    setCheckingMod(true);
+    try {
+      const res = await api.checkMod({ mod: mod.id });
+      setCheckResult(res);
+      pushToast({
+        tone: res.summary.problems > 0 ? "bad" : res.summary.warnings > 0 ? "warn" : "good",
+        text: `Mod check: ${res.summary.problems} problem(s), ${res.summary.warnings} warning(s).`,
+      });
+    } catch (err) {
+      pushToast({ tone: "bad", text: err instanceof Error ? err.message : "Mod check failed" });
+    } finally {
+      setCheckingMod(false);
+    }
+  };
+
+  const handleExportZip = async (mod: ModDto) => {
+    const dest = await pickFolderDialog(`Export "${mod.name}" as .zip to folder`);
+    if (!dest) return;
+    setZippingMod(true);
+    try {
+      const res = await api.exportModZip({ mod: mod.id, destination: dest });
+      pushToast({
+        tone: "good",
+        text: `Exported ${res.folderName}.zip (${res.sizeText}).`,
+      });
+    } catch (err) {
+      pushToast({ tone: "bad", text: err instanceof Error ? err.message : "Export .zip failed" });
+    } finally {
+      setZippingMod(false);
+    }
+  };
 
   const activeModelPath = pickedModelPath ?? selectedMod?.modelChoices?.[0]?.romfsPath ?? null;
   const maxTexSize = previewOpts.light3d ? 1024 : 0;
@@ -559,7 +613,30 @@ export function ModsView({
                 >
                   <Trash2 size={12} /> Delete
                 </button>
+                <button
+                  type="button"
+                  disabled={checkingMod}
+                  onClick={() => void handleCheckMod(selectedMod)}
+                  className="slab-btn"
+                >
+                  <ShieldCheck size={12} /> {checkingMod ? "Checking…" : "Check Mod"}
+                </button>
+                <button
+                  type="button"
+                  disabled={zippingMod}
+                  onClick={() => void handleExportZip(selectedMod)}
+                  className="slab-btn"
+                >
+                  <Archive size={12} /> {zippingMod ? "Zipping…" : "Export .zip"}
+                </button>
               </div>
+              <button
+                type="button"
+                onClick={() => onOpenExportPlayable(selectedMod)}
+                className="slab-btn primary w-full !py-1.5 !text-[11px]"
+              >
+                <Package size={12} /> Export Playable Mod…
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenImport({ targetRomfsPath: activeModelPath ?? undefined })}
@@ -568,6 +645,84 @@ export function ModsView({
                 <Upload size={12} /> Import custom 3D model…
               </button>
             </div>
+
+            {/* Mod Health Check Findings */}
+            {checkResult && (
+              <div
+                className="p-2.5 rounded space-y-1.5"
+                style={{
+                  background: "var(--surface)",
+                  border: `1px solid ${
+                    checkResult.summary.problems > 0
+                      ? "var(--bad)"
+                      : checkResult.summary.warnings > 0
+                        ? "var(--warn)"
+                        : "var(--good)"
+                  }`,
+                }}
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span
+                    className="inline-flex items-center gap-1"
+                    style={{
+                      color:
+                        checkResult.summary.problems > 0
+                          ? "var(--bad)"
+                          : checkResult.summary.warnings > 0
+                            ? "var(--warn)"
+                            : "var(--good)",
+                    }}
+                  >
+                    {checkResult.summary.problems > 0 || checkResult.summary.warnings > 0 ? (
+                      <AlertTriangle size={12} />
+                    ) : (
+                      <CheckCircle2 size={12} />
+                    )}
+                    Health Check
+                  </span>
+                  <span className="font-mono text-[10px]" style={{ color: "var(--muted)" }}>
+                    {checkResult.summary.problems}P · {checkResult.summary.warnings}W ·{" "}
+                    {checkResult.summary.infos}I
+                  </span>
+                </div>
+                {checkResult.findings.length === 0 ? (
+                  <div className="text-[11px]" style={{ color: "var(--good)" }}>
+                    ✓ No crashes, RESTBL issues, or ZsDic problems found.
+                  </div>
+                ) : (
+                  <div className="max-h-[160px] overflow-y-auto space-y-1 pr-0.5">
+                    {checkResult.findings.map((f, idx) => (
+                      <div
+                        key={idx}
+                        className="p-1.5 rounded text-[10.5px] space-y-0.5"
+                        style={{
+                          background: "var(--panel)",
+                          borderLeft: `2.5px solid ${
+                            f.level === "Problem"
+                              ? "var(--bad)"
+                              : f.level === "Warning"
+                                ? "var(--warn)"
+                                : "var(--accent)"
+                          }`,
+                        }}
+                      >
+                        <div className="font-semibold">{f.text}</div>
+                        {f.file && (
+                          <div className="font-mono text-[9.5px] truncate" style={{ color: "var(--muted)" }}>
+                            {f.file}
+                          </div>
+                        )}
+                        {f.fix && (
+                          <div className="text-[10px]" style={{ color: "var(--gold)" }}>
+                            Fix: {f.fix}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Visible Parts (from PreviewModelMeta.partGroups) */}
             {meta && meta.partGroups.length > 0 && (

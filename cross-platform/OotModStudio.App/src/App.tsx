@@ -19,13 +19,14 @@ import { ActivityBar } from "./components/shell/ActivityBar";
 import { ToastStack } from "./components/shell/ToastStack";
 import { CommandPalette } from "./components/shell/CommandPalette";
 import { ImportModal } from "./components/import/ImportModal";
+import { ExportPlayableModal } from "./components/mods/ExportPlayableModal";
 import { ModsView } from "./views/ModsView";
 import { CharactersView } from "./views/CharactersView";
 import { ItemsView } from "./views/ItemsView";
 import { AudioView } from "./views/AudioView";
 import { SchedulesView } from "./views/SchedulesView";
+import { FilesView } from "./views/FilesView";
 import { SettingsView } from "./views/SettingsView";
-import { ComingSoonView } from "./views/ComingSoonView";
 
 const TABS_IN_ORDER: TopTab[] = [
   "Mods",
@@ -55,6 +56,10 @@ export function App() {
     open: boolean;
     sourcePath?: string | null;
     targetRomfsPath?: string | null;
+  }>({ open: false });
+  const [exportPlayableState, setExportPlayableState] = useState<{
+    open: boolean;
+    mod?: ModDto | null;
   }>({ open: false });
 
   const openImportModal = useCallback(
@@ -128,6 +133,12 @@ export function App() {
     queryFn: () => api!.getTargets(),
   });
 
+  const gameModesQuery = useQuery({
+    queryKey: ["game-modes"],
+    enabled: Boolean(api),
+    queryFn: () => api!.getGameModes(),
+  });
+
   // Sync saved theme & preview preferences from backend config
   useEffect(() => {
     const cfg = configQuery.data;
@@ -180,6 +191,9 @@ export function App() {
         } else if (type === "mods.changed") {
           void queryClient.invalidateQueries({ queryKey: ["mods"] });
         } else if (type === "config.changed") {
+          refreshAll();
+        } else if (type === "mode.changed") {
+          void queryClient.invalidateQueries({ queryKey: ["game-modes"] });
           refreshAll();
         } else if (type === "install.state" && data && typeof data === "object") {
           setLiveInstallStatus(data as InstallStatusDto);
@@ -402,6 +416,20 @@ export function App() {
     }
   };
 
+  const handleSelectGameMode = async (modeId: string) => {
+    if (!api) return;
+    try {
+      const res = await api.setGameMode(modeId);
+      await queryClient.invalidateQueries({ queryKey: ["game-modes"] });
+      pushToast({
+        tone: "good",
+        text: `Switched mode to ${res.mode.title || res.mode.game} (${res.mode.platform}).`,
+      });
+    } catch (err) {
+      pushToast({ tone: "bad", text: err instanceof Error ? err.message : "Could not switch game mode" });
+    }
+  };
+
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden">
       <SkyBackdrop />
@@ -416,7 +444,12 @@ export function App() {
         </div>
       )}
 
-      <HeaderBand onOpenCommandPalette={() => setPaletteOpen(true)} />
+      <HeaderBand
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        gameModes={gameModesQuery.data?.modes ?? []}
+        currentModeId={gameModesQuery.data?.currentMode}
+        onSelectGameMode={(id) => void handleSelectGameMode(id)}
+      />
 
       <ContextBar
         mods={mods}
@@ -462,6 +495,7 @@ export function App() {
             onDeleteMod={(m) => void handleDeleteMod(m)}
             onInstallNow={() => void handleInstallNow()}
             onOpenImport={openImportModal}
+            onOpenExportPlayable={(m) => setExportPlayableState({ open: true, mod: m })}
           />
         ) : activeTab === "Characters" ? (
           <CharactersView
@@ -479,7 +513,9 @@ export function App() {
           <AudioView api={api} workingMod={workingMod} />
         ) : activeTab === "Schedules" ? (
           <SchedulesView api={api} workingMod={workingMod} />
-        ) : activeTab === "Settings" ? (
+        ) : activeTab === "Files" ? (
+          <FilesView api={api} workingMod={workingMod} />
+        ) : (
           <SettingsView
             api={api}
             config={configQuery.data ?? null}
@@ -487,8 +523,6 @@ export function App() {
             targets={targetsQuery.data?.targets ?? []}
             onRefreshAll={refreshAll}
           />
-        ) : (
-          <ComingSoonView tab={activeTab} />
         )}
       </main>
 
@@ -505,15 +539,24 @@ export function App() {
       />
 
       {api && (
-        <ImportModal
-          open={importModalState.open}
-          api={api}
-          mods={mods}
-          workingMod={workingMod}
-          initialSourcePath={importModalState.sourcePath}
-          initialTargetRomfsPath={importModalState.targetRomfsPath}
-          onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
-        />
+        <>
+          <ImportModal
+            open={importModalState.open}
+            api={api}
+            mods={mods}
+            workingMod={workingMod}
+            initialSourcePath={importModalState.sourcePath}
+            initialTargetRomfsPath={importModalState.targetRomfsPath}
+            onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
+          />
+          <ExportPlayableModal
+            open={exportPlayableState.open}
+            api={api}
+            mods={mods}
+            initialMod={exportPlayableState.mod}
+            onClose={() => setExportPlayableState((prev) => ({ ...prev, open: false }))}
+          />
+        </>
       )}
     </div>
   );

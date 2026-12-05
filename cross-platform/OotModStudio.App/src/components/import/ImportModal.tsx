@@ -234,7 +234,7 @@ export function ImportModal({
       <div
         className="w-full max-w-[760px] max-h-[88vh] flex flex-col rounded-lg overflow-hidden shadow-2xl"
         style={{
-          background: "var(--panel)",
+          background: "var(--back)",
           border: "1.5px solid var(--gold-solid)",
           color: "var(--text)",
         }}

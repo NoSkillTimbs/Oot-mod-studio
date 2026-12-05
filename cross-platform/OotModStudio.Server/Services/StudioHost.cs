@@ -3,7 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using OotModStudio.Catalog;
 using OotModStudio.Dialogue.TextBox;
+using OotModStudio.Games;
+using OotModStudio.Models;
 using OotModStudio.Mods;
+using OotModStudio.Nup;
 using OotModStudio.Platform;
 using OotModStudio.Preview;
 using OotModStudio.Preview.GameDraw;
@@ -33,6 +36,14 @@ public sealed class StudioHost : IDisposable
     string _scheduleDumpKey = "";
     AudioCatalog? _audioCatalog;
     string _audioDumpKey = "";
+
+    readonly object _nupLock = new();
+    NupReader? _nupReader;
+    string _nupReaderPath = "";
+    NupSource? _nupModelSource;
+    string _nupModelSourcePath = "";
+    readonly object _modesLock = new();
+    ModesConfig? _modesConfig;
 
     GameCatalog? _catalog;
     string _catalogDumpKey = "";
@@ -195,6 +206,7 @@ public sealed class StudioHost : IDisposable
         if (dumpChanged)
         {
             Studio.ResetVanilla();
+            ResetNupCaches();
             _previewCache.Clear();
             _animCache.Clear();
             lock (_catalogLock)
@@ -538,8 +550,82 @@ public sealed class StudioHost : IDisposable
         return rel => van?.Read(rel);
     }
 
+    public NupReader? GetNupReader()
+    {
+        string? nup = Config.GameNup;
+        if (string.IsNullOrWhiteSpace(nup) || !File.Exists(nup)) return null;
+        string full = Path.GetFullPath(nup);
+        lock (_nupLock)
+        {
+            if (_nupReader != null && _nupReaderPath.Equals(full, StringComparison.OrdinalIgnoreCase))
+                return _nupReader;
+            _nupReader?.Dispose();
+            _nupReader = new NupReader(full);
+            _nupReaderPath = full;
+            return _nupReader;
+        }
+    }
+
+    public NupSource? GetNupModelSource()
+    {
+        string? nup = Config.GameNup;
+        if (string.IsNullOrWhiteSpace(nup) || !File.Exists(nup)) return null;
+        string full = Path.GetFullPath(nup);
+        lock (_nupLock)
+        {
+            if (_nupModelSource != null && _nupModelSourcePath.Equals(full, StringComparison.OrdinalIgnoreCase))
+                return _nupModelSource;
+            _nupModelSource?.Dispose();
+            _nupModelSource = new NupSource(full, modelsOnly: true);
+            _nupModelSourcePath = full;
+            return _nupModelSource;
+        }
+    }
+
+    public void ResetNupCaches()
+    {
+        lock (_nupLock)
+        {
+            _nupReader?.Dispose();
+            _nupReader = null;
+            _nupReaderPath = "";
+            _nupModelSource?.Dispose();
+            _nupModelSource = null;
+            _nupModelSourcePath = "";
+        }
+    }
+
+    public ModesConfig GetModesConfig()
+    {
+        lock (_modesLock)
+        {
+            _modesConfig ??= ModesConfig.Load();
+            return _modesConfig;
+        }
+    }
+
+    public GameMode SetCurrentMode(string modeId)
+    {
+        var mode = GameModes.Get(modeId) ?? throw new ArgumentException($"Unknown game mode '{modeId}'.");
+        lock (_modesLock)
+        {
+            var cfg = _modesConfig ??= ModesConfig.Load();
+            cfg.CurrentMode = mode.Id;
+            cfg.Save();
+        }
+        _bus.Publish("mode.changed", new
+        {
+            currentMode = mode.Id,
+            title = mode.Title,
+            game = mode.Game.ToString(),
+            platform = mode.Platform.ToString(),
+        });
+        return mode;
+    }
+
     public void Dispose()
     {
+        ResetNupCaches();
         try
         {
             using var _ = ModWrites.GateFor(Studio).EnterInstall();

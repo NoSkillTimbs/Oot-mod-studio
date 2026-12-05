@@ -142,6 +142,7 @@ app.Use(async (ctx, next) =>
 ApiEndpoints.MapV1(app, app.Lifetime);
 M2Endpoints.MapM2(app);
 M3Endpoints.MapM3(app);
+M4Endpoints.MapM4(app);
 
 // Eagerly construct StudioHost before emitting the ready line so any config/log wiring is active.
 _ = app.Services.GetRequiredService<StudioHost>();

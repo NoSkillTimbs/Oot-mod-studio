@@ -326,17 +326,17 @@ export function TextBoxPreview({
       ? `"OotDialogue", "Georgia", serif`
       : `"Georgia", "Palatino Linotype", serif`;
 
-    // 2. Speaker Name Plate (stretching fit rule)
+    // 2. Speaker Name Plate (stretching fit rule, seated cleanly above box rim so 3-line quotes never touch it)
     const trimmedSpeaker = speaker?.trim() ?? "";
     if (trimmedSpeaker) {
-      ctx.font = `600 54px ${fontFamily}`;
+      ctx.font = `600 50px ${fontFamily}`;
       const nameW = ctx.measureText(trimmedSpeaker).width;
-      const plateW = Math.max(260, nameW + 140);
-      const plateH = 88;
+      const plateW = Math.max(250, nameW + 132);
+      const plateH = 76;
       const plateX = boxX + 86;
-      const plateY = boxY - 46;
+      const plateY = boxY - 62;
 
-      drawRoundRect(plateX, plateY, plateW, plateH, 22);
+      drawRoundRect(plateX, plateY, plateW, plateH, 20);
       const plateGrad = ctx.createLinearGradient(0, plateY, 0, plateY + plateH);
       if (isTruth) {
         plateGrad.addColorStop(0, "#3b2f72");
@@ -354,16 +354,16 @@ export function TextBoxPreview({
       ctx.fillStyle = isTruth ? "#ebe6ff" : "#f7e6bf";
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
-      ctx.fillText(trimmedSpeaker, plateX + 70, plateY + plateH / 2 + 2);
+      ctx.fillText(trimmedSpeaker, plateX + 66, plateY + plateH / 2 + 2);
     }
 
     // 3. Message Text Layout (CentreBlock = true, exact overflow detection)
     const paneW = metrics?.boxWidth ?? 1860;
-    const baseFontSize = metrics?.fontSize ?? 64;
-    const lineSpace = metrics?.lineSpace ?? 26;
+    const baseFontSize = metrics?.fontSize ?? 62;
+    const lineSpace = metrics?.lineSpace ?? 22;
     const maxLines = metrics?.maxLines ?? 3;
     const paneLeft = viewW / 2 - paneW / 2;
-    const paneCenterY = boxY + boxH / 2 + 6;
+    const paneCenterY = boxY + boxH / 2 + (trimmedSpeaker ? 18 : 6);
 
     // Split runs into lines with per-character style
     type StyledChar = { ch: string; color: number; size: number; idx: number };
