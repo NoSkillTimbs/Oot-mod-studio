@@ -124,8 +124,19 @@ public static class M2Endpoints
             foreach (var p in AnimImporter.ArchivesFor(host.Studio, targetPath))
                 AddSet(p);
 
+            var gameplaySets = setPaths
+                .Where(p => !AnimExport.SetName(p).StartsWith("Dm_", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => AnimExport.SetName(p).StartsWith(modelName, StringComparison.OrdinalIgnoreCase))
+                .ThenBy(p => AnimExport.SetName(p), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var cutsceneSets = setPaths
+                .Where(p => AnimExport.SetName(p).StartsWith("Dm_", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(p => AnimExport.SetName(p), StringComparer.OrdinalIgnoreCase)
+                .Take(40)
+                .ToList();
+
             var sets = new List<object>();
-            foreach (var setPath in setPaths.Take(40))
+            foreach (var setPath in gameplaySets.Concat(cutsceneSets))
             {
                 string setName = AnimExport.SetName(setPath);
                 bool isCutscene = setName.StartsWith("Dm_", StringComparison.OrdinalIgnoreCase);
