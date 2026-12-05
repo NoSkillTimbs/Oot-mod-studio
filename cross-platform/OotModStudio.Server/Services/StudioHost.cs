@@ -2,12 +2,15 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using OotModStudio.Catalog;
+using OotModStudio.Dialogue.TextBox;
 using OotModStudio.Mods;
 using OotModStudio.Platform;
 using OotModStudio.Preview;
 using OotModStudio.Preview.GameDraw;
 using OotModStudio.Preview.Textures;
 using OotModStudio.Restbl;
+using OotModStudio.Schedule;
+using OotModStudio.Sound.Audio;
 using OotModStudio.Workspace;
 
 namespace OotModStudio.Server.Services;
@@ -24,6 +27,12 @@ public sealed class StudioHost : IDisposable
     readonly ConcurrentDictionary<string, StashedMod> _undoTokens = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, (string ETag, GltfPreviewResult Result)> _previewCache = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, (string ETag, byte[] Glb)> _animCache = new(StringComparer.Ordinal);
+
+    readonly object _scheduleLock = new();
+    ScheduleSession? _scheduleSession;
+    string _scheduleDumpKey = "";
+    AudioCatalog? _audioCatalog;
+    string _audioDumpKey = "";
 
     GameCatalog? _catalog;
     string _catalogDumpKey = "";
@@ -429,6 +438,37 @@ public sealed class StudioHost : IDisposable
         _previewCache.Clear();
         _animCache.Clear();
     }
+
+    public AudioCatalog GetAudioCatalog()
+    {
+        string key = Studio.DumpKey;
+        if (_audioCatalog != null && _audioDumpKey == key) return _audioCatalog;
+        var cat = AudioCatalog.For(Studio);
+        _audioCatalog = cat;
+        _audioDumpKey = key;
+        return cat;
+    }
+
+    public async Task<ScheduleSession> GetScheduleSessionAsync(bool forceRefresh = false)
+    {
+        ScheduleSession session;
+        lock (_scheduleLock)
+        {
+            string key = Studio.DumpKey;
+            if (forceRefresh || _scheduleSession == null || _scheduleDumpKey != key)
+            {
+                _scheduleSession = new ScheduleSession(Studio, () => string.IsNullOrWhiteSpace(Config.ModRoot) ? null : ModWrites.For(Studio, Config.ModRoot));
+                _scheduleDumpKey = key;
+            }
+            session = _scheduleSession;
+        }
+        if (!session.Loaded) await session.Load();
+        else if (session.ModChanged) await session.FollowMod();
+        return session;
+    }
+
+    public Task<TextBoxAssets> GetTextBoxAssetsAsync(CancellationToken ct = default) =>
+        TextBoxAssets.LoadAsync(Studio, cancel: ct);
 
     public (string ETag, byte[] Glb) GetOrBuildPreviewAnimationGlb(
         string romfsPath,

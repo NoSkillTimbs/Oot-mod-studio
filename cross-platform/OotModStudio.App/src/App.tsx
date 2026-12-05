@@ -22,6 +22,8 @@ import { ImportModal } from "./components/import/ImportModal";
 import { ModsView } from "./views/ModsView";
 import { CharactersView } from "./views/CharactersView";
 import { ItemsView } from "./views/ItemsView";
+import { AudioView } from "./views/AudioView";
+import { SchedulesView } from "./views/SchedulesView";
 import { SettingsView } from "./views/SettingsView";
 import { ComingSoonView } from "./views/ComingSoonView";
 
@@ -473,6 +475,10 @@ export function App() {
             workingMod={workingMod}
             onOpenImport={openImportModal}
           />
+        ) : activeTab === "Audio" ? (
+          <AudioView api={api} workingMod={workingMod} />
+        ) : activeTab === "Schedules" ? (
+          <SchedulesView api={api} workingMod={workingMod} />
         ) : activeTab === "Settings" ? (
           <SettingsView
             api={api}
