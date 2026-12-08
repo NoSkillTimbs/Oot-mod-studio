@@ -410,7 +410,7 @@ public static partial class ModelSwap
             _to ??= Preview.PreviewModelLoader.Load(Model());
             try
             {
-                var baked = CutsceneRetarget.Bake(src, _from, _to, out var report);
+                var baked = CutsceneRetarget.Bake(src, _from, _to, out var report, plan.Options.CutsceneSize);
                 foreach (var k in report.Kept) res.Notes.Add($"{c.From}: {k} (kept as it is)");
                 return baked;
             }

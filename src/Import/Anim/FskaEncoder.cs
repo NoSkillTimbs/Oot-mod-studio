@@ -16,6 +16,9 @@ public static class FskaEncoder
         /// Clips longer than <see cref="MaxFrames"/> are written with float key frames (frame type 0, as the game's
         /// own long cutscene clips) instead of being refused. Off by default: imports keep their 1023-frame limit.
         public bool AllowLongClips { get; set; }
+        /// Tracks without segment scale compensation, so a scale on a bone carries down to the bones under it (cutscene
+        /// clips sized to the model they were made for: <see cref="Swap.CutsceneRetarget.Bake"/>).
+        public bool NoSegmentScaleCompensate { get; set; }
     }
 
     public const int MaxFrames = 1023;   // s16 frames at 1/32 frame: 1023.97
@@ -58,7 +61,7 @@ public static class FskaEncoder
                 var t = r.Driven[ti] ? r.Translation[f][ti] : tb.Translation;
                 tx[f] = t.X; ty[f] = t.Y; tz[f] = t.Z;
             }
-            var s = tb.Scale;
+            var s = r.BaseScale?[ti] ?? tb.Scale;
             fb.Base = [s.X, s.Y, s.Z, ex[0], ey[0], ez[0], 1, tx[0], ty[0], tz[0]];
             uint flags = FskaBone.BaseScale | FskaBone.BaseRotate | FskaBone.BaseTranslate;
             void Channel(uint target32, float[] v, float tol)
@@ -74,7 +77,7 @@ public static class FskaEncoder
             if (s == Vector3.One) flags |= FskaBone.ScaleOne;
             if (ex[0] == 0 && ey[0] == 0 && ez[0] == 0 && (flags & 0x1E00) == 0) flags |= FskaBone.RotateZero;
             if (tx[0] == 0 && ty[0] == 0 && tz[0] == 0 && (flags & 0xE000) == 0) flags |= FskaBone.TranslateZero;
-            if (tplBone != null) flags |= tplBone.Flags & FskaBone.SegmentScaleCompensate;
+            if (tplBone != null && !o.NoSegmentScaleCompensate) flags |= tplBone.Flags & FskaBone.SegmentScaleCompensate;
             fb.Flags = flags;
             clip.Bones.Add(fb);
         }

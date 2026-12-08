@@ -584,7 +584,7 @@ public static class ImportPipeline
                 cutArchives = Swap.ModelSwap.ImportCutscenes(studio, asPlayerSwap);
                 if (cutArchives.Count > 0)
                 {
-                    cutKey = Swap.ModelSwap.CutsceneKey(studio, cutArchives, modelPlain);
+                    cutKey = Swap.ModelSwap.CutsceneKey(studio, cutArchives, modelPlain, asPlayerSwap.Options.CutsceneSize);
                     cutHash = KeptCutscenes(modelRoot, modRomfs, plan.RomfsPath, cutKey, cutArchives);
                 }
                 using (ImportTimer.Time("build/player swap: animation sets + cutscenes"))

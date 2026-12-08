@@ -2,14 +2,14 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Import.Swap;
 
-/// swap &lt;target actor&gt; &lt;source actor&gt; &lt;mod folder&gt; [--plan] [--no-cutscenes] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers]   (any character onto any other, the player included)
+/// swap &lt;target actor&gt; &lt;source actor&gt; &lt;mod folder&gt; [--plan] [--no-cutscenes] [--cutscene-own-size] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers]   (any character onto any other, the player included)
 /// player-swap &lt;character actor&gt; child|adult &lt;mod folder&gt; [...]   (the same, the target given as child or adult)
 /// Tunic colours (adult player): [--tunic-off] [--tunic-materials m,...] [--tunic-accent on|off|auto] [--tunic-eyes] [--tunic-kokiri-tint] [--tunic-hue goron=&lt;deg&gt;,zora=&lt;deg&gt;,kokiri=&lt;deg&gt;] (<see cref="TunicChoice.FromArgs"/>)
 public static class SwapCli
 {
     public static int RunPlayer(Studio studio, List<string> args)
     {
-        if (args.Count < 3) { Console.Error.WriteLine("player-swap <character actor, e.g. Npc_Hylia_Malon_Child> child|adult <mod folder> [--plan] [--no-cutscenes] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers] " + TunicChoice.Help); return 1; }
+        if (args.Count < 3) { Console.Error.WriteLine("player-swap <character actor, e.g. Npc_Hylia_Malon_Child> child|adult <mod folder> [--plan] [--no-cutscenes] [--cutscene-own-size] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers] " + TunicChoice.Help); return 1; }
         var kind = args[1].ToLowerInvariant() switch { "child" => PlayerKind.Child, "adult" => PlayerKind.Adult, _ => throw new ArgumentException("child or adult") };
         var rest = new List<string>(args) { [0] = ModelSwap.PlayerActor(kind), [1] = args[0] };
         return Run(studio, rest);
@@ -18,7 +18,7 @@ public static class SwapCli
     public static int Run(Studio studio, List<string> args)
     {
         bool planOnly = args.Remove("--plan");
-        var options = new SwapOptions { Cutscenes = !args.Remove("--no-cutscenes"), MatchSize = !args.Remove("--no-size"), FixAxes = !args.Remove("--keep-axes"), TuneDresses = !args.Remove("--npc-dress"), Dialogue = !args.Remove("--no-dialogue"),
+        var options = new SwapOptions { Cutscenes = !args.Remove("--no-cutscenes"), CutsceneSize = !args.Remove("--cutscene-own-size"), MatchSize = !args.Remove("--no-size"), FixAxes = !args.Remove("--keep-axes"), TuneDresses = !args.Remove("--npc-dress"), Dialogue = !args.Remove("--no-dialogue"),
                                         FitEquipment = !args.Remove("--no-equip-fit"),
                                         // the fit policy: Settings › Mods' switch, then --no-hair-over-equip / --hair-over-equip / --arm-covers
                                         Fit = FitPolicy.From(studio.Config, args),
@@ -31,7 +31,7 @@ public static class SwapCli
             options = options with { LeftOutMeshes = args[lo + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList() };
             args.RemoveRange(lo, 2);
         }
-        if (args.Count < 3) { Console.Error.WriteLine("swap <target actor, e.g. Npc_Hylia_Malon_Child or Player_Child> <source actor, e.g. Player_Child or Npc_Zora_Ruto_Child_001> <mod folder> [--plan] [--no-cutscenes] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers] " + TunicChoice.Help); return 1; }
+        if (args.Count < 3) { Console.Error.WriteLine("swap <target actor, e.g. Npc_Hylia_Malon_Child or Player_Child> <source actor, e.g. Player_Child or Npc_Zora_Ruto_Child_001> <mod folder> [--plan] [--no-cutscenes] [--cutscene-own-size] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip | --hair-over-equip] [--arm-covers] " + TunicChoice.Help); return 1; }
         string mod = Path.GetFullPath(args[2]);
         var plan = ModelSwap.Plan(studio, args[0], args[1], mod, options);
         Console.Write(plan.Describe());

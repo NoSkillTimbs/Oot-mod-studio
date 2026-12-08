@@ -43,6 +43,8 @@ public static partial class ModelSwap
         public bool Cutscenes { get; init; } = true;
         /// Only the cutscene archives this accepts (romfs path); null: all of them.
         public Func<string, bool>? CutsceneFilter { get; init; }
+        /// The model shown at Link's size in the re-fitted cutscenes (<see cref="SwapOptions.CutsceneSize"/>).
+        public bool CutsceneSize { get; init; } = true;
     }
 
     /// Planned before the player's finish: the packs (the player's and the inventory player's) with the model and set
@@ -79,7 +81,7 @@ public static partial class ModelSwap
         string F = ImportFmdb(player), targetModel = ResourcePaths.Model(player, player);
         var plan = new SwapPlan
         {
-            TargetActor = player, SourceActor = ImportName, ModRoot = modRoot, Options = new SwapOptions { Cutscenes = options.Cutscenes, CutsceneFilter = options.CutsceneFilter },
+            TargetActor = player, SourceActor = ImportName, ModRoot = modRoot, Options = new SwapOptions { Cutscenes = options.Cutscenes, CutsceneFilter = options.CutsceneFilter, CutsceneSize = options.CutsceneSize },
             Name = ImportName, ModelProject = player, Fmdb = F, SourceModel = ResourcePaths.Model(player, F), TargetModel = targetModel,
         };
 
@@ -183,12 +185,13 @@ public static partial class ModelSwap
     /// transforms: it reads no mesh); the app's own build (its module id, so a changed re-fit never reuses files made
     /// by another build of the app) and the archive list. The game is told apart by its dump (<see cref="Studio.DumpKey"/>; a nup's size and time too).
     /// A rebuild whose key matches the record's keeps the files (ImportPipeline.Build).
-    public static string CutsceneKey(Studio studio, IReadOnlyList<string> archives, byte[] model)
+    public static string CutsceneKey(Studio studio, IReadOnlyList<string> archives, byte[] model, bool sized = true)
     {
         using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         void S(string x) { var b = System.Text.Encoding.UTF8.GetBytes(x); h.AppendData(BitConverter.GetBytes(b.Length)); h.AppendData(b); }
         void F(float x) => h.AppendData(BitConverter.GetBytes(x));
-        S("cutscene-key 1");
+        S("cutscene-key 2");
+        S(sized ? "sized" : "own size");
         S(typeof(CutsceneRetarget).Assembly.ManifestModule.ModuleVersionId.ToString());
         S(studio.DumpKey);
         if (studio.Config.GameNup is { } nup && File.Exists(nup))   // a nup replaced at the same path { var fi = new FileInfo(nup); S($"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}"); }
@@ -260,7 +263,7 @@ public static partial class ModelSwap
                     lock (warn) src = B.Game(a);   // the game dump is read one file at a time
                     if (src == null) { warn.Add($"{a} not found: left as it is"); return; }
                     var (from, to) = models.Value;
-                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _)); }
+                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize)); }
                     catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{a}: couldn't be retargeted ({e.Message}); the game's clips play as they are"); }
                     lock (baked) progress?.Report((++done / (double)Math.Max(1, total), a));
                 });

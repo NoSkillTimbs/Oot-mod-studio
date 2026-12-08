@@ -65,6 +65,7 @@ public sealed class SwapChoices
 {
     public bool Cutscenes { get; set; } = true;
     public bool MatchSize { get; set; } = true;
+    public bool CutsceneSize { get; set; } = true;
     public bool FixAxes { get; set; } = true;
     public bool TuneDresses { get; set; } = true;
     public bool FitEquipment { get; set; } = true;

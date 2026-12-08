@@ -24,6 +24,12 @@ public sealed record SwapOptions
     /// (<see cref="SwapSize"/>): the game's RetargetScale for its animation sets. Never written for the player (the
     /// game ignores it there).
     public bool MatchSize { get; init; } = true;
+    /// Cutscenes show the new model at the size of the one they were made for (a uniform scale on Root, by the pelvis
+    /// heights, when they differ by more than 10%), so the cutscene's camera frames it and it stands on the marks:
+    /// shown at its own size, a short character dropped out of shot and a big one was pushed out of place
+    /// (<see cref="CutsceneRetarget.Bake"/>). Gameplay
+    /// size doesn't change. Off: the new model's own size in cutscenes, as before.
+    public bool CutsceneSize { get; init; } = true;
     /// Give the new model's bones laid out with other axes than the target's rig, and its legs bound in another stance,
     /// the target's frames (<see cref="SwapAxes"/>; young Malon's Waist, adult characters' legs). Off: the model's bones
     /// as the source has them (what every swap wrote before), for comparing in game.
@@ -71,7 +77,7 @@ public sealed record SwapOptions
     /// in it: no other part of the plan depends on them, so the plan is kept without them and they are given to each
     /// copy (<see cref="SwapMemory.PlanCopy"/>); the model made from them has its own key (<see cref="SwapMemory"/>).
     public string? MemoryKey => CutsceneFilter != null ? null :
-        $"cut {Cutscenes}; size {MatchSize}; axes {FixAxes}; dress {TuneDresses}; equip {FitEquipment}; {Fit.CacheKey}; text {Dialogue}{(Tunics is { IsDefault: false } t ? "; tunics " + t.Text : "")}";
+        $"cut {Cutscenes}{(CutsceneSize ? "" : " own-size")}; size {MatchSize}; axes {FixAxes}; dress {TuneDresses}; equip {FitEquipment}; {Fit.CacheKey}; text {Dialogue}{(Tunics is { IsDefault: false } t ? "; tunics " + t.Text : "")}";
 }
 
 /// One file a swap writes, and how <see cref="ModelSwap.Write"/> makes it.

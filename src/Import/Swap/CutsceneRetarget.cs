@@ -29,8 +29,8 @@ namespace OotModStudio.Import.Swap;
 ///  * the swing that lines a limb up with the old one (A-pose arms) is for limbs only, not the neck, head or face:
 ///    Dampé's hunched neck, swung up like Link's, pitched his head and face 88° away from where Link looks;
 ///  * Root plays as it is (the character stays where the cutscene puts it); so does Skl_Root, the pelvis, unless the two
-///    models' pelvis heights differ by more than 10%: then its motion is scaled by their ratio so the feet stay on the
-///    ground (a child's cutscene played by a grown-up).
+///    models' pelvis heights differ by more than 10%: then its height is scaled by their ratio so the feet stay on the
+///    ground (a child's cutscene played by a grown-up), and its travel across the floor stays the clip's.
 /// Every clip keeps its name, slot, length and loop flag; the archive's other animations are untouched.
 public static class CutsceneRetarget
 {
@@ -49,6 +49,8 @@ public static class CutsceneRetarget
     public sealed class Report
     {
         public int Clips, Retargeted;
+        /// Root's scale when the model is shown at the old one's size (Bake's sizeToOriginal), else 1.
+        public float Size = 1;
         /// The factor the pelvis (Skl_Root) motion was scaled by: the new model's pelvis height over the old one's,
         /// or 1 when they are within <see cref="PelvisTolerance"/> of each other.
         public double PelvisScale = 1;
@@ -77,6 +79,7 @@ public static class CutsceneRetarget
             float turn = 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(Quaternion.Normalize(map.To.Bones[b].Rotation), Quaternion.Normalize(map.From.Bones[s].Rotation)))));
             if (!sameParent || turn > 1f * MathF.PI / 180 || (map.To.Bones[b].Translation - map.From.Bones[s].Translation).Length() > 0.02f) continue;
             enc.Bones[i] = Copy(tpl);
+            if (map.Size != 1) enc.Bones[i].Flags &= ~FskaBone.SegmentScaleCompensate;
             kept++;
         }
         if (kept > 0) { enc.Flags = (enc.Flags & ~0x7000u) | (template.Flags & 0x7000u); enc.Finish(); }
@@ -103,12 +106,17 @@ public static class CutsceneRetarget
     /// The archive with each skeletal clip retargeted from <paramref name="from"/> (the model it was made for) onto
     /// <paramref name="to"/> (the model the actor shows now). Clips longer than <see cref="FskaEncoder.MaxFrames"/> get
     /// float key frames, as the game's own long cutscene clips have.
-    public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report)
+    /// <param name="sizeToOriginal">the swap's <see cref="SwapOptions.CutsceneSize"/> (on by default): the new model is shown at the old model's size in
+    /// the cutscene (a uniform scale on Root, by the pelvis heights) so the cutscene's camera frames it as it framed the
+    /// old one; its motion then plays as the clip's. The tracks are written without segment scale compensation so the
+    /// scale carries down the skeleton. See <see cref="Report.Size"/>.</param>
+    public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report, bool sizeToOriginal = false)
     {
         report = new Report();
         var arc = AnimationArchive.Load(archivePlain);
         var existing = Fska.ReadAll(new BfresImage(archivePlain));
-        var map = new Map(from, to);
+        var map = new Map(from, to, sizeToOriginal);
+        report.Size = map.Size;
         report.PelvisScale = map.PelvisScale;
         var edits = new List<AnimArchiveWriter.Edit>();
         foreach (var clip in arc.Skeletal)
@@ -117,7 +125,7 @@ public static class CutsceneRetarget
             var template = existing.FirstOrDefault(c => c.Name == clip.Name);
             if (template == null) { report.Kept.Add($"{clip.Name}: not found in the archive's clip table"); continue; }
             var rt = Retarget(clip, map);
-            var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true });
+            var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true, NoSegmentScaleCompensate = map.Size != 1 });
             report.KeptTracks += KeepQuaternionTracks(enc, template, map);
             edits.Add(new AnimArchiveWriter.Edit(clip.Name, enc));
             report.Retargeted++;
@@ -140,10 +148,13 @@ public static class CutsceneRetarget
         public readonly Quaternion HeadTurn;      // old head's rest frame -> new head's: inv(newHeadWorld) · oldHeadWorld
         public readonly Quaternion[] FaceRestFrom = [], FaceRestTo = [];   // bone's rest rotation in its head's frame
 
-        public Map(PreviewModel from, PreviewModel to)
+        public readonly float Size = 1;          // Root's scale when the model is shown at the old one's size (1: its own)
+
+        public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false)
         {
             From = from; To = to;
-            if (PelvisHeight(from) is > 0.05f and var hf && PelvisHeight(to) is > 0.05f and var ht && MathF.Abs(ht / hf - 1) > PelvisTolerance) PelvisScale = ht / hf;
+            if (sizeToOriginal && PelvisHeight(from) is > 0.05f and var sf && PelvisHeight(to) is > 0.05f and var st && MathF.Abs(sf / st - 1) > PelvisTolerance) Size = sf / st;
+            else if (PelvisHeight(from) is > 0.05f and var hf && PelvisHeight(to) is > 0.05f and var ht && MathF.Abs(ht / hf - 1) > PelvisTolerance) PelvisScale = ht / hf;
             int n = to.Bones.Count;
             var faceNames = ClipBinding.FaceBoneNames(to);
             Face = new bool[n];
@@ -283,6 +294,16 @@ public static class CutsceneRetarget
         return q;
     }
 
+    /// Root's scale when the model is shown at the old one's size, else null (rest scales).
+    static Vector3[]? SizeScales(Map map)
+    {
+        if (map.Size == 1) return null;
+        var r = map.To.Bones.Select(b => b.Scale).ToArray();
+        int root = map.To.Bone("Root") is var x and >= 0 ? x : 0;
+        r[root] *= map.Size;
+        return r;
+    }
+
     static RetargetResult Retarget(SkeletalClip clip, Map map)
     {
         var from = map.From; var to = map.To;
@@ -323,7 +344,13 @@ public static class CutsceneRetarget
                 {
                     var world = Quaternion.Normalize(sWorld[s] * map.Correction[b]);
                     r[b] = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);
-                    t[b] = name == "Root" ? p.Translation[s] : name == "Skl_Root" ? p.Translation[s] * map.PelvisScale : p.Translation[s] + map.RestOffset[b];
+                    // Skl_Root: only its height is scaled (feet on the ground); its travel across the floor is the clip's, so a
+                    // resized model stays on the cutscene's marks (scaled whole, a grown-up drifted off them)
+                    // shown at the old size (Root scaled by Size), the clip's motion plays as it is in the world
+                    t[b] = name == "Root" ? p.Translation[s]
+                         : map.Size != 1 ? (name == "Skl_Root" ? p.Translation[s] / map.Size : to.Bones[b].Translation + (p.Translation[s] - from.Bones[s].Translation) / map.Size)
+                         : name == "Skl_Root" ? new Vector3(p.Translation[s].X, p.Translation[s].Y * map.PelvisScale, p.Translation[s].Z)
+                         : p.Translation[s] + map.RestOffset[b];
                 }
                 tWorld[b] = Quaternion.Normalize(parentWorld * r[b]);
             }
@@ -331,7 +358,7 @@ public static class CutsceneRetarget
         }
         return new RetargetResult
         {
-            Target = to, FrameCount = clip.FrameCount, Fps = 30, Rotation = rot, Translation = tr, Driven = driven,
+            Target = to, FrameCount = clip.FrameCount, Fps = 30, Rotation = rot, Translation = tr, Driven = driven, BaseScale = SizeScales(map),
             Mapping = new RigMapping { SourceToTarget = [] }, HeightRatio = 1, Pelvis = to.Bone("Skl_Root"), Coverage = 1, SourceClip = clip.Name,
         };
     }

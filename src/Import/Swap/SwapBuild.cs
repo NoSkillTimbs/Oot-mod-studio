@@ -46,7 +46,7 @@ public static class SwapBuild
     /// read those records (and for the tests that write one).
     public static Dictionary<string, bool> Choices(SwapOptions o, bool item, bool sheath) => new(StringComparer.Ordinal)
     {
-        [P + "cutscenes"] = o.Cutscenes, [P + "matchSize"] = o.MatchSize, [P + "fixAxes"] = o.FixAxes, [P + "tuneDresses"] = o.TuneDresses,
+        [P + "cutscenes"] = o.Cutscenes, [P + "cutsceneSize"] = o.CutsceneSize, [P + "matchSize"] = o.MatchSize, [P + "fixAxes"] = o.FixAxes, [P + "tuneDresses"] = o.TuneDresses,
         [P + "fitEquipment"] = o.FitEquipment, [P + "dialogue"] = o.Dialogue, [P + "hairOverEquipment"] = o.Fit.HairOverEquipment, [P + "armCovers"] = o.Fit.ArmCovers,
         [P + "item"] = item, [P + "sheath"] = sheath,
     };
@@ -54,14 +54,14 @@ public static class SwapBuild
     /// The record's Swap section for a swap made with <paramref name="o"/>.
     public static SwapChoices Section(SwapOptions o, bool item, bool sheath, string? sourceActor) => new()
     {
-        Cutscenes = o.Cutscenes, MatchSize = o.MatchSize, FixAxes = o.FixAxes, TuneDresses = o.TuneDresses, FitEquipment = o.FitEquipment, Dialogue = o.Dialogue,
+        Cutscenes = o.Cutscenes, CutsceneSize = o.CutsceneSize, MatchSize = o.MatchSize, FixAxes = o.FixAxes, TuneDresses = o.TuneDresses, FitEquipment = o.FitEquipment, Dialogue = o.Dialogue,
         HairOverEquipment = o.Fit.HairOverEquipment, ArmCovers = o.Fit.ArmCovers, Item = item, Sheath = sheath, SourceActor = sourceActor,
         Tunics = o.Tunics is { IsDefault: false } t ? t.Text : null,
     };
 
     /// The record's choices as "swap:" names: its Swap section, else (a record from before the section) its FlatDetail.
     static Dictionary<string, bool> ChoicesIn(BuildSettings s) => s.Swap is { } w
-        ? Choices(new SwapOptions { Cutscenes = w.Cutscenes, MatchSize = w.MatchSize, FixAxes = w.FixAxes, TuneDresses = w.TuneDresses, FitEquipment = w.FitEquipment,
+        ? Choices(new SwapOptions { Cutscenes = w.Cutscenes, CutsceneSize = w.CutsceneSize, MatchSize = w.MatchSize, FixAxes = w.FixAxes, TuneDresses = w.TuneDresses, FitEquipment = w.FitEquipment,
                                     Dialogue = w.Dialogue, Fit = new FitPolicy { HairOverEquipment = w.HairOverEquipment, ArmCovers = w.ArmCovers } }, w.Item, w.Sheath)
         : s.FlatDetail ?? [];
 
@@ -78,7 +78,7 @@ public static class SwapBuild
         var o = item ? ItemModelSwap.Options(B("cutscenes", true)) : new SwapOptions();
         return o with
         {
-            Cutscenes = B("cutscenes", o.Cutscenes), MatchSize = B("matchSize", o.MatchSize), FixAxes = B("fixAxes", o.FixAxes), TuneDresses = B("tuneDresses", o.TuneDresses),
+            Cutscenes = B("cutscenes", o.Cutscenes), CutsceneSize = B("cutsceneSize", o.CutsceneSize), MatchSize = B("matchSize", o.MatchSize), FixAxes = B("fixAxes", o.FixAxes), TuneDresses = B("tuneDresses", o.TuneDresses),
             FitEquipment = B("fitEquipment", o.FitEquipment), Dialogue = B("dialogue", o.Dialogue),
             Fit = new FitPolicy { HairOverEquipment = B("hairOverEquipment", true), ArmCovers = B("armCovers", false) },
             LeftOutMeshes = leftOut.ToList(),

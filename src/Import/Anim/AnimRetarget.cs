@@ -29,6 +29,8 @@ public sealed class RetargetResult
     public required Quaternion[][] Rotation { get; init; }    // [frame][target bone]
     public required Vector3[][] Translation { get; init; }
     public required bool[] Driven { get; init; }              // the clip moves this bone
+    /// A constant scale per target bone written in place of its rest scale (null: rest scales).
+    public Vector3[]? BaseScale { get; init; }
     public required RigMapping Mapping { get; init; }
     public float HeightRatio { get; init; }
     public Quaternion Facing { get; init; } = Quaternion.Identity;

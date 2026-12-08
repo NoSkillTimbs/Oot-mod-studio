@@ -88,6 +88,7 @@ public static class ModelImporter
         // ------------------------------------------------------------------ bones
         // Inverse bind matrices (Assimp's offset) give the true rest pose; they're the same for every mesh using a joint.
         var bindFromOffset = new Dictionary<A.Node, Matrix4x4>();
+        var bindOwner = new Dictionary<A.Node, int>();   // the mesh whose skin gave each joint its bind
         var weighted = new HashSet<A.Node>();
         var meshNodes = new List<(A.Node Node, int Mesh)>();
         foreach (var n in allNodes) foreach (int mi in n.MeshIndices) meshNodes.Add((n, mi));
@@ -99,10 +100,51 @@ public static class ModelImporter
                 if (!nodeByName.TryGetValue(b.Name ?? "", out var bn)) { model.Warnings.Add($"mesh {mesh.Name}: skin joint '{b.Name}' has no node; ignored"); continue; }
                 if (b.VertexWeightCount > 0 && b.VertexWeights.Any(w => w.Weight > 0)) weighted.Add(bn);
                 if (!bindFromOffset.ContainsKey(bn) && Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var invOff))
-                    bindFromOffset[bn] = invOff * global[n];
+                { bindFromOffset[bn] = invOff * global[n]; bindOwner[bn] = mi; }
             }
         }
+        // A skin that binds joints already bound by another mesh at another rest place (three.js exports: the head meshes
+        // bound to a copy of the skeleton near the origin, the tail with Hip at the origin) is moved as a whole onto
+        // the kept binds: one correction per mesh, from the first such joint, also given to the joints only it binds
+        // (her face bones), so they sit on the kept head (ImportBindSpaceTests)
+        var meshShift = new Dictionary<int, Matrix4x4>();
+        foreach (var (n, mi) in meshNodes)
+            foreach (var b in scene.Meshes[mi].Bones)
+            {
+                if (meshShift.ContainsKey(mi)) break;
+                if (!nodeByName.TryGetValue(b.Name ?? "", out var bn) || bindOwner.GetValueOrDefault(bn, mi) == mi) continue;
+                if (!b.VertexWeights.Any(w => w.Weight > 0) || !Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var invOff)) continue;
+                var here = invOff * global[n];
+                if (Near(here, bindFromOffset[bn]) || !Matrix4x4.Invert(here, out var invHere)) continue;
+                meshShift[mi] = invHere * bindFromOffset[bn];
+            }
+        // a mesh bound only to joints such a mesh also binds, at the same rest place (her eyebrows on the face bones of
+        // the copy), moves with it; meshes already in the kept space (the body, the most joints) never do
+        var binds = new Dictionary<int, Dictionary<A.Node, Matrix4x4>>();
+        foreach (var (n, mi) in meshNodes)
+        {
+            var d = binds.TryGetValue(mi, out var e) ? e : binds[mi] = [];
+            foreach (var b in scene.Meshes[mi].Bones)
+                if (nodeByName.TryGetValue(b.Name ?? "", out var bn) && Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var io)) d.TryAdd(bn, io * global[n]);
+        }
+        int reference = bindOwner.Count == 0 ? -1 : bindOwner.GroupBy(x => x.Value).OrderByDescending(g => g.Count()).First().Key;
+        var anchored = new HashSet<int>(binds.Keys.Where(mi => mi == reference || !meshShift.ContainsKey(mi) &&
+            binds[mi].Any(j => bindOwner[j.Key] != mi && Near(j.Value, bindFromOffset[j.Key]))));
+        for (bool grew = meshShift.Count > 0; grew;)
+        {
+            grew = false;
+            foreach (var mi in binds.Keys.Where(m => !meshShift.ContainsKey(m) && !anchored.Contains(m)).ToList())
+                foreach (var (other, sh) in meshShift.ToList())
+                    if (binds[mi].Any(j => binds[other].TryGetValue(j.Key, out var o) && Near(j.Value, o))) { meshShift[mi] = sh; grew = true; break; }
+        }
+        foreach (var (bn, owner) in bindOwner)
+            if (meshShift.TryGetValue(owner, out var shift)) bindFromOffset[bn] *= shift;
         var joints = new HashSet<A.Node>(bindFromOffset.Keys);
+        // nodes of such a skeleton copy, named like a joint of the kept one: folded onto it (not bones of their own)
+        var alias = new Dictionary<A.Node, A.Node>();
+        foreach (var n in allNodes)
+            if (nodeByName.TryGetValue(n.Name ?? "", out var keptNode) && keptNode != n && joints.Contains(keptNode)) alias[n] = keptNode;
+        A.Node? ParentOf(A.Node n) { var p = n.Parent; while (p != null && alias.TryGetValue(p, out var k)) p = k; return p; }
         var boneNodes = new List<A.Node>();
         if (joints.Count > 0)
         {
@@ -113,15 +155,24 @@ public static class ModelImporter
             if (lca == scene.RootNode && !joints.Contains(lca)) set.Remove(lca);
             foreach (var j in set.ToList()) AddDescendants(j, set);
             void AddDescendants(A.Node n, HashSet<A.Node> s) { foreach (var c in n.Children) if (c.MeshCount == 0 && s.Add(c)) AddDescendants(c, s); }
-            // order: parents first (document order of the walk)
-            boneNodes.AddRange(allNodes.Where(set.Contains));
+            foreach (var a in alias.Keys) set.Remove(a);
+            // order: parents first (document order of the walk; a joint under a folded copy after the kept parent)
+            var placed = new HashSet<A.Node>();
+            var pending = allNodes.Where(set.Contains).ToList();
+            while (pending.Count > 0)
+            {
+                var next = pending.Where(n => ParentOf(n) is not { } p || !set.Contains(p) || placed.Contains(p)).ToList();
+                if (next.Count == 0) next = pending;   // a loop can't happen in a tree; never stall
+                foreach (var n in next) { boneNodes.Add(n); placed.Add(n); }
+                pending.RemoveAll(placed.Contains);
+            }
         }
         var boneIndex = new Dictionary<A.Node, int>();
         var bindWorld = new Matrix4x4[boneNodes.Count];
         for (int i = 0; i < boneNodes.Count; i++)
         {
             var n = boneNodes[i];
-            int parent = n.Parent != null && boneIndex.TryGetValue(n.Parent, out var pi) ? pi : -1;
+            int parent = ParentOf(n) is { } pn && boneIndex.TryGetValue(pn, out var pi) ? pi : -1;
             var bw = bindFromOffset.TryGetValue(n, out var fromOff) ? fromOff
                    : parent >= 0 ? ToNum(n.Transform) * bindWorld[parent] : global[n];
             bindWorld[i] = bw;
@@ -187,7 +238,11 @@ public static class ModelImporter
                 model.Warnings.Add($"dropped '{node.Name}': it has no skin weights and isn't attached to a bone (helper or bone-shape object?)");
                 continue;
             }
-            var md = ConvertMesh(mesh, node, global[node], axes, unit, boneIndex, nodeByName, rigidBone, model.Warnings);
+            // a mesh whose skin binds a joint at another rest place than the one kept for it (three.js exports bind the
+            // head meshes and tail near the origin): placed where its own skin puts it at rest (ImportBindSpaceTests)
+            var rest = RestPlacement(mesh, global[node], nodeByName, boneIndex, bindWorld);
+            if (rest != null) model.Warnings.Add($"{node.Name}: its skin binds it at another rest place than the other parts; placed where its skin puts it");
+            var md = ConvertMesh(mesh, node, global[node], axes, unit, boneIndex, nodeByName, rigidBone, model.Warnings, rest);
             string baseName = string.IsNullOrEmpty(node.Name) ? mesh.Name ?? "mesh" : node.Name;
             int used = nameUse.GetValueOrDefault(baseName);
             nameUse[baseName] = used + 1;
@@ -197,6 +252,13 @@ public static class ModelImporter
             model.Meshes.Add(md);
         }
         tMeshes.Dispose();
+        // parts the source game keeps invisible ("…_Alpha0" pieces, e.g. a flat helper plane on the floor):
+        // hidden, so left out unless ticked on the import screen
+        foreach (var obj in model.Meshes.Select(x => model.ObjectOf(x.Name)).Distinct().Where(IsInvisibleInSource).ToList())
+        {
+            model.HiddenInFile.Add(obj);
+            model.Warnings.Add($"{obj}: named as a part its game keeps invisible (Alpha0); left out unless you tick it");
+        }
         if (model.Meshes.Count == 0)
         {
             if (scene.AnimationCount > 0) throw AnimationOnly(model.File);
@@ -207,7 +269,17 @@ public static class ModelImporter
         var (min, max) = Bounds(model);
         float height = max.Y - min.Y;
         float fix = 1;
-        if (!unitKnown && height > 30) fix = height > 300 ? 0.001f : 0.01f;
+        // a humanoid 3 m or taller in the units its file states whose numbers are a human's height in centimetres
+        // (e.g. a file that says inches over 197 units reads 5 m tall and the fit shrinks it ×0.31): read as centimetres
+        float stated = StatedUnit(file, ext, unit);
+        if (unitKnown && height is >= 3 and <= 25 && model.Bones.Count >= 15 && stated > 0 && MathF.Abs(stated - 0.01f) > 1e-4f
+            && height / stated * 0.01f is >= 0.5f and <= 2.6f and var asCm)
+        {
+            model.Warnings.Add($"model is {height:0.##} m tall in the file's stated unit ({stated:0.####} m); its numbers are a {asCm:0.00} m figure in centimetres, so it was read as centimetres");
+            Rescale(model, 0.01f / stated);
+            height = asCm;
+        }
+        else if (!unitKnown && height > 30) fix = height > 300 ? 0.001f : 0.01f;
         else if (height > 25) fix = 0.01f;
         else if (height > 0 && height < 0.02f) fix = 100;
         if (fix != 1)
@@ -328,6 +400,24 @@ public static class ModelImporter
         return n;
     }
 
+    /// Metres per unit the file states: FBX's unit (already in <paramref name="fbxUnit"/>), Collada's &lt;unit meter&gt;
+    /// (the reader applies it), glTF's metre; 0 when the file states none.
+    static float StatedUnit(string file, string ext, float fbxUnit)
+    {
+        if (ext == ".fbx") return fbxUnit;
+        if (ext is ".gltf" or ".glb") return 1;
+        if (ext != ".dae") return 0;
+        try
+        {
+            using var r = new StreamReader(file);
+            var head = new char[8192];
+            int n = r.ReadBlock(head, 0, head.Length);
+            var m = System.Text.RegularExpressions.Regex.Match(new string(head, 0, n), "<unit[^>]*meter=\"([0-9.eE+-]+)\"");
+            return m.Success && float.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1;
+        }
+        catch { return 0; }
+    }
+
     /// Axis conversion (3x3, row vectors) and unit factor to metres for the scene, with a description.
     static (Matrix4x4 Axes, float Unit, bool UnitKnown, string How) SceneSpace(A.Scene scene, string ext)
     {
@@ -395,22 +485,72 @@ public static class ModelImporter
         return a;
     }
 
+    /// Per vertex, the file-space matrix that puts a skinned mesh's vertex where its own skin puts it at rest
+    /// (Σ weight · offset · the joint's kept bind), or null when every joint's offset agrees with the bind kept for it
+    /// (then the mesh's node transform places it, as before). Unweighted vertices keep the node transform.
+    static Matrix4x4[]? RestPlacement(A.Mesh mesh, Matrix4x4 nodeGlobal, Dictionary<string, A.Node> nodeByName, Dictionary<A.Node, int> boneIndex, Matrix4x4[] bindWorld)
+    {
+        if (!mesh.HasBones) return null;
+        var perJoint = new List<(A.Bone Bone, Matrix4x4 M)>();
+        bool differs = false;
+        foreach (var b in mesh.Bones)
+        {
+            if (!nodeByName.TryGetValue(b.Name ?? "", out var bn) || !boneIndex.TryGetValue(bn, out int bi)) continue;
+            var m = ToNum(b.OffsetMatrix) * bindWorld[bi];
+            perJoint.Add((b, m));
+            if (!differs && b.VertexWeights.Any(w => w.Weight > 0) && !Near(m, nodeGlobal)) differs = true;
+        }
+        if (!differs) return null;
+        int n = mesh.VertexCount;
+        var acc = new Matrix4x4[n]; var sum = new float[n];
+        foreach (var (b, m) in perJoint)
+            foreach (var w in b.VertexWeights)
+            {
+                if (w.VertexID < 0 || w.VertexID >= n || !(w.Weight > 0) || !float.IsFinite(w.Weight)) continue;
+                acc[w.VertexID] += m * w.Weight; sum[w.VertexID] += w.Weight;
+            }
+        for (int v = 0; v < n; v++) acc[v] = sum[v] > 1e-6f ? acc[v] * (1 / sum[v]) : nodeGlobal;
+        return acc;
+    }
+
+    /// A part its source game draws invisible: some exporters name those "…_Alpha0" (the material's alpha is 0).
+    public static bool IsInvisibleInSource(string part) =>
+        System.Text.RegularExpressions.Regex.IsMatch(part, @"(^|_)Alpha0(_|$)");
+
+    /// Two file-space matrices equal to a thousandth of their size.
+    static bool Near(Matrix4x4 a, Matrix4x4 b)
+    {
+        float scale = Math.Max(1e-3f, Math.Max(b.Translation.Length(), new Vector3(b.M11, b.M12, b.M13).Length()));
+        for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (MathF.Abs(a[r, c] - b[r, c]) > 1e-3f * scale) return false;
+        return true;
+    }
+
     static MeshData ConvertMesh(A.Mesh mesh, A.Node node, Matrix4x4 nodeGlobal, Matrix4x4 axes, float unit,
-                                Dictionary<A.Node, int> boneIndex, Dictionary<string, A.Node> nodeByName, int rigidBone, List<string> warnings)
+                                Dictionary<A.Node, int> boneIndex, Dictionary<string, A.Node> nodeByName, int rigidBone, List<string> warnings,
+                                Matrix4x4[]? rest = null)
     {
         var xf = nodeGlobal * axes * Matrix4x4.CreateScale(unit);
         Matrix4x4.Invert(xf, out var inv);
         var nxf = Matrix4x4.Transpose(inv);   // normals: inverse transpose
         bool mirrored = xf.GetDeterminant() < 0;
+        var space = axes * Matrix4x4.CreateScale(unit);
+        // per vertex (a mesh placed by its own skin): its rest matrix into the converted space, and the normals' one
+        Matrix4x4 Xf(int v) => rest == null ? xf : rest[v] * space;
+        Matrix4x4 Nxf(int v)
+        {
+            if (rest == null) return nxf;
+            Matrix4x4.Invert(Xf(v), out var i);
+            return Matrix4x4.Transpose(i);
+        }
         int n = mesh.VertexCount;
         var md = new MeshData { Name = mesh.Name ?? "mesh" };
         var pos = new Vector3[n]; var nrm = new Vector3[n];
         for (int v = 0; v < n; v++)
         {
             var p = mesh.Vertices[v];
-            pos[v] = Vector3.Transform(new Vector3(p.X, p.Y, p.Z), xf);
+            pos[v] = Vector3.Transform(new Vector3(p.X, p.Y, p.Z), Xf(v));
             var q = mesh.HasNormals ? mesh.Normals[v] : new A.Vector3D(0, 1, 0);
-            var nn = Vector3.TransformNormal(new Vector3(q.X, q.Y, q.Z), nxf);
+            var nn = Vector3.TransformNormal(new Vector3(q.X, q.Y, q.Z), Nxf(v));
             nrm[v] = nn.LengthSquared() > 1e-20f && float.IsFinite(nn.X) ? Vector3.Normalize(nn) : Vector3.UnitY;
         }
         md.Positions = pos; md.Normals = nrm;
@@ -420,8 +560,8 @@ public static class ModelImporter
             for (int v = 0; v < n; v++)
             {
                 var t = mesh.Tangents[v]; var b = mesh.BiTangents[v];
-                var tt = Vector3.TransformNormal(new Vector3(t.X, t.Y, t.Z), xf);
-                var bb = Vector3.TransformNormal(new Vector3(b.X, b.Y, b.Z), xf);
+                var tt = Vector3.TransformNormal(new Vector3(t.X, t.Y, t.Z), Xf(v));
+                var bb = Vector3.TransformNormal(new Vector3(b.X, b.Y, b.Z), Xf(v));
                 tt = tt.LengthSquared() > 1e-20f && float.IsFinite(tt.X) ? Vector3.Normalize(tt) : Vector3.UnitX;
                 float w = Vector3.Dot(Vector3.Cross(nrm[v], tt), bb) < 0 ? -1 : 1;
                 tan[v] = new Vector4(tt, w);

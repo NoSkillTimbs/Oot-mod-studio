@@ -14,7 +14,7 @@ namespace OotModStudio.Import.Swap;
 public sealed record ReparentedBone(string Bone, string From, string To);
 
 /// Helper bones that follow another part of the body on the source than on the animations' skeleton
-/// (<see cref="SwapTracks.Reparented(PreviewModel, PreviewModel)"/>; <see cref="FitPolicy.FollowParents"/>, off by
+/// (<see cref="SwapTracks.Reparented(PreviewModel, PreviewModel)"/>; <see cref="FitPolicy.FollowParents"/>, on by
 /// default). Dampé's sleeve bones hang from his collarbone and his own clips turn them after the arm; Link's hang from
 /// the upper arm and his clips hold them still there, so on Dampé the sleeve stays behind when the arm moves.
 /// Three things go together, or the sleeve would turn twice:
