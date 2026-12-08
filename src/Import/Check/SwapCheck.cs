@@ -101,8 +101,11 @@ public interface ICheckClip
     void Sample(PreviewModel model, float frame, Pose pose);
 }
 
-/// A game clip played the way the game plays it on the target character: every bone by name, as stored.
-public sealed class GameCheckClip(SkeletalClip clip, string archive) : ICheckClip
+/// A game clip played the way the game plays it on the target character: every bone by name, as stored. With
+/// <paramref name="retargetFrom"/> (a build written as a swap: an own-shape import), on any other model the clip plays
+/// as the game retargets it (ClipBinding.Engine: each bone keeps the model's own length), so bones longer or shorter
+/// than the game character's don't read as stretched.
+public sealed class GameCheckClip(SkeletalClip clip, string archive, PreviewModel? retargetFrom = null, bool player = false) : ICheckClip
 {
     readonly ConditionalWeakTable<PreviewModel, ClipBinding> _bindings = new();
     public SkeletalClip Clip => clip;
@@ -112,7 +115,9 @@ public sealed class GameCheckClip(SkeletalClip clip, string archive) : ICheckCli
 
     public void Sample(PreviewModel model, float frame, Pose pose)
     {
-        var b = _bindings.GetValue(model, m => ClipBinding.Same(clip, m));
+        var b = _bindings.GetValue(model, m => retargetFrom != null && !ReferenceEquals(m, retargetFrom)
+            ? ClipBinding.Engine(clip, m, retargetFrom, Gui.ClipPlayback.LeftOutBy(retargetFrom, m, player))
+            : ClipBinding.Same(clip, m));
         b.ResetUnbound(pose);
         clip.Sample(frame, pose, b);
     }
@@ -363,7 +368,9 @@ public static class SwapCheck
     }
 
     /// Turns picked clips into playable ones, dropping clips that don't fit the target character itself (the app hides those).
-    public static List<ICheckClip> Bind(IEnumerable<ClipRef> clips, Func<AnimArchive, AnimationArchive?> load, PreviewModel target)
+    /// <param name="retargeted">the build is written as a swap (ImportPlan.WritesAsSwap): the clips play on it as the
+    /// game retargets them (<see cref="GameCheckClip"/>)</param>
+    public static List<ICheckClip> Bind(IEnumerable<ClipRef> clips, Func<AnimArchive, AnimationArchive?> load, PreviewModel target, bool retargeted = false, bool player = false)
     {
         var list = new List<ICheckClip>();
         foreach (var r in clips)
@@ -374,7 +381,7 @@ public static class SwapCheck
             if (c == null) continue;
             var b = ClipBinding.Same(c, target);
             if (b.MatchScore < 0.5 || ClipHealth.Distortion(c, b, target) > ClipHealth.Threshold) continue;
-            list.Add(new GameCheckClip(c, r.Archive.Name));
+            list.Add(new GameCheckClip(c, r.Archive.Name, retargeted ? target : null, player));
         }
         return list;
     }
@@ -1059,7 +1066,7 @@ public static class SwapCheck
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target);
+        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target, plan.WritesAsSwap, Swap.ModelSwap.IsPlayer(plan.TargetName));
         double load = sw.Elapsed.TotalSeconds;
         var preview = Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Run(CheckSubject.For(plan, preview), clips, opt);

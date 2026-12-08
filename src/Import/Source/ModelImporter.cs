@@ -203,6 +203,13 @@ public static class ModelImporter
                 else sm.AlbedoFile = texIndex.Find(alb, sm.Name, "albedo");
             }
             if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
+            // no colour texture linked (an FBX whose texture isn't wired to the material's colour, or an export without
+            // one): an image the file names, else one named like the material or the model, else the folder's only image
+            if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(sm.Name) is { } guess)
+            {
+                sm.AlbedoFile = guess.Path;
+                model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
+            }
             // glow: read so the material resolver can carry it or say it can't; black is no glow
             if (m.HasColorEmissive && (m.ColorEmissive.R > 0.004f || m.ColorEmissive.G > 0.004f || m.ColorEmissive.B > 0.004f))
                 sm.EmissiveColor = new Vector3(m.ColorEmissive.R, m.ColorEmissive.G, m.ColorEmissive.B);
@@ -688,6 +695,43 @@ public static class ModelImporter
         Dictionary<string, List<string>>? _byName;   // file name without extension (lower) -> paths
         readonly Dictionary<string, string?> _cache = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, List<string>> _missing = new(StringComparer.OrdinalIgnoreCase);
+
+        /// A colour texture for a material the file links none to: an image the file itself names (FBX, DAE and OBJ/MTL
+        /// keep the names as text), one named like the material or the model, or the only image next to the model.
+        public (string Path, string Why)? Guess(string material)
+        {
+            var idx = Index();
+            string? One(string stem) => idx.TryGetValue(stem.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
+            foreach (var named in NamedInFile())
+                if (One(Path.GetFileNameWithoutExtension(named)) is { } f) return (f, "named in the file");
+            if (One(material) is { } m) return (m, "named like the material");
+            if (One(Path.GetFileNameWithoutExtension(modelFile)) is { } mf) return (mf, "named like the model");
+            var near = Directory.Exists(_dir) ? Directory.EnumerateFiles(_dir).Where(f => ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant())).Take(2).ToList() : [];
+            return near.Count == 1 ? (near[0], "the only image next to the model") : null;
+        }
+
+        List<string>? _named;
+        /// Image file names written in the model file (any text or binary run ending in an image extension).
+        List<string> NamedInFile()
+        {
+            if (_named != null) return _named;
+            _named = [];
+            try
+            {
+                var fi = new FileInfo(modelFile);
+                if (fi.Length > 256L << 20) return _named;
+                string text = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(modelFile));
+                foreach (System.Text.RegularExpressions.Match mt in System.Text.RegularExpressions.Regex.Matches(text, @"[\w .\-]{1,120}\.(png|jpe?g|tga|bmp|dds|tif|tiff|webp)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    string n = mt.Value.Trim();
+                    if (!_named.Contains(n, StringComparer.OrdinalIgnoreCase)) _named.Add(n);
+                }
+                var mtl = Path.ChangeExtension(modelFile, ".mtl");
+                if (File.Exists(mtl)) foreach (var line in File.ReadLines(mtl)) if (line.TrimStart().StartsWith("map_Kd", StringComparison.OrdinalIgnoreCase)) _named.Add(line.Trim()[6..].Trim());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return _named;
+        }
 
         public string? Find(string reference, string material, string what)
         {

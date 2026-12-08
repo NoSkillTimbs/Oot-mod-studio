@@ -946,7 +946,7 @@ public static class Cli
         var opt = new Import.Check.CheckOptions();
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
-        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target);
+        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target, plan.WritesAsSwap, Import.Swap.ModelSwap.IsPlayer(plan.TargetName));
         var preview = Import.Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Import.Check.SwapCheck.Run(Import.Check.CheckSubject.For(plan, preview), clips, opt);
         output.WriteLine($"checks ({entry.DisplayName}'s animations, catalog read from the cache; checking {res.Elapsed.TotalSeconds:0.0} s): {res.Summary}");
