@@ -61,6 +61,9 @@ public sealed partial class ImportScreen : Form
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
     // off by default: an N64 model keeps its own shape; on asks for the reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
+    // on: the model keeps its own height from the file (a tall character stands taller than Link); off: its hips at
+    // the game character's hip height. N64 models always use hip height (their units aren't a real size)
+    readonly ToggleField _realHeight = new("Real height (as tall as in its file)", true);
     readonly ToggleField _voice = new("Replace Link's voice", true) { Visible = false };   // shown by ShowVoiceToggle
     readonly ToggleField _watch, _rebuildOnSave;
     readonly Label _gameWeightsHelp;
@@ -211,6 +214,7 @@ public sealed partial class ImportScreen : Form
         _gameWeightsHelp = Help(GameWeightsHelp);
         var playAsHelp = Help("N64 play-as models: off, the outfit is green in the Kokiri tunic, red in the Goron tunic and blue in the Zora tunic, as in the game. On: the colours the play-as mod sets for each tunic (its package.json), where it sets one.");
         var n64ProportionsHelp = Help(Import.Rig.RigFitter.Options.N64ProportionsHelp);
+        var realHeightHelp = Help("On: the model keeps its own height from the file, so a tall character stands taller than Link and a short one shorter. Off: its hips are put at the game character's hip height, so its stride matches the clips. N64 models always use hip height.");
         var keepColorsHelp = Help("Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
         bool canWatch = session.WatchFile != null;
         _watch = new ToggleField("Watch the file: refresh when it's saved", canWatch) { Visible = canWatch };
@@ -234,7 +238,7 @@ public sealed partial class ImportScreen : Form
         _modPick.SelectionChangeCommitted += (_, _) => _modPickedByUser = true;
 
         Label H(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(9.5f, FontStyle.Bold), Margin = new Padding(0, 10, 0, 4), UseMnemonic = false };
-        _flow.Controls.AddRange([H("Replaces"), _targetPick, _targetNote, H("Made from"), _madeFrom.Pick, _madeFrom.Note, H("Quality"), _tierPick, _slider, _triLabel, _keepHead, _gameWeights, _gameWeightsHelp, _keepColors, keepColorsHelp, _playAsColours, playAsHelp, _n64Proportions, n64ProportionsHelp, _voice, _watch, _rebuildOnSave, watchHelp, _parts, partsHelp, H("Materials"), _materials, H("Bones"), _rigText, H("Checks"), _issuesText]);
+        _flow.Controls.AddRange([H("Replaces"), _targetPick, _targetNote, H("Made from"), _madeFrom.Pick, _madeFrom.Note, H("Quality"), _tierPick, _slider, _triLabel, _keepHead, _gameWeights, _gameWeightsHelp, _keepColors, keepColorsHelp, _playAsColours, playAsHelp, _n64Proportions, n64ProportionsHelp, _realHeight, realHeightHelp, _voice, _watch, _rebuildOnSave, watchHelp, _parts, partsHelp, H("Materials"), _materials, H("Bones"), _rigText, H("Checks"), _issuesText]);
         _left.Controls.Add(_flow);
         var bflow = _bottomFlow;
         bflow.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick,
@@ -294,7 +298,7 @@ public sealed partial class ImportScreen : Form
         _tierPick.SelectionChangeCommitted += (_, _) => _changedSinceBuild = true;
         _slider.Scroll += (_, _) => _changedSinceBuild = true;
         _madeFrom.Changed += () => _changedSinceBuild = true;   // the made-from pick and the materials' flat detail switches
-        foreach (var t in new[] { _keepHead, _gameWeights, _keepColors, _playAsColours, _n64Proportions, _voice }) t.CheckedChanged += (_, _) => _changedSinceBuild = true;   // clicks only
+        foreach (var t in new[] { _keepHead, _gameWeights, _keepColors, _playAsColours, _n64Proportions, _realHeight, _voice }) t.CheckedChanged += (_, _) => _changedSinceBuild = true;   // clicks only
         _partsList.ItemCheck += (_, _) => { if (!_fillingParts) _changedSinceBuild = true; };
         _clipPick.Format += (_, ev) => { if (ev.ListItem is ClipRef r) ev.Value = $"{r.Clip.Name}  ({CatalogRules.ShortArchive(r.Archive.Name)})"; };
         _clipPick.SelectedIndexChanged += async (_, _) => await PlayTestClip();
@@ -309,6 +313,7 @@ public sealed partial class ImportScreen : Form
         _keepColors.CheckedChanged += async (_, _) => await Refit();
         _playAsColours.CheckedChanged += async (_, _) => await Refit();
         _n64Proportions.CheckedChanged += async (_, _) => await Refit();
+        _realHeight.CheckedChanged += async (_, _) => await Refit();
         // only a click raises this (the program sets it quietly): from then on the switch is the user's
         _gameWeights.CheckedChanged += async (_, _) => { _weightsByUser = true; ShowGameWeightsHelp(); await RebuildBuilt(); };   // the built model's weights change with it
         _madeFrom.Changed += async () => await Refit();
@@ -508,7 +513,7 @@ public sealed partial class ImportScreen : Form
         string rp = e.ModelPaths.First(p => p.EndsWith(".zs"));
         int bar = _host.BeginProgress("Fit");
         ImportPlan? plan;
-        try { plan = await _session.Fit(new FitChoices(rp, _madeFrom.Romfs, _keepColors.Checked, _madeFrom.FlatDetail, _playAsColours.Checked, _n64Proportions.Checked ? Import.Rig.RigFitter.Options.DefaultN64Proportions : null), Bar(bar, "Fit", here: doing)); }
+        try { plan = await _session.Fit(new FitChoices(rp, _madeFrom.Romfs, _keepColors.Checked, _madeFrom.FlatDetail, _playAsColours.Checked, _n64Proportions.Checked ? Import.Rig.RigFitter.Options.DefaultN64Proportions : null, _realHeight.Checked ? Import.Rig.SizeRule.RealHeight : Import.Rig.SizeRule.HipHeight), Bar(bar, "Fit", here: doing)); }
         catch (Exception ex)
         {
             _host.UpdateProgress(bar, "Fit", 0, "failed"); _host.Log($"Couldn't fit to {e.DisplayName}: {ex.Message}");

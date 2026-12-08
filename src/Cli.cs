@@ -67,7 +67,7 @@ public static class Cli
                                                            Link's voice cues <- the closest clips of that character's
                                                            voice bank; --plan prints the mapping without writing
           import <fbx|glb|obj|dae|blend|zobj|pak|o2r|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
-                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|oot] [--keep-proportions] [--no-cutscenes]
+                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|oot|real] [--keep-proportions] [--no-cutscenes]
                  [--reshape | --n64-proportions 0..1] [--n64-face-stretch F] [--n64-big-head] [--no-physics]
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
                                                            build a model into a mod (a game model path swaps that character in;

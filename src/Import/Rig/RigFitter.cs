@@ -510,9 +510,11 @@ public static class RigFitter
             if (mt == float.MinValue) return "size: kept the fit's scale: no part of the model follows its head, so it couldn't be matched to the game character's height";
             have = mt - floor;
         }
+        // real height: the head top where the file puts it, in metres (the fit's scale undone; the game's units are metres)
+        if (rule == SizeRule.RealHeight) want = fit.Scale > 1e-6f ? have / fit.Scale : 0;
         if (have < 0.05f || want < 0.05f) return null;
         float s = want / have;
-        if (s < 0.5f || s > 2f) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
+        if (s < 0.5f || s > 2f) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
         if (MathF.Abs(s - 1) < 1e-4f) return null;
         var w = fit.Joints.TryGetValue("Waist", out var wj) ? wj : target.Bone("Waist") is int tw and >= 0 ? target.Bones[tw].BindWorld.Translation : Vector3.Zero;
         var pivot = new Vector3(w.X, floor, w.Z);
@@ -520,7 +522,7 @@ public static class RigFitter
         foreach (var key in fit.Joints.Keys.ToList()) fit.Joints[key] = pivot + (fit.Joints[key] - pivot) * s;
         float before = fit.Scale;
         fit.Scale *= s;
-        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, as the game character's";
+        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
     }
 
     /// The most an N64 head is scaled to meet the game's head (either way): past this the model isn't Link-shaped.

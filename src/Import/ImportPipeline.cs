@@ -122,11 +122,11 @@ public static class ImportPipeline
         return best.Romfs != null ? (best.Romfs, best.Share) : null;
     }
 
-    /// The fit an imported file gets when nothing else is asked: onto the player an N64 model keeps its own shape;
-    /// any other file (a GLB or FBX) and
-    /// any other target keep the fit onto the game's joints they had.
+    /// The fit an imported file gets when nothing else is asked: it keeps its own shape (the game's joints move to the
+    /// model's, one uniform scale), whatever the file and whatever the target. Snapping a file onto the game's joints
+    /// shortened a tall model's torso to Link's and sank its eyes into the head; the round-5 reshape stays an option.
     public static RigFitter.Options DefaultFit(SourceModel src, string targetName, SizeRule? size = null) =>
-        src.FromN64 && Swap.ModelSwap.IsPlayer(targetName) ? ImportFit.OwnShape(size ?? ImportFit.DefaultSize) : new RigFitter.Options();
+        ImportFit.OwnShape(size ?? ImportFit.DefaultSize);
 
     /// Same, reusing an already-read source (switching the target character doesn't re-read the file).
     /// <param name="madeFrom">the made-from character's model (romfs path), or null for made from scratch</param>
@@ -190,6 +190,8 @@ public static class ImportPipeline
         // a game character's model keeps its own size and joints (a swap); an imported file keeps its own shape when
         // asked or by default (an N64 model onto the player: the game's joints move to it, nothing stretched to fit Link,
         // one uniform scale), else it is fitted onto the game's skeleton; the round-5 reshape only when asked for
+        // an N64 model's units aren't a real size: real height falls back to hip height
+        if (size == SizeRule.RealHeight && src.FromN64) size = SizeRule.HipHeight;
         opt = RigFitter.IsGameModel(src) ? null
             : keepProportions ? ImportFit.OwnShape(size ?? ImportFit.DefaultSize)
             : fitOptions ?? (n64Proportions is float np and > 0 ? ImportFit.Reshape(np)

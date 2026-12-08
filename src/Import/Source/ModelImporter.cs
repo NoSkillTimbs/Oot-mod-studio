@@ -500,7 +500,7 @@ public static class ModelImporter
             perJoint.Add((b, m));
             if (!differs && b.VertexWeights.Any(w => w.Weight > 0) && !Near(m, nodeGlobal)) differs = true;
         }
-        if (!differs) return null;
+        if (!differs) return BoneLocal(mesh, perJoint, bindWorld, nodeByName, boneIndex);
         int n = mesh.VertexCount;
         var acc = new Matrix4x4[n]; var sum = new float[n];
         foreach (var (b, m) in perJoint)
@@ -510,6 +510,27 @@ public static class ModelImporter
                 acc[w.VertexID] += m * w.Weight; sum[w.VertexID] += w.Weight;
             }
         for (int v = 0; v < n; v++) acc[v] = sum[v] > 1e-6f ? acc[v] * (1 / sum[v]) : nodeGlobal;
+        return acc;
+    }
+
+    /// A part stored in its one bone's own space (teeth, a tongue: vertices around the origin, the whole part weighted to
+    /// one bone that sits far from them): the source game draws it where that bone is, so it is placed at the bone's rest
+    /// (vertex · the bone's bind). Read through the offset it stays at the origin (at the model's feet). Null otherwise.
+    static Matrix4x4[]? BoneLocal(A.Mesh mesh, List<(A.Bone Bone, Matrix4x4 M)> perJoint, Matrix4x4[] bindWorld, Dictionary<string, A.Node> nodeByName, Dictionary<A.Node, int> boneIndex)
+    {
+        var weighted = perJoint.Where(j => j.Bone.VertexWeights.Any(w => w.Weight > 0)).ToList();
+        if (weighted.Count != 1 || mesh.VertexCount == 0) return null;
+        var bone = weighted[0].Bone;
+        if (bone.VertexWeights.Count(w => w.Weight > 0.99f) < mesh.VertexCount * 0.95) return null;
+        var lo = new Vector3(float.MaxValue); var hi = new Vector3(float.MinValue);
+        foreach (var v in mesh.Vertices) { var p = new Vector3(v.X, v.Y, v.Z); lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
+        var c = (lo + hi) / 2; float r = Math.Max(1e-4f, (hi - lo).Length() / 2);
+        Matrix4x4.Invert(ToNum(bone.OffsetMatrix), out var bindInMesh);   // the bone's rest in the mesh's own space
+        var t = bindInMesh.Translation;
+        if (c.Length() > 2 * r || t.Length() < 5 * r || (c - t).Length() < 5 * r) return null;
+        var at = bindWorld[boneIndex[nodeByName[bone.Name]]];
+        var acc = new Matrix4x4[mesh.VertexCount];
+        Array.Fill(acc, at);
         return acc;
     }
 
