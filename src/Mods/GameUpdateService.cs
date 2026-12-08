@@ -35,8 +35,8 @@ public sealed class GameUpdateService : IDisposable
         DataRoot = _defaultRoot ? GameData.DefaultExtraRoot : Path.Combine(AppRoot, "GameData");
     }
 
-    public GameData Game => _game ??= new GameData(!string.IsNullOrWhiteSpace(Studio.Config.DataRoot) ? Studio.Config.DataRoot : Studio.Vanilla != null ? null
-        : throw new InvalidOperationException("The size table needs your game dump, or the RESTBL Calculator's Data folder. Set either in Settings."), Oot.OotId, DataRoot, null, Studio.Vanilla);
+    public GameData Game => _game ??= new GameData(string.IsNullOrWhiteSpace(Studio.Config.DataRoot)
+        ? throw new InvalidOperationException("The RESTBL Calculator's Data folder wasn't found. Set it in Settings.") : Studio.Config.DataRoot, Oot.OotId, DataRoot);
 
     /// New version data was written: this service's and the Studio's game data read it again.
     void ReloadGame()

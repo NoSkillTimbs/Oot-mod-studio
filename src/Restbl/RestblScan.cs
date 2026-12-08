@@ -6,6 +6,8 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Restbl;
 
+/// The walk over a mod's files follows the RESTBL Calculator's RestblGenerator (BladesawStudios/RSTBTool, AGPL-3.0);
+/// the calculator itself (the user's download) decompresses, compares and sizes every file.
 /// What <see cref="RestblGenerator.Generate"/> gives (write: false) for one installed mod folder, with
 /// what each file adds remembered across sessions (keyed by the file's path, size and time, the game data, the
 /// version and the app build: <see cref="InstallMemory"/>): an install that changed one file reads that file again,
@@ -101,8 +103,8 @@ internal static class RestblScan
         foreach (int v in game.Versions) memory.Restbl(key, v).Forget(list);
     }
 
-    /// What a remembered size depends on besides the file: the game data and where sizes come from.
-    static string Key(GameData game) => InstallMemory.GameKey(game) + "|" + game.SizesKey;
+    /// What a remembered size depends on besides the file: the game data and the RESTBL Calculator build.
+    static string Key(GameData game) => InstallMemory.GameKey(game) + "|" + GameData.SizesKey;
 
     /// One file, as the generator's Visit reads it (its catch for the whole file included).
     static FileResult Read(GameData game, int version, ResourceSizeTable vanilla, string path, string full, long length, long ticks)
@@ -130,7 +132,7 @@ internal static class RestblScan
         string text = g.CanonicalName(path);
         if (text.EndsWith(".rsizetable", StringComparison.Ordinal) || Path.GetFileName(path).StartsWith("ResourceSizeTable.", StringComparison.OrdinalIgnoreCase)) return false;
         byte[] array = g.Decompress(raw, path);
-        if (game.VanillaHash(key, version) == Checksums.Hash(array)) return false;
+        if (Checksums.Find(game.VanillaChecksums, key, version, game.Versions) == Checksums.Hash(array)) return false;
         if (g.Size(path, raw, array) is { } size)
             foreach (string name in g.EntryNames(text, inDlcPack, vanilla)) sizes.Add((name, size));
         if (!g.Opens(path, array, depth)) return true;

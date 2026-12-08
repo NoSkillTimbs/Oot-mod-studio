@@ -32,9 +32,11 @@ public static class Cli
 
           restbl <mod or folder of mods> [--game oot] [--version 1.1.1] [--dry-run]
 
-          tools scan                                       compare Switch Toolbox and the RESTBL Calculator (program,
-                                                           data, the libraries the studio uses) with their GitHub sources
-          tools update toolbox|restbl|restbl-data|libs|all update from GitHub (old copies kept beside each folder)
+          tools install                                    download the two required tools (Switch Toolbox and the RESTBL
+                                                           Calculator) from their GitHub releases, when missing
+          tools scan                                       compare Switch Toolbox and the RESTBL Calculator (program and
+                                                           data) with their GitHub sources
+          tools update toolbox|restbl|restbl-data|all      update from GitHub (old copies kept beside each folder)
 
           export-playable <mod | actor> <out folder|.zip> [--layout eden|ryujinx|zip] [--name "Playable Example"] [--version 111]
                                                            one player swap as a standalone mod with its own RESTBL
@@ -105,7 +107,7 @@ public static class Cli
           bntx-test <png> <out.bntx.zs>                    encode a texture the way the game stores it
           voice-swap ... [--roundtrip]                     (--roundtrip: rewrite the bank unchanged, a writer test)
           toolbox <file> [--romfs path]                  open a file in Switch Toolbox (sets the romfs it uses)
-          config [key value]                               show or set DataRoot, ToolboxExe, GameNup, GameRomfs, ModRoot, Version
+          config [key value]                               show or set DataRoot, ToolboxExe, RestblTool, GameNup, GameRomfs, ModRoot, Version
                                                            (game dump: GameRomfs an extracted romfs folder; GameNup a .nup, optional)
         """;
 
@@ -121,6 +123,8 @@ public static class Cli
             if (args.Count == 0 || args[0] is "-h" or "--help" or "help") { Console.WriteLine(Usage); Console.WriteLine(Import.Anim.AnimCli.Usage); Console.WriteLine(Schedule.ScheduleCli.Usage); Console.WriteLine(Dialogue.DialogueCli.Usage); Console.WriteLine(Import.Anim.Hkx.HkxCli.Usage); Console.WriteLine(Games.ModesCli.Usage); Console.WriteLine(Mods.GameUpdateCli.Usage); return 0; }
             string cmd = args[0];
             args.RemoveAt(0);
+            // the two required tools: every command but these needs them
+            if (cmd is not ("config" or "tools") && Tools.RequiredTools.CommandLineProblem(cfg) is { } missing) { Console.Error.WriteLine(missing); return 3; }
             switch (cmd)
             {
                 case "anim": return Import.Anim.AnimCli.Run(studio, args.ToArray());

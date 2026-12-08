@@ -66,10 +66,10 @@ public static class Readiness
             Found(dump, mainAppCfg?.GameNup, IsFile)));
 
         // the size-table data
-        bool data = IsDataRoot(cfg.DataRoot), fromDump = !data && dump;   // the dump holds the game's own table
-        rows.Add(new(SetupItem.SizeTable, data || fromDump, false, "Size-table data",
-            data ? cfg.DataRoot! : fromDump ? "Read from your game dump" : !string.IsNullOrWhiteSpace(cfg.DataRoot) ? $"Not found at {cfg.DataRoot}" : "Lets the game load changed files. Install it, or choose the folder you have.",
-            Found(data || fromDump, mainAppCfg?.DataRoot, IsDataRoot)));
+        bool data = IsDataRoot(cfg.DataRoot);
+        rows.Add(new(SetupItem.SizeTable, data, false, "Size-table data",
+            data ? cfg.DataRoot! : !string.IsNullOrWhiteSpace(cfg.DataRoot) ? $"Not found at {cfg.DataRoot}" : "The RESTBL Calculator's Data folder (a required download). Install it, or choose the folder you have.",
+            Found(data, mainAppCfg?.DataRoot, IsDataRoot)));
 
         // the library
         bool lib = IsDir(cfg.ModLibrary);
@@ -88,10 +88,10 @@ public static class Readiness
             : "Where mods are installed: add your emulator's mod folder (emulators and PC recomps are looked for each time the studio opens).";
         rows.Add(new(SetupItem.Emulator, on.Count > 0, false, "Emulator", emuDetail));
 
-        // optional: Switch Toolbox
+        // Switch Toolbox: a required download (the studio reads and writes models and textures with its libraries)
         bool tb = IsFile(cfg.ToolboxExe);
-        rows.Add(new(SetupItem.Toolbox, tb, true, "Switch Toolbox (optional)",
-            tb ? cfg.ToolboxExe! : "Only needed to edit models by hand.",
+        rows.Add(new(SetupItem.Toolbox, tb, false, "Switch Toolbox",
+            tb ? cfg.ToolboxExe! : "Required: the studio reads and writes models and textures with its libraries.",
             Found(tb, mainAppCfg?.ToolboxExe, IsFile)));
 
         // conditional: a game update
@@ -107,7 +107,7 @@ public static class Readiness
     /// The required rows done, of the required rows.
     public static (int Done, int Of) Count(IReadOnlyList<ReadinessRow> rows) => (rows.Count(r => !r.Optional && r.Done), rows.Count(r => !r.Optional));
 
-    /// The four required rows are done (the optional ones never hold it back).
+    /// The required rows are done (the optional ones never hold it back).
     public static bool IsReady(IReadOnlyList<ReadinessRow> rows) => rows.Count > 0 && rows.Where(r => !r.Optional).All(r => r.Done);
 
     /// The readiness pill: "Setup 2/4 ▾", or "✓ Ready".

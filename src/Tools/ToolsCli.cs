@@ -1,15 +1,13 @@
 namespace OotModStudio.Tools;
 
-/// `tools scan` / `tools update toolbox|restbl|restbl-data|libs|all`: GitHub checks and updates of Switch Toolbox and the
-/// RESTBL Calculator (see UpstreamTools).
+/// `tools install` / `tools scan` / `tools update toolbox|restbl|restbl-data|all`: installing, GitHub checks and updates
+/// of the two required tools, Switch Toolbox and the RESTBL Calculator (see RequiredTools, UpstreamTools).
 public static class ToolsCli
 {
     public static int Run(Studio studio, string[] args)
     {
-        int li = Array.IndexOf(args, "--lib");
-        string? lib = li >= 0 && li + 1 < args.Length ? args[li + 1] : null;
-        var a = args.Where((x, i) => !x.StartsWith("--") && !(li >= 0 && i == li + 1)).ToArray();
-        var up = new UpstreamTools(studio.Config.ToolboxExe, studio.Config.DataRoot, lib);
+        var a = args.Where(x => !x.StartsWith("--")).ToArray();
+        var up = new UpstreamTools(studio.Config.ToolboxExe, studio.Config.DataRoot);
         var progress = new Progress<string>(Console.WriteLine);
         string verb = a.ElementAtOrDefault(0) ?? "scan";
         try
@@ -22,24 +20,28 @@ public static class ToolsCli
                         Console.WriteLine(s);
                         foreach (var d in s.Details) Console.WriteLine("    " + d);
                     }
-                    Console.WriteLine(up.LibFolder != null ? $"studio lib folder: {up.LibFolder}" : "studio lib folder: not found (library comparisons skipped)");
                     return 0;
                 case "update":
                     string what = a.ElementAtOrDefault(1) ?? "all";
                     if (what is "toolbox" or "all") Print(up.UpdateToolbox(progress).GetAwaiter().GetResult(), false);
                     if (what is "restbl" or "all") Print(up.UpdateRestbl(progress).GetAwaiter().GetResult(), false);
                     if (what is "restbl-data" or "all") Print(up.UpdateRestblData(progress).GetAwaiter().GetResult(), false);
-                    if (what is "libs" or "all") Print(up.UpdateStudioLibraries(), true);
-                    if (what is not ("toolbox" or "restbl" or "restbl-data" or "libs" or "all")) { Console.Error.WriteLine("tools update toolbox|restbl|restbl-data|libs|all"); return 2; }
+                    if (what is not ("toolbox" or "restbl" or "restbl-data" or "all")) { Console.Error.WriteLine("tools update toolbox|restbl|restbl-data|all"); return 2; }
                     return 0;
+                case "install":
+                {
+                    var (tb, rc) = RequiredTools.Install(studio.Config, progress).GetAwaiter().GetResult();
+                    foreach (var t in new[] { tb, rc }) Console.WriteLine(t.Ready ? $"{t.Name}: ready ({t.Path})" : $"{t.Name}: {t.Problem}");
+                    return tb.Ready && rc.Ready ? 0 : 1;
+                }
                 default:
-                    Console.Error.WriteLine("tools scan | tools update toolbox|restbl|restbl-data|libs|all");
+                    Console.Error.WriteLine("tools install | tools scan | tools update toolbox|restbl|restbl-data|all");
                     return 2;
             }
         }
         catch (Exception e) when (e is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("! " + e.Message);
+            Console.Error.WriteLine("! " + (e is HttpRequestException ? RequiredTools.DownloadProblem(e) : e.Message));
             return 1;
         }
 

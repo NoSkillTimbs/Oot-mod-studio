@@ -111,7 +111,7 @@ public sealed class Studio : IDisposable
         }
     }
 
-    public void ResetVanilla() { lock (_lazyLock) { _vanilla?.Dispose(); _vanilla = null; _vanillaTried = false; _dumpGeneration++; _game?.Dispose(); _game = null; _dumpDataFailed = false; } }   // the game data takes its dictionary from the dump
+    public void ResetVanilla() { lock (_lazyLock) { _vanilla?.Dispose(); _vanilla = null; _vanillaTried = false; _dumpGeneration++; _game?.Dispose(); _game = null; } }   // the game data takes its dictionary from the dump
 
     int _dumpGeneration;
 
@@ -228,47 +228,19 @@ public sealed class Studio : IDisposable
             lock (_lazyLock)
             {
                 if (_game != null) return _game;
-                // no RESTBL Calculator data: the game's own size table, read from the dump, does as well
-                string? data = string.IsNullOrWhiteSpace(Config.DataRoot) ? null : Config.DataRoot;
-                if (data == null && Vanilla == null) throw new InvalidOperationException("The size table needs your game dump, or the RESTBL Calculator's Data folder. Set either in Settings.");
+                if (string.IsNullOrWhiteSpace(Config.DataRoot)) throw new InvalidOperationException(
+                    "The RESTBL Calculator's Data folder wasn't found. The RESTBL Calculator is required: restart the app to download it, or set its Data folder in Settings.");
                 // one dictionary rule for the whole app (Containers.ZsDictionaries): the dump's own pack first, else the data
                 // folder's. Read here, under the lock, not lazily in the callback (that could deadlock against _lazyLock).
                 byte[]? pack = null;
                 try { pack = Vanilla?.Read(Containers.ZsDictionaries.RomfsPath); } catch (Exception e) { Say("Couldn't read the dump's ZsDic pack: " + e.Message); }
-                return _game = new GameData(data, Oot.OotId, GameData.DefaultExtraRoot, () => pack, Vanilla) { Calculator = CalculatorSizes() };
+                return _game = new GameData(Config.DataRoot, Oot.OotId, GameData.DefaultExtraRoot, () => pack);
             }
         }
     }
 
-    /// The game data can be read: from the RESTBL Calculator's Data folder, else from the dump (tried once, the first
-    /// time it is asked; <see cref="ResetGame"/> and <see cref="ResetVanilla"/> try again).
-    public bool HasGame
-    {
-        get
-        {
-            if (!string.IsNullOrWhiteSpace(Config.DataRoot)) return true;
-            if (GameFiles.Of(Config) == null) return false;
-            lock (_lazyLock)
-            {
-                if (_game != null || _dumpDataFailed) return _game != null;
-                try { _ = Game; }
-                catch (Exception e) { _dumpDataFailed = true; Say("The size table can't be made from the game dump: " + e.Message); }
-                return _game != null;
-            }
-        }
-    }
-
-    bool _dumpDataFailed;
-
-    /// The user's own RESTBL Calculator, when Settings says to take sizes from it, or when there is no dump for the
-    /// studio's own size model to learn from; null: the studio's own.
-    CalculatorSizes? CalculatorSizes()
-    {
-        if (!Config.RestblToolSizes && Vanilla != null) return null;
-        var found = Restbl.CalculatorSizes.TryLoad(Restbl.CalculatorSizes.Find(Config.RestblTool, Config.DataRoot), out string? problem);
-        if (found == null && Config.RestblToolSizes) Say(problem + " File sizes are worked out by the studio instead.");
-        return found;
-    }
+    /// The game data can be read (the RESTBL Calculator's Data folder is set).
+    public bool HasGame => !string.IsNullOrWhiteSpace(Config.DataRoot);
 
     /// The game version size tables are made for: the one set, else the romfs folder's own, else the newest known.
     public int Version => Config.Version is { } v && Game.Versions.Contains(v) ? v
@@ -285,7 +257,7 @@ public sealed class Studio : IDisposable
 
     public ModWorkspace? Mod => string.IsNullOrEmpty(Config.ModRoot) ? null : new ModWorkspace(Config.ModRoot);
 
-    public void ResetGame() { lock (_lazyLock) { _game?.Dispose(); _game = null; _dumpDataFailed = false; } }
+    public void ResetGame() { lock (_lazyLock) { _game?.Dispose(); _game = null; } }
 
     public void ResetToolbox() { _toolbox?.Dispose(); _toolbox = null; }
 

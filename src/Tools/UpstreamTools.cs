@@ -17,15 +17,15 @@ public sealed record ToolStatus(string Key, string Name, UpdateState State, stri
                                          $" (here: {Local}; GitHub: {Remote})";
 }
 
-/// Checks GitHub for newer versions of the two programs parts of the studio come from, and updates them in place
-/// (with a backup next to each folder):
+/// Checks GitHub for newer versions of the two required programs the studio needs and doesn't include, installs them
+/// and updates them in place (with a backup next to each folder):
 ///  - Switch Toolbox (KillzXGaming/Switch-Toolbox, release "Final", asset Toolbox-Latest.zip): the editor process,
-///    and the Syroot BFRES/BNTX libraries the studio compiles against (lib\syroot).
+///    and the Syroot BFRES/BNTX libraries in its Lib folder, which the studio loads at run time (RequiredTools).
 ///  - RESTBL Calculator (BladesawStudios/RSTBTool, asset RestblCalculator-win-x64.zip): its Data folder (vanilla size
 ///    tables, checksums, zstd dictionaries; a new game version arrives here as a new &lt;ver&gt;.json.zs) and the
-///    engine assemblies inside restbl.exe, which the studio loads when its sizes are used (Restbl.CalculatorSizes).
-/// Library DLLs are only staged into the source lib folder: the studio has to be rebuilt to use them.
-public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? libFolder = null)
+///    engine assemblies inside restbl.exe, which the studio loads at run time (RequiredTools).
+/// A new build is used from the next start of the studio.
+public sealed class UpstreamTools(string? toolboxExe, string? dataRoot)
 {
     public const string ToolboxRepo = "KillzXGaming/Switch-Toolbox";
     public const string ToolboxAsset = "Toolbox-Latest.zip";
@@ -34,11 +34,13 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
     const string RestblDataPrefix = "src/RestblCalculator.Core/Data/";
     /// The RESTBL engine's own source repositories (their commits show what changed since the copy here).
     public static readonly string[] RestblLibraries = ["BladesawStudios/RstbSharp", "BladesawStudios/ZsDicSharp", "BladesawStudios/SarcSharp", "BladesawStudios/Yaz0Sharp"];
-    public static readonly string[] RestblDlls = ["RestblCalculator.Core.dll", "RstbSharp.dll", "SarcSharp.dll", "Yaz0Sharp.dll", "ZsDicSharp.dll"];
-    public static readonly string[] SyrootDlls = ["Syroot.NintenTools.NSW.Bfres.dll", "Syroot.NintenTools.NSW.Bntx.dll", "Syroot.Maths.dll", "Syroot.BinaryData.dll", "tegra_swizzle_x64.dll"];
+    public static IReadOnlyList<string> RestblDlls => RequiredTools.CalculatorDlls;
     /// Files of the user's Toolbox set-up that an update never replaces.
     static readonly string[] ToolboxKeep = ["config_paths.xml", "config.xml", "Recent.txt", "ExportSettings.json"];
     const string VersionFile = ".ootmodstudio-version.json";
+
+    /// The bytes of a tool's download so far, and of the whole (for a progress bar).
+    public IProgress<(long Got, long Total)>? Bytes { get; init; }
 
     static readonly HttpClient Http = MakeClient();
     static HttpClient MakeClient()
@@ -57,17 +59,6 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
     public static string DefaultRestblDir => Path.Combine(AppPaths.Local, "Tools", "RestblCalculator-win-x64");
     /// The RESTBL Calculator folder (the Data folder's parent).
     public string? RestblDir => string.IsNullOrEmpty(dataRoot) ? null : Path.GetDirectoryName(Path.GetFullPath(dataRoot).TrimEnd('\\', '/'));
-    public string? LibFolder { get; } = libFolder ?? FindLibFolder();
-
-    /// The studio's source lib folder (beside OotModStudio.csproj), looked for above the running exe.
-    public static string? FindLibFolder()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int i = 0; dir != null && i < 8; i++, dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "OotModStudio.csproj")) && Directory.Exists(Path.Combine(dir.FullName, "lib"))) return Path.Combine(dir.FullName, "lib");
-        return null;
-    }
-
     // ------------------------------------------------------------------ GitHub
 
     static async Task<JsonElement> Get(string api, CancellationToken ct)
@@ -159,22 +150,7 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         var details = new List<string>();
         if (newer)
             foreach (var c in await CommitsSince(ToolboxRepo, local, ct)) details.Add(c);
-        details.AddRange(SyrootDifferences(dir).Select(d => "studio lib: " + d));
         return new ToolStatus("toolbox", name, newer ? UpdateState.UpdateAvailable : UpdateState.UpToDate, $"built {local.UtcDateTime:yyyy-MM-dd HH:mm} UTC", remote, details);
-    }
-
-    /// The Syroot libraries the studio compiles against that differ from the ones in a Toolbox folder.
-    public IEnumerable<string> SyrootDifferences(string toolboxDir)
-    {
-        if (LibFolder == null) yield break;
-        foreach (var dll in SyrootDlls)
-        {
-            string a = Path.Combine(toolboxDir, dll), b = Path.Combine(LibFolder, "syroot", dll);
-            if (File.Exists(a) && File.Exists(b) && !SameFile(a, b))
-                yield return File.GetLastWriteTimeUtc(b) > File.GetLastWriteTimeUtc(a)
-                    ? $"{dll}: the studio's copy is newer than Toolbox's (a custom build); kept"
-                    : $"{dll}: Toolbox has a newer copy than the studio's";
-        }
     }
 
     sealed class VersionInfo { public string Tag { get; set; } = ""; public DateTimeOffset AssetUpdated { get; set; } }
@@ -210,15 +186,6 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
             var commits = await CommitsSince(repo, since, ct);
             if (commits.Count > 0) details.Add($"{repo.Split('/')[1]}: {commits.Count} commit(s) since the copy here, latest: {commits[0]}");
         }
-        if (LibFolder != null && File.Exists(Path.Combine(dir, "restbl.exe")))
-            try
-            {
-                foreach (var dll in RestblDlls)
-                    if (SingleFileBundle.Extract(Path.Combine(dir, "restbl.exe"), dll) is { } bytes && File.Exists(Path.Combine(LibFolder, dll))
-                        && !bytes.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(LibFolder, dll))))
-                        details.Add($"studio lib: {dll} differs from the one in restbl.exe");
-            }
-            catch (InvalidDataException e) { details.Add("couldn't read restbl.exe's bundle: " + e.Message); }
         return new ToolStatus("restbl", name, same ? UpdateState.UpToDate : newerByTime || ver != null ? UpdateState.UpdateAvailable : UpdateState.Unknown, local, remote, details);
     }
 
@@ -265,9 +232,8 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
 
     static string Stamp => DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
-    static bool SameFile(string a, string b) => new FileInfo(a).Length == new FileInfo(b).Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
 
-    static async Task Download(string url, string to, long size, IProgress<string>? progress, CancellationToken ct)
+    static async Task Download(string url, string to, long size, IProgress<string>? progress, CancellationToken ct, IProgress<(long Got, long Total)>? bytes = null)
     {
         using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
@@ -280,6 +246,7 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         {
             await dst.WriteAsync(buf.AsMemory(0, n), ct);
             got += n;
+            bytes?.Report((got, Math.Max(size, got)));
             if (got - lastSaid > 8 << 20) { lastSaid = got; progress?.Report($"  downloaded {got / (1 << 20)} of {Math.Max(size, got) / (1 << 20)} MB"); }
         }
     }
@@ -335,7 +302,7 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         var rel = await LatestRelease(ToolboxRepo, ToolboxAsset, ct);
         var zip = Path.Combine(Path.GetTempPath(), $"{AppPaths.Profile}-{ToolboxAsset}");
         Say($"Downloading {ToolboxAsset} ({rel.AssetSize / (1 << 20)} MB, built {rel.AssetUpdated:yyyy-MM-dd HH:mm} UTC)…");
-        await Download(rel.AssetUrl, zip, rel.AssetSize, progress, ct);
+        await Download(rel.AssetUrl, zip, rel.AssetSize, progress, ct, Bytes);
         var (stageRoot, stage) = await Task.Run(() => Unpack(zip, "Toolbox.exe"), ct);
         if (Directory.Exists(dir))
         {
@@ -347,8 +314,6 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         await Task.Run(() => CopyTree(stage, dir, rel => ToolboxKeep.Contains(rel, StringComparer.OrdinalIgnoreCase) && File.Exists(Path.Combine(dir, rel))), ct);
         File.WriteAllLines(Path.Combine(dir, "Version.txt"), [rel.Tag, rel.AssetUpdated.ToString("M/d/yyyy h:mm:ss tt zzz", System.Globalization.CultureInfo.InvariantCulture), "master"]);
         Say($"Switch Toolbox updated to the {rel.AssetUpdated:yyyy-MM-dd} build (kept: {string.Join(", ", ToolboxKeep)}).");
-        var diffs = SyrootDifferences(dir).ToList();
-        if (diffs.Count > 0) Say("The studio's own copies of Toolbox's libraries differ: " + string.Join("; ", diffs) + ". \"Update studio libraries\" stages them (rebuild needed).");
         TryDelete(zip); TryDeleteDir(stageRoot);
         return said;
     }
@@ -364,7 +329,7 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
         var rel = await LatestRelease(RestblRepo, RestblAsset, ct);
         var zip = Path.Combine(Path.GetTempPath(), $"{AppPaths.Profile}-{RestblAsset}");
         Say($"Downloading {RestblAsset} {rel.Tag} ({rel.AssetSize / (1 << 20)} MB)…");
-        await Download(rel.AssetUrl, zip, rel.AssetSize, progress, ct);
+        await Download(rel.AssetUrl, zip, rel.AssetSize, progress, ct, Bytes);
         var (stageRoot, stage) = await Task.Run(() => Unpack(zip, "restbl.exe"), ct);
         if (Directory.Exists(dir))
         {
@@ -405,39 +370,6 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot, string? 
             File.Move(tmp, local, true);
         }
         Say($"{changes.Count} data file(s) updated to commit {commit[..8]}" + (Directory.Exists(backup) ? $"; old copies in {backup}" : "") + ".");
-        return said;
-    }
-
-    /// Copies the libraries the studio compiles against from the installed tools into the source lib folder (old copies
-    /// kept in lib\.backup-&lt;time&gt;). The studio must be rebuilt to use them. Returns what was done.
-    public List<string> UpdateStudioLibraries()
-    {
-        var said = new List<string>();
-        if (LibFolder == null) { said.Add("The studio's source folder (with lib\\) wasn't found next to this exe; nothing to update."); return said; }
-        string backup = Path.Combine(LibFolder, ".backup-" + Stamp);
-        // a library the studio holds a newer build of (its Syroot BFRES library is a custom OoT build) is never replaced
-        // by an older one from a tool
-        void Put(string dest, byte[] bytes, DateTime sourceTime)
-        {
-            if (File.Exists(dest) && File.ReadAllBytes(dest).AsSpan().SequenceEqual(bytes)) return;
-            if (File.Exists(dest) && File.GetLastWriteTimeUtc(dest) > sourceTime)
-            {
-                said.Add($"kept {Path.GetRelativePath(LibFolder!, dest)}: the studio's copy is newer than the tool's");
-                return;
-            }
-            if (File.Exists(dest))
-            {
-                var b = Path.Combine(backup, Path.GetRelativePath(LibFolder!, dest));
-                Directory.CreateDirectory(Path.GetDirectoryName(b)!);
-                File.Copy(dest, b, true);
-            }
-            File.WriteAllBytes(dest, bytes);
-            said.Add("updated " + Path.GetRelativePath(LibFolder!, dest));
-        }
-        if (ToolboxDir is { } tb)
-            foreach (var dll in SyrootDlls)
-                if (File.Exists(Path.Combine(tb, dll))) Put(Path.Combine(LibFolder, "syroot", dll), File.ReadAllBytes(Path.Combine(tb, dll)), File.GetLastWriteTimeUtc(Path.Combine(tb, dll)));
-        said.Add(!said.Any(s => s.StartsWith("updated")) ? "No library was replaced: the studio's copies match the installed tools or are newer." : $"Rebuild the studio to use them (old copies in {backup}).");
         return said;
     }
 

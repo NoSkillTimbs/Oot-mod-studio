@@ -24,7 +24,8 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
-  <!-- Same package versions the RESTBL Calculator was built against (from its restbl.deps.json). -->
+  <!-- ZstdSharp.Port, YamlDotNet and System.IO.Hashing: the versions the RESTBL Calculator was built against (its
+       restbl.deps.json), so its assemblies run on the app's copies. -->
   <ItemGroup>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
@@ -39,16 +40,25 @@
     <PackageReference Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
 
-  <!-- No RESTBL Calculator assemblies: RstbSharp.dll holds data fitted from the game. The table work is in src\Restbl;
-       the user's own RESTBL Calculator is loaded at run time when it is used (CalculatorSizes). -->
-
-<!-- Switch Toolbox's BFRES/BNTX libraries (custom build with OoT v10 + external string support) and its Tegra/Orin swizzler. -->
+  <!-- The two required tools, Switch Toolbox and the RESTBL Calculator, are downloads of the user's own: none of their
+       libraries is in this source or in a build. The app compiles against reference copies of them (Private=false: never
+       copied to the output) and loads the user's copies at run time (Tools\RequiredTools.cs): Syroot from Toolbox's Lib
+       folder, the RESTBL engine from inside restbl.exe. The reference copies live outside the project, in ToolRefs
+       (default ..\OotModStudio.Refs); build\ToolRefs.targets downloads the tools' official releases and takes them
+       out when the folder is empty. -->
+  <PropertyGroup>
+    <ToolRefs Condition="'$(ToolRefs)' == ''">$(MSBuildThisFileDirectory)..\OotModStudio.Refs\</ToolRefs>
+  </PropertyGroup>
+  <Import Project="build\ToolRefs.targets" />
   <ItemGroup>
-    <Reference Include="Syroot.NintenTools.NSW.Bfres"><HintPath>lib\syroot\Syroot.NintenTools.NSW.Bfres.dll</HintPath></Reference>
-    <Reference Include="Syroot.NintenTools.NSW.Bntx"><HintPath>lib\syroot\Syroot.NintenTools.NSW.Bntx.dll</HintPath></Reference>
-    <Reference Include="Syroot.Maths"><HintPath>lib\syroot\Syroot.Maths.dll</HintPath></Reference>
-    <Reference Include="Syroot.BinaryData"><HintPath>lib\syroot\Syroot.BinaryData.dll</HintPath></Reference>
-    <None Include="lib\syroot\tegra_swizzle_x64.dll" CopyToOutputDirectory="PreserveNewest" Link="tegra_swizzle_x64.dll" />
+    <Reference Include="Syroot.NintenTools.NSW.Bfres"><HintPath>$(ToolRefs)toolbox\Syroot.NintenTools.NSW.Bfres.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.NintenTools.NSW.Bntx"><HintPath>$(ToolRefs)toolbox\Syroot.NintenTools.NSW.Bntx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.Maths"><HintPath>$(ToolRefs)toolbox\Syroot.Maths.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.BinaryData"><HintPath>$(ToolRefs)toolbox\Syroot.BinaryData.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RestblCalculator.Core"><HintPath>$(ToolRefs)restbl\RestblCalculator.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RstbSharp"><HintPath>$(ToolRefs)restbl\RstbSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SarcSharp"><HintPath>$(ToolRefs)restbl\SarcSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ZsDicSharp"><HintPath>$(ToolRefs)restbl\ZsDicSharp.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <!-- The licence files go with every build. -->

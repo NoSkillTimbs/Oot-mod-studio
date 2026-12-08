@@ -3,8 +3,8 @@ using OotModStudio.Tools;
 namespace OotModStudio.Gui;
 
 // Settings > Tool updates (Switch game): checks GitHub for newer Switch Toolbox and RESTBL Calculator builds and data,
-// and updates them in place (old copies kept beside them). Library DLLs the studio compiles against are staged into the
-// source lib folder; a rebuild uses them. Hook: BuildSettingsTab adds BuildToolUpdatesCard().
+// and updates them in place (old copies kept beside them). Both are required downloads the studio loads at run time; a
+// new build is used from the next start. Hook: BuildSettingsTab adds BuildToolUpdatesCard().
 public sealed partial class MainForm
 {
     readonly TextBox _toolStatus = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 170, Width = 860, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.5f) };
@@ -31,11 +31,10 @@ public sealed partial class MainForm
             Row(B("Check GitHub", ScanTools),
                 _toolboxButton,
                 _restblButton,
-                B("Update RESTBL data", () => Update("the RESTBL data", p => Upstream().UpdateRestblData(p), data: true)),
-                B("Update studio libraries", () => Update("the studio's libraries", _ => Task.FromResult(Upstream().UpdateStudioLibraries())))),
+                B("Update RESTBL data", () => Update("the RESTBL data", p => Upstream().UpdateRestblData(p), data: true))),
             new Panel { Height = 6 },
             _toolStatus,
-            Muted("Old copies are kept beside each folder (….backup-<time>). Toolbox's settings files are kept. New library DLLs take effect after the studio is rebuilt.", 22));
+            Muted("Old copies are kept beside each folder (….backup-<time>). Toolbox's settings files are kept. A new build is used the next time the studio starts.", 22));
         // the Game update card sits above this one and shows with the Switch game's cards (MainForm.GameSettings.cs)
         var both = new Panel { Dock = DockStyle.Top, AutoSize = true };
         Stack(both, Spaced(BuildGameUpdateCard(OpenGameUpdate)), card);

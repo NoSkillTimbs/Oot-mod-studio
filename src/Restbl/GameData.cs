@@ -1,7 +1,6 @@
 using RestblCalculator.Core;
 using RSTBSharp;
 using OotModStudio.Containers;
-using OotModStudio.Mods;
 using OotModStudio.Workspace;
 
 namespace OotModStudio.Restbl;
@@ -10,13 +9,13 @@ public enum VanillaState { Vanilla, Modified, New }
 
 /// One place that owns everything the RESTBL Calculator knows about a game: its zstd dictionaries,
 /// the vanilla resource size tables per version and the vanilla file checksums. Model browsing,
-/// mod checks and table generation all share this instance.
+/// mod checks and table generation all share this instance. The calculator is the user's own download: its
+/// assemblies are loaded at run time (Tools.RequiredTools), and it works out every size and writes every table.
 public sealed class GameData : IDisposable
 {
     readonly Lazy<GameZstd> _zs;
     readonly Dictionary<int, ResourceSizeTable> _tables = [];
     readonly Lazy<Dictionary<ulong, ulong>> _checksums;
-    readonly DumpTables? _dump;
     readonly object _lock = new();
 
     public Game Game { get; }
@@ -33,15 +32,10 @@ public sealed class GameData : IDisposable
     /// the Calculator's data alone, exactly as before.
     /// <paramref name="dumpDictionaryPack"/>: reads the active dump's own Pack/ZsDic.pack.zs (null result: the dump has
     /// none). The zstd dictionaries follow <see cref="ZsDictionaries"/>: the dump's own pack, else this data folder's.
-    /// <paramref name="dump"/>: the user's game dump. The size model learns from it (<see cref="SizeModel"/>), and with
-    /// no <paramref name="dataRoot"/> (no RESTBL Calculator on the PC) the size table, the dictionaries and the original
-    /// files to compare with are the dump's own.
-    public GameData(string? dataRoot, string gameId, string? extraRoot, Func<byte[]?>? dumpDictionaryPack = null, VanillaStore? dump = null)
+    public GameData(string dataRoot, string gameId, string? extraRoot, Func<byte[]?>? dumpDictionaryPack = null)
     {
-        _dump = dump != null ? new DumpTables(dump) : null;
-        if (dataRoot == null) { FromDump = true; dataRoot = (_dump ?? throw new ArgumentNullException(nameof(dump))).DataRoot(); extraRoot = null; }
         DataRoot = dataRoot;
-        var calculator = Game.All(dataRoot).FirstOrDefault(g => g.Id == gameId) ?? throw new ArgumentException($"{gameId} isn't Ocarina of Time: use the RESTBL Calculator's own restbl.exe for other games.");
+        var calculator = Game.All(dataRoot).FirstOrDefault(g => g.Id == gameId) ?? throw new ArgumentException($"Unknown game {gameId}");
         CalculatorVersions = TableData.Versions(calculator.DataDir);
         Game = calculator;
         if (extraRoot != null && GameDataMerge.MergedRoot(calculator, extraRoot, CalculatorVersions) is { } merged)
@@ -51,9 +45,7 @@ public sealed class GameData : IDisposable
         }
         Versions = TableData.Versions(Game.DataDir);
         if (Versions.Length == 0) throw new FileNotFoundException($"No vanilla RESTBL data for {Game.Name} in {Game.DataDir}");
-        Generator = new RestblGenerator(this);
-        Game.Sizes = RequiredSize;
-        _sizes = new(() => _dump?.Sizes(this) is { } learned ? new SizeModel(learned) : SizeModel.Fallback);
+        Generator = new RestblGenerator(Game);
         _checksums = new(() => Checksums.Load(Game.DataDir));
         string pack = Path.Combine(Game.DataDir, ZsDictionaries.FileName);
         _zs = new(() => new GameZstd(ZsDictionaries.Choose(dumpDictionaryPack?.Invoke(), pack)));
@@ -77,16 +69,15 @@ public sealed class GameData : IDisposable
     /// Finds the RESTBL Calculator's Data folder: next to this exe, or in a sibling RestblCalculator-* folder.
     public static string? FindDataRoot(string? hint = null)
     {
-        if (!string.IsNullOrEmpty(hint) && Directory.Exists(Path.Combine(hint, "oot"))) return hint;
+        if (Tools.RequiredTools.DataFolder(hint) is { } given) return given;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (int i = 0; dir != null && i < 8; i++, dir = dir.Parent)
         {
-            var here = Path.Combine(dir.FullName, "Data");
-            if (Directory.Exists(Path.Combine(here, "oot"))) return here;
+            if (Tools.RequiredTools.DataFolder(Path.Combine(dir.FullName, "Data")) is { } here) return here;
             foreach (var sib in dir.EnumerateDirectories("RestblCalculator*"))
-                if (Directory.Exists(Path.Combine(sib.FullName, "Data", "oot"))) return Path.Combine(sib.FullName, "Data");
+                if (Tools.RequiredTools.DataFolder(Path.Combine(sib.FullName, "Data")) is { } d) return d;
         }
-        return null;
+        return Tools.RequiredTools.DataFolder(Path.Combine(Tools.UpstreamTools.DefaultRestblDir, "Data"));
     }
 
     public byte[] Decompress(byte[] raw, string path) => _zs.Value.Decompress(raw, path);
@@ -151,32 +142,19 @@ public sealed class GameData : IDisposable
     public uint? VanillaSize(string romfsPath, int version) =>
         Table(version).TryGetSize(CanonicalName(romfsPath), out var s) ? s : null;
 
-    /// No RESTBL Calculator data is set: everything comes from the dump.
-    public bool FromDump { get; }
+    /// The size the game must reserve for this resource, as the RESTBL Calculator works it out.
+    public uint RequiredSize(string romfsPath, byte[] plain) => OotSizeCalculator.Calculate(romfsPath, plain);
 
-    /// Sizes from the user's own RESTBL Calculator instead of the app's model; null: the app's.
-    public CalculatorSizes? Calculator { get; init; }
+    /// The vanilla checksums the RESTBL Calculator's generator compares with (the same file it loads), for
+    /// <see cref="RestblScan"/>. Read only.
+    internal Dictionary<ulong, ulong> VanillaChecksums => _checksums.Value;
 
-    readonly Lazy<SizeModel> _sizes;
-
-    /// Says what sizes come from; what was worked out with another one isn't reused.
-    public string SizesKey => Calculator != null ? "calculator-" + Calculator.Id : SizeModel.Key(_dump?.Id);
-
-    /// The size the game must reserve for this resource; 0: it has no entry.
-    public uint RequiredSize(string romfsPath, byte[] plain)
-    {
-        // streamed sounds have no entry but the few the game's table lists
-        if (romfsPath.EndsWith(".bwav", StringComparison.Ordinal) && VanillaSize(romfsPath, Latest) == null) return 0;
-        return Calculator != null ? Calculator.Size(romfsPath, plain) : _sizes.Value.Size(romfsPath, plain);
-    }
-
-    /// The checksum of the game's own copy of a file ("Pack/Actor/X.pack.zs", or a member: "Pack/Actor/X.pack.zs/Actor/...");
-    /// null: the game has none.
-    internal ulong? VanillaHash(string key, int version) => FromDump ? _dump!.Hash(this, key) : Checksums.Find(_checksums.Value, key, version, Versions);
+    /// Names the RESTBL Calculator build that works out the sizes: what was worked out with another one isn't reused.
+    public static string SizesKey => "calculator-" + typeof(OotSizeCalculator).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
 
     public VanillaState Compare(string romfsPath, byte[] plain, int version)
     {
-        var sum = VanillaHash(romfsPath, version);
+        var sum = Checksums.Find(_checksums.Value, romfsPath, version, Versions);
         if (sum == null) return VanillaState.New;
         return sum == Checksums.Hash(plain) ? VanillaState.Vanilla : VanillaState.Modified;
     }

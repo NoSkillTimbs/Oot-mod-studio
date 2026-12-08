@@ -63,10 +63,12 @@ A Windows desktop tool for making and managing mods for the Nintendo Switch 2 re
 
 ## Requirements
 
-Download these as well:
+The app needs two free tools made by other people, and includes neither:
 
 * **Switch Toolbox**: https://github.com/KillzXGaming/Switch-Toolbox
-* **RestBL Calculator**: https://gamebanana.com/tools/24830 (optional: the app builds the size table itself)
+* **RESTBL Calculator**: https://github.com/BladesawStudios/RSTBTool (also https://gamebanana.com/tools/24830)
+
+When one is missing, a small window opens before the app and downloads both from their official releases, or lets you choose copies you already have. `OotModStudio.exe tools install` does the same from the command line.
 
 You also need your own dump of the game (see below).
 
@@ -82,7 +84,7 @@ Work in progress. The automated test project is not included in this repository.
 
 ## Libraries a build needs
 
-The build also needs these libraries in a `lib\` folder next to `OotModStudio.csproj` (the folder is not part of this repository): `Syroot.NintenTools.NSW.Bfres`, `Syroot.NintenTools.NSW.Bntx`, `Syroot.Maths`, `Syroot.BinaryData` (in `lib\syroot\`; MIT), plus the native `tegra_swizzle_x64.dll` (MIT). Their licences are given in `NOTICE.md`.
+The project compiles against reference copies of the two tools' libraries, kept outside the project in `..\OotModStudio.Refs` (property `ToolRefs`). When that folder is empty, `build\ToolRefs.targets` downloads the tools' official releases once and takes the libraries out. They are never copied into a build: the app loads them from your downloads when it runs.
 
 ## Build
 

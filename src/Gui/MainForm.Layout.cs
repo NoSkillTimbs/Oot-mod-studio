@@ -928,7 +928,7 @@ public sealed partial class MainForm : IPanelWidthStore
         Stack(gameCard.Body,
             PathRow("Game dump: romfs folder", RomfsHelp, _sRomfs, () => PickFolder("Your dump's romfs folder", _cfg.GameRomfs), RomfsOk, RomfsText),
             PathRow("Game dump: .nup file (optional)", "Read when there is no romfs folder.", _sNup, () => PickFile("NUP dumps (*.nup)|*.nup"), p => File.Exists(p)),
-            PathRow("RESTBL Calculator data (optional)", "Vanilla size tables, checksums and zstd dictionaries. Not set: they are read from your game dump.", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
+            PathRow("RESTBL Calculator data", "Vanilla size tables, checksums and zstd dictionaries (the RESTBL Calculator is a required download).", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
             RestblToolRow(),
             PathRow("Switch Toolbox", "The editor opened by \"Edit in Switch Toolbox\".", _sToolbox, () => PickFile("Toolbox.exe|Toolbox.exe"), File.Exists),
             _sToolboxRomfs);

@@ -8,7 +8,7 @@ using Syroot.NintenTools.NSW.Bntx.GFX;
 namespace OotModStudio.Preview.Textures;
 
 /// Decodes BNTX textures (mip 0, first array layer / depth slice) to RGBA8, top row first.
-/// Pipeline: Tegra/Orin block-linear deswizzle (tegra_swizzle_x64.dll) -> block/pixel decode.
+/// Pipeline: Tegra/Orin block-linear deswizzle (tegra_swizzle_x64.dll, loaded from the Switch Toolbox folder: see RequiredTools) -> block/pixel decode.
 /// The colour values are left as stored: sRGB textures keep sRGB-encoded bytes and set <see cref="DecodedTexture.Srgb"/>.
 /// Channel rules: BC4 / single-channel formats -> grey RGB with A=255; BC5 -> RG with B reconstructed as a unit normal Z.
 public static class TextureDecoder

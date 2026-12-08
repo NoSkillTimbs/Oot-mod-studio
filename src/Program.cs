@@ -46,6 +46,17 @@ static class Program
         if (Gui.SettingsProblem.Settle(cfg, StudioConfig.Load, Path.GetDirectoryName(StudioConfig.FilePath) ?? AppPaths.Roaming,
                 Gui.SettingsProblem.AskOnScreen) is not { } settled) return 0;
         if (!ReferenceEquals(settled, cfg)) Gui.MainForm.ApplyLook(cfg = settled);   // read again (Try again): its own look
+        // the two required tools (Switch Toolbox, the RESTBL Calculator) come before the main window, which uses their
+        // libraries: missing or unusable, the user downloads or chooses them first (Tools.RequiredTools)
+        if (!Gui.RequiredToolsWindow.Ask(cfg)) return 0;
+        return StartWindow(cfg, open, claim, requests);
+    }
+
+    /// The main window, once the settings and the required tools are settled. A method of its own, so nothing of the
+    /// main window is loaded before the tools are.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int StartWindow(StudioConfig cfg, Import.FileIdentity? open, Mutex? claim, StartRequests requests)
+    {
         var (openModel, openMod, other) = open is { } o ? StartWith(o) : (null, null, null);
         // the window uses these settings (one copy: the choice above stands for its saves)
         var form = new Gui.MainForm(openModel, openMod, cfg);
@@ -102,6 +113,8 @@ static class Program
             File.AppendAllText(Path.Combine(dir, "crash.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {(fatal ? "FATAL" : "error")}: {e}{Environment.NewLine}{Environment.NewLine}");
         }
         catch { }
+        // a required tool that was moved or deleted while the app ran, or is the wrong build: said plainly
+        if (!quiet && Tools.RequiredTools.Explain(e) is { } tool) { MessageBox.Show(tool, "OoT Mod Studio", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         if (!quiet) MessageBox.Show($"Something went wrong:{Environment.NewLine}{Environment.NewLine}{e?.Message}{Environment.NewLine}{Environment.NewLine}Details were saved to {Path.Combine(AppPaths.Roaming, "crash.log")}.", "OoT Mod Studio", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 }
