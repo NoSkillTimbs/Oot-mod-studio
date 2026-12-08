@@ -16,7 +16,7 @@ public sealed record VoicePick(string? Cue, string Text, bool Mixed = false)
 /// the replaced character's actions, as Ship of Harkinian's audio editor does it. Top to bottom: the switch
 /// "Give Young Link Dampé's voice" with Expand beside it; for an NPC whose voice others share, who else changes;
 /// Randomize all, Reset all, Lock all, Unlock all and "Any character"; the group tabs and their own four buttons;
-/// the rows (they scroll); Save choices and Apply voices now.
+/// the rows (they scroll); Save choices and Save to <mod>.
 /// A row: its action, the clip list (Original first), ▶ play, ↺ reset, shuffle, lock; a chevron opens its takes,
 /// each with its own list and ▶. A pure view over <see cref="IVoiceEditor"/>: it calls the model, raises events for
 /// what needs files (play, save, apply; MainForm.VoiceEditor.cs) and reads nothing itself. Sizes come from L and S,
@@ -86,7 +86,7 @@ public sealed class VoiceEditorPanel : Panel
         LockGroup = Make("Lock", "Randomize leaves this tab's actions alone.", _tips);
         UnlockGroup = Make("Unlock", "Randomize may change this tab's actions again.", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the mod (.voice-choices.json); the next swap uses them.", _tips);
-        ApplyNow = Make("Apply voices now", "Writes the voice into the working mod now, without swapping the model again.", _tips);
+        ApplyNow = Make("Save to…", "Saves the voice into the mod under Into: at the top, without swapping the model again.", _tips);
         _tips.SetToolTip(AnyCharacter, "List every voice clip in the game, not only the new character's.");
         _tips.SetToolTip(ExpandButton, "Give the voices the whole tab (the list is hidden), and back.");
 
@@ -99,6 +99,8 @@ public sealed class VoiceEditorPanel : Panel
         LockGroup.Click += (_, _) => Do(m => m.LockGroup(CurrentGroup, true));
         UnlockGroup.Click += (_, _) => Do(m => m.LockGroup(CurrentGroup, false));
         SaveChoices.Click += (_, _) => SaveClicked?.Invoke();
+        ApplyNow.AutoEllipsis = true;
+        ApplyNow.TextChanged += (_, _) => PerformLayout();   // its text names the mod
         ApplyNow.Click += (_, _) => ApplyClicked?.Invoke();
         ExpandButton.Click += (_, _) => Expanded = !Expanded;
         AnyCharacter.CheckedChanged += (_, _) => SetAny(AnyCharacter.Checked);
@@ -505,7 +507,7 @@ public sealed class VoiceEditorPanel : Panel
             y += Flow(GroupButtons, oy + y, w, true) + s / 2;
         }
 
-        // Save choices and Apply voices now, pinned to the bottom; the rows fill what is between
+        // Save choices and Save to <mod>, pinned to the bottom; the rows fill what is between
         int bottomH = Flow(BottomButtons, 0, w, false);
         int bottomY = height - s / 2 - bottomH;
         Flow(BottomButtons, oy + bottomY, w, true);

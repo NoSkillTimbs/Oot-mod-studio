@@ -102,8 +102,10 @@ public sealed partial class MainForm
         panel.SelectedChanged += e => _ = AudioSelected(d, e);
         if (v != null) panel.ClipPicked += c => _ = ShowAudioClip(v, d, c);
         panel.ImportRequested += e => _ = ImportAudio(d, e);
+        panel.ExportRequested += e => _ = ExportAudioWav(e);
         panel.SaveClicked += () => _ = SaveAudio(d);
         panel.ApplyClicked += () => _ = ApplyAudio(d);
+        NamesWorkingMod(panel.ApplyNow, "Save");
         bar.PlayPauseClicked += () => _ = AudioPlayPause(d);
         bar.PreviousClicked += () => AudioStep(d, -1);
         bar.NextClicked += () => AudioStep(d, +1);
@@ -203,7 +205,7 @@ public sealed partial class MainForm
         if (AudioModel is { Dirty: true } carry && ReferenceEquals(carry.Catalog, cat)) CopyAudioChoices(carry, model);
         SetAudioModel(model);
         if (model.Choices.ReadProblem is { } why) { Log("Audio: " + why); Toast(Tone.Warn, why); }
-        else if (model.Unfinished) { const string again = "The last Apply of sounds into this mod didn't finish: Apply to mod writes them again."; Log("Audio: " + again); Toast(Tone.Warn, again); }
+        else if (model.Unfinished) { const string again = "The last Apply of sounds into this mod didn't finish: save them again."; Log("Audio: " + again); Toast(Tone.Warn, again); }
         return model;
     }
 
@@ -268,7 +270,7 @@ public sealed partial class MainForm
             await AudioUi();
             model.EditOrigin = d.Origin;
             model.Import(e.Cue, dlg.FileName);
-            Toast(Tone.Good, $"“{e.Name}” will play {Path.GetFileName(dlg.FileName)} ({pcm.Seconds:0.0} s, made {e.KindText.ToLowerInvariant()}). Apply to mod writes it.");
+            Toast(Tone.Good, $"“{e.Name}” will play {Path.GetFileName(dlg.FileName)} ({pcm.Seconds:0.0} s, made {e.KindText.ToLowerInvariant()}). Save it to your mod to keep it.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { string name = Path.GetFileName(dlg.FileName); UI(() => { Toast(Tone.Warn, $"{name} can't be used: {ex.Message}"); }); }
     }
@@ -290,7 +292,7 @@ public sealed partial class MainForm
         catch (Exception e) { UI(() => { Toast(Tone.Warn, $"The audio choices weren't saved: {e.Message}"); }); }
     }
 
-    /// Apply to mod: this place's changed sounds written into the working mod, through the sound-bank module.
+    /// Save to <mod>: this place's changed sounds written into the working mod, through the sound-bank module.
     ///  1. the write session for the mod opens (after an install already running; installs and the install check
     ///     wait for it) before the clash scan and the question, and stays open until the rebuild is done;
     ///  2. the mod's banks are held (the voice swap or another Apply of the same mod waits, and this one
@@ -331,7 +333,7 @@ public sealed partial class MainForm
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 writing.Fail();
-                string again = model.Unfinished ? " Part of it may be in the mod: Apply to mod again finishes it." : "";
+                string again = model.Unfinished ? " Part of it may be in the mod: save again to finish it." : "";
                 UI(() => { Log($"Audio not written: {e.Message}{again}"); Toast(Tone.Warn, $"Audio not written: {e.Message}{again}"); });
                 return;
             }
@@ -578,5 +580,23 @@ public sealed partial class MainForm
         if (!started) return;
         if (d.Bar.Playing) SeekClip(v, d.Bar.Position);
         else { v.Player.SetPlaying(false); SeekClip(v, 0); }
+    }
+
+    /// "Export .wav…": the game's own sound as a .wav (more than two channels: a 5.1 WAVE_FORMAT_EXTENSIBLE file).
+    async Task ExportAudioWav(AudioEntry e)
+    {
+        using var dlg = new SaveFileDialog { Filter = "Wave sound (*.wav)|*.wav", FileName = ModLibrary.SafeName(e.Name) + ".wav", Title = "Export " + e.Name };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string file = dlg.FileName;
+        try
+        {
+            bool ok = await Task.Run(() => AudioSounds.ExportWav(_studio, e, file));
+            if (ok) Toast(Tone.Good, $"Saved “{e.Name}” as {Path.GetFileName(file)}.");
+            else Toast(Tone.Warn, $"“{e.Name}” couldn't be read from the game dump.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Toast(Tone.Bad, $"Couldn't save {Path.GetFileName(file)}: {ex.Message}");
+        }
     }
 }

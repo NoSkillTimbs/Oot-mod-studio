@@ -5,7 +5,7 @@ namespace OotModStudio.Gui;
 
 /// Game update: scan the dump (or a newer dump) for a game version newer than the mods were made for, list what
 /// changed by folder, then each mod's fixes with ticks, a dry run and Apply. All the work runs off the UI thread;
-/// nothing reaches the emulator folders unless "Install now" runs the normal install afterwards.
+/// nothing reaches the emulator folders until the top bar's Install is pressed afterwards.
 public sealed class GameUpdateDialog : Form
 {
     readonly Studio _studio;
@@ -30,7 +30,6 @@ public sealed class GameUpdateDialog : Form
     readonly Label _progress = new() { AutoSize = false, Dock = DockStyle.Fill, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft };
     readonly Button _dry = new() { Text = "Dry run", AutoSize = true, MinimumSize = new Size(96, 30), Enabled = false };
     readonly Button _apply = new() { Text = "Apply", AutoSize = true, Tag = "primary", MinimumSize = new Size(96, 30), Enabled = false };
-    readonly Button _install = new() { Text = "Install now", AutoSize = true, MinimumSize = new Size(110, 30), Enabled = false };
     readonly Button _close = new() { Text = "Close", AutoSize = true, MinimumSize = new Size(96, 30), DialogResult = DialogResult.Cancel };
 
     sealed record FromChoice(int? Version, string Text) { public override string ToString() => Text; }
@@ -77,21 +76,19 @@ public sealed class GameUpdateDialog : Form
         split.Panel2.Controls.Add(_right);
         split.Panel2.Padding = new Padding(4, 0, 14, 0);
 
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 76, ColumnCount = 5, RowCount = 2, Padding = new Padding(14, 6, 14, 10) };
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 76, ColumnCount = 4, RowCount = 2, Padding = new Padding(14, 6, 14, 10) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 4; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (int i = 0; i < 3; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         bottom.Controls.Add(_progress, 0, 0);
-        bottom.SetColumnSpan(_progress, 5);
+        bottom.SetColumnSpan(_progress, 4);
         bottom.Controls.Add(_bar, 0, 1);
         bottom.Controls.Add(_dry, 1, 1);
         bottom.Controls.Add(_apply, 2, 1);
-        bottom.Controls.Add(_install, 3, 1);
-        bottom.Controls.Add(_close, 4, 1);
+        bottom.Controls.Add(_close, 3, 1);
         Ui.Tip(_dry, "Work every ticked fix out (merges included) without writing anything, and show what would happen.");
         Ui.Tip(_apply, "Back up each file, then do the ticked fixes. Each fixed mod's mod.json records the new game version.");
-        Ui.Tip(_install, "Install the enabled mods into the emulator folders now (the normal install, with the merged RESTBL).");
 
         Controls.Add(split);
         Controls.Add(bottom);
@@ -102,7 +99,6 @@ public sealed class GameUpdateDialog : Form
         _scan.Click += (_, _) => Scan();
         _dry.Click += (_, _) => Run(dryRun: true);
         _apply.Click += (_, _) => Run(dryRun: false);
-        _install.Click += (_, _) => Install();
         _fixes.ItemCheck += (_, e) =>
         {
             if (_fixes.Items[e.Index].Tag is not GameFix { Automatic: true } f) { e.NewValue = CheckState.Unchecked; return; }   // notes and reviews are only reported
@@ -125,7 +121,6 @@ public sealed class GameUpdateDialog : Form
         _pickDump.Enabled = !on;
         _from.Enabled = !on;
         _dry.Enabled = _apply.Enabled = !on && _plans.Any(p => p.NeedsWork);
-        _install.Enabled = !on && _applied;
         _close.Text = on ? "Cancel" : "Close";
         if (on) _bar.State = MagicMeter.MeterState.Running;
         if (!on) { _bar.Snap(0); _cts?.Dispose(); _cts = null; }
@@ -334,23 +329,9 @@ public sealed class GameUpdateDialog : Form
                 _studio.ResetVanilla();
                 Log("Game dump: " + newDump);
             }
-            _progress.Text = $"Fixed {results.Count(r => r.Recorded)} mod(s). Install now puts them into the emulator.";
+            _progress.Text = $"Fixed {results.Count(r => r.Recorded)} mod(s). Close this window and press Install at the top to put them into the emulator.";
             // planned again from the fixed files: what is left to review
             Work("Checking the mods again…", (p, ct) => _svc.Plan(report, null, p, ct), plans2 => { _plans = plans2; ShowPlans(); Busy(false); });
-        });
-    }
-
-    void Install()
-    {
-        Work("Installing…", (_, _) => _studio.DeployAll(forceSizeTable: true), r =>
-        {
-            foreach (var rep in r.Reports)
-                Log($"{rep.Target.Name}: {rep.Copied} copied, {rep.Unchanged} unchanged, {rep.Removed} removed{(rep.Restbl != null ? "; merged RESTBL written" : "")}");
-            foreach (var w in r.Plan.Warnings) Log("  " + w);
-            // "Installed." was said with no emulator switched on, and with warnings only in the log
-            _progress.Text = r.Reports.Count == 0 ? "Nothing was installed: no emulator is switched on (Settings › Mods)."
-                : $"Installed into {string.Join(", ", r.Reports.Select(x => x.Target.Name))}" + (r.Plan.Warnings.Count > 0 ? $", with {r.Plan.Warnings.Count} warning(s): see the report." : ".");
-            _right.SelectedIndex = 1;
         });
     }
 }

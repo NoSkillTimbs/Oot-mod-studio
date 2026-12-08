@@ -172,9 +172,9 @@ public sealed partial class MainForm
                 ShowTab("Mods");
                 if (ModNamed(r.ModName) is { } shown) { _selectedMod = shown; RefreshMods(); ShowModDetails(shown); }
                 break;
-            case ResultVerb.TurnOnAndInstall or ResultVerb.InstallNow:
+            case ResultVerb.TurnOnAndInstall:
                 var mod = ModNamed(r.ModName);
-                if (a.Verb == ResultVerb.TurnOnAndInstall && mod == null) { Toast(Tone.Warn, $"Couldn't find \"{r.ModName}\" in the library: was it renamed or deleted?"); return; }
+                if (mod == null) { Toast(Tone.Warn, $"Couldn't find \"{r.ModName}\" in the library: was it renamed or deleted?"); return; }
                 card.SetLine("Installing…");
                 // the install that starts after this click: one already running may not have this mod's change
                 var ended = _installWatch.Next();
@@ -191,10 +191,10 @@ public sealed partial class MainForm
                 if (card.IsDisposed) return;
                 if (await ended == JobOutcome.Done)
                 {
-                    card.Show(r with { ModOn = true, Actions = [.. r.Actions.Where(x => x.Verb is not (ResultVerb.TurnOnAndInstall or ResultVerb.InstallNow))] });
+                    card.Show(r with { ModOn = true, Actions = [.. r.Actions.Where(x => x.Verb != ResultVerb.TurnOnAndInstall)] });
                     card.SetLine(ResultCards.InstalledLine(InstallTargetNames()), Tone.Good);
                 }
-                else card.SetLine("✕ The install didn't finish: the install pill at the top right says why, and a click on it tries again.", Tone.Bad);
+                else card.SetLine("✕ The install didn't finish: the Install button at the top right says why, and a click on it tries again.", Tone.Bad);
                 break;
             default:
                 if (a.Run != null) await a.Run();

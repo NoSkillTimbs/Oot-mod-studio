@@ -56,7 +56,6 @@ public sealed class DialoguePanel : UserControl
     /// "Save": the edited lines go into the studio's text layer (no mod; in the game at the next install). With
     /// unsaved schedule edits as well (moves, lines at a place), it also writes those into the working mod.
     readonly Button _write = new() { Text = "Save", Tag = "primary", Enabled = false };
-    readonly Button _writeOther = WorkingModWrite.Arrow();   // "▾": the mod the schedule edits go into
     readonly LineList _list = new();
     readonly Label _status = new() { Tag = "muted", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly Label _title = new() { Tag = "gold", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -166,14 +165,6 @@ public sealed class DialoguePanel : UserControl
         _list.FoldRequested += ToggleGroup;
         _list.IsMisfit = _session.Misfit;
         _write.Click += (_, _) => WriteClicked();
-        _writeOther.Click += (_, _) =>
-        {
-            // in the Schedules tab: its own ▾ (the mod the schedule edits go into); alone: the mod the lines go into
-            if (OtherModRequested != null) { OtherModRequested(_writeOther); return; }
-            if (Dirty) ModPicker.Show(_writeOther, _studio, "Write the edited lines into:", m => AskThenWrite(m.Root));
-        };
-        Controls.Add(_writeOther);
-        _tips.SetToolTip(_writeOther, WorkingModWrite.ArrowTip);
         RefreshWriteLabel();
         _draftTimer.Tick += (_, _) => FlushDrafts();
         _text = new TextLineSource(_session, () => _pending);
@@ -334,7 +325,7 @@ public sealed class DialoguePanel : UserControl
         SetStatus(sentence, warn);
     }
 
-    /// What the mirrored Save does into a chosen mod (the Talk row's ▾ and <see cref="WriteVia"/>): the Schedules
+    /// What the mirrored Save does into a chosen mod (<see cref="WriteVia"/>): the Schedules
     /// section's Save into that mod.
     internal Action<string>? SaveIntoRequested;
 
@@ -344,8 +335,6 @@ public sealed class DialoguePanel : UserControl
     internal Func<(string Text, bool Enabled, string Tip)>? SaveMirror;
     /// What the mirrored Save does: the Schedules section's own Save (the same as its toolbar button and Ctrl+S).
     internal Action? SaveRequested;
-    /// What the mirrored "▾" does: the Schedules section's own "▾" (another mod for the schedule edits).
-    internal Action<Control>? OtherModRequested;
 
     public event Action? DirtyChanged;
 
@@ -1037,9 +1026,8 @@ public sealed class DialoguePanel : UserControl
         {
             var m = mirror();
             _write.Enabled = m.Enabled;
-            _writeOther.Enabled = m.Enabled && (_pending?.ModCount ?? 0) > 0;   // ▾: the mod the schedule edits go into
         }
-        else _write.Enabled = _writeOther.Enabled = Dirty;
+        else _write.Enabled = Dirty;
         RefreshWriteLabel();
         if (d == _lastDirty) return;
         _lastDirty = d;
@@ -1637,8 +1625,7 @@ public sealed class DialoguePanel : UserControl
         }
     }
 
-    /// "Write to <working mod>" writes straight into the working mod; with none it asks with the same menu the
-    /// Schedules write button uses (as "▾" always does), so an edit cannot go to different mods by which button wrote it.
+    /// Saves with the Schedules section's own Save, so an edit cannot go to different mods by which button wrote it.
     void WriteClicked()
     {
         // one Save for the tab: the Schedules section's
@@ -1804,11 +1791,10 @@ public sealed class DialoguePanel : UserControl
     void LayoutEditor(int w, int h, int rx, int rw, int y, int gap, int rowH, int lineH, int bottom)
     {
         bool mirrored = SaveMirror != null;
-        _write.Visible = _writeOther.Visible = !mirrored;
+        _write.Visible = !mirrored;
         int tx = rx + rw;
         if (!mirrored)
         {
-            _writeOther.SetBounds(tx - 28, y, 28, rowH); tx -= 28;
             int ww = TextWidth(_write.Text, Font) + 22;
             _write.SetBounds(tx - ww - 2, y, ww, rowH); tx -= ww + 2 + gap;
         }

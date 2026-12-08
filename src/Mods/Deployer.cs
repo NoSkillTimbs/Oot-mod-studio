@@ -1599,6 +1599,14 @@ public static partial class Deployer
                     Data = data.Count > 0 ? data : null,
                 };
                 w.WriteText(manifestPath, JsonSerializer.Serialize(after, ModLibrary.Json));
+                // Longshot 4: its profile lists the mods, and one copied in without an entry starts off
+                if (LongshotProfiles.IsProfile(t))
+                {
+                    var ours = after.Folders.Where(f => Directory.Exists(Path.Combine(t.Path, f))).ToList();
+                    var gone = diff.Actions.Where(x => x.Step == InstallStep.RemoveFolder && !keptFolders.Contains(x.Folder)).Select(x => x.Folder).ToList();
+                    var sync = LongshotProfiles.SyncList(t, ours, gone);
+                    if (sync.Note != null) { if (sync.Changed) log?.Report($"{t.Name}: {sync.Note}"); else warnings.Add($"{t.Name}: {sync.Note}"); }
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

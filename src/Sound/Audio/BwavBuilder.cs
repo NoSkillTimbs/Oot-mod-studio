@@ -48,7 +48,8 @@ public static class BwavBuilder
             var d = channels[c];
             int p = 0x10 + Info * c;
             BinaryPrimitives.WriteUInt16LittleEndian(s[p..], 1);                                   // DSP-ADPCM
-            BinaryPrimitives.WriteUInt16LittleEndian(s[(p + 2)..], (ushort)(ch == 1 ? 2 : c % 2)); // mono 2, else L/R
+            // mono 2, else the channel's index: L/R, and 0..5 as every 6-channel stream of the game has it (it wrote 0,1,0,1,0,1)
+            BinaryPrimitives.WriteUInt16LittleEndian(s[(p + 2)..], (ushort)(ch == 1 ? 2 : c));
             BinaryPrimitives.WriteUInt32LittleEndian(s[(p + 4)..], (uint)rate);
             BinaryPrimitives.WriteUInt32LittleEndian(s[(p + 8)..], (uint)samples);
             BinaryPrimitives.WriteUInt32LittleEndian(s[(p + 0x0C)..], (uint)samples);

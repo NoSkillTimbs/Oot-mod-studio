@@ -62,7 +62,7 @@ public sealed partial class MainForm
     QuickImportHolderAnswer AskSetHolder(string who, ModTarget holder, ModTarget? working)
     {
         string imported = LibraryModAt(holder.Root) is { IsImported: true } ? $" (“{holder.Name}” is an imported mod: this changes that package)" : "";
-        string useHolder = $"Add to “{holder.Name}”";
+        string useHolder = $"Save to “{holder.Name}”";
         if (working == null)
         {
             string text = $"{who}'s animation set is in “{holder.Name}”, and the game uses that copy. Add the new animations to it{imported}, or choose another mod?";
@@ -76,7 +76,7 @@ public sealed partial class MainForm
         string ask = $"{who}'s animation set is in “{holder.Name}”, and the game uses that copy. You're working on “{working.Name}”: " +
                      $"a copy there would hide “{holder.Name}”'s animations of this set, or be hidden by them (the load order decides).\r\n\r\n" +
                      $"Add the new animations to “{holder.Name}”{imported}, or to “{working.Name}” anyway?";
-        string useWorking = $"Add to “{working.Name}” anyway";
+        string useWorking = $"Save to “{working.Name}” anyway";
         return Confirm.Ask(this, "Animation set in another mod", ask, useHolder, useWorking) switch
         {
             null => QuickImportHolderAnswer.Cancel,
@@ -190,7 +190,7 @@ public sealed partial class MainForm
                 // select (and so play) the first new clip
                 v.Clips.Select(r => r.Clip.Name == first && r.Archive.Path == set);
             }
-            var (tone, text, actions) = QuickImportToast(who.DisplayName, setName, mod.Name, added, failed, on, () => _ = InstallClicked(), () => OpenActivity());
+            var (tone, text, actions) = QuickImportToast(who.DisplayName, setName, mod.Name, added, failed, on, () => OpenActivity());
             Toast(tone, text, actions);
             if (chosen.Value.Made) SayMadeForAnimations(mod, v, set, switchedOn: turnBackOff != null);
         }
@@ -236,22 +236,22 @@ public sealed partial class MainForm
                 Winners.Invalidate();
                 if (v.Selected != null) v.Clips.Refill();
             },
-            () => _ = PickWorkingMod("Work on which mod?"));
+            () => _ = PickWorkingMod(IntoWhich));
         Toast(tone, text, actions);
     }
 
     /// The toast for a mod made for imported animations.
     internal static (Tone Tone, string Text, ToastAction[] Actions) MadeForAnimationsToast(string name, bool switchedOn, Action undo, Action change) =>
-        (Tone.Good, $"Made \"{name}\"{(switchedOn ? " and switched it on" : "")}: you're working on it now.", [new ToastAction("Undo", undo), new ToastAction("Change mod", change)]);
+        (Tone.Good, $"Made \"{name}\"{(switchedOn ? " and switched it on" : "")}: you're working in it now.", [new ToastAction("Undo", undo), new ToastAction("Change mod", change)]);
 
     /// The toast for a mod switched on so imported animations are used, with Undo (off again).
     internal static (Tone Tone, string Text, ToastAction[] Actions) SwitchedOnToast(string modName, Action undo) =>
         (Tone.Info, $"Switched “{modName}” on, so its animations are used.", [new ToastAction("Undo", undo)]);
 
     /// How a quick import went, as one toast: Good when every file was added, Warn when some were, Bad when none
-    /// were. [Install] when the mod is on and something was added; [Details] opens Activity.
+    /// were. [Details] opens Activity.
     internal static (Tone Tone, string Text, ToastAction[] Actions) QuickImportToast(string who, string setName, string modName,
-        IReadOnlyList<string> added, IReadOnlyList<(string File, string Why)> failed, bool modOn, Action install, Action details)
+        IReadOnlyList<string> added, IReadOnlyList<(string File, string Why)> failed, bool modOn, Action details)
     {
         static string And(IReadOnlyList<string> names) => names.Count switch
         {
@@ -270,7 +270,7 @@ public sealed partial class MainForm
         }
         string done = $"Added {And(added)} to {who}'s {setName} set in “{modName}”.";
         if (failed.Count > 0) done += " Couldn't import " + Failures();
-        if (modOn) { done += failed.Count > 0 ? "" : $" Install to use {(added.Count == 1 ? "it" : "them")} in the game."; actions.Add(new ToastAction("Install", install)); }
+        if (modOn) done += failed.Count > 0 ? "" : $" Install to use {(added.Count == 1 ? "it" : "them")} in the game.";
         else done += $" “{modName}” is off: switch it on to use {(added.Count == 1 ? "it" : "them")}.";
         actions.Add(new ToastAction("Details", details));
         return (failed.Count > 0 ? Tone.Warn : Tone.Good, done, [.. actions]);
@@ -341,19 +341,18 @@ public sealed partial class MainForm
             RefreshMods();
             foreach (var view in new ClipView[] { _chars, _items, _modelAnims }) if (view.Selected != null) view.Clips.Refill();
             bool install = cleared.Any(c => _studio.Library.Mods.Any(m => m.Enabled && m.Name == c.Set.Mod));
-            var (tone, said, actions) = ClearedImportsToast(whose, cleared.Count, failed.Count, install, () => _ = InstallClicked(), () => OpenActivity());
+            var (tone, said, actions) = ClearedImportsToast(whose, cleared.Count, failed.Count, install, () => OpenActivity());
             Toast(tone, said, actions);
         }
         finally { _clearingImports = false; }
     }
 
     /// How clearing imported animations went: Good (all cleared), Warn (some couldn't be), Bad (none could), with
-    /// [Install] when a mod that is on changed and [Details] when something failed.
-    internal static (Tone Tone, string Text, ToastAction[] Actions) ClearedImportsToast(string whose, int cleared, int failed, bool modOn, Action install, Action details)
+    /// [Details] when something failed.
+    internal static (Tone Tone, string Text, ToastAction[] Actions) ClearedImportsToast(string whose, int cleared, int failed, bool modOn, Action details)
     {
         string sets(int n) => n == 1 ? "1 set" : $"{n} sets";
         var actions = new List<ToastAction>();
-        if (cleared > 0 && modOn) actions.Add(new ToastAction("Install", install));
         if (failed > 0) actions.Add(new ToastAction("Details", details));
         if (cleared == 0) return (Tone.Bad, $"Couldn't clear the imported animations of {whose}: {sets(failed)} couldn't be removed.", [.. actions]);
         string text = $"Cleared the imported animations of {whose}: {sets(cleared)} back to the game's." +

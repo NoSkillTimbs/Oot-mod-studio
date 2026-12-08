@@ -32,7 +32,7 @@ public sealed partial class MainForm
     }
 
     // ------------------------------------------------------------------ mods
-    /// The mod menu: Work on this mod first; moves stay within the mod's group; Delete and Clear have Undo.
+    /// The mod menu: Work in this mod first; moves stay within the mod's group; Delete and Clear have Undo.
     ContextMenuStrip ModMenuNew(LibraryMod m)
     {
         var group = Shell2.ModOrder.Group(_studio.Library, m.IsImported);
@@ -41,7 +41,7 @@ public sealed partial class MainForm
         var items = new List<(string Text, Action? Click)>
         {
             // the working mod's line is a heading, not a button (it says what is true)
-            (working ? "✎ You're working on this mod" : "Work on this mod", working ? null : () => { SetWorkingMod(m.Folder); UpdateWorkingMarks(); ShowModDetails(m); }),
+            (working ? "✓ You're working in this mod" : "Work in this mod", working ? null : () => { SetWorkingMod(m.Folder); UpdateWorkingMarks(); ShowModDetails(m); }),
             (m.Enabled ? "Turn off" : "Turn on", () => SetModEnabled(m, !m.Enabled)),
             ("-", null),
         };
@@ -249,8 +249,7 @@ public sealed partial class MainForm
         if (IsDisposed) return;
         RefreshModFiles(); RefreshMods();
         // nothing is installed here: the emulator keeps the mod's copy until the next install
-        ToastAction install = new("Install", () => _ = InstallClicked());
-        Toast(Tone.Good, $"Removed {name} from the mod (it's in the Recycle Bin). Install so the game stops using it.", VersionAt(file, kept) is { } back ? [new ToastAction("Undo", () => RestoreBackup(file, back)), install] : [install]);
+        Toast(Tone.Good, $"Removed {name} from the mod (it's in the Recycle Bin). Install so the game stops using it.", VersionAt(file, kept) is { } back ? [new ToastAction("Undo", () => RestoreBackup(file, back))] : []);
     }
 
     // ------------------------------------------------------------------ models, mod files, dump
@@ -265,7 +264,7 @@ public sealed partial class MainForm
             if (sel.Count == 0) return;
             var first = sel[0];
             Menu(("Edit in Switch Toolbox", () => EditSelected()),
-                 ($"Add {(sel.Count == 1 ? "to mod" : $"{sel.Count} files to mod")}", () => AddSelectedToMod()),
+                 (WriteLabel(sel.Count == 1 ? "Save" : $"Save {sel.Count} files"), () => AddSelectedToMod()),
                  ("View original in Toolbox", () => ViewVanilla()),
                  ("-", null),
                  ("Export decompressed…", () => ExportDecompressed()),

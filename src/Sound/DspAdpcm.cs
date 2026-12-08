@@ -7,7 +7,7 @@ namespace OotModStudio.Sound;
 /// channel has its own coefficients (channel info +0x10) and its own data block (+0x34); they are not interleaved.
 public static class DspAdpcm
 {
-    /// A BWAV's samples, interleaved 16-bit PCM. A prefetch BWAV gives the samples it holds (channel info +0x0C),
+    /// A BWAV's samples, interleaved 16-bit PCM (codec 1, DSP-ADPCM, here; codec 2, Opus, by <see cref="Audio.OpusBwav"/>). A prefetch BWAV gives the samples it holds (channel info +0x0C),
     /// a full one all of them (+0x08). Voices don't loop, so decoding starts from zero history.
     public static (short[] Pcm, int Channels, int Rate) Decode(byte[] bwav)
     {
@@ -16,6 +16,8 @@ public static class DspAdpcm
         bool prefetch = BinaryPrimitives.ReadUInt16LittleEndian(b[0x0C..]) != 0;
         int channels = BinaryPrimitives.ReadUInt16LittleEndian(b[0x0E..]);
         if (channels == 0 || b.Length < 0x10 + 0x4C * channels) throw new InvalidDataException("BWAV channel table is cut short");
+        // codec 2: Nintendo Switch Opus (the 6-channel cutscene mixes), decoded by Audio.OpusBwav
+        if (BinaryPrimitives.ReadUInt16LittleEndian(b[0x10..]) == Audio.OpusBwav.Codec) return Audio.OpusBwav.Decode(bwav);
 
         int rate = 0, n = int.MaxValue;
         var offs = new int[channels];

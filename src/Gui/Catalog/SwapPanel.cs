@@ -41,19 +41,22 @@ public sealed class SwapPanel : Panel
 
     // ------------------------------------------------------------------ the pure rules (tested)
 
-    /// The primary button's text, set before the click: what it will do, onto whom, and into which mod.
-    /// <param name="workingMod">the working mod's name; null: none, so the swap makes <paramref name="newModName"/></param>
-    public static string PrimaryText(string? source, string? target, SwapRoute route, bool ontoPlayer, string? workingMod, string? newModName)
+    /// The primary button's text, set before the click: the mod it saves into ("Save to…" with none: it asks). What it
+    /// does is said over it (<see cref="WhatText"/>).
+    public static string PrimaryText(string? source, string? target, SwapRoute route, string? workingMod)
     {
         if (source == null || target == null) return "Pick a model to swap in";
         return route switch
         {
             SwapRoute.Checking => "Checking…",
             SwapRoute.Fit => $"Fit {source} onto {target} (opens the import screen)",
-            _ when workingMod == null && newModName != null => $"Swap into new mod “{newModName}”",
-            _ => ontoPlayer ? $"Swap: {target} becomes {source}" : $"Swap: {target} gets {source}'s model",
+            _ => MainForm.WriteLabelFor("Save", workingMod),
         };
     }
+
+    /// What the swap does: "A gets B's model", "Young Link becomes B" ("" with nothing picked).
+    public static string WhatText(string? source, string? target, bool ontoPlayer) =>
+        source == null || target == null ? "" : ontoPlayer ? $"{target} becomes {source}" : $"{target} gets {source}'s model";
 
     /// The mod a swap with no working mod is made into: "Ruto as Malon", or "Ruto as Malon (2)" when that is taken.
     public static string NewModName(string source, string target, IEnumerable<string> taken) => FreeName($"{source} as {target}", taken);
@@ -89,21 +92,19 @@ public sealed class SwapPanel : Panel
     public static JobResult WithRetry(JobResult result, Func<Task> retry) =>
         result with { Actions = result.Actions.Select(a => a.Verb == ResultVerb.TryAgain ? a with { Run = retry } : a).ToList() };
 
-    /// The on/off line beside "Into:": whether the mod is in the game (short, to sit on Into's row).
+    /// Whether the mod is in the game (short: it shares the line over the button).
     public static string OnOffText(string? mod, bool on, bool imported) =>
-        mod == null ? "New mod, starts off"
+        mod == null ? "No mod yet"
         : imported ? "Imported package"
         : on ? "On: plays after an install"
         : "Off: turn it on to play";
 
     /// The on/off line's tooltip: the same, said in full.
     public static string OnOffTip(string? mod, bool on, bool imported) =>
-        mod == null ? "A new mod is made for this swap. It starts off: turn it on to play the swap."
+        mod == null ? "No mod is chosen yet (Into: at the top): the save asks which one. A new mod starts off: turn it on to play the swap."
         : imported ? "An imported package: the swap changes that package."
         : on ? "On: the swap is in the game after the next install."
         : "Off: turn it on to play the swap.";
-
-    public static string IntoText(string? mod) => mod == null ? "Into: a new mod ▾" : $"Into: {mod} ▾";
 
     // ------------------------------------------------------------------ the character's model in the mod (1.5.4)
 
@@ -155,12 +156,10 @@ public sealed class SwapPanel : Panel
     public Panel CardHost { get; } = new() { Visible = false };
     /// The button that does it: its text says what it will do.
     public Button Primary { get; } = new() { Tag = "primary", UseMnemonic = false, AutoEllipsis = true };
-    /// The on/off line beside "Into:".
+    /// The line over the button: what the swap does, and whether the mod is in the game.
     public Label OnOffLine => _onOff;
     /// "From a 3D file…".
     public Button FromFile => _fromFile;
-    /// "Into: Malon swap ▾": opens the working-mod menu.
-    public Button Into { get; } = new() { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, AccessibleRole = AccessibleRole.ButtonDropDown };
     /// Why the primary button can't be used (and the fix).
     public WhyLine Why { get; } = new() { AutoSize = false, UseMnemonic = false, Tag = "muted", Visible = false };
     /// The filter box over the list.
@@ -191,7 +190,7 @@ public sealed class SwapPanel : Panel
     public MagicMeter Meter { get; } = new();
     /// …and the file being written.
     public Label RunText { get; } = new() { AutoSize = false, UseMnemonic = false, Tag = "muted", AutoEllipsis = true };
-    /// The pinned footer: Into, on/off, the primary button (or the meter), From a 3D file.
+    /// The pinned footer: what it does, the primary button (or the meter), From a 3D file.
     public Panel Footer { get; } = new();
     /// "Voices": which of the new character's clips plays for each of the target's actions.
     /// Between the list and the footer, the list shrinking when it opens; shown only when there is a voice to give
@@ -244,15 +243,12 @@ public sealed class SwapPanel : Panel
     public event Action? PrimaryClicked;
     /// "From a 3D file…".
     public event Action? FromFileClicked;
-    /// "Into: … ▾" (the working mod's menu, at the button).
-    public event Action<Control>? IntoClicked;
     /// The selected source changed (null: none): the centre previews it and Resolve runs for it.
     public event Action<SwapSource?>? SourceChanged;
 
     /// Opens Setup at the game dump (the WhyLine's fix when there is no dump).
     public Action? SetUpDump { get; set; }
     /// The new mod's name for a swap with no working mod (MainForm gives the library's names to keep it free).
-    public Func<string, string, string> NewModNameFor { get; set; } = (s, t) => NewModName(s, t, []);
 
     string? _target, _workingMod, _whyNot;
     bool _ontoPlayer, _hasDump = true, _modOn, _modImported, _clearing;
@@ -267,7 +263,6 @@ public sealed class SwapPanel : Panel
         // the WhyLine draws as TextRenderer measures it (a LinkLabel draws with GDI+ by default, narrower than the
         // layout measured: one line drawn in a box of two, an empty line over the Find box)
         Why.UseCompatibleTextRendering = false;
-        Into.Click += (_, _) => { if (_mode != Mode.Running) IntoClicked?.Invoke(Into); };
         Primary.Click += (_, _) => { if (Primary.Enabled && _mode == Mode.List) PrimaryClicked?.Invoke(); };
         _fromFile.Click += (_, _) => { if (_mode == Mode.List) FromFileClicked?.Invoke(); };
         Sources.Activated += _ => { if (Primary.Enabled && _mode == Mode.List) PrimaryClicked?.Invoke(); };
@@ -295,7 +290,7 @@ public sealed class SwapPanel : Panel
 
         _run.Controls.Add(Meter);
         _run.Controls.Add(RunText);
-        Footer.Controls.AddRange([Into, _onOff, Primary, _run, _fromFile, CancelRun]);
+        Footer.Controls.AddRange([_onOff, Primary, _run, _fromFile, CancelRun]);
         CancelRun.Click += (_, _) => CancelClicked();
         _tips.SetToolTip(CancelRun, "Stops the swap after the file it is making. What was written stays in the mod, each file whole with its backup; swap again to finish it.");
         _listArea.Controls.Add(Sources);
@@ -472,14 +467,11 @@ public sealed class SwapPanel : Panel
     void Sync()
     {
         string? src = Sources.Selected?.Name;
-        string? newName = src != null && _target != null ? NewModNameFor(src, _target) : null;
-        Primary.Text = PrimaryText(src, _target, Route, _ontoPlayer, _workingMod, newName);
+        Primary.Text = PrimaryText(src, _target, Route, _workingMod);
         _tips.SetToolTip(Primary, Primary.Text);
-        Into.Text = IntoText(_workingMod);
-        _onOff.Text = OnOffText(_workingMod, _modOn, _modImported);
-        _tips.SetToolTip(_onOff, OnOffTip(_workingMod, _modOn, _modImported));
-        _tips.SetToolTip(Into, $"{IntoText(_workingMod).TrimEnd('▾', ' ')}. The mod the swap is written into: your working mod. Click to pick another, or make a new one.");
-        PerformLayout();   // Into is as wide as its text
+        string what = WhatText(src, _target, _ontoPlayer);
+        _onOff.Text = (what.Length > 0 ? what + " · " : "") + OnOffText(_workingMod, _modOn, _modImported);
+        _tips.SetToolTip(_onOff, (what.Length > 0 ? what + ".\n" : "") + OnOffTip(_workingMod, _modOn, _modImported));
         Gate.RefreshAll();
         PerformLayout();
         Invalidate();
@@ -697,16 +689,12 @@ public sealed class SwapPanel : Panel
         }
 
         // the footer, pinned to the bottom, two rows so the list keeps its height:
-        // [Into: Malon swap ▾] On: plays after an install
-        // [Swap: Malon gets Ruto's model        ] [From a 3D file…]   (the meter takes the whole row while running)
+        // A gets B's model · On: plays after an install
+        // [Save to My mod                   ] [From a 3D file…]   (the meter takes the whole row while running)
         int fy = 0;
-        // Into as wide as its text (the ▾ comes from a fallback font with taller lines: the full button height keeps
-        // it drawn), at most two thirds of the row; the on/off line beside it, centred on it
-        int intoW = Math.Min(inner * 2 / 3, TextRenderer.MeasureText(Into.Text, Into.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 2 * l);
-        Into.SetBounds(0, fy, intoW, button);
         _onOff.TextAlign = ContentAlignment.MiddleLeft;
-        _onOff.SetBounds(intoW + s, fy, Math.Max(0, inner - intoW - s), button);
-        fy += button + s / 2;
+        _onOff.SetBounds(0, fy, inner, l + s / 2);
+        fy += l + s / 2 + s / 4;
         // (items have no "From a 3D file…": the button takes the row)
         int fileW = Math.Min(inner / 2, TextRenderer.MeasureText(_fromFile.Text, _fromFile.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 2 * l);
         Primary.SetBounds(0, fy, Math.Max(0, inner - (fileW > 0 ? fileW + s : 0)), button);

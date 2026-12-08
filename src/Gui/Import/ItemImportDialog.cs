@@ -91,7 +91,7 @@ public static class ItemPreview
 }
 
 /// "Use my own 3D model" for an item: the file, the preview (the file's model placed on the game item's ghost), the
-/// placement controls in plain words (each with Reset), the notes, and "Add to <mod>". Every control changes only the
+/// placement controls in plain words (each with Reset), the notes, and "Save to <mod>". Every control changes only the
 /// placement and the one uniform scale: the model's own shape is never changed.
 public sealed class ItemImportDialog : FooterDialog
 {
@@ -189,7 +189,7 @@ public sealed class ItemImportDialog : FooterDialog
         _split = split;
 
         Stack(70, (fileRow, 0), (split, 22), (Notes, 6));
-        AddButtonControl = AddButton($"Add to {modName}", primary: true);
+        AddButtonControl = AddButton($"Save to {modName}", primary: true);
         AddButtonControl.DialogResult = DialogResult.OK;
         var cancel = AddButton("Cancel");
         cancel.DialogResult = DialogResult.Cancel;

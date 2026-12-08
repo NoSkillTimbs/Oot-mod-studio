@@ -1,4 +1,4 @@
-using OotModStudio.Models;
+﻿using OotModStudio.Models;
 using OotModStudio.Mods;
 using OotModStudio.Nup;
 using OotModStudio.Preview.Render;
@@ -101,7 +101,7 @@ public sealed partial class MainForm : IPanelWidthStore
             Row(_deep, Btn("Verify", async (_, _) => await NupVerify())),
             Row(Btn("Extract all…", async (_, _) => await NupExtract("all", 0, null)),
                 Btn("Models + shaders…", async (_, _) => await NupExtractModels()),
-                Btn("Browse in Models", (_, _) => { if (_nup != null) { AddModelSource(_nup.FilePath); ShowTab("Models"); } })),
+                Btn("Browse in Models", (_, _) => { if (_nup != null) { AddModelSource(_nup.FilePath); ShowTab("Files", "Model files"); } })),
             Heading("Game files"));
 
         // the file browser fills the rest: typing in the search box swaps the tree for matching files
@@ -269,7 +269,7 @@ public sealed partial class MainForm : IPanelWidthStore
 
     TabPage BuildModelsTab()
     {
-        var page = new TabPage("Models");
+        var page = new TabPage("Model files");
         var left = new SidePanel("Model Library", 470, DockStyle.Left);
         var right = new SidePanel("Model", 400, DockStyle.Right);
         foreach (var (t, w) in new[] { ("File", 250), ("Kind", 58), ("State", 62), ("Source", 92) }) _models.Columns.Add(t, w);
@@ -325,8 +325,8 @@ public sealed partial class MainForm : IPanelWidthStore
         _modelsTargetMod.DropDown += (_, _) => FillTargetCombo(_modelsTargetMod);
         Stack(actions,
             Heading("Edits go into"), _modelsTargetMod,
-            Muted("\"Add to…\" copies the selected models into the mod you're working on (Working on: ▾ at the top); \"Edit in Switch Toolbox\" edits that copy.", 34),
-            Row(Primary("Edit in Switch Toolbox", (_, _) => EditSelected()), NamesWorkingMod(Btn("Add to mod", (_, _) => AddSelectedToMod()), "Add")),
+            Muted("\"Save to…\" copies the selected models into the mod you're working in (Into: ▾ at the top); \"Edit in Switch Toolbox\" edits that copy.", 34),
+            Row(Primary("Edit in Switch Toolbox", (_, _) => EditSelected()), NamesWorkingMod(Btn("Save to…", (_, _) => AddSelectedToMod()), "Save")),
             Row(Btn("View original in Toolbox", (_, _) => ViewVanilla()),
                 Btn("Export to Blender (.glb)…", async (_, _) =>
                 {
@@ -467,7 +467,7 @@ public sealed partial class MainForm : IPanelWidthStore
         if (CurrentTabName == "Workshop") OpenWorkshopDumpOnce();
         if (IsDisposed) return;
         FilesPageShown();
-        if (_modelsWanted || CurrentTabName != "Models") return;
+        if (_modelsWanted || CurrentTabName != "Model files") return;
         _modelsWanted = true;
         _ = OpenSavedModelSources();
     }
@@ -627,14 +627,12 @@ public sealed partial class MainForm : IPanelWidthStore
 
     void SyncTargetCombos() { FillTargetCombo(_modelsTargetMod); FillTargetCombo(_workshopMod); }
 
-    /// The mod edits go into: the working mod; asks (pick or create) when there is none. Synchronous for its
-    /// callers, so the question is today's chooser rather than the chip menu (WorkingModOrAsk is the async way).
-    Workspace.ModWorkspace? EnsureTargetMod(string question)
+    /// The mod edits go into: the working mod; with none the Into list asks.
+    async Task<Workspace.ModWorkspace?> EnsureTargetMod(string question)
     {
         if (WorkingMod != null && _studio.Mod is { } existing) return existing;
-        var m = PickOrCreateMod(question);
-        if (m == null) return null;
-        SetWorkingMod(m.Folder);
+        if (await PickWorkingMod(question) is not { } folder) return null;
+        SetWorkingMod(folder);
         return _studio.Mod;
     }
 
@@ -813,7 +811,7 @@ public sealed partial class MainForm : IPanelWidthStore
     void UpdateWorkshopButtons() => Gate.RefreshAll();
 
     (GateState Edit, GateState Check) CurrentWorkshopGates() =>
-        WorkshopGates(_studio.HasGame, _cfg.ToolboxExe != null, _studio.Mod != null, item => OpenSetup(item), () => OpenChipMenu("Work on which mod?"));
+        WorkshopGates(_studio.HasGame, _cfg.ToolboxExe != null, _studio.Mod != null, item => OpenSetup(item), () => OpenChipMenu(IntoWhich));
 
     /// Step 4's expert tools: Re-apply the game dictionary and the size-table details (the entries
     /// list under it shows while the fold is open; Check opens the fold, so its results are on screen).
@@ -875,7 +873,7 @@ public sealed partial class MainForm : IPanelWidthStore
     internal sealed record WorkshopReadiness(string EditWhy, string CheckWhy, bool CanEdit, bool CanCheck);
 
     internal static WorkshopReadiness WorkshopWhy(bool haveData, bool haveToolbox, bool haveMod) => new(
-        !haveMod ? "Pick the mod in Step 2 first, or choose the working mod at the top (Working on: ▾)."
+        !haveMod ? "Pick the mod in Step 2 first, or choose the working mod at the top (Into: ▾)."
             : !haveToolbox ? "Edit needs Switch Toolbox (optional in Settings › Setup)." : "",
         !haveData ? "Check and Re-apply need the size-table data (the RESTBL Calculator data folder): set it up in Settings › Setup." : "",
         CanEdit: haveMod && haveToolbox,

@@ -4,16 +4,15 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
-/// The working mod: the one mod every tab and every drop writes into, shown by the chip in the
-/// context bar. Stored in _cfg.ModRoot through SetMod / ModWrites.Current, so Schedules and Workshop follow it.
-/// Selecting a mod on the Mods tab never changes it. Also the setup entry points (OpenSetup, NeedSetup), the
+/// The working mod: the one mod every tab and every drop writes into, shown by "Into:" in the context bar. Stored in _cfg.ModRoot through SetMod / ModWrites.Current, so Schedules and Workshop follow it.
+/// Looking at a mod on the Mods tab never changes it. Also the setup entry points (OpenSetup, NeedSetup), the
 /// readiness pill and checklist, the welcome card, and the install pill.
 ///
 /// Hooks: call <see cref="FillContextBar"/> once from the constructor with the context bar (it puts the
 /// chip and the two pills in it and starts the rest on Shown). Dock <see cref="BuildWelcomeCard"/> at the top
 /// of the Mods centre, call SetInstallStatus(InstallStatusNow()) when the plan changes and NoteInstallOutcome after
 /// DeployNow.
-public sealed partial class MainForm
+public sealed partial class MainForm : IIntoList
 {
     WorkingModFlow? _flow;
     WorkingModFlow Flow => _flow ??= NewFlow();
@@ -28,12 +27,13 @@ public sealed partial class MainForm
                 "Choose another mod" => ImportedAnswer.ChooseAnother,
                 _ => ImportedAnswer.Cancel,
             },
-        Pick = PickWorkingMod,
+        Pick = what => PickWorkingMod(what),
+        PickNew = (what, name) => PickWorkingMod(what, name),
         Toast = (tone, text, actions) => Toast(tone, text, actions),
         Made = m =>
         {
             RefreshMods();
-            Toast(Tone.Good, $"Made \"{m.Name}\": you're working on it now.", new ToastAction("Change mod", () => _ = PickWorkingMod("Work on which mod?")));
+            Toast(Tone.Good, $"Made \"{m.Name}\": you're working in it now.", new ToastAction("Change mod", () => _ = PickWorkingMod(IntoWhich)));
         },
     };
 
@@ -63,11 +63,25 @@ public sealed partial class MainForm
         WorkingModNowShown();
     }
 
+    /// What the Into list says over its mods when it is opened to change the working mod.
+    internal const string IntoWhich = "Save into which mod?";
+
+    /// The working mod goes to the top of the Into list's recent mods.
+    void NoteRecentMod(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root) || (_cfg.RecentMods.Count > 0 && PathsEqual.Same(_cfg.RecentMods[0], root))) return;
+        _cfg.RecentMods.RemoveAll(r => PathsEqual.Same(r, root));
+        _cfg.RecentMods.Insert(0, root);
+        if (_cfg.RecentMods.Count > 12) _cfg.RecentMods.RemoveRange(12, _cfg.RecentMods.Count - 12);
+        _cfg.Save();
+    }
+
     /// The working mod changed (here, or by code that set _cfg.ModRoot itself): the chip, the Workshop's mod list
     /// and the write buttons follow, and WorkingModChanged is raised once.
     void WorkingModNowShown()
     {
         _shownRoot = _cfg.ModRoot;
+        NoteRecentMod(_shownRoot);
         var now = string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : ModWrites.Current(_studio);
         ShowChip(now);
         try { SyncTargetCombos(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
@@ -99,12 +113,12 @@ public sealed partial class MainForm
     internal static (Tone Tone, string Text, ToastAction[] Actions) NowWorkingOnToast(string name, string? previousName, Action undo) =>
         (Tone.Info, $"You're now working on “{name}”{(previousName != null ? $" (it was “{previousName}”)" : "")}: every tab writes into it.", [new ToastAction("Undo", undo)]);
 
-    /// The working mod to write <paramref name="what"/> into. With none: <paramref name="newModName"/> given, a mod
-    /// of that name is made and becomes the working mod (no dialog); without it, the chip menu opens and the pick
-    /// is returned (null: closed). An imported working mod asks once.
+    /// The working mod to write <paramref name="what"/> into. With none, the Into list opens and the pick is returned
+    /// (null: closed); with <paramref name="newModName"/> its new-mod box is open with that name, so Enter makes it.
+    /// An imported working mod asks once.
     internal Task<ModTarget?> WorkingModOrAsk(string what, string? newModName = null) => Flow.For(what, newModName);
 
-    /// A write button's text naming the working mod: "Write to Malon swap" (or "Write…" with none).
+    /// A save button's text naming the working mod: "Save to My mod" ("Save to…" with none: it asks).
     internal string WriteLabel(string verb) => WriteLabelFor(verb, PeekWorkingMod()?.Name);
 
     /// The working mod as it stands, with no side effects (no toast, no save): for labels, and while the window is
@@ -125,7 +139,7 @@ public sealed partial class MainForm
         if (_chip == null) return;
         bool imported = mod != null && LibraryModAt(mod.Root) is { IsImported: true };
         _chip.SetMod(mod?.Name, imported);
-        Ui.Tip(_chip, mod == null ? "No mod is being worked on. Writes ask which mod (or make one)." : $"Every tab and every drop writes into \"{mod.Name}\".\r\n{mod.Root}");
+        Ui.Tip(_chip, mod == null ? "No mod is chosen yet: a save asks which one. Click to choose it now." : $"Your next save goes into \"{mod.Name}\".\r\n{mod.Root}\r\nClick to choose another mod, or make a new one.");
     }
 
     /// The library mod in <paramref name="root"/> (null: not a library mod).
@@ -137,23 +151,32 @@ public sealed partial class MainForm
 
     /// Opens the chip menu and waits for a pick: the folder of the mod picked or made, or null (closed). Without a
     /// chip on screen (no context bar), today's chooser.
-    Task<string?> PickWorkingMod(string what)
+    /// <paramref name="newName"/>: the new-mod box is open, with this name in it. <paramref name="at"/>: the button that
+    /// asks, in a window over this one (the list opens there: the bar can't be reached).
+    Task<string?> PickWorkingMod(string what, string? newName = null, Control? at = null)
     {
         if (_chip is not { IsHandleCreated: true, Visible: true } chip || chip.FindForm() is not { Visible: true })
             return Task.FromResult(PickOrCreateMod(what) is { } m ? m.Folder : null);
         // one wait per menu: a menu closed by a newer one answers its own wait (null), never the newer one's; the
         // caller carries on after the menu's Closed event, not inside it
         var wait = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        OpenChipMenu(what, picked => wait.TrySetResult(picked));
+        OpenChipMenu(what, picked => wait.TrySetResult(picked), at, newName: newName);
         return wait.Task;
     }
 
-    /// Opens the working-mod menu under the chip. <paramref name="why"/>: what a write is waiting for (said as the
-    /// menu's first line). <paramref name="closed"/> hears what was picked or made when it closes (null: nothing).
-    /// <paramref name="anchor"/>: where the menu opens (the chip when none is given; the swap's "Into: … ▾" button
-    /// passes itself). <paramref name="offerNoMod"/>: whether "No mod (ask each time)" is offered (by default only
-    /// when no write is waiting for an answer).
-    void OpenChipMenu(string? why = null, Action<string?>? closed = null, Control? anchor = null, bool? offerNoMod = null)
+    /// Panels ask for a mod here (ModPicker). From a window over this one the list opens at the button that asks.
+    bool IIntoList.AskInto(Control at, string title, Action<ModTarget> chosen)
+    {
+        if (_chip is not { IsHandleCreated: true, Visible: true }) return false;
+        OpenChipMenu(title, picked => { if (picked != null && WorkingMod is { } m) BeginInvoke(() => chosen(m)); }, at.FindForm() == this ? null : at);
+        return true;
+    }
+
+    /// Opens the Into list under the chip, its right edge on the chip's. <paramref name="why"/>: what a write is waiting
+    /// for (said as the list's first line). <paramref name="closed"/> hears what was picked or made when it closes
+    /// (null: nothing). <paramref name="anchor"/>: where the list opens (the chip when none is given).
+    /// <paramref name="newName"/>: the new-mod box is open, with this name in it.
+    void OpenChipMenu(string? why = null, Action<string?>? closed = null, Control? anchor = null, string? newName = null)
     {
         if (_chip == null) { closed?.Invoke(null); return; }
         _chipMenu?.Close();
@@ -161,7 +184,7 @@ public sealed partial class MainForm
         try { mods = _studio.Library.Mods.ToList(); }
         catch (Exception e) { Toast(Tone.Bad, "Your mod library couldn't be read: " + e.Message); mods = []; }
         // while a write waits for a mod, "no mod" isn't an answer (closing the menu is)
-        var menu = _chipMenu = new ChipMenu(mods, _cfg.ModRoot, offerNoMod: offerNoMod ?? why == null) { Font = Font };
+        var menu = _chipMenu = new ChipMenu(mods, _cfg.ModRoot, offerNoMod: why == null, _cfg.RecentMods) { Font = Font };
         if (why != null) menu.Items.Insert(0, new ToolStripLabel(why.Length > 70 ? why[..69] + "…" : why) { ForeColor = Theme.Gold });
         string? chosen = null;
         menu.Picked += m => { chosen = m.Folder; SetWorkingMod(m.Folder); };
@@ -174,14 +197,9 @@ public sealed partial class MainForm
                 chosen = made.Folder;
                 SetWorkingMod(made.Folder);
                 RefreshMods();
-                Toast(Tone.Good, $"Made \"{made.Name}\": you're working on it now.");
+                Toast(Tone.Good, $"Made \"{made.Name}\": you're working in it now.");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Toast(Tone.Bad, $"Couldn't make the mod \"{name}\": {e.Message}"); }
-        };
-        menu.ShowInModsRequested += () =>
-        {
-            ShowTab("Mods");
-            if (WorkingMod is { } w && LibraryModAt(w.Root) is { } lm) { _selectedMod = lm; RefreshMods(); }
         };
         menu.Closed += (_, _) =>
         {
@@ -191,7 +209,11 @@ public sealed partial class MainForm
         };
         Theme.Apply(menu);
         var at = anchor ?? _chip;
-        menu.Show(at, new Point(0, at.Height));
+        if (newName != null) menu.BeginNewMod(WorkingModFlow.FreeName(_studio.Library, newName));
+        void Place() => menu.Show(at, new Point(at.Width, at.Height), ToolStripDropDownDirection.BelowLeft);
+        menu.Reopened += Place;   // it grew: its right edge stays on the pill's
+        Place();
+        if (menu.NameBox is { } box) { box.Focus(); box.SelectAll(); }
     }
 
     // ------------------------------------------------------------------ write buttons that name the working mod
@@ -451,20 +473,23 @@ public sealed partial class MainForm
         }
     }
 
-    // ------------------------------------------------------------------ the install pill
+    // ------------------------------------------------------------------ the Install button
 
     InstallStatus _installStatus = new(InstallState.Checking);
     bool _installFailed;
     string? _installFailWhy;
     bool _wasInstalling;
 
-    /// The install pill's state (fed from the install plan; the timer also works it out).
+    /// The Install button's state (fed from the install plan; the window's timer also works it out).
     internal void SetInstallStatus(InstallStatus status)
     {
         _installStatus = status;
         if (_installPill == null) return;
         _installPill.Text = status.PillText;
         _installPill.Tone = status.PillTone;
+        _installPill.Look = status.PillLook;
+        _installPill.StopShown = status.InstallsIn != null;
+        if (_chip != null) _chip.Locked = status.State == InstallState.Installing;   // the mod can't be changed under an install
         _installPill.Busy = status.State == InstallState.Installing;
         _installPill.AccessibleRole = status.ClickOpensMenu ? AccessibleRole.ButtonDropDown : AccessibleRole.PushButton;
         Ui.Tip(_installPill, PillTip(status, _waiting));
@@ -479,7 +504,8 @@ public sealed partial class MainForm
         string? off = on == 0 ? TargetAutoscan.SuggestedOff(_cfg)?.Name : null;
         // an install waiting for a write into a mod to finish shows as on its way
         bool installing = _jobs.IsRunning(InstallJob) || _jobs.IsQueued(InstallJob) || _studio.Installing || _writes.InstallWaiting;
-        return InstallStatus.From(on, _waiting?.Count ?? 0, installing, _installFailed, _planError ?? (_installFailed ? _installFailWhy : null), _waiting == null && _planError == null, off, _behind);
+        return InstallStatus.From(on, _waiting?.Count ?? 0, installing, _installFailed, _planError ?? (_installFailed ? _installFailWhy : null), _waiting == null && _planError == null, off, _behind)
+            .CountingDown(_countdown, _waiting?.Count ?? 0);
     }
 
     /// How the last install ended (called after DeployNow). A failure turns the pill to "Install failed ·
@@ -518,6 +544,7 @@ public sealed partial class MainForm
     async Task InstallPillClicked()
     {
         var s = InstallStatusNow();
+        if (s.InstallsIn != null) { Countdown.InstallNow(); return; }   // counting down: now
         switch (PillClickFor(s.State))
         {
             case PillClick.OpenSetup:
@@ -576,7 +603,7 @@ public sealed partial class MainForm
     void OpenFolder(string path)
     {
         // never makes the folder: an install folder can be inside a real emulator's folder
-        if (!Directory.Exists(path)) { Toast(Tone.Info, $"{path} isn't there yet: the first install makes it.", new ToastAction("Install", () => _ = InstallClicked())); return; }
+        if (!Directory.Exists(path)) { Toast(Tone.Info, $"{path} isn't there yet: the first install makes it."); return; }
         try { System.Diagnostics.Process.Start("explorer.exe", path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { Toast(Tone.Bad, $"Couldn't open {path}: {e.Message}"); }
     }
@@ -586,21 +613,24 @@ public sealed partial class MainForm
     readonly System.Windows.Forms.Timer _shellTimer = new() { Interval = 500 };
     int _shellTicks;
 
-    /// Called once, from the constructor, with the bar it docks under the header: the chip at the left,
-    /// the readiness pill rightmost and the install pill left of it. Starts the rest when the window is shown.
+    /// Called once, from the constructor, with the bar docked under the header: Refresh and the where-you-are line at
+    /// the left; at the right Guide, "Into: <mod>", Install, and Setup at the far end. Starts the rest when the window is shown.
     internal void FillContextBar(ContextBar bar)
     {
         _chip = new WorkingModChip { Font = Font, AutoSize = true };
         _chip.MenuRequested += () => OpenChipMenu();
-        bar.AddLeft(_chip);
-        if (_tabs != null) InitTabRefresh(_tabs);   // ↻ Refresh, right after the chip (MainForm.TabRefresh.cs)
+        if (_tabs != null) InitTabRefresh(_tabs);   // ↻ Refresh, at the left end (MainForm.TabRefresh.cs)
         _readyPill = new StatusPill { Font = Font, AutoSize = true, Tone = Tone.Warn, Text = "Setup ▾", AccessibleRole = AccessibleRole.ButtonDropDown };
         _readyPill.Click += (_, _) => { if (_setupDrop is { Visible: true } d) d.Close(); else OpenSetup(); };
         _installPill = new StatusPill { Font = Font, AutoSize = true, Text = "Checking…" };
         _installPill.Click += async (_, _) => await InstallPillClicked();
         bar.AddRight(_readyPill);
+        _installPill.StopClicked += () => { if (Countdown.Cancel()) CountdownCancelled(); };
+        Countdown.Changed += () => { if (!IsDisposed) SetInstallStatus(InstallStatusNow()); };
         bar.AddRight(_installPill);
-        AddGuidePill(bar);   // ✦ Guide, left of the install pill (Guide\MainForm.Guide.cs)
+        bar.AddRight(_chip);
+        bar.GivesWay = _chip;
+        AddGuidePill(bar);   // ✦ Guide, left of Into (Guide\MainForm.Guide.cs)
         _readyHide.Tick += (_, _) =>
         {
             _readyHide.Stop();
@@ -709,8 +739,8 @@ public sealed partial class MainForm
         };
     }
 
-    /// A write button's text: "Write to Malon swap", or "Write…" with no working mod (the click then asks).
-    internal static string WriteLabelFor(string verb, string? modName) => modName != null ? $"{verb} to {modName}" : verb + "…";
+    /// A save button's text: "Save to My mod", or "Save to…" with no working mod (the click then asks).
+    internal static string WriteLabelFor(string verb, string? modName) => modName != null ? $"{verb} to {modName}" : verb + " to…";
 
     /// Where OpenSetup goes: the readiness pill's drop-down when the pill is on screen, else Settings › Setup.
     internal enum SetupWhere { DropDown, SettingsCard }
@@ -753,8 +783,7 @@ public sealed partial class MainForm
 internal enum ImportedAnswer { Cancel, WriteIntoIt, ChooseAnother }
 
 /// The working mod's rules, apart from the window so they can be tested: a personal working mod is used with no
-/// question; none and a name given makes that mod (a free name) and works on it; none and no name asks through the
-/// chip menu; an imported one asks once per mod; a folder that is gone falls back to none, said once.
+/// question; none asks through the Into list (with a name given, its new-mod box is filled in); an imported one asks once per mod; a folder that is gone falls back to none, said once.
 internal sealed class WorkingModFlow(Func<ModLibrary> library, Func<string?> getRoot, Action<string?> setRoot)
 {
     readonly HashSet<string> _importedOk = new(StringComparer.OrdinalIgnoreCase);
@@ -762,8 +791,10 @@ internal sealed class WorkingModFlow(Func<ModLibrary> library, Func<string?> get
 
     /// Asks about writing into an imported mod (the mod, what would be written).
     public Func<LibraryMod, string, ImportedAnswer>? AskImported { get; set; }
-    /// Opens the chip menu (what is waiting): the folder picked or made, or null.
+    /// Opens the Into list (what is waiting): the folder picked or made, or null.
     public Func<string, Task<string?>>? Pick { get; set; }
+    /// The same with its new-mod box open and this name in it. Without one, a mod of that name is made at once.
+    public Func<string, string, Task<string?>>? PickNew { get; set; }
     public Action<Tone, string, ToastAction[]>? Toast { get; set; }
     /// A mod was made for a write (newModName).
     public Action<LibraryMod>? Made { get; set; }
@@ -812,6 +843,13 @@ internal sealed class WorkingModFlow(Func<ModLibrary> library, Func<string?> get
         }
         if (!string.IsNullOrWhiteSpace(newModName) && TryLibrary() is { } l)
         {
+            if (PickNew != null)
+            {
+                string? chosen = await PickNew(what, newModName.Trim());
+                if (string.IsNullOrWhiteSpace(chosen)) return null;
+                setRoot(chosen);
+                return Current();
+            }
             var made = l.Create(FreeName(l, newModName.Trim()));
             setRoot(made.Folder);
             Made?.Invoke(made);
@@ -833,7 +871,7 @@ internal sealed class WorkingModFlow(Func<ModLibrary> library, Func<string?> get
     }
 }
 
-/// Write buttons whose text names the working mod ("Add to Malon swap") and follows the chip.
+/// Write buttons whose text names the working mod ("Save to My mod") and follows it.
 internal sealed class WriteButtons(Func<string?> name)
 {
     readonly List<(Button Button, string Verb)> _buttons = [];

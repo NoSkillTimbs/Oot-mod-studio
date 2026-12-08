@@ -1,6 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
-/// The install pill's state from what MainForm knows. Pure.
+/// The Install button's state from what MainForm knows. Pure.
 public sealed partial record InstallStatus
 {
     /// <param name="targetsOn">install targets switched on</param>
@@ -35,6 +35,17 @@ public sealed partial record InstallStatus
     /// Failed because the check (what to install) failed, not an install.
     public bool CheckFailed { get; init; }
 
+    /// The wait before switches install is running: the seconds left (it shows in the button). Null: no wait.
+    public int? InstallsIn { get; init; }
+
+    /// The wait stands still: until what is done ("the install running now ends").
+    public string? HeldFor { get; init; }
+
+    /// The same, while the wait runs. Having nowhere to install, or an install running, is said first.
+    public InstallStatus CountingDown(InstallCountdown? wait, int waiting) =>
+        wait is not { Running: true } || State is InstallState.NoTarget or InstallState.SwitchOn or InstallState.Installing ? this
+        : new(InstallState.Waiting, waiting + wait.Changes) { InstallsIn = wait.SecondsLeft, HeldFor = wait.Held ? wait.HeldFor : null };
+
     /// What the pill says.
     public string PillText => State switch
     {
@@ -42,7 +53,7 @@ public sealed partial record InstallStatus
         InstallState.SwitchOn => $"⚠ Switch on {Detail ?? "your emulator"} to install",
         InstallState.Checking => "Checking…",
         InstallState.UpToDate => "✓ Up to date",
-        InstallState.Waiting => $"● Install {Changes} change{(Changes == 1 ? "" : "s")}",
+        InstallState.Waiting => $"Install · {Changes}" + (HeldFor != null ? " · waits" : InstallsIn is { } s ? $" · in {s} s" : ""),
         InstallState.Installing => "Installing…",
         InstallState.Failed => CheckFailed ? "✕ Couldn't check · Retry" : "✕ Install failed · Retry",
         _ => "",
@@ -51,10 +62,18 @@ public sealed partial record InstallStatus
     /// The pill's colour.
     public Tone PillTone => State switch
     {
-        InstallState.NoTarget or InstallState.SwitchOn or InstallState.Waiting => Tone.Warn,
+        InstallState.NoTarget or InstallState.SwitchOn => Tone.Warn,
         InstallState.UpToDate => Tone.Good,
         InstallState.Failed => Tone.Bad,
         _ => Tone.Info,
+    };
+
+    /// How the button is drawn: filled when there is something to install, quiet when there isn't.
+    public PillLook PillLook => State switch
+    {
+        InstallState.Waiting => PillLook.Action,
+        InstallState.UpToDate => PillLook.Quiet,
+        _ => PillLook.Toned,
     };
 
     /// A click installs (changes waiting) or retries (failed).
@@ -72,6 +91,8 @@ public sealed partial record InstallStatus
             InstallState.SwitchOn => $"{Detail} is in Settings › Mods but switched off, like everything found on this PC. Click to switch it on and install your mods into it.",
             InstallState.Checking => "Working out what your emulator needs…",
             InstallState.UpToDate => "Your emulator has every mod that is on. Click for more.",
+            InstallState.Waiting when InstallsIn != null => HeldFor != null ? $"The install waits until {HeldFor}. × stops it: your changes stay, waiting."
+                : $"Your changes install in {InstallsIn} s. Click (or Ctrl+I) to install now. × stops it: your changes stay, waiting.",
             InstallState.Waiting => Detail != null
                 ? $"{Detail} {(Detail.Contains(',') ? "are" : "is")} behind your library (the other emulators are up to date). Click (or Ctrl+I) to install."
                 : "Your emulator is behind your library. Click (or Ctrl+I) to install.",

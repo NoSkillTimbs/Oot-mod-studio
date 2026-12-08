@@ -1,4 +1,4 @@
-namespace OotModStudio.Games;
+﻿namespace OotModStudio.Games;
 
 /// One program a game can be played on: an emulator, a PC port or a recompilation. Each mode has its own list; the
 /// one picked in that game's Settings decides which install targets are used, and its folder (when set) adds a target.
@@ -40,7 +40,7 @@ public static class GameRuntimes
         Platform.N64 => new(m.Game == GameId.OcarinaOfTime ? "Game files (ROM or oot.o2r)" : "Game files (ROM or mm.o2r)",
                             "Your own copy of the N64 game: the ROM (.z64/.n64/.v64) or the port's extracted game archive. Read only.",
                             false, "N64 game files (*.z64;*.n64;*.v64;*.o2r;*.otr)|*.z64;*.n64;*.v64;*.o2r;*.otr|All files|*.*"),
-        Platform.Ctr => new("Game romfs folder", "An extracted romfs of your 3DS game (it holds actor/ or actors/). Its characters are listed in Characters. Read only.", true, ""),
+        Platform.Ctr => new("Game romfs folder", "An extracted romfs of your 3DS game (it holds actor/ or actors/). Its characters are listed in Models. Read only.", true, ""),
         _ => new("Game dump (.nup)", "Set in the Switch game's Settings.", false, "NUP dumps (*.nup)|*.nup"),
     };
 

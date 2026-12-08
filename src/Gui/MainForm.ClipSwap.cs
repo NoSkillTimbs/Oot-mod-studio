@@ -220,7 +220,7 @@ public sealed partial class MainForm
             Sets.RaiseChanged();
             await ReplayClip(v, clip);
             bool on = _studio.Library.Mods.Any(m => m.Enabled && PathsEqual.Same(m.Folder, working.Root));
-            var (tone, text, actions) = ClipSwappedToast(name, ready.Plays, who.DisplayName, working.Name, others.Count, on, v.UseMods, () => _ = InstallClicked(), played);
+            var (tone, text, actions) = ClipSwappedToast(name, ready.Plays, who.DisplayName, working.Name, others.Count, on, v.UseMods, played);
             Log($"Replaced {name} of {Path.GetFileName(played.Path).Split('.')[0]} with {ready.Plays} in \"{working.Name}\"{(result.BackedUp != null ? $" (previous copy backed up to {result.BackedUp})" : "")}. {ClipSwap.NotesText(result)}");
             Toast(tone, text, actions);
             _status.Text = text;
@@ -235,14 +235,14 @@ public sealed partial class MainForm
 
     /// What is said after a swap: what the clip plays now and where, who else it changed for, and what is next.
     /// <paramref name="played"/>: the set written; a swap's copy is named, with what re-copies it.
-    internal static (Tone Tone, string Text, ToastAction[] Actions) ClipSwappedToast(string clip, string plays, string who, string mod, int alsoFor, bool modOn, bool modsShown, Action install, PlayedSets.Played? played = null)
+    internal static (Tone Tone, string Text, ToastAction[] Actions) ClipSwappedToast(string clip, string plays, string who, string mod, int alsoFor, bool modOn, bool modsShown, PlayedSets.Played? played = null)
     {
         string text = $"{clip} now plays {plays} for {who} in “{mod}”." +
                       (played is { Redirected: true } ? " " + ClipSwap.WrittenToCopyText(who, played) : "") +
                       (alsoFor > 0 ? $" The set is shared: it changed for {alsoFor} other character{(alsoFor == 1 ? "" : "s")} too." : "") +
                       (modsShown ? "" : " Turn on Show modded models to see it here.") +
                       (modOn ? " Install to use it in the game." : $" “{mod}” is off: switch it on to use it.");
-        return (Tone.Good, text, modOn ? [new ToastAction("Install", install)] : []);
+        return (Tone.Good, text, []);
     }
 
     /// Highlights the clip again, which plays it as the list has it now (the replaced motion, or the game's).
@@ -316,7 +316,7 @@ public sealed partial class MainForm
             Sets.RaiseChanged();
             await ReplayClip(v, clip);
             bool on = _studio.Library.Mods.Any(m => m.Enabled && PathsEqual.Same(m.Folder, working.Root));
-            var (tone, text, actions) = ClipRestoredToast(name, who.DisplayName, working.Name, CatalogRules.ShortArchive(clip.Archive.Name), res.RemovedSet, on, () => _ = InstallClicked());
+            var (tone, text, actions) = ClipRestoredToast(name, who.DisplayName, working.Name, CatalogRules.ShortArchive(clip.Archive.Name), res.RemovedSet, on);
             Log($"Restored the game's {name} of {clip.Archive.Name} in \"{working.Name}\"{(res.Backup != null ? $" (previous copy backed up to {res.Backup})" : "")}.");
             Toast(tone, text, actions);
             _status.Text = text;
@@ -325,11 +325,11 @@ public sealed partial class MainForm
     }
 
     /// What is said after a restore.
-    internal static (Tone Tone, string Text, ToastAction[] Actions) ClipRestoredToast(string clip, string who, string mod, string setName, bool removedSet, bool modOn, Action install)
+    internal static (Tone Tone, string Text, ToastAction[] Actions) ClipRestoredToast(string clip, string who, string mod, string setName, bool removedSet, bool modOn)
     {
         string text = $"{clip} is the game's animation again for {who} in “{mod}”." +
                       (removedSet ? $" Nothing else in its copy of {setName} differed from the game's, so the copy was removed." : " The mod's other animations are kept.") +
                       " The previous copy is in the mod's backups." + (modOn ? " Install so the game follows." : "");
-        return (Tone.Good, text, modOn ? [new ToastAction("Install", install)] : []);
+        return (Tone.Good, text, []);
     }
 }

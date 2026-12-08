@@ -308,7 +308,7 @@ public sealed class HeaderTabs : Control
     internal static string? IconOf(string section) => section switch
     {
         "Mods" => "\uEA86",          // puzzle piece
-        "Characters" => "\uE77B",    // person
+        "Characters" or "Models" => "\uE77B",    // person
         "Items" => "\uEA18",         // shield
         "Audio" => "\uE8D6",         // music note
         "Schedules" => "\uE787",     // calendar

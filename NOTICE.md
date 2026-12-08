@@ -75,3 +75,8 @@ time.
 
 ## Guide artwork
 `src/Gui/Guide/fairy.png` was drawn by this project's author and is covered by the project's licence.
+
+## Concentus (BSD-3-Clause)
+Used for: decoding the cutscene audio streams (Opus). Concentus 2.2.2, a managed port of libopus. Copyright (c)
+Skype Limited, Xiph.Org Foundation, CSIRO, Microsoft Corporation, Jean-Marc Valin, Gregory Maxwell, Mark Borgerding,
+Timothy B. Terriberry, Logan Stromberg and others. https://github.com/lostromb/concentus/blob/master/LICENSE

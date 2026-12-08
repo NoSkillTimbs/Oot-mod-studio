@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Shell2;
+﻿using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
@@ -19,7 +19,6 @@ public sealed partial class MainForm
     /// ShowTab("Characters", "Swap model") reaches the right-panel sub-tabs.
     partial void ShowSubTab(string tab, string sub)
     {
-        if (tab == "Characters") ShowCharactersSub(sub);
-        else if (tab == "Items") ShowItemsSub(sub);
+        if (tab == "Models") ShowModelsSub(sub);   // MainForm.ModelsTab.cs
     }
 }

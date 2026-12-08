@@ -8,7 +8,7 @@ namespace OotModStudio.Gui.Audio;
 /// Characters › Audio: every sound of the game by category, as Ship of Harkinian's audio
 /// editor has it. Top to bottom: the search box; Randomize all, Reset all, Lock all, Unlock all; the animation the
 /// selected sound goes with (or "Not tied to an animation"); the list; what is changed, Import a file…, Save choices
-/// and Apply to mod.
+/// and Save to <mod>.
 /// The list (<see cref="AudioList"/>) folds by category (with Randomize, Reset, Lock, Unlock on each header) and by
 /// group; a sound's row has its plain name (the game's ID in the tooltip), ▶ the original, ▷ the pick, ↺ reset,
 /// ⤮ randomize, the lock, and under them the pick as a drop-down of the sounds of a compatible kind.
@@ -108,6 +108,10 @@ public sealed class AudioEditorPanel : Panel
     /// ▶ / ▷ and the player bar: the sound and what to play for it (its original, or a pick).
     public event Action<AudioEntry, AudioPick>? PlayRequested;
     public event Action<AudioEntry>? ImportRequested;
+
+    /// "Export .wav…" for the selected sound.
+    public event Action<AudioEntry>? ExportRequested;
+    public Button ExportWav { get; }
     public event Action? SaveClicked;
     public event Action? ApplyClicked;
     public event Action<AudioEntry?>? SelectedChanged;
@@ -121,8 +125,9 @@ public sealed class AudioEditorPanel : Panel
         LockAll = Make("Lock all", "Randomize and Reset leave every sound alone.", _tips);
         UnlockAll = Make("Unlock all", "Randomize and Reset may change every sound again.", _tips);
         ImportFile = Make("Import a file…", "Use a .wav, .ogg or .bwav file for the selected sound (made into the game's format).", _tips);
+        ExportWav = Make("Export .wav…", "Saves the game's own sound as a .wav file (cutscene mixes keep their 6 channels).", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the working mod (.audio-choices.json).", _tips);
-        ApplyNow = Make("Apply to mod", "Writes the changed sounds into the working mod; Install puts them in the game.", _tips);
+        ApplyNow = Make("Save to…", "Saves the changed sounds into the mod under Into: at the top; Install puts them in the game.", _tips);
         _tips.SetToolTip(Clips, "The animations this sound goes with: pick one to watch it in the preview.");
         List = new AudioList(this);
 
@@ -133,7 +138,10 @@ public sealed class AudioEditorPanel : Panel
         UnlockAll.Click += (_, _) => Do(m => m.LockAll(InScope(m.Catalog.Entries).Select(e => e.Cue), false));
         OnlyInvolved.CheckedChanged += (_, _) => { SyncScope(); OnlyInvolvedChanged?.Invoke(OnlyInvolved.Checked); };
         ImportFile.Click += (_, _) => { if (List.Selected is { } e) ImportRequested?.Invoke(e); };
+        ExportWav.Click += (_, _) => { if (List.Selected is { } e) ExportRequested?.Invoke(e); };
         SaveChoices.Click += (_, _) => SaveClicked?.Invoke();
+        ApplyNow.AutoEllipsis = true;
+        ApplyNow.TextChanged += (_, _) => PerformLayout();   // its text names the mod
         ApplyNow.Click += (_, _) => ApplyClicked?.Invoke();
         var searchSoon = new System.Windows.Forms.Timer { Interval = 250 };
         searchSoon.Tick += (_, _) => { searchSoon.Stop(); List.FilterSoon(Search.Text); };
@@ -142,7 +150,7 @@ public sealed class AudioEditorPanel : Panel
         Clips.SelectedIndexChanged += (_, _) => { if (Clips.SelectedItem is ClipItem c) { CurrentClip = c.Clip; ClipPicked?.Invoke(c.Clip); } };
         List.SelectedChanged += e => { SyncEnabled(); SelectedChanged?.Invoke(e); };
 
-        Controls.AddRange([OnlyInvolved, ScopeLine, Search, RandomizeAll, ResetAll, LockAll, UnlockAll, AnimationLabel, Clips, AnimationNote, List, Summary, ImportFile, SaveChoices, ApplyNow]);
+        Controls.AddRange([OnlyInvolved, ScopeLine, Search, RandomizeAll, ResetAll, LockAll, UnlockAll, AnimationLabel, Clips, AnimationNote, List, Summary, ImportFile, ExportWav, SaveChoices, ApplyNow]);
         OnlyInvolved.Visible = ScopeLine.Visible = false;
         SetModel(null, "Reading the game's sounds…");
     }
@@ -227,7 +235,8 @@ public sealed class AudioEditorPanel : Panel
     {
         bool has = _model != null;
         foreach (var c in new Control[] { Search, RandomizeAll, ResetAll, LockAll, UnlockAll, List, OnlyInvolved }) c.Enabled = has;
-        ImportFile.Enabled = has && List.Selected != null;   // with no working mod, the import asks for one
+        ImportFile.Enabled = has && List.Selected != null;
+        ExportWav.Enabled = List.Selected != null;   // with no working mod, the import asks for one
         SaveChoices.Enabled = has && _model!.Dirty;
         ApplyNow.Enabled = has;
     }
@@ -290,9 +299,9 @@ public sealed class AudioEditorPanel : Panel
             y += h + s;
         }
         // the footer, from the bottom up
-        int fh = Flow([ImportFile, SaveChoices, ApplyNow], x, 0, w, false);
+        int fh = Flow([ImportFile, ExportWav, SaveChoices, ApplyNow], x, 0, w, false);
         int fy = ClientSize.Height - s - fh;
-        Flow([ImportFile, SaveChoices, ApplyNow], x, fy, w, true);
+        Flow([ImportFile, ExportWav, SaveChoices, ApplyNow], x, fy, w, true);
         Summary.SetBounds(x, fy - s / 2 - l, w, l);
         List.SetBounds(x, y, w, Math.Max(3 * l, Summary.Top - s / 2 - y));
     }

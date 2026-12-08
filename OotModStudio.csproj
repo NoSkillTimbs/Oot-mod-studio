@@ -38,6 +38,8 @@
     <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
     <!-- Audio editor: reads .ogg files to import (MIT, managed). -->
     <PackageReference Include="NVorbis" Version="0.10.5" />
+    <!-- Audio editor: decodes the cutscene streams (BWAV codec 2, Nintendo Switch Opus) and makes Opus for its tests (BSD-3-Clause, managed). -->
+    <PackageReference Include="Concentus" Version="2.2.2" />
   </ItemGroup>
 
   <!-- The two required tools, Switch Toolbox and the RESTBL Calculator, are downloads of the user's own: none of their

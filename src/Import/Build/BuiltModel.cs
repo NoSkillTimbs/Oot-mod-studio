@@ -55,7 +55,7 @@ public sealed class BuiltModel
         // an own-shape import onto the player: head gear hangs on its own crown (Head_2 moved; the head never reshaped)
         if (plan.OwnShape && Swap.ModelSwap.IsPlayer(plan.TargetName) && SeatHeadGear(studio, plan, joints) is { } seated) notes.Add(seated);
         // an own-shape import: the knee and hip volume helpers go with the joints they serve (JointHelperSeat)
-        if (plan.OwnShape && JointHelperSeat.Seat(plan.Target, joints, plan.JointOverrides) is { Count: > 0 } helpers)
+        if (plan.OwnShape && JointHelperSeat.Seat(plan.Target, joints, Placed(plan)) is { Count: > 0 } helpers)
             notes.Add($"joint helpers: {string.Join(", ", helpers)} keep their rest offset from the model's own joints they serve (the knee, hip and finger helpers that hang from the bone above them)");
         SkeletonMerge? merge = null;
         IReadOnlyList<MeshData> parts = plan.Fitted.Meshes;
@@ -119,6 +119,15 @@ public sealed class BuiltModel
             parts = parts.Select((m, i) => GameWeightsFor(m, tpl, skel, Borrowed(i), donor, ref stats)).ToList();
             notes.Add($"weights: copied from the game's own model (nearest vertex on the same body part) for {stats.Copied:N0} vertices; {stats.Kept:N0} with no such vertex within 6 cm keep the fitted weights; {stats.Folded:N0} weights on other parts' physics bones (bandana, necklace, skirt) moved to the body bone they hang from");
             if (donor != null) notes.Add($"weights: {stats.Donor:N0} body-skin vertices where the game model has no skin (under clothes) took {donor.Name}'s body weights");
+        }
+
+        // 4b2. joints dragged by hand in the import preview: the weights at each are shared again about its new place
+        if (plan.HandJoints.Count > 0)
+        {
+            var list = parts.ToList();
+            int moved = JointReweight.Apply(list, merge.ToPreview(plan.TargetName), plan.HandJoints.Keys);
+            parts = list;
+            notes.Add($"weights: {moved:N0} vertices re-weighted at the {plan.HandJoints.Count} joint(s) moved by hand ({string.Join(", ", plan.HandJoints.Keys)})");
         }
 
         // 4c. each part's weight count as it will be written: the game draws a material only with the weight counts its
@@ -476,6 +485,15 @@ public sealed class BuiltModel
             r[b] = roots.Contains(b) || (p >= 0 && p < b && r[p]);
         }
         return r;
+    }
+
+    /// The joints placed by choice (corrections and hand moves): joint helpers seat around them and never move them.
+    static IReadOnlyDictionary<string, System.Numerics.Vector3> Placed(ImportPlan plan)
+    {
+        if (plan.HandJoints.Count == 0) return plan.JointOverrides;
+        var d = new Dictionary<string, System.Numerics.Vector3>(plan.JointOverrides, StringComparer.Ordinal);
+        foreach (var (k, v) in plan.HandJoints) d[k] = v;
+        return d;
     }
 
     internal static MeshData WithWeightsOf(MeshData fm, int[] bi, float[] bw) => WithWeights(fm, bi, bw);

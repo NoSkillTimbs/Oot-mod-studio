@@ -1,8 +1,8 @@
-using OotModStudio.Gui.Shell2;
+﻿using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-/// The top bar's Refresh pill, right after "Working on:" (it left the Mods library's "⋯" menu). Shown on every tab
+/// The top bar's Refresh pill, at the left end, before the where-you-are line. Shown on every tab
 /// but Files (whose Models and Workshop pages have their own Refresh buttons); F5 does the same on the same tabs. Each
 /// tab reloads what it shows from disk: <see cref="RefreshTipFor"/> says what.
 public sealed partial class MainForm
@@ -16,6 +16,7 @@ public sealed partial class MainForm
     internal static string? RefreshTipFor(string? tab) => tab switch
     {
         "Mods" => "Reload the mod list from disk (F5)",
+        "Models" => "Reload the mod library and the model list from disk; a changed game dump is read again (F5)",
         "Characters" => "Reload the mod library and the character list from disk; a changed game dump is read again (F5)",
         "Items" => "Reload the mod library and the item list from disk; a changed game dump is read again (F5)",
         "Audio" => "Reload the working mod's sounds from disk (F5)",
@@ -24,21 +25,21 @@ public sealed partial class MainForm
         _ => null,
     };
 
-    /// Makes the Refresh pill and puts it right after <paramref name="chip"/> in <paramref name="bar"/>: a pill like
-    /// its neighbours (1.75 lines, the chip's font, the Info tone's gold rim).
-    internal static StatusPill AddRefreshPill(ContextBar bar, Control chip)
+    /// Makes the Refresh pill and puts it at the left end of <paramref name="bar"/>: a pill like the others (1.75 lines,
+    /// the Info tone's gold rim).
+    internal static StatusPill AddRefreshPill(ContextBar bar, Font font)
     {
-        var pill = new StatusPill { Font = chip.Font, AutoSize = true, Tone = Tone.Info, Text = "↻ Refresh" };
+        var pill = new StatusPill { Font = font, AutoSize = true, Tone = Tone.Info, Text = "↻ Refresh" };
         pill.AccessibleName = "Refresh";   // (after Text: the pill names itself after its text)
-        bar.AddLeftAfter(chip, pill);
+        bar.AddLeftFirst(pill);
         return pill;
     }
 
     /// Called once the header's tabs exist (InitNav): the pill follows the tab shown, F5 refreshes.
     void InitTabRefresh(HeadlessTabs tabs)
     {
-        if (_chip == null || _refreshPill != null) return;
-        var pill = _refreshPill = AddRefreshPill(_contextBar, _chip);
+        if (_refreshPill != null) return;
+        var pill = _refreshPill = AddRefreshPill(_contextBar, Font);
         pill.Click += (_, _) => RefreshShownTab();
         tabs.SelectedIndexChanged += (_, _) => SyncRefreshPill();
         tabs.HandleCreated += (_, _) => SyncRefreshPill();
@@ -52,7 +53,7 @@ public sealed partial class MainForm
     string? ShownTabName => _tabs is not { } t ? null : (t.SelectedTab ?? (t.TabPages.Count > 0 ? t.TabPages[0] : null))?.Text;
 
     /// Shown, with this tab's tooltip, on every tab but Files. The bar lays out the shown controls only, so on Files
-    /// the breadcrumb closes up to the chip (no gap); the chip and the right-hand pills never move.
+    /// the breadcrumb starts the row (no gap); the right-hand pills never move.
     void SyncRefreshPill()
     {
         if (_refreshPill is not { IsDisposed: false } pill) return;
@@ -71,6 +72,7 @@ public sealed partial class MainForm
         switch (tab)
         {
             case "Mods": RefreshLibraryFromDisk(); break;
+            case "Models": _ = RefreshCatalogTab(_modelsTab.Shown ?? _charsView); break;
             case "Characters": _ = RefreshCatalogTab(_charsView); break;
             case "Items": _ = RefreshCatalogTab(_itemsView); break;
             case "Audio": _ = RefreshAudioTab(); break;
@@ -90,7 +92,7 @@ public sealed partial class MainForm
         await LoadCatalog();
         if (IsDisposed || _catalog == null || view == null) return;
         FillCatalogList(view);
-        Log($"{(view.Characters ? "Characters" : "Items")}: refreshed ({_studio.Library.Mods.Count} mods)");
+        Log($"Models: refreshed ({_studio.Library.Mods.Count} mods)");
     }
 
     /// Audio: the working mod's sound choices read again from its folder (the game's sound catalog stays: it is the

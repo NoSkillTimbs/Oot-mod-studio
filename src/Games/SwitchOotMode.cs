@@ -1,4 +1,4 @@
-using OotModStudio.Mods;
+﻿using OotModStudio.Mods;
 
 namespace OotModStudio.Games;
 
@@ -42,7 +42,7 @@ public sealed class SwitchOotMode : GameMode
     ];
 
     public override IReadOnlyList<ModeCharacter> Characters { get; } =
-        [new("catalog", "Every character in the game dump", "listed by the Characters tab from the .nup")];
+        [new("catalog", "Every character in the game dump", "listed by the Models tab from the .nup")];
 
     public override IEnumerable<InstallTarget> DetectTargets()
     {

@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Import;
 using OotModStudio.Import.Item;
@@ -104,7 +104,6 @@ public sealed partial class MainForm
         Log($"{item.DisplayName} now uses {Path.GetFileName(file)} in {mod.Name} ({o.Triangles:N0} triangles, {o.Lods} detail levels).");
         ModFilesChanged();
         RefreshMods();
-        ResultAction first = mod.Enabled ? new("Install now", ResultVerb.InstallNow) : new("Turn on & install", ResultVerb.TurnOnAndInstall);
         var undo = new ResultAction("Undo", ResultVerb.Custom, () =>
         {
             try { DropUndo.Restore(before, written, _studio); Toast(Tone.Info, $"Undone: {item.DisplayName} is back as it was in {mod.Name}."); }
@@ -115,7 +114,7 @@ public sealed partial class MainForm
         ShowResult(new JobResult("item-import", flagged.Count > 0 ? Tone.Warn : Tone.Good,
             flagged.Count > 0 ? $"{item.DisplayName} uses your model, {flagged.Count} thing{(flagged.Count == 1 ? "" : "s")} to check" : $"{item.DisplayName} uses your model ✓",
             $"Saved in {mod.Name} · {Path.GetFileName(file)} · {o.Triangles:N0} triangles, {o.Lods} detail levels",
-            mod.Name, mod.Enabled, shown, [first, undo, new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]));
+            mod.Name, mod.Enabled, shown, [.. ResultCards.NextStep(mod.Enabled), undo, new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]));
     }
 
     /// A 3D file dropped (opened with, pasted) on the Items tab: which item it is for (the selected one picked first),
@@ -180,7 +179,7 @@ public sealed partial class MainForm
     /// reads (.blend through Blender, N64 data). Null: cancelled. <paramref name="read"/> is the model read, if it was.
     async Task<(string? Route, SourceModel? Read)> RouteDroppedModel(string path)
     {
-        string tab = CurrentTabName;
+        string tab = CurrentTabName == "Models" ? ModelsSideName : CurrentTabName;   // the side shown: Characters or Items
         string ext = Path.GetExtension(path).ToLowerInvariant();
         if (tab == "Characters" || ext is ".blend" or ".zobj" or ".pak" or ".o2r" or ".otr") return ("character", null);
         SourceModel? read = null;

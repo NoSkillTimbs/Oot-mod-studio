@@ -143,10 +143,15 @@ public sealed class ClipPlayer
     {
         if (ReferenceEquals(vp, Viewport)) return;
         if (Viewport != null && _tick != null) { Viewport.BeforeRender -= _tick; if (!Viewport.IsDisposed) Viewport.Animate = false; }
+        if (Viewport != null) { Viewport.JointGrabbed -= OnJointGrabbed; Viewport.PlayToggleRequested -= OnPlayToggle; Viewport.ClipState = null; }
         Viewport = vp;
         if (vp == null) return;
         _tick = (_, _) => Tick();
         vp.BeforeRender += _tick;
+        // the skeleton editor: grabbing a joint pauses on this frame; a move applies to this frame only when the user paused
+        vp.JointGrabbed += OnJointGrabbed;
+        vp.PlayToggleRequested += OnPlayToggle;
+        vp.ClipState = () => _clip == null ? (null, false) : ((int)Frame, !Playing && !_grabPaused);
         vp.Animate = Playing;
     }
 
@@ -257,8 +262,25 @@ public sealed class ClipPlayer
         return p;
     }
 
+    /// The clip was paused by grabbing a joint (not by the user): a move then still applies to every frame.
+    bool _grabPaused;
+
+    void OnJointGrabbed(object? sender, EventArgs e)
+    {
+        if (!Playing) return;
+        SetPlaying(false);
+        _grabPaused = true;
+    }
+
+    void OnPlayToggle(object? sender, EventArgs e)
+    {
+        if (_clip == null) { PlayRequested?.Invoke(); return; }
+        SetPlaying(!Playing);
+    }
+
     public void SetPlaying(bool on)
     {
+        _grabPaused = false;
         Playing = on && _clip != null;
         _playPause.Text = Playing ? "❚❚" : "▶";
         if (Playing) { _clock.Restart(); _lastTick = 0; }

@@ -97,6 +97,45 @@ public static class AudioSounds
     public static byte[]? Row(Studio studio, AudioEditorModel model, AudioEntry slot, AudioPick pick) =>
         pick.IsOriginal && model.PickOf(slot.Cue).IsOriginal ? Choice(studio, model, slot) : Pick(studio, model.Catalog, slot, pick, model.ModRoot);
 
+    /// Writes a sound as a .wav file (16-bit, at its own rate and channel count: a cutscene mix is 6 channels at 48 kHz,
+    /// written WAVE_FORMAT_EXTENSIBLE with the 5.1 channel mask, as Windows wants for more than two channels).
+    /// <paramref name="modRoot"/> null: as the game has it; else as that mod has it. False when the sound isn't there.
+    public static bool ExportWav(Studio studio, AudioEntry e, string file, string? modRoot = null)
+    {
+        if (AudioWriter.ReadSlot(studio, modRoot ?? "", e) is not { } bwav) return false;
+        File.WriteAllBytes(file, ExportWav(bwav));
+        return true;
+    }
+
+    /// A BWAV (DSP-ADPCM or Opus) as the bytes of a .wav file for saving (see <see cref="ExportWav(Studio, AudioEntry, string, string?)"/>).
+    public static byte[] ExportWav(byte[] bwav)
+    {
+        var (pcm, ch, rate) = DspAdpcm.Decode(bwav);
+        if (ch <= 2) return DspAdpcm.ToWav(pcm, ch, rate);
+        int data = pcm.Length * 2;
+        var o = new byte[68 + data];
+        var s = o.AsSpan();
+        "RIFF"u8.CopyTo(s);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[4..], 60 + data);
+        "WAVEfmt "u8.CopyTo(s[8..]);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[16..], 40);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(s[20..], 0xFFFE);                    // WAVE_FORMAT_EXTENSIBLE
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(s[22..], (short)ch);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[24..], rate);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[28..], rate * ch * 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(s[32..], (short)(ch * 2));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(s[34..], 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(s[36..], 22);                          // extension size
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(s[38..], 16);                          // valid bits
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[40..], ch == 6 ? 0x3F : 0);           // 5.1: FL FR FC LFE BL BR
+        // KSDATAFORMAT_SUBTYPE_PCM: 00000001-0000-0010-8000-00aa00389b71
+        new byte[] { 1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71 }.CopyTo(s[44..]);
+        "data"u8.CopyTo(s[60..]);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(s[64..], data);
+        System.Runtime.InteropServices.MemoryMarshal.AsBytes(pcm.AsSpan()).CopyTo(s[68..]);
+        return o;
+    }
+
     public static byte[] ToWav(byte[] bwav)
     {
         var (pcm, ch, rate) = DspAdpcm.Decode(bwav);

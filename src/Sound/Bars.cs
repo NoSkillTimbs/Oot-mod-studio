@@ -4,8 +4,8 @@ namespace OotModStudio.Sound;
 
 /// What a BWAV header says (mono/stereo DSP, 48 kHz in OoT). A prefetch BWAV holds only the first samples; the rest
 /// streams from Sound/Resource/Stream/&lt;cue&gt;.bwav, whose header CRC (0x08) must match.
-/// <see cref="Size"/> is worked out from the DSP sample count: it is what the samples need, not how long the BWAV is
-/// in its bank (<see cref="Audio.AudioBars"/> measures that).
+/// <see cref="Size"/> is worked out from the DSP sample count (codec 1), or from the Opus chunks' sizes (codec 2, the
+/// cutscene mixes; <see cref="Audio.OpusBwav"/>): it is what the samples need, not how long the BWAV is in its bank (<see cref="Audio.AudioBars"/> measures that).
 public sealed record BwavInfo(int Channels, bool Prefetch, uint Crc, int Codec, int SampleRate, int Samples, int PrefetchSamples, int Size)
 {
     public double Seconds => SampleRate > 0 ? Samples / (double)SampleRate : 0;
@@ -24,8 +24,10 @@ public sealed record BwavInfo(int Channels, bool Prefetch, uint Crc, int Codec, 
             if (c == 0) { codec = U16(b, p); rate = (int)U32(b, p + 4); ns = (int)U32(b, p + 8); nsp = (int)U32(b, p + 12); }
             int chNsp = (int)U32(b, p + 12);
             int offp = (int)U32(b, p + 0x34);
-            // DSP-ADPCM: 8-byte frames of 14 samples
-            size = Math.Max(size, offp + (chNsp + 13) / 14 * 8);
+            // Opus (codec 2): the channel's chunks, as far as they are in this span; DSP-ADPCM: 8-byte frames of 14 samples
+            if (U16(b, p) == Audio.OpusBwav.Codec)
+                size = Math.Max(size, chNsp > 0 && Audio.OpusBwav.End(b[o..], offp) is { } end ? end : offp);
+            else size = Math.Max(size, offp + (chNsp + 13) / 14 * 8);
         }
         return new BwavInfo(ch, pre, crc, codec, rate, ns, nsp, size);
     }

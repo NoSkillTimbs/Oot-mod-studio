@@ -119,6 +119,8 @@ public sealed class ModListView : Panel
     /// A tile itself was clicked with the left button (not its ⏻, ⚠ or ↻, and not a drag): the Mods tab makes that
     /// mod the working mod. Keys and right-clicks only select; a click never switches a mod.
     public event Action<LibraryMod>? RowClicked;
+    /// A tile was double-clicked (not its ⏻, ⚠ or ↻).
+    public event Action<LibraryMod>? RowDoubleClicked;
     public event Action<LibraryMod, bool>? Switched;              // ⏻ was clicked (on = true: what it is switched to)
     public event Action<LibraryMod>? ToggleRequested;             // Space or Enter
     public event Action<LibraryMod, int>? MoveRequested;          // Alt+arrows: -1 / +1
@@ -264,6 +266,7 @@ public sealed class ModListView : Panel
 
     internal void SelectFromColumn(ModTile t) { if (t != _selected) Select(t); }
     internal void ClickFromColumn(ModTile t) => RowClicked?.Invoke(t.Mod);
+    internal void DoubleClickFromColumn(ModTile t) => RowDoubleClicked?.Invoke(t.Mod);
     internal void ClashFromColumn(ModTile t) => ClashClicked?.Invoke(t.Mod);
     internal void RebuildFromColumn(ModTile t) => RebuildRequested?.Invoke(t.Mod);
     internal void MenuFromColumn(ModTile t, Control at, Point where) => MenuRequested?.Invoke(t.Mod, at, where);

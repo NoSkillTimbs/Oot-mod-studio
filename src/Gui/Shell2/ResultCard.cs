@@ -66,7 +66,7 @@ public sealed class ResultCard : Panel
         for (int k = 0; k < result.Actions.Count; k++)
         {
             var a = result.Actions[k];
-            bool primary = k == 0 && a.Verb is ResultVerb.TurnOnAndInstall or ResultVerb.InstallNow or ResultVerb.TryAgain;
+            bool primary = k == 0 && a.Verb is ResultVerb.TurnOnAndInstall or ResultVerb.TryAgain;
             var b = new Button { Text = a.Text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, UseMnemonic = false, Tag = primary ? "primary" : null };
             b.Click += (_, _) => Press(a);
             _buttons.Add(b);
@@ -196,18 +196,18 @@ public static class ResultHost
 
 /// The pure builders of result cards, and their words. ForSwap / ForSwapFailed are for a swap, ForImport for an import.
 /// Card titles say what is true now ("Malon now shows Ruto's model ✓"); the summary says where it went and how much;
-/// the first button is the next step (Turn on & install when the mod is off, Install now when changes wait).
+/// the first button is the next step (Turn on & install when the mod is off; a mod that is on waits for the top bar's Install).
 public static class ResultCards
 {
     static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n:N0} {many}";
 
     static string Sentence(string s) => s.Length == 0 || ".!?…".Contains(s[^1]) ? s : s + ".";
 
-    /// The next step for a mod that was written to: turn it on (and install), or install the changes.
-    static IEnumerable<ResultAction> NextStep(bool modOn, bool changesWaiting)
+    /// The next step for a mod that was written to: turn it on (and install). One that is on needs none here: its
+    /// changes are counted in the top bar's Install button.
+    internal static IEnumerable<ResultAction> NextStep(bool modOn)
     {
         if (!modOn) yield return new("Turn on & install", ResultVerb.TurnOnAndInstall);
-        else if (changesWaiting) yield return new("Install now", ResultVerb.InstallNow);
     }
 
     /// A swap that wrote its files. <paramref name="changesWaiting"/>: the mod is on and not installed yet.
@@ -218,7 +218,7 @@ public static class ResultCards
         string title = problems.Count == 0 ? what + " ✓" : $"{what}, with {Count(problems.Count, "problem", "problems")}";
         string summary = $"Saved in {modName} · {Count(written, "file", "files")}" + (warnings > 0 ? " · " + Count(warnings, "warning", "warnings") : "");
         return new("swap", problems.Count > 0 ? Tone.Warn : Tone.Good, title, summary, modName, modOn, problems,
-                   [.. NextStep(modOn, changesWaiting), new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]);
+                   [.. NextStep(modOn), new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]);
     }
 
     /// A swap that failed before writing (or part way). The reason is in the summary; Details has the log.
@@ -233,7 +233,7 @@ public static class ResultCards
         if (fixes > 0) parts.Add(Count(fixes, "fix", "fixes"));
         parts.Add(!modOn ? "off" : installed ? "on & installed ✓" : "on · not installed yet");
         return new("import", problems.Count > 0 ? Tone.Warn : Tone.Good, $"Imported {modName}", string.Join(" · ", parts), modName, modOn, problems,
-                   [.. NextStep(modOn, !installed), new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]);
+                   [.. NextStep(modOn), new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]);
     }
 
     /// The problems a card lists (up to <paramref name="max"/>), and "+N more · Details" for the rest.

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using OotModStudio.Catalog;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Mods;
@@ -90,10 +90,10 @@ public sealed partial class MainForm
     /// <param name="detail">DumpMissing: the dump's path; Loading: the progress (null: not counted yet); Failed: why</param>
     internal static CatalogNoticeText CatalogNoticeFor(CatalogWait state, bool characters, string? detail = null)
     {
-        string what = characters ? "Characters" : "Items";
+        string what = "Models";
         return state switch
         {
-            CatalogWait.NoDump => new("Set your game dump first", $"{what} are read from your game dump. Set it and they show up here.", "Set game dump…"),
+            CatalogWait.NoDump => new("No game dump yet", "Models come from your game dump. Set it up and they show here.", "Set up the game dump"),
             CatalogWait.DumpMissing => new("The game dump wasn't found", $"Nothing is at {detail} any more. Set the game dump again in Settings.", "Set game dump…"),
             CatalogWait.Failed => new($"{what} couldn't be loaded", detail ?? "Something went wrong reading the game dump.", "Retry"),
             _ => new("Loading the catalog…", detail ?? "Characters and animations are indexed once (about ten seconds), then load instantly.", null),
@@ -170,10 +170,10 @@ public sealed partial class MainForm
     {
         public required CatalogKind[] Kinds { get; init; }
         public required bool Characters { get; init; }
-        public readonly TextBox Search = new() { Dock = DockStyle.Fill };
-        public readonly ComboBox Category = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Right, Width = 120 };
+        /// The Models tab's one search box and one list (shared by both views: ModelsShared).
+        public required TextBox Search { get; init; }
         // headings (where characters are / what kind an item is), then names, then variants (FoldingTree)
-        public readonly FoldingTree List = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
+        public required FoldingTree List { get; init; }
         public readonly PreviewFrame Frame = new() { Title = "Loading the catalog…", Description = "Characters and animations are indexed once (about ten seconds), then load instantly." };
         /// The stage until the catalog is up (the viewport replaces it).
         public readonly CatalogNotice Notice = new();
@@ -191,7 +191,7 @@ public sealed partial class MainForm
         public readonly ToggleField Drawn = new("Drawn (in hand)", false);
         public readonly Label EquipNote = new() { Dock = DockStyle.Top, Height = 30, Tag = "muted", AutoEllipsis = true };
         // modded models: the selected entry as the enabled mods change it (first in the load order wins)
-        public readonly ToggleField ShowMods = new("Show modded models (your enabled mods and the one you're working on)", true);
+        public required ToggleField ShowMods { get; init; }
         public string? ModName;              // the mod the shown model comes from
         public override bool UseMods => ShowMods.Checked;
         // the Swap panel (right panel › Swap model: characters' and, with item sources only, items' (MainForm.ItemSwap.cs))
@@ -207,64 +207,20 @@ public sealed partial class MainForm
 
     // the views need this window (its log, its loaders), so they are made on first use rather than with the fields
     CatalogView? _charsView, _itemsView;
-    CatalogView _chars => _charsView ??= new() { Kinds = [CatalogKind.Character], Characters = true, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true) };
-    CatalogView _items => _itemsView ??= new() { Kinds = [CatalogKind.Item, CatalogKind.Weapon, CatalogKind.Equipment], Characters = false, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true) };
+    CatalogView _chars => _charsView ??= new() { Kinds = [CatalogKind.Character], Characters = true, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true),
+        Search = _modelsTab.Search, List = _modelsTab.List, ShowMods = _modelsTab.ShowMods };
+    CatalogView _items => _itemsView ??= new() { Kinds = [CatalogKind.Item, CatalogKind.Weapon, CatalogKind.Equipment], Characters = false, Player = new ClipPlayer(_clipHost), Clips = NewClipList(fill: true),
+        Search = _modelsTab.Search, List = _modelsTab.List, ShowMods = _modelsTab.ShowMods };
 
     /// Models shown in the previews, kept by size: clamp(RAM/32, 64-256 MB) (a Link model is 40+ MB, most are 5-15).
     readonly PreviewModelCache _modelCache = new(PreviewBudget.ModelBytes);
 
-    TabPage BuildCharactersTab() => BuildCatalogTab("Characters", _chars, "Characters", "Animations");
-    TabPage BuildItemsTab() => BuildCatalogTab("Items", _items, "Items & Gear", "Item");
-
-    TabPage BuildCatalogTab(string title, CatalogView v, string leftTitle, string rightTitle)
+    /// One view's centre and right side in the Models tab (MainForm.ModelsTab.cs builds the page and the list):
+    /// the preview frame with its player bar, and the right panel's pages (characters: Animations | Swap model |
+    /// Equipment; items: Item | Swap model) inside <paramref name="right"/>'s host.
+    void BuildViewSides(CatalogView v, ViewRight right)
     {
         bool characters = v.Characters;
-        var page = new TabPage(title);
-        var left = new SidePanel(leftTitle, 304, DockStyle.Left);
-        var right = new SidePanel(rightTitle, 352, DockStyle.Right);
-
-        v.Category.SelectedIndexChanged += (_, _) => FillCatalogList(v);
-        var searchTimer = new System.Windows.Forms.Timer { Interval = 200 };
-        searchTimer.Tick += (_, _) => { searchTimer.Stop(); FillCatalogList(v); };
-        v.Search.TextChanged += (_, _) => { searchTimer.Stop(); searchTimer.Start(); };
-        v.List.SelectedChanged += async tag => { if (!v.Filling && tag is CatalogEntry picked) await SelectCatalogEntry(v, picked); };
-        v.List.ContextRequested += (tag, at) =>
-        {
-            if (tag is not CatalogEntry entry) return;
-            var path = CatalogRules.ModelPath(entry);
-            Menu((ExportGlbText, path != null && _studio.Vanilla != null ? async () => await ExportToBlender(path, () => _studio.Vanilla!.Read(path) ?? throw new FileNotFoundException($"{path} isn't in the game dump."), null) : null),
-                 ("Copy game path", path != null ? () => Clipboard.SetText(path) : null),
-                 (RestoreModelMenuText, characters ? () => _ = RestoreModelForEntry(v, entry) : null))
-                .Show(v.List, at);
-        };
-        v.List.Disposed += (_, _) => searchTimer.Dispose();
-        // characters: grouped by where the game places them, once that has been read (a few seconds, in the background)
-        if (characters) _onCatalogChanged.Add(() => _ = LoadCharacterRegions(v));
-        left.Body.Controls.Add(v.List);
-        // search and the category filter share one line; the modded-models switch sits under it
-        var searchRow = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 1, 0, 3) };
-        v.Search.PlaceholderText = characters ? "Search (Zelda, Goron, Keaton…)" : "Search (Hookshot, Bow…)";
-        Ui.Tip(v.Category, "Show only one group");
-        searchRow.Controls.Add(v.Search);
-        searchRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 6 });
-        searchRow.Controls.Add(v.Category);
-        var ltop = new Panel { Dock = DockStyle.Top, AutoSize = true };
-        Stack(ltop, searchRow, v.ShowMods, new Panel { Height = 2 });
-        // switching between modded and original: refresh the marks (the row stays selected) and show the selected one again, once
-        v.ShowMods.CheckedChanged += async (_, _) =>
-        {
-            FillCatalogList(v);
-            if (v.Selected is { } sel) await SelectCatalogEntry(v, sel);
-        };
-        // the working mod counts as installed in the preview: another one picked shows its models (once the page is seen)
-        WorkingModChanged += async _ =>
-        {
-            if (!v.ShowMods.Checked || v.Selected is not { } sel || v.Viewport == null || IsDisposed) return;
-            await SelectCatalogEntry(v, sel);
-        };
-        left.Body.Controls.Add(ltop);
-        left.Body.AutoScroll = false;
-
         // ---- right: animations (+ equipment for characters, + replace for items)
         v.Clips.Picked += async r => await v.Player.Play(r, v.UseMods);
         v.Player.Measured += v.Clips.Measured;
@@ -294,56 +250,26 @@ public sealed partial class MainForm
             foreach (var c in new[] { v.Sword, v.Shield, v.Mask }) c.SelectedIndexChanged += async (_, _) => await UpdateEquipment(v);
             v.Drawn.CheckedChanged += async (_, _) => await UpdateEquipment(v);
 
-            // Everything about the selected character lives in one tabbed box under the list (one thing at a time),
-            // so the list keeps most of the height. The swap is on the right panel (Swap model).
-            var tabs = new SubTabs("Parts", "Equipment");
-            var box = new TabBox { Dock = DockStyle.Bottom, Height = 196 };
-            var parts = new Panel { Dock = DockStyle.Fill };
-            parts.Controls.Add(PreviewPartsPanel(() => v.Viewport, fillBox: true, onCount: n => tabs.SetText(0, n.Length == 0 ? "Parts" : $"Parts ({n})")));
-
-
-            // Equipment: label | picker, one per line, then the in-hand switch and the note
-            var equip = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 6, 8, 4), Visible = false, AutoScroll = true };
+            // Equipment (right panel sub-tab): label | picker, one per line, then the in-hand switch, the note, and
+            // where the attached equipment sits on a swapped player (its attach bones), saved into the Into mod
+            var equip = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 6, 4, 4), Visible = false, AutoScroll = true };
             var grid = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (var (label, pick) in new[] { ("Sword", v.Sword), ("Shield", v.Shield), ("Mask", v.Mask) })
             {
-                pick.Dock = DockStyle.Fill; pick.Margin = new Padding(0, 2, 0, 2);
+                pick.Dock = DockStyle.Fill; pick.Margin = new Padding(0, 2, 0, 2); pick.AccessibleName = label;
                 grid.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
                 grid.Controls.Add(pick);
             }
-            // then where the attached equipment sits on a swapped player (its attach bones), saved into the working mod's swap
             var position = BuildEquipPosition(v);
-            Stack(equip, grid, v.Drawn, v.EquipNote, position);
-
-            var pages = new Control[] { parts, equip };
-            box.Controls.AddRange(pages);
-            tabs.Dock = DockStyle.Bottom;
-            // the Equipment page is taller than the others (its Position section): the box grows for it, up to
-            // three fifths of the panel, and scrolls past that
-            int boxHeight = box.Height;
-            tabs.SelectedChanged += i => { for (int k = 0; k < pages.Length; k++) pages[k].Visible = k == i; FitBox(); };
-            void FitBox()
-            {
-                int want = boxHeight;
-                if (equip.Visible) want = Math.Max(boxHeight, equip.Padding.Vertical + grid.Height + v.Drawn.Height + v.EquipNote.Height + position.Height + 4);
-                want = Math.Min(want, Math.Max(boxHeight, left.Body.ClientSize.Height * 3 / 5));
-                if (box.Height != want) box.Height = want;
-            }
-            position.Resize += (_, _) => FitBox();
-            left.Body.Resize += (_, _) => FitBox();
-            // docked from the bottom: the box, then its tabs right above it, then a gap from the list
-            left.Body.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8 });
-            left.Body.Controls.Add(tabs);
-            left.Body.Controls.Add(box);
-            // the list should fill what's left; bring it to the front so it docks last
-            v.List.BringToFront();
+            Stack(equip, Heading("Wear"), grid, v.Drawn, v.EquipNote, position);
+            _modelsTab.EquipPage = equip;
         }
         else
         {
             // the original's copy goes into the working mod, and the button says which
-            var addOriginal = Btn(WriteLabel("Add original"), async (_, _) => await AddCatalogEntryToMod(v));
-            WorkingModChanged += _ => addOriginal.Text = WriteLabel("Add original");
+            var addOriginal = Btn(WriteLabel("Save original"), async (_, _) => await AddCatalogEntryToMod(v));
+            WorkingModChanged += _ => addOriginal.Text = WriteLabel("Save original");
             playback.InsertRange(0, [Row(Primary(UseOwnModelText, async (_, _) => await UseOwnModel(v.Selected)), Btn(ReplaceItemText, async (_, _) => await ReplaceItem(v)), addOriginal),
                 Muted("Use my own 3D model: an FBX, glTF/GLB, OBJ or DAE file, placed on the item (you can adjust it) and kept in its own shape. A game model file (.bfres.zs or .bfres) made for this item is checked against the original (bones, size, textures); one saved by Switch Toolbox is repaired on the way in. Both go into your working mod.", 50)]);
         }
@@ -367,29 +293,25 @@ public sealed partial class MainForm
         void KeepClipRoom() => animHost.AutoScrollMinSize = new Size(0, rtop.Height + 230);
         rtop.SizeChanged += (_, _) => KeepClipRoom();
         KeepClipRoom();
-        if (characters) BuildSwapTab(v, right, animHost);
+        if (characters) BuildSwapTab(v, right, animHost, _modelsTab.EquipPage!);
         else BuildItemSwapTab(v, right, animHost);   // MainForm.ItemSwap.cs
 
         v.Frame.Stage.Controls.Add(v.Notice);
         ApplyCatalogWait(v);
-        page.Controls.Add(v.Frame);
-        page.Controls.Add(right);
-        page.Controls.Add(left);
-        SidePanel.Yield(page, left, right, 380);
-        _onCatalogChanged.Add(() => { FillCategories(v); FillCatalogList(v); v.Frame.Title = characters ? "Pick a character" : "Pick an item"; v.Frame.Description = $"{_catalog!.Entries.Count(e => v.Kinds.Contains(e.Kind)):N0} available"; FillPlayOn(v); });
-        return page;
+        _onCatalogChanged.Add(() => { v.Frame.Title = "Pick a model"; v.Frame.Description = $"{_catalog!.Entries.Count(e => e.Error == null && e.ModelPaths.Count > 0):N0} available"; FillPlayOn(v); });
     }
 
     /// Characters › right panel: SubTabs "Animations | Swap model" over the animations page and the Swap panel;
     /// the last one used opens (StudioConfig.LastCharTab). On the swap page the side panel's title is the panel's
     /// heading ("Give Malon another model"), not the sub-tab's name again under it.
-    void BuildSwapTab(CatalogView v, SidePanel right, Panel animPage)
+    void BuildSwapTab(CatalogView v, ViewRight right, Panel animPage, Control equipPage)
     {
         var panel = v.Swap = new SwapPanel { Visible = false, ShowHeading = false };
         string animTitle = right.Title;
-        var tabs = v.RightTabs = new SubTabs(SwapPanel.Tabs) { Dock = DockStyle.Top };
+        var tabs = v.RightTabs = new SubTabs(ModelChips.CharacterTabs) { Dock = DockStyle.Top };
         right.Body.AutoScroll = false;
         // docked from the last added: the tabs on top, then whichever page is shown fills the rest
+        right.Body.Controls.Add(equipPage);
         right.Body.Controls.Add(panel);
         right.Body.Controls.Add(animPage);
         right.Body.Controls.Add(tabs);
@@ -398,7 +320,8 @@ public sealed partial class MainForm
         {
             animPage.Visible = i == 0;
             panel.Visible = i == 1;
-            right.Title = SwapTitle(i, animTitle, panel.Heading);
+            equipPage.Visible = i == 2;
+            right.Title = i == 2 ? "Equipment" : SwapTitle(i, animTitle, panel.Heading);
             if (i == 1)
             {
                 // the list is worked out again only when what it is made from changed since this page last filled it
@@ -409,20 +332,19 @@ public sealed partial class MainForm
             }
             else _ = RestoreTargetPreview(v);
         }
-        int start = SwapPanel.TabIndexFor(_cfg.LastCharTab);
+        int start = Math.Max(0, Array.IndexOf(ModelChips.CharacterTabs, _cfg.LastCharTab ?? ""));
         tabs.Selected = start;
         ShowPage(start);
         // remembered when the user changes it (not at startup)
         // saved a moment after the last click (and on close), not on every click
         var saveSoon = Ui.Debounce(this, 2000, _cfg.Save);
-        tabs.SelectedChanged += i => { ShowPage(i); _cfg.LastCharTab = SwapPanel.Tabs[i]; saveSoon(); };
+        tabs.SelectedChanged += i => { ShowPage(i); _cfg.LastCharTab = ModelChips.CharacterTabs[i]; saveSoon(); };
         // the picked sub-tab, not panel.Visible: that is false while the Characters page is hidden, and the target can
         // change then (nothing sets the title again when the page comes back)
         panel.HeadingChanged += h => { if (tabs.Selected == 1) right.Title = h; };
         panel.SourceChanged += async s => await SwapSourcePicked(v, s);
         panel.PrimaryClicked += async () => await SwapFromPanel(v);
         panel.FromFileClicked += async () => await FromFileOnPanel(v);
-        panel.IntoClicked += anchor => SwapIntoMenu(v, anchor);
         panel.SetUpDump = () => OpenSetup(SetupItem.GameDump);
         // "Only good fits" (1.5.2, in place of the folded poor fits): on by default, remembered
         panel.SetOnlyGood(_cfg.SwapOnlyGood);
@@ -432,7 +354,7 @@ public sealed partial class MainForm
         panel.DialogueChanged += on => { _cfg.SwapDialogue = on; saveSoon(); };
         SetUpVoices(v);   // the Voices section (MainForm.VoiceEditor.cs)
         SetUpModelRestore(v);   // "Restore the game's model" (MainForm.RestoreModel.cs)
-        SetUpAudio(v, right, tabs);   // the Audio sub-tab (MainForm.AudioEditor.cs)
+        // (the Audio sub-tab left for the Audio tab: "♪ Open in Audio ›" under the preview's title, MainForm.ModelsTab.cs)
         WorkingModChanged += _ => SyncSwapWorkingMod(v);
         _onCatalogChanged.Add(() => FillSwapSources(v));
     }
@@ -469,49 +391,15 @@ public sealed partial class MainForm
     /// False when there is no such sub-tab.
     internal bool ShowCharactersSub(string sub)
     {
-        if (_charsView?.RightTabs is not { } tabs || Array.IndexOf(SwapPanel.Tabs, sub) is not (>= 0 and var i)) return false;
+        if (_charsView?.RightTabs is not { } tabs || Array.IndexOf(ModelChips.CharacterTabs, sub) is not (>= 0 and var i)) return false;
         tabs.Selected = i;
         return true;
     }
 
     static string ShortArchive(string name) => CatalogRules.ShortArchive(name);
 
-    void FillCategories(CatalogView v)
-    {
-        v.Category.Items.Clear();
-        foreach (var g in CatalogRules.Groups(_catalog!.Entries, v.Kinds, v.Characters)) v.Category.Items.Add(g);
-        v.Category.SelectedIndex = 0;
-    }
-
-    /// Fills the list from the search box and the group filter. The selected entry stays selected when it is
-    /// still listed (without being loaded again).
-    void FillCatalogList(CatalogView v)
-    {
-        if (_catalog == null) return;
-        string group = v.Category.SelectedItem as string ?? CatalogRules.AllGroups;
-        string search = v.Search.Text.Trim();
-        v.Shown = CatalogRules.Filter(search.Length > 0 ? _catalog.Search(search) : _catalog.Entries.OrderBy(e => e.DisplayName), v.Kinds, group, v.Characters);
-        bool mods = v.ShowMods.Checked;
-        var entries = new List<TreeEntry>(v.Shown.Count);
-        var winners = mods ? Winners.Snapshot() : null;   // checked once for the whole list, not once per entry
-        foreach (var e in v.Shown)
-        {
-            // the mod whose copy of the model the game loads (first in the load order), when one changes it: gold
-            string? mod = winners != null ? e.ModelPaths.Select(p => winners.Winner(p)?.Mod.Name).FirstOrDefault(n => n != null) : null;
-            var (name, variant) = CharacterNames.FromDisplay(e.DisplayName);
-            if (name.Length == 0) name = e.DisplayName;
-            string heading = v.Characters ? RegionOrType(e) : CatalogRules.GroupOf(e, false, v.Kinds.Length > 1);
-            string tip = e.Id + (mod != null ? $"\nShown as {mod} changes it" : "") + (v.Characters ? $"\n{CatalogRules.KindLabel(e, true, false)}" : "");
-            entries.Add(new TreeEntry(heading, name, variant, e, mod != null ? "modded" : "", Gold: mod != null, Tip: tip, Search: e.Id + " " + e.DisplayName));
-        }
-        v.Filling = true;
-        try
-        {
-            v.List.SetEntries(entries, v.Characters ? HeadingOrder : null);
-            v.List.SelectedTag = v.Selected != null && v.Shown.Contains(v.Selected) ? v.Selected : null;
-        }
-        finally { v.Filling = false; }
-    }
+    /// Fills the Models list (shared by both views) from the search box and the chip. See FillModelsList.
+    void FillCatalogList(CatalogView _) => FillModelsList();
 
     // ------------------------------------------------------------------ where characters are (for the list's headings)
     /// actor -> the region it is placed in most (Kakariko Village, Market…); null until read.
@@ -532,7 +420,7 @@ public sealed partial class MainForm
                     StringComparer.Ordinal);
             });
             await _regionsLoading;
-            if (!v.List.IsDisposed) FillCatalogList(v);
+            if (!v.List.IsDisposed) FillModelsList();
             if (v.Swap is { IsDisposed: false }) FillSwapSources(v);   // look-alike sources now say where they are
         }
         catch (Exception e) { _regionsLoading = null; Log("Couldn't read where characters are placed (the list stays grouped by type): " + e.Message); }
@@ -915,9 +803,8 @@ public sealed partial class MainForm
         var shown = notes.Where(n => n.Severity == SwapSeverity.Info && ToolboxRepair.IsRepairLine(n.Text)).Select(n => n.Text).Concat(flagged).ToList();
         Log($"{e.DisplayName} is replaced in {mod.Name}.");
         ModFilesChanged();
-        ResultAction first = mod.Enabled ? new("Install now", ResultVerb.InstallNow) : new("Turn on & install", ResultVerb.TurnOnAndInstall);
         ShowResult(new JobResult("replace-item", flagged.Count > 0 ? Tone.Warn : Tone.Good, flagged.Count > 0 ? $"{e.DisplayName} replaced, {flagged.Count} thing{(flagged.Count == 1 ? "" : "s")} to check" : $"{e.DisplayName} replaced ✓", $"Saved in {mod.Name} · {Path.GetFileName(file)}",
-            mod.Name, mod.Enabled, shown, [first, new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]));
+            mod.Name, mod.Enabled, shown, [.. ResultCards.NextStep(mod.Enabled), new("Open mod", ResultVerb.OpenMod), new("Details", ResultVerb.Details)]));
     }
 
     /// The selected entry's original files copied into the working mod (a new "<item> edit" mod when there is none),

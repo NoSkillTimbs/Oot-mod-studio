@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Gui.Audio;
 using OotModStudio.Gui.Guide;
 using OotModStudio.Gui.Schedule;
@@ -18,7 +18,8 @@ public sealed partial class MainForm
     internal IReadOnlyList<GuideLesson> LessonsFor(string tab) => tab switch
     {
         "Mods" => [ModsLesson()],
-        "Characters" => [DampeLesson(), RutoLesson()],
+        "Models" => [DampeLesson(), RutoLesson(), ItemsLesson()],
+        "Characters" => [DampeLesson(), RutoLesson()],   // the old tab names (a lesson asked for by them)
         "Items" => [ItemsLesson()],
         "Audio" => [AudioLesson()],
         "Schedules" => [MidoLesson(), DayLesson(), TradeLesson()],
@@ -54,9 +55,9 @@ public sealed partial class MainForm
             new("The power button", "Click it to turn a mod on or off. Lit tiles are on, dark tiles are off. Turning a mod off doesn’t delete it.", () => Tiles(1, true))
                 { Enter = () => { Mods(); on = _studio.Library.Mods.Count(m => m.Enabled); }, Done = () => _studio.Library.Mods.Count(m => m.Enabled) != on },
             new("Two mods on at once", "Most mods work together. If two change the same file, they are combined when possible. If not, both show **⚠** and the lower number wins. Change that in **Load order**.", () => Tiles(2, false)) { Enter = Mods, Width = 470 },
-            new("Why there’s a timer", "After you turn a mod on or off, the app waits 7 seconds before installing. Each click restarts the wait, so you can change several mods and install only once. **Install now** skips the wait. **Cancel** stops it.",
-                () => _countdownStrip is { Visible: true } strip ? GuideSpot.Of(strip) : GuideSpot.Of(_installPill)) { Enter = Mods, Width = 470 },
-            new("Install", "This shows whether the game has your mods. When it says **Install**, click it, then start the game.", () => GuideSpot.Of(_installPill)) { Enter = Mods },
+            new("Why there’s a timer", "After you turn a mod on or off, the app waits 7 seconds before installing. Each click restarts the wait, so you can change several mods and install only once. The seconds count down in the **Install** button. Click it to install at once, or its **×** to stop the wait.",
+                () => GuideSpot.Of(_installPill)) { Enter = Mods, Width = 470 },
+            new("Install", "This button puts your changes in the game. The number is how many are waiting. When it says **✓ Up to date**, start the game.", () => GuideSpot.Of(_installPill)) { Enter = Mods },
         ])
         { Missing = () => _cfg.Targets.Any(t => t.Enabled) ? null : "No emulator is set up yet. Add one in Settings, then run this again." };
     }
@@ -73,10 +74,13 @@ public sealed partial class MainForm
         if (_catalog?.Get(id) is not { } e) return;
         // picking it and letting go opens its headings; a search finds it when a filter hides it
         if (!select && v.Selected?.Id != id) { v.List.SelectedTag = e; v.List.SelectedTag = null; }
+        RevealInModels(e);
+        FillModelsList();
         if (v.List.RectOf(e) == null) v.Search.Text = e.DisplayName;
         if (!select || v.Selected?.Id == id) return;
-        v.List.SelectedTag = e;
-        _ = SelectCatalogEntry(v, e);
+        _modelsTab.Filling = true;
+        try { v.List.SelectedTag = e; } finally { _modelsTab.Filling = false; }
+        _ = PickModel(e);
     }
 
     /// The swap page for that character or item, with the list instead of an old result.
@@ -106,7 +110,7 @@ public sealed partial class MainForm
 
     const string NothingMade = "Nothing was made, because that step was skipped. Run this lesson again whenever you like.";
 
-    GuideLesson DampeLesson() => new("Characters", "Put Dampé on adult Link", "Your first model swap", "It puts Dampé on adult Link, in a test mod.",
+    GuideLesson DampeLesson() => new("Models", "Put Dampé on adult Link", "Your first model swap", "It puts Dampé on adult Link, in a test mod.",
     [
         new("Pick adult Link", "Click **Adult Link**. He is the one who changes.", () => RowOf(_chars, GuideLink))
             { Enter = () => Find(_chars, GuideLink, select: false), Done = () => _chars.Selected?.Id == GuideLink },
@@ -119,7 +123,7 @@ public sealed partial class MainForm
     ])
     { Missing = CatalogMissing, Begin = () => NewGuideMod("Dampé") };
 
-    GuideLesson ItemsLesson() => new("Items", "Turn the Master Sword into a shovel", "Your first item swap", "It turns the Master Sword into a shovel, in a test mod.",
+    GuideLesson ItemsLesson() => new("Models", "Turn the Master Sword into a shovel", "Your first item swap", "It turns the Master Sword into a shovel, in a test mod.",
     [
         new("Pick the Master Sword", "Click **Master Sword**. Next, you’ll choose **Dampé’s Shovel** on the right.", () => RowOf(_items, GuideSword))
             { Enter = () => Find(_items, GuideSword, select: false), Done = () => _items.Selected?.Id == GuideSword, Width = 430 },
@@ -146,7 +150,7 @@ public sealed partial class MainForm
                 Part = "Setting", Window = Screen, Where = again, Width = 480, Clear = () => Screen()?.Column,
                 Enter = () => Screen()?.Reveal(part), When = () => Screen()?.Has(part) ?? true,
             };
-        return new("Characters", "Export and re-import adult Ruto", "Blender files and the import menu", "It exports adult Ruto for Blender and brings her back, in a test mod.",
+        return new("Models", "Export and re-import adult Ruto", "Blender files and the import menu", "It exports adult Ruto for Blender and brings her back, in a test mod.",
         [
             new("Find adult Ruto", "Type **Ruto** here. Right-click adult Ruto and choose **Export to Blender (.glb)…**", () => GuideSpot.Of(_chars.Search))
                 { Enter = () => { ShowTab("Characters"); exported = _lastGlb; }, Done = () => _lastGlb != exported },
@@ -168,8 +172,7 @@ public sealed partial class MainForm
             Setting("Bones", "Shows which bone of your file moves which part in game. There’s nothing to change here. If an arm or leg moves wrongly, look for it in this list, give its bone the game’s name in Blender, and save the file again.", ImportScreen.Part.Bones),
             Setting("Checks", "Lists problems in the file, then plays the character’s moves and looks for stretching and parts poking through. **Show** points at one, **Try to correct** fixes it, **Ignore** hides it. You can build either way.", ImportScreen.Part.Checks),
             Setting("Test animation", "Pick a move and the model in the preview plays it. Drag the preview to turn the model. Try a few before you build.", ImportScreen.Part.Animation),
-            Setting("Into mod", "The mod this model goes into. Leave it on **{mod}** here: that’s a new mod for this lesson, switched off.", ImportScreen.Part.IntoMod),
-            new("Build it", "Press **Build into mod**. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
+            new("Build it", "Press **Save to {mod}**. That’s a new mod for this lesson, switched off. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
                 { Window = Screen, Done = () => Screen()?.Result != null, Where = again, Clear = () => Screen()?.Column },
             new("Where it is", "Ruto is in **{mod}**, switched off. Close the import window, then turn the mod on in **Mods** to see her in game. To remove it, right-click it there and choose **Delete**.", () => null) { Window = Screen, Clear = () => Screen()?.Column, Instead = () => Screen()?.Result != null ? null : NothingMade },
         ])
@@ -203,10 +206,10 @@ public sealed partial class MainForm
                 { Enter = () => ShowTab("Audio"), Done = () => List()?.Selected?.Category == AudioCategory.Music, Width = 440 },
             new("Hear it", "Press ▶ to hear the game’s own sound. The second ▶ plays what you put in its place.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.None)) { Enter = Open, Width = 440 },
             new("Pick another", "Open this drop-down and choose another sound.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.PickBox)) { Enter = Open, Done = () => AudioModel is { Dirty: true }, Width = 440 },
-            new("Apply to mod", "Press **Apply to mod**. It goes into **{mod}**, which is switched off. Turn that on in **Mods** to hear it in game, or right-click it there and choose **Delete**.", () => GuideSpot.Of(_tabAudio?.Panel.ApplyNow)) { Enter = () => ShowTab("Audio"), Width = 440 },
+            new("Save it", "Press **Save to {mod}**. That mod is switched off. Turn it on in **Mods** to hear it in game, or right-click it there and choose **Delete**.", () => GuideSpot.Of(_tabAudio?.Panel.ApplyNow)) { Enter = () => ShowTab("Audio"), Width = 440 },
         ])
         {
-            Missing = () => _studio.Vanilla == null ? DumpMissing : AudioModel is { Dirty: true } ? "You have sound changes that aren’t applied. Apply or reset them, then run this again." : null,
+            Missing = () => _studio.Vanilla == null ? DumpMissing : AudioModel is { Dirty: true } ? "You have sound changes that aren’t saved. Save or reset them, then run this again." : null,
             Begin = () => NewGuideMod("Music"),
         };
     }

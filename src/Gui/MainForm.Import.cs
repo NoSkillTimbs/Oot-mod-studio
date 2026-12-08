@@ -96,26 +96,11 @@ public sealed partial class MainForm
         /// No blocking chooser: the working mod (null when there is none; the screen asks through AskForModAsync).
         public ModTarget? AskForMod(string question) => form.WorkingMod;
 
-        /// "New mod…" in the screen: with no working mod, the working mod's way (a mod of that name, no dialog);
-        /// with one, a new mod all the same (that is what was picked), which becomes the working mod.
-        public async Task<ModTarget?> AskForModAsync(string newModName)
+        /// No mod yet: the Into list, opened at the window's own button (this window can't be reached under it).
+        public async Task<ModTarget?> AskForModAsync(string newModName, Control? at)
         {
-            string name = SwapPanel.FreeName(newModName, form._studio.Library.Mods.Select(m => m.Name));
-            if (form.WorkingMod == null) return await form.WorkingModOrAsk(newModName, name);
-            try
-            {
-                var made = form._studio.Library.Create(name);
-                form.Log($"Created mod {made.Name}");
-                form.SetWorkingMod(made.Folder);
-                form.RefreshMods();
-                form.Toast(Tone.Good, $"Made \"{made.Name}\": you're working on it now.");
-                return ModWrites.For(form._studio, made.Folder);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                form.Toast(Tone.Warn, $"Couldn't make the mod “{name}”: {e.Message}");
-                return null;
-            }
+            if (form.WorkingMod is { } working) return working;
+            return await form.PickWorkingMod(newModName, newModName, at) is { } ? form.WorkingMod : null;
         }
         public void ModsChanged() => form.ModFilesChanged();
         public Task Reinstall() => form.DeployNow();
@@ -181,7 +166,6 @@ public sealed partial class MainForm
         var wm = WorkingMod;
         var lib = LibraryModAt(wm);
         panel.SetWorkingMod(wm?.Name, lib?.Enabled == true, lib?.IsImported == true);
-        panel.NewModNameFor = (s, t) => SwapPanel.NewModName(s, t, _studio.Library.Mods.Select(m => m.Name));
         SyncModelRestore(v);   // the "Restore the game's model" line for this character and mod (MainForm.RestoreModel.cs)
     }
 
@@ -521,9 +505,6 @@ public sealed partial class MainForm
                 if (mod != null && !mod.Enabled) await TurnOnFromCard(v, mod);   // the switch installs
                 else await DeployNow();
                 break;
-            case ResultVerb.InstallNow:
-                await DeployNow();
-                break;
             case ResultVerb.OpenMod:
                 if (mod != null) { ShowTab("Mods"); ShowModDetails(mod); RefreshMods(); }
                 break;
@@ -607,14 +588,14 @@ public sealed partial class MainForm
     /// The one toast for a mod made for a swap: the words of WorkingModFlow.Made (MainForm.Shell.cs), with the
     /// [Undo] [Change] buttons (the swap with no working mod).
     internal static (Tone Tone, string Text, ToastAction[] Actions) MadeForSwapToast(string name, Action undo, Action change) =>
-        (Tone.Good, $"Made \"{name}\": you're working on it now.", [new ToastAction("Undo", undo), new ToastAction("Change mod", change)]);
+        (Tone.Good, $"Made \"{name}\": you're working in it now.", [new ToastAction("Undo", undo), new ToastAction("Change mod", change)]);
 
     /// Says that <paramref name="made"/> was made for the swap: [Undo] puts it aside (no dialog, no working mod,
-    /// back to the list); [Change mod] opens the working-mod menu under the Into button (the chip's when it is hidden).
+    /// back to the list); [Change mod] opens the Into list.
     void SayMadeForSwap(CatalogView v, ModTarget made)
     {
         var (tone, text, actions) = MadeForSwapToast(made.Name, () => UndoNewSwapMod(v, made),
-            () => { if (v.Swap is { Into.Visible: true } p) SwapIntoMenu(v, p.Into); else _ = PickWorkingMod("Work on which mod?"); });
+            () => _ = PickWorkingMod(IntoWhich));
         Toast(tone, text, actions);
     }
 
@@ -641,56 +622,6 @@ public sealed partial class MainForm
         if (wasOn) _ = DeployNow();   // it was installed: the emulator loses it too
     }
 
-    /// "Into: … ▾": the working-mod menu under <paramref name="anchor"/> (the Into button). With the chip, the
-    /// menu opened at the button ("No mod" offered: a swap with no working mod makes one); with --classic-chip, a plain one: your mods
-    /// (✓ the current one, ● on), imported mods, a "New mod" box (Enter makes it the working mod), Show in Mods.
-    void SwapIntoMenu(CatalogView v, Control anchor)
-    {
-        if (_chip != null) { OpenChipMenu("Swap into which mod?", _ => SyncSwapWorkingMod(v), anchor, offerNoMod: true); return; }
-        var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font };
-        var lib = _studio.Library;
-        var cur = WorkingMod;
-        bool Is(LibraryMod m) => cur != null && Path.GetFullPath(m.Folder).Equals(Path.GetFullPath(cur.Root), StringComparison.OrdinalIgnoreCase);
-        void Pick(LibraryMod m) { SetWorkingMod(m.Folder); SyncSwapWorkingMod(v); }
-        ToolStripLabel Head(string text) => new(text) { ForeColor = Theme.Muted, Font = Theme.Shared(Theme.FontKind.Ui, Font.SizeInPoints - 0.5f, FontStyle.Bold) };
-        menu.Items.Add(Head("Your mods"));
-        foreach (var m in lib.Mods.Where(m => !m.IsImported))
-            menu.Items.Add(new ToolStripMenuItem($"{(Is(m) ? "✓" : "  ")}  {m.Name}{(m.Enabled ? "  ●" : "")}", null, (_, _) => Pick(m)) { ForeColor = Theme.Text, ToolTipText = m.Enabled ? "On" : "Off" });
-        var imported = lib.Mods.Where(m => m.IsImported).ToList();
-        if (imported.Count > 0)
-        {
-            menu.Items.Add(Head("Imported mods (writing changes that package)"));
-            foreach (var m in imported)
-                menu.Items.Add(new ToolStripMenuItem($"{(Is(m) ? "✓" : "  ")}  {m.Name}{(m.Enabled ? "  ●" : "")}", null, (_, _) => Pick(m)) { ForeColor = Theme.Muted });
-        }
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Head("New mod… (type a name, then Enter)"));
-        var s = v.Swap?.Sources.Selected;
-        var box = new ToolStripTextBox { AutoSize = false, Width = Math.Max(10 * Metrics.L(anchor), anchor.Width - 2 * Metrics.S(anchor)), BackColor = Theme.Surface, ForeColor = Theme.Text,
-            Text = s != null && v.Selected != null ? SwapPanel.NewModName(s.Name, v.Selected.DisplayName, lib.Mods.Select(m => m.Name)) : "" };
-        box.KeyDown += (_, e) =>
-        {
-            if (e.KeyCode != Keys.Enter) return;
-            e.SuppressKeyPress = true;
-            string name = box.Text.Trim();
-            if (name.Length == 0) return;
-            try
-            {
-                var madeMod = lib.Create(name);
-                Log($"Created mod {madeMod.Name}");
-                menu.Close();
-                Pick(madeMod);
-                RefreshMods();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { Toast(Tone.Warn, $"Couldn't make the mod “{name}”: {ex.Message}"); }
-        };
-        menu.Items.Add(box);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("No working mod (a swap makes one)", null, (_, _) => { SetWorkingMod(null); SyncSwapWorkingMod(v); }) { ForeColor = Theme.Text, Enabled = cur != null });
-        menu.Items.Add(new ToolStripMenuItem("Show in Mods", null, (_, _) => { if (LibraryModAt(cur) is { } m) { ShowTab("Mods"); ShowModDetails(m); RefreshMods(); } }) { ForeColor = Theme.Text, Enabled = LibraryModAt(cur) != null });
-        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
-        menu.Show(anchor, new Point(0, anchor.Height));
-    }
 }
 
 /// Onto Link the swap list waits for the game's actors (<see cref="OotModStudio.Catalog.ActorIndex"/>) to grey the

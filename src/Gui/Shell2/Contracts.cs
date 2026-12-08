@@ -18,13 +18,13 @@ public enum SetupItem
     GameUpdate,  // conditional: a game update was found (opens GameUpdateDialog)
 }
 
-/// What the install pill shows.
+/// What the Install button shows.
 public enum InstallState
 {
     NoTarget,     // "⚠ Add your emulator": click opens Setup › Emulator
     Checking,     // "Checking…": the first install plan is being worked out
     UpToDate,     // "✓ Up to date": click opens the menu
-    Waiting,      // "● Install n changes": click installs
+    Waiting,      // "Install · n": click installs
     Installing,   // "Installing…" with a MagicMeter: click opens the menu
     Failed,       // "✕ Install failed · Retry": click retries
     SwitchOn,     // "⚠ Switch on Lichii to install": a target is there but off (the startup look adds them off); click switches it on and installs
@@ -48,7 +48,6 @@ public sealed record ToastAction(string Text, Action Run);
 public enum ResultVerb
 {
     TurnOnAndInstall,  // "Turn on & install" (the mod is off)
-    InstallNow,        // "Install now" (changes waiting)
     OpenMod,           // "Open mod": the mod on the Mods tab
     Details,           // "Details": Activity, at this job's lines
     TryAgain,          // "Try again" (a failed job; Run repeats it)

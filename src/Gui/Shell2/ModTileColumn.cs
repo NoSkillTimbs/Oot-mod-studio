@@ -45,7 +45,7 @@ public sealed class ModTile
     /// More to say in the tooltip (what a click on the clash does).
     public string? Tip { get; set; }
 
-    /// The working mod: a thin outline and ✎, on or off.
+    /// The working mod: a gold frame and a "✓ Working" corner, on or off.
     public bool Working { get => _working; set { if (_working == value) return; _working = value; Changed(); } }
 
     /// Picked in the list (keys move it; the details show it).
@@ -76,9 +76,9 @@ public sealed class ModTile
 
     public string Name => Mod.Info.Name;
 
-    /// What a screen reader says: "3. Malon swap, working on it, on. 4 files. ⚠ clashes with …".
+    /// What a screen reader says: "3. My mod, working in it, on. 4 files. ⚠ clashes with …".
     public string AccessibleName =>
-        $"{_number}. {Name}{(_working ? ", working on it" : "")}{(_on ? ", on" : ", off")}. {_files}" +
+        $"{_number}. {Name}{(_working ? ", working in it" : "")}{(_on ? ", on" : ", off")}. {_files}" +
         (_subWarn ? ". " + _sub : "") + (_rebuild ? ". Built with an older importer" : "");
 
     /// The tooltip: the whole name, then what the tile can't fit.
@@ -90,6 +90,7 @@ public sealed class ModTile
             if (_subWarn) lines.Add(_sub);
             if (Tip != null) lines.Add(Tip);
             if (_rebuild) lines.Add("⚠ Built with an older importer: click ↻ to rebuild it.");
+            lines.Add(_working ? "You're working in it: your saves go into it." : "Double-click to work in it.");
             lines.Add(_on ? "On. Click ⏻ (or press Space) to switch it off." : "Off. Click ⏻ (or press Space) to switch it on.");
             return string.Join("\n", lines.Where(l => l.Length > 0));
         }
@@ -403,9 +404,12 @@ public sealed class ModTileColumn : Control
 
     int NumberWidth()
     {
-        if (_numberWidth < 0) _numberWidth = TextRenderer.MeasureText("999 ✎", Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+        if (_numberWidth < 0) _numberWidth = TextRenderer.MeasureText("999", Font, Size.Empty, TextFormatFlags.NoPadding).Width;
         return _numberWidth;
     }
+
+    /// What the working mod's corner says.
+    internal const string WorkingMark = "✓ Working";
 
     Font Bold => _bold ??= new Font(Font, FontStyle.Bold);
 
@@ -447,10 +451,10 @@ public sealed class ModTileColumn : Control
         using (var b = new SolidBrush(fill)) g.FillRectangle(b, p.Body);
         int px = Metrics.Px(this, 1);
         if (!on) using (var frame = new Pen(t.Selected ? Theme.Muted : Theme.Border, px)) g.DrawRectangle(frame, p.Body.X, p.Body.Y, p.Body.Width - 1, p.Body.Height - 1);
-        // the working mod: a thin outline round the tile, in the gap the tile keeps for it
+        // the working mod: a gold frame round the tile, in the gap the tile keeps for it
         if (t.Working)
         {
-            int w = Metrics.Px(this, 2);
+            int w = Metrics.Px(this, 3);
             var ring = Rectangle.Inflate(cell, -w / 2, -w / 2);
             using var pen = new Pen(Theme.GoldSolid, w) { Alignment = PenAlignment.Center };
             g.DrawRectangle(pen, ring.X, ring.Y, ring.Width - 1, ring.Height - 1);
@@ -467,7 +471,7 @@ public sealed class ModTileColumn : Control
         // the number gives way to ⚠ and ↻ (they are what needs seeing)
         int badgesLeft = t.Rebuild ? p.Rebuild.Left : t.SubWarn ? p.Clash.Left : p.Power.Left;
         var number = p.Number with { Width = Math.Max(0, Math.Min(p.Number.Width, badgesLeft - Math.Max(1, Pad / 2) - p.Number.Left)) };
-        TextRenderer.DrawText(g, t.Working ? $"{t.Number} ✎" : t.Number.ToString(), Font, number, muted, one);
+        TextRenderer.DrawText(g, t.Number.ToString(), Font, number, muted, one);
         if (t.SubWarn) Badge(g, p.Clash, "⚠");
         if (t.Rebuild) Badge(g, p.Rebuild, "↻");
         DrawPower(g, p.Power, on, fill, ink, muted, hot && _hoverPart == TilePart.Power);
@@ -475,7 +479,17 @@ public sealed class ModTileColumn : Control
         int l = Metrics.L(this);
         TextRenderer.DrawText(g, first, Bold, p.Name with { Height = l }, ink, one);
         if (second.Length > 0 && p.Name.Height >= 2 * l) TextRenderer.DrawText(g, second, Bold, new Rectangle(p.Name.X, p.Name.Y + l, p.Name.Width, l), ink, one);
-        TextRenderer.DrawText(g, t.Files, Font, p.Files, muted, one);
+        var files = p.Files;
+        if (t.Working)
+        {
+            // "✓ Working" in the bottom right corner, against the frame
+            int tagW = TextRenderer.MeasureText(g, WorkingMark, Bold, Size.Empty, one).Width + Pad;
+            var tag = Rectangle.FromLTRB(Math.Max(p.Body.Left, p.Body.Right - tagW), p.Files.Top, p.Body.Right, p.Body.Bottom);
+            using (var b = new SolidBrush(Theme.GoldSolid)) g.FillRectangle(b, tag);
+            TextRenderer.DrawText(g, WorkingMark, Bold, tag, OnInk, one | TextFormatFlags.HorizontalCenter);
+            files.Width = Math.Max(0, tag.Left - Pad / 2 - files.Left);
+        }
+        TextRenderer.DrawText(g, t.Files, Font, files, muted, one);
     }
 
     /// A small chip (⚠ a clash, ↻ an older build): Surface with the warning colour, readable on any tile.
@@ -535,11 +549,19 @@ public sealed class ModTileColumn : Control
 
     // ------------------------------------------------------------------ mouse
 
+    string? _clicked;   // the tile pressed last (its mod's name)
+    bool _double;       // the press under way is a double-click's second
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         if (CanFocus) Focus();
         var (t, part) = HitTest(e.Location);
+        // the second press of a double-click belongs to the tile of the first: picking it opens the details beside the
+        // library, which narrows it, so another tile may lie under the pointer now
+        _double = e.Clicks > 1 && e.Button == MouseButtons.Left && _downPart == TilePart.Body && _clicked != null;
+        if (_double && _tiles.FirstOrDefault(x => x.Mod.Name == _clicked) is { } first) (t, part) = (first, TilePart.Body);
+        _clicked = e.Button == MouseButtons.Left && part == TilePart.Body ? t?.Mod.Name : null;
         _down = t; _downPart = part; _downAt = e.Location; _dragging = false;
         if (t != null) _owner.SelectFromColumn(t);
     }
@@ -579,7 +601,7 @@ public sealed class ModTileColumn : Control
             case TilePart.Power: _owner.SwitchFromColumn(t); break;
             case TilePart.Clash: _owner.ClashFromColumn(t); break;
             case TilePart.Rebuild: _owner.RebuildFromColumn(t); break;
-            default: _owner.ClickFromColumn(t); break;
+            default: if (_double) _owner.DoubleClickFromColumn(t); else _owner.ClickFromColumn(t); break;
         }
     }
 
@@ -737,7 +759,7 @@ public sealed class ModTileColumn : Control
         public override AccessibleRole Role => AccessibleRole.ListItem;
         public override AccessibleObject? Parent => column.AccessibilityObject;
         public override string? DefaultAction => tile.On ? "Switch off" : "Switch on";
-        public override string? Description => tile.Working ? "The mod you're working on" : "Click to work on this mod; Space switches it on or off";
+        public override string? Description => tile.Working ? "The mod you're working in" : "Double-click to work in this mod; Space switches it on or off";
         public override AccessibleStates State
         {
             get

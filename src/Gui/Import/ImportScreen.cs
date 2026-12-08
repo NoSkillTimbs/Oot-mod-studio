@@ -26,9 +26,9 @@ public interface IImportHost
     Task<AnimationArchive?> LoadSet(AnimArchive set);
     /// Asks for a new or existing mod; null when the user backed out.
     ModTarget? AskForMod(string question);
-    /// Build with "New mod…" picked: a new mod for it, named <paramref name="newModName"/> (or a free variant), made
-    /// without a dialog; it becomes the working mod. A host without it asks AskForMod.
-    Task<ModTarget?> AskForModAsync(string newModName) => Task.FromResult(AskForMod($"Put {newModName} into which mod?"));
+    /// A save with no mod chosen yet: asks, at the button <paramref name="at"/>, with a new mod named
+    /// <paramref name="newModName"/> offered first. A host without it asks AskForMod.
+    Task<ModTarget?> AskForModAsync(string newModName, Control? at) => Task.FromResult(AskForMod($"Put {newModName} into which mod?"));
     /// Files in a mod changed: lists that show mods refresh.
     void ModsChanged();
     /// Installs the enabled mods to the emulator again. Kept for hosts; the screen no longer installs by itself
@@ -48,7 +48,7 @@ public sealed partial class ImportScreen : Form
     readonly Studio _studio;
     readonly GameCatalog _catalog;
     readonly string _name;            // the file's name (or the swapped-in character's), for messages
-    readonly ModTarget? _intoMod;     // the mod the screen was opened for, if any
+    ModTarget? _intoMod;     // the mod it saves into: the one it was opened for, else the working mod (null: a save asks)
 
     // choices
     readonly ComboBox _targetPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
@@ -74,8 +74,7 @@ public sealed partial class ImportScreen : Form
     readonly TextBox _rigText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Height = 110, Width = 320, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.5f) };
     readonly TextBox _issuesText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 90, Width = 320, BorderStyle = BorderStyle.FixedSingle };
     readonly ComboBox _clipPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    readonly ComboBox _modPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    readonly Button _build = new() { Text = "Build into mod", AutoSize = true, Tag = "primary" };
+    readonly Button _build = new() { Text = "Save to…", AutoSize = true, Tag = "primary" };
     readonly Button _cancel = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
     readonly Panel _left = new() { Dock = DockStyle.Left, Width = 380, Padding = new Padding(14) };
     readonly FlowLayoutPanel _flow = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
@@ -123,7 +122,6 @@ public sealed partial class ImportScreen : Form
     readonly System.Windows.Forms.Timer _debounce = new() { Interval = 1500 };
     FileSystemWatcher? _watcher;
 
-    bool _modPickedByUser;
     bool _changedSinceBuild;   // the user changed a choice since the screen opened or the last build
     readonly Panel _bottom = new() { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(14, 10, 14, 6) };
     readonly FlowLayoutPanel _bottomFlow = new() { Dock = DockStyle.Fill, WrapContents = true };
@@ -171,8 +169,6 @@ public sealed partial class ImportScreen : Form
     }
     ModTarget? _lastMod;   // the mod the last build went into: later saves rebuild it
 
-    sealed record ModItem(ModTarget Mod, string Text) { public override string ToString() => Text; }
-    const string NewModText = "New mod…";
 
     /// A model file dropped onto the screen: the opener shows the screen again with it, for <see cref="TargetId"/>.
     public string? DroppedFile { get; private set; }
@@ -231,18 +227,13 @@ public sealed partial class ImportScreen : Form
         _parts.BodyHeight = open => (open ? Math.Clamp(_partsList.Items.Count, 1, 12) : 1) * _partsList.ItemHeight + 6;   // folded: one row
         var partsHelp = new Label { Text = "Untick a part to leave it out of the model (Link's hat, Malon's embroidery). Parts hidden in Blender start unticked.", AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted", UseMnemonic = false, Margin = new Padding(0, 0, 0, 6) };
 
-        // the mod: the same mods every "which mod" question offers; never an unrelated one by default
-        FillModPick();
-        _modPickedByUser = intoMod != null;
-        SelectMod(intoMod ?? ModHolding(target));
-        _modPick.SelectionChangeCommitted += (_, _) => _modPickedByUser = true;
+        NameMod();
 
         Label H(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(9.5f, FontStyle.Bold), Margin = new Padding(0, 10, 0, 4), UseMnemonic = false };
         _flow.Controls.AddRange([H("Replaces"), _targetPick, _targetNote, H("Made from"), _madeFrom.Pick, _madeFrom.Note, H("Quality"), _tierPick, _slider, _triLabel, _keepHead, _gameWeights, _gameWeightsHelp, _keepColors, keepColorsHelp, _playAsColours, playAsHelp, _n64Proportions, n64ProportionsHelp, _realHeight, realHeightHelp, _voice, _watch, _rebuildOnSave, watchHelp, _parts, partsHelp, H("Materials"), _materials, H("Bones"), _rigText, H("Checks"), _issuesText]);
         _left.Controls.Add(_flow);
         var bflow = _bottomFlow;
-        bflow.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick,
-                                 new Label { Text = "    Into mod", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _modPick, _build, _cancel]);
+        bflow.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick, _build, _cancel]);
         bottom.Controls.Add(bflow); bottom.Controls.Add(_why);
         _problem.Controls.AddRange([_problemText, _problemHint, _tryAgain]);
         _tryAgain.Click += async (_, _) => { if (_retry is { } again) await again(); };
@@ -268,6 +259,7 @@ public sealed partial class ImportScreen : Form
         PerformLayout();   // the DPI scaling happens here: clamp the scaled size to the screen again
         FitTo(Screen.FromPoint(Cursor.Position).WorkingArea);
         _vp = host.CreateViewport(_frame);
+        HookJointEdits();   // the skeleton editor (ImportScreen.JointEdits.cs)
 
         _anim.Tick += (_, _) =>
         {
@@ -320,10 +312,10 @@ public sealed partial class ImportScreen : Form
         _build.Click += async (_, _) =>
         {
             if (_session.Plan == null) return;
-            var mod = _modPick.SelectedItem is ModItem item ? item.Mod : await _host.AskForModAsync($"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}");
-            if (mod == null) return;
-            if (_modPick.SelectedItem is not ModItem) { FillModPick(); SelectMod(mod); _modPickedByUser = true; }
-            await BuildInto(mod, quiet: false);
+            _intoMod ??= await _host.AskForModAsync($"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}", _build);
+            if (_intoMod == null) return;
+            NameMod();
+            await BuildInto(_intoMod, quiet: false);
         };
 
         WatchFile();
@@ -458,26 +450,12 @@ public sealed partial class ImportScreen : Form
 
     // ------------------------------------------------------------------ the mod it goes into
 
-    void FillModPick()
+    /// The button names the mod it saves into ("Into:" at the top of the main window).
+    void NameMod()
     {
-        var keep = (_modPick.SelectedItem as ModItem)?.Mod;
-        var current = ModWrites.Current(_studio);
-        _modPick.Items.Clear();
-        foreach (var m in ModWrites.Targets(_studio))
-            _modPick.Items.Add(new ModItem(m, current != null && m.Root.Equals(current.Root, StringComparison.OrdinalIgnoreCase) ? m.Name + "   (your working mod)" : m.Name));
-        if (_intoMod != null && !_modPick.Items.Cast<ModItem>().Any(i => SameMod(i.Mod, _intoMod))) _modPick.Items.Add(new ModItem(_intoMod, _intoMod.Name));
-        _modPick.Items.Add(NewModText);
-        SelectMod(keep);
+        _build.Text = MainForm.WriteLabelFor("Save", _intoMod is { } m ? Schedule.WorkingModWrite.Short(m.Name) : null);
+        Ui.Tip(_build, _intoMod == null ? "Asks which mod to save into." : $"Builds the model and saves it into \"{_intoMod.Name}\".");
     }
-
-    static bool SameMod(ModTarget a, ModTarget? b) => b != null && Workspace.PathsEqual.Same(a.Root, b.Root);
-
-    void SelectMod(ModTarget? mod) =>
-        _modPick.SelectedItem = _modPick.Items.OfType<ModItem>().FirstOrDefault(i => SameMod(i.Mod, mod)) ?? (object)NewModText;
-
-    /// The mod that already holds a build of the character, among the mods offered; null = none (a new one).
-    ModTarget? ModHolding(CatalogEntry e) =>
-        CatalogRules.ModHolding(_modPick.Items.OfType<ModItem>().Select(i => i.Mod), e.DisplayName, e.ModelPaths.FirstOrDefault(p => p.EndsWith(".zs")));
 
     // ------------------------------------------------------------------ fit → built model → preview
 
@@ -533,7 +511,6 @@ public sealed partial class ImportScreen : Form
         _host.UpdateProgress(bar, "Fit", 1, $"{plan.Mapping.BodyCoverage:P0} of the body mapped onto {e.DisplayName}");
         FillParts(plan);
         _frame.Title = $"{Path.GetFileNameWithoutExtension(_name)} → {e.DisplayName}";
-        if (!_modPickedByUser) SelectMod(ModHolding(e));
         _frame.Description = $"{plan.Mapping.BodyCoverage:P0} of the body mapped · scale ×{plan.Fitted.Scale:F2}";
         _rigText.Text = Import.Rig.BoneMapper.Describe(plan.Mapping).Replace("\n", "\r\n");
 
@@ -728,7 +705,7 @@ public sealed partial class ImportScreen : Form
         catch (Exception ex)
         {
             _host.UpdateProgress(bar, "Build", 0, "failed"); _host.Log($"Build failed: {ex.Message}");
-            if (!IsDisposed) ShowProblem($"Build into {mod.Name} failed: {ex.Message}", "Try again, or pick another mod under Into mod.", () => BuildInto(mod, quiet: false));
+            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "Try again, or close this window and pick another mod under Into: at the top.", () => BuildInto(mod, quiet: false));
         }
         finally { if (!IsDisposed) { BuildOn(); _left.Enabled = true; } }
     }

@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Shell2;
+﻿using OotModStudio.Gui.Shell2;
 using OotModStudio.Import.Anim;
 using Choice = OotModStudio.Import.Anim.ClipSwap.Choice;
 
@@ -132,7 +132,7 @@ public sealed class ClipSwapDialog : FooterDialog
     }
 
     string IdleText() =>
-        _tabs.Selected == 1 && _imported.Count == 0 ? $"No imported animations for {_who} yet (Import animation… on the Characters tab adds one)."
+        _tabs.Selected == 1 && _imported.Count == 0 ? $"No imported animations for {_who} yet (Import animation… on the Models tab adds one)."
         : _rows.Count == 0 ? "No animation matches the search."
         : $"Highlight an animation to try it on {_who}.";
 

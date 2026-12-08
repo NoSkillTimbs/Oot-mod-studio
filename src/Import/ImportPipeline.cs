@@ -23,6 +23,14 @@ public sealed class ImportPlan
     /// Joint positions (model space, by game bone name) chosen to correct stretch: the build moves those joints of the
     /// written skeleton there and refits the mesh around them. Empty = the fitted joints as they are.
     public Dictionary<string, System.Numerics.Vector3> JointOverrides { get; } = new(StringComparer.Ordinal);
+    /// Joint positions (model space, by game bone name) the user dragged in the import preview (the skeleton editor):
+    /// applied after <see cref="JointOverrides"/>, and the skin weights at each are worked out again (JointReweight).
+    /// Placed from <see cref="HandOffsets"/> by ImportSession.PlaceHandJoints.
+    public Dictionary<string, System.Numerics.Vector3> HandJoints { get; } = new(StringComparer.Ordinal);
+    /// The hand moves as the user's choice: offsets from the fitted joints in the file's units (model-space offset ÷
+    /// <see cref="FittedModel.Scale"/>), so they survive a re-fit and scale with the model ("Real height" and the
+    /// other size rules change the fit's scale). Saved in the build record.
+    public Dictionary<string, System.Numerics.Vector3> HandOffsets { get; } = new(StringComparer.Ordinal);
     /// The made-from character's model (romfs path), or null for "Nothing (made from scratch)". The one choice the
     /// material resolver and the voice swap read.
     public string? MadeFrom { get; init; }
@@ -698,6 +706,7 @@ public static class ImportPipeline
             Parts = plan.Parts.Select(p => p.Object).ToList(),
             Physics = physics,
             JointOverrides = UserJointOverrides(plan),
+            HandJointOffsets = plan.HandOffsets.Count > 0 ? plan.HandOffsets.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.X, kv.Value.Y, kv.Value.Z }) : null,
             Fit = plan.Item != null ? Item.ItemImport.FitWord : RigFitter.IsGameModel(plan.Source) ? null : plan.OwnShape ? "own shape" : "onto the game's joints",
             Item = plan.Item?.Clone(),
             Size = plan.Size is { } sz ? ImportFit.Word(sz) : null,

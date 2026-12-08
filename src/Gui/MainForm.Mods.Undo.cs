@@ -15,7 +15,6 @@ public sealed partial class MainForm
     // mods switched on since the last install: the clashes they make are said after it (NoteSwitchClashes)
     readonly HashSet<string> _switchedOn = new(StringComparer.OrdinalIgnoreCase);
     DeployPlan? _installedPlan;         // the plan the last install used (from its own run: no second plan)
-    InstallCountdownStrip? _countdownStrip;
     InstallCountdown? _countdown;
 
     /// Tests set a shorter wait (ms) before switches install; 0: the real one (7 s).
@@ -49,7 +48,8 @@ public sealed partial class MainForm
         // a target that is there but off (the startup look adds what it finds off): "Switch on Lichii to install"
         string? off = on == 0 ? TargetAutoscan.SuggestedOff(_cfg)?.Name : null;
         SetInstallStatus(InstallStatus.From(on, _waiting?.Count ?? 0, _jobs.IsRunning(InstallJob) || _writes.InstallWaiting, _lastInstallFailed, _planError,
-                                            _lastPlan == null && _planError == null, off));
+                                            _lastPlan == null && _planError == null, off)
+            .CountingDown(_countdown, _waiting?.Count ?? 0));
     }
 
     // ------------------------------------------------------------------ switch
@@ -62,7 +62,7 @@ public sealed partial class MainForm
         {
             if (_countdown != null) return _countdown;
             var c = _countdown = new InstallCountdown { DelayMs = InstallDelayMsForTests > 0 ? InstallDelayMsForTests : InstallCountdown.DefaultDelayMs };
-            c.Writes = _writes;   // the mods' write sessions hold it (and the strip says what they write)
+            c.Writes = _writes;   // the mods' write sessions hold it (the Install button's tooltip says what they write)
             c.Hold = () => !IsDisposed && (_jobs.IsRunning(InstallJob) || _jobs.IsQueued(InstallJob) || _studio.Installing);
             c.Due += () =>
             {
@@ -74,7 +74,7 @@ public sealed partial class MainForm
         }
     }
 
-    /// [Cancel] on the countdown strip: nothing is installed; the switches stay (saved) and wait as changes to
+    /// The × in the Install button: nothing is installed; the switches stay (saved) and wait as changes to
     /// install, which the install check (held during the countdown) now shows.
     void CountdownCancelled()
     {

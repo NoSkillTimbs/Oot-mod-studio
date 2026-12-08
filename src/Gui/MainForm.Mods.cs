@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Shell2;
+﻿using OotModStudio.Gui.Shell2;
 using OotModStudio.Mods;
 using OotModStudio.Workspace;
 
@@ -72,7 +72,7 @@ public sealed partial class MainForm
 
     static int CodePatchCount(LibraryMod m) => m.Facts.CodePatchCount;   // kept from the mod's last walk (ModFacts)
 
-    internal const string EmptyModHint = "This mod is empty. To fill it: swap a character's model on the Characters tab, drop model or mod files onto this window, " +
+    internal const string EmptyModHint = "This mod is empty. To fill it: swap a character's model on the Models tab, drop model or mod files onto this window, " +
                                          "or use Files › Workshop to copy game files into it and edit them.";
 
     /// Rebuilds the mod list from the library, at once. What takes time (reading every clashing file, merging
@@ -101,9 +101,9 @@ public sealed partial class MainForm
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
-    /// A mod's row was clicked: it becomes the working mod (the chip, the Swap panel, Voices, Audio and the import
+    /// A mod's tile was double-clicked: it becomes the working mod (the chip, the Swap panel, Voices, Audio and the import
     /// screen follow through <see cref="WorkingModChanged"/>), unless it can't be written into.
-    void WorkOnClickedMod(LibraryMod m)
+    void WorkInMod(LibraryMod m)
     {
         if (!CanWorkOn(m)) return;
         if (string.Equals(Path.GetFullPath(m.Folder), _cfg.ModRoot is { } r ? Path.GetFullPath(r) : null, StringComparison.OrdinalIgnoreCase)) return;
@@ -158,6 +158,7 @@ public sealed partial class MainForm
                 string? library = _cfg.ModLibrary;
                 DeployPlan? plan = null; string? key = null; List<string>? waiting = null; string? error = null, behind = null;
                 var recompCheck = RecompCheck.None;
+                var emulatorCheck = EmulatorCheck.None;
                 var detectedRecomps = RecompTargets.Cached ?? [];
                 // below the window's priority: it reads every clashing file and compares the emulator folders
                 await Throttle.Background(() =>
@@ -190,6 +191,9 @@ public sealed partial class MainForm
                         // Hookshot / Longshot: a newer build to follow, code patches to build in (MainForm.RecompBuilds.cs)
                         try { recompCheck = CheckRecomps(targets, enabled, detectedRecomps, _recompPlans); }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                        // emulator updates: a moved load folder, mods switched off in the emulator (MainForm.EmulatorUpdates.cs)
+                        try { emulatorCheck = CheckEmulators(targets); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     }
                     catch (Exception e) { error = e.Message; }
                 });
@@ -208,7 +212,7 @@ public sealed partial class MainForm
                 ShowClashSummary();
                 UpdateModRows();
                 PushInstallStatus();
-                if (ApplyRecompCheck(recompCheck)) _planRuns.Again();   // a target moved to a newer build: compare against it
+                if (ApplyEmulatorCheck(emulatorCheck) | ApplyRecompCheck(recompCheck)) _planRuns.Again();   // a target moved to a newer build: compare against it
             } while (_planRuns.RunAgain && !IsDisposed);
         }
         finally { _planRuns.Ended(); }
@@ -1282,7 +1286,7 @@ public sealed partial class MainForm
         Ui.Tip(more, "Library folder, fixes after a game update");
         more.Click += (_, _) => LibraryMoreMenu().PopupAt(more, new Point(0, more.Height));
 
-        // ---- New empty mod, inline: a prefilled name, "Work on it now" ticked, Enter makes it (no dialog)
+        // ---- New empty mod, inline: a prefilled name, "Work in it now" ticked, Enter makes it (no dialog)
         _newModRow = BuildNewModRow();
 
         // ---- the list
@@ -1293,9 +1297,9 @@ public sealed partial class MainForm
         find.TextChanged += (_, _) => list.Filter = find.Text;
         find.KeyDown += (_, e) => { if (e.KeyCode == Keys.Down) { e.SuppressKeyPress = true; list.Selected ??= list.ShownRows.FirstOrDefault()?.Mod; list.FocusTiles(); } };
         list.SelectedChanged += m => { if (m?.Name != _selectedMod?.Name) ShowModDetails(m); };   // keys and right-clicks only look at a mod
-        // a click on the tile itself works on that mod, as picking it in "Working on:" does (its ⏻, ⚠, ↻ and menu
+        // one click only looks; a double-click works in that mod, as picking it in "Into:" does (its ⏻, ⚠, ↻ and menu
         // still do only what they do); only ⏻, Space / Enter and the menu switch a mod, and the install waits
-        list.RowClicked += WorkOnClickedMod;
+        list.RowDoubleClicked += WorkInMod;
         list.Switched += async (m, on) => await SwitchMod(m, on);
         list.ToggleRequested += async m => await SwitchMod(m, !m.Enabled);
         list.MoveRequested += async (m, d) => await MoveModInstant(m, d);
@@ -1328,32 +1332,12 @@ public sealed partial class MainForm
         left.Body.Resize += (_, _) => FitFold();
         fold.FontChanged += (_, _) => FitFold();
 
-        // ---- "Installing in 7 s… [Install now] [Cancel]": laid over the list's top edge while switches wait for their
-        // install, in front of it; never docked, so showing or hiding it never moves or scrolls the list (it used to
-        // be docked above the list and pushed it down, a jump each time)
-        var strip = _countdownStrip = new InstallCountdownStrip { Overlay = true };
-        strip.Follow(Countdown);
-        strip.CancelClicked += CountdownCancelled;
-        OnTheme(strip.ApplyTheme);
-
         // docking runs from the last added: the toolbar on top, the new-mod row under it, the fold at the bottom
         left.Body.Controls.Add(list);
         left.Body.Controls.Add(fold);
         left.Body.Controls.Add(_newModRow);
         left.Body.Controls.Add(toolbar);
-        left.Body.Controls.Add(strip);
         left.Body.AutoScroll = false;
-        void PlaceStrip()
-        {
-            var at = new Rectangle(list.Left, list.Top, list.Width, strip.Height);
-            if (strip.Bounds != at) strip.Bounds = at;
-            strip.BringToFront();
-        }
-        list.LocationChanged += (_, _) => PlaceStrip();
-        list.SizeChanged += (_, _) => PlaceStrip();
-        strip.SizeChanged += (_, _) => PlaceStrip();
-        strip.VisibleChanged += (_, _) => { if (strip.Visible) PlaceStrip(); };
-        PlaceStrip();
         FitFold();
 
         // ---- centre: the welcome card (first run) above the preview
@@ -1405,7 +1389,7 @@ public sealed partial class MainForm
         page.FontChanged += (_, _) => { Space(); Fit(); };
         page.DpiChangedAfterParent += (_, _) => { Space(); Fit(); };
 
-        // a mod chosen in the chip or here: the rows' "✎ working" and the details follow
+        // a mod chosen in the chip or here: the tiles' "✓ Working" and the details follow
         WorkingModChanged += _ => { if (IsDisposed) return; UpdateWorkingMarks(); if (_selectedMod != null) ShowModDetails(_selectedMod); };
         // typed into the details and the window closed at once: kept
         SaveDetailsOnClose(this, SaveModInfoFields);
@@ -1450,7 +1434,7 @@ public sealed partial class MainForm
     }
 
     /// The library's "⋯": the library folder and the fixes after a game update. (Refresh left it for the top bar's
-    /// ↻ Refresh beside "Working on:", MainForm.TabRefresh.cs.)
+    /// ↻ Refresh, MainForm.TabRefresh.cs.)
     internal ContextMenuStrip LibraryMoreMenu() => Menu(
         ("Library folder…", () => { if (PickFolder("Mod library folder", _cfg.ModLibrary) is { } f && LibraryFolderOk(f)) { _cfg.ModLibrary = f; _cfg.Save(); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); } }),
         ("Fix mods after a game update…", () => { using (var d = new GameUpdateDialog(_studio)) d.ShowDialog(this); _studio.ResetLibrary(); RefreshSettings(); RefreshMods(); }));
@@ -1471,12 +1455,12 @@ public sealed partial class MainForm
         ("-", null),
         ("New empty mod…", ShowNewModRow));
 
-    /// The inline "New empty mod" row: a prefilled name and "Work on it now" (ticked); Enter makes it, Esc closes.
+    /// The inline "New empty mod" row: a prefilled name and "Work in it now" (ticked); Enter makes it, Esc closes.
     Panel BuildNewModRow()
     {
         var row = new Panel { Dock = DockStyle.Top, Visible = false };   // its bottom gap (S) is set with the page's spacing
         var name = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Name of the new mod" };
-        var work = new CheckBox { Text = "Work on it now", Checked = true, AutoSize = true, Dock = DockStyle.Right };
+        var work = new CheckBox { Text = "Work in it now", Checked = true, AutoSize = true, Dock = DockStyle.Right };
         var make = new Button { Text = "Make it", AutoSize = true, Dock = DockStyle.Right, Tag = "primary" };
         var close = new Button { Text = "×", AutoSize = true, Dock = DockStyle.Right, AccessibleName = "Close" };
         void Make()
@@ -1492,7 +1476,7 @@ public sealed partial class MainForm
             RefreshMods();
             _modListView?.FlashLanding(made.Name);
             Log($"Created {made.Folder}. {EmptyModHint}");
-            Toast(Tone.Good, work.Checked ? $"Made {made.Info.Name}: you're working on it now" : $"Made {made.Info.Name}");
+            Toast(Tone.Good, work.Checked ? $"Made {made.Info.Name}: you're working in it now" : $"Made {made.Info.Name}");
         }
         name.KeyDown += (_, e) =>
         {
@@ -1622,11 +1606,11 @@ public sealed partial class MainForm
         var state = new Label { Text = ModStateLine(m, _waiting?.Count ?? 0, _waiting != null), Dock = DockStyle.Top, Height = l + s, UseMnemonic = false, Tag = m.Enabled ? "good" : "muted" };
         bool working = WorkingMod is { } wm && PathsEqual.Same(wm.Root, m.Folder);
         Control workRow;
-        if (working) workRow = new Label { Text = "✎ You're working on this mod", Dock = DockStyle.Top, Height = l + s, Tag = "gold", UseMnemonic = false };
+        if (working) workRow = new Label { Text = "✓ You're working in this mod", Dock = DockStyle.Top, Height = l + s, Tag = "gold", UseMnemonic = false };
         else
         {
-            var b = Btn("Work on this mod", (_, _) => { SetWorkingMod(m.Folder); UpdateWorkingMarks(); ShowModDetails(m); Toast(Tone.Info, $"Working on {m.Info.Name}: new swaps, drops and edits go into it."); });
-            Ui.Tip(b, "New swaps, drops, schedules and Workshop edits go into the mod you're working on. Looking at a mod doesn't change it.");
+            var b = Btn("Work in this mod", (_, _) => { SetWorkingMod(m.Folder); UpdateWorkingMarks(); ShowModDetails(m); Toast(Tone.Info, $"Working in {m.Info.Name}: your saves go into it."); });
+            Ui.Tip(b, "Your saves go into the mod you're working in (“Into:” at the top). Looking at a mod doesn't change it.");
             workRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Controls = { b } };
         }
         var slot = _modResultSlot = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };

@@ -31,8 +31,7 @@ public sealed class AnimImportForm : Form
     readonly CheckBox _inPlace = new() { Text = "In place (no travel)", AutoSize = true };
     readonly CheckBox _matchRest = new() { Text = "Match rest pose", AutoSize = true };
     readonly Button _build = new() { Text = "Retarget and preview", AutoSize = true };
-    readonly Button _write = new() { Text = "Save to mod…", AutoSize = true, Enabled = false };
-    readonly Button _writeOther = WorkingModWrite.Arrow();   // "▾": the other mods
+    readonly Button _write = new() { Text = "Save to…", AutoSize = true, Enabled = false };
     /// Why Write is greyed out (Windows shows no tooltip on a disabled button, so it is said here).
     readonly Label _why = new() { AutoSize = true, MaximumSize = new Size(760, 0), Tag = "muted", UseMnemonic = false, Visible = false };
     readonly TextBox _notes = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Consolas", 9f) };
@@ -85,10 +84,8 @@ public sealed class AnimImportForm : Form
         Row("Character", _target);
         Row("Archive", _archive);
         Row("Clip", _asNew, _newName, _asReplace, _replace);
-        Row("Options", _loop, _inPlace, _matchRest, _build, _write, _writeOther);
+        Row("Options", _loop, _inPlace, _matchRest, _build, _write);
         _write.Text = WorkingModWrite.Label(WorkingModWrite.Of(_modRoot));
-        _writeOther.Height = _write.PreferredSize.Height;
-        _writeOther.Margin = new Padding(0, _write.Margin.Top, _write.Margin.Right, _write.Margin.Bottom);
         Row("", _why);
         form.Controls.Add(new Label { AutoSize = true });
         form.Controls.Add(new Label
@@ -136,7 +133,6 @@ public sealed class AnimImportForm : Form
         foreach (var cb in new[] { _loop, _inPlace, _matchRest }) cb.CheckedChanged += (_, _) => RefreshWrite();
         _build.Click += async (_, _) => await BuildAsync();
         _write.Click += (_, _) => WriteMod();
-        _writeOther.Click += (_, _) => { if (_write.Enabled) ModPicker.Show(_writeOther, _studio, "Write the animation into which mod?", async mod => await WriteInto(mod)); };
         _timer.Tick += (_, _) => Step(1);
         _scrub.Scroll += (_, _) => { _timer.Stop(); _frame = _scrub.Value; Step(0); };
         FormClosed += (_, _) => _timer.Dispose();
@@ -297,7 +293,7 @@ public sealed class AnimImportForm : Form
     void RefreshWrite()
     {
         string why = WhyNoWrite();
-        _write.Enabled = _writeOther.Enabled = why.Length == 0 && !_writing && !_building && _result != null;
+        _write.Enabled = why.Length == 0 && !_writing && !_building && _result != null;
         _why.Text = why;
         _why.Visible = why.Length > 0;
     }
@@ -447,14 +443,14 @@ public sealed class AnimImportForm : Form
         if (df != 0) _scrub.Value = Math.Clamp((int)_frame, 0, _scrub.Maximum);
     }
 
-    /// "Write to mod…": the mod is chosen here (the same menu as every other "which mod" question). The clip is
+    /// The working mod ("Into:" at the top); with none the Into list asks. The clip is
     /// added to that mod's copy of the set: when the preview was built on another copy (the game's, or another
     /// mod's), it is built again on the chosen mod's first, so the imports already in that mod's set are kept.
     void WriteMod()
     {
         if (_result == null || _writing) return;
         if (WorkingModWrite.Of(_modRoot) is { } working) { _ = WriteInto(working); return; }
-        ModPicker.Show(_write, _studio, "Write the animation into which mod?", async mod => await WriteInto(mod));
+        ModPicker.Show(_write, _studio, "Save the animation into which mod?", async mod => await WriteInto(mod));
     }
 
     async Task WriteInto(ModTarget mod)

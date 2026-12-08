@@ -17,7 +17,7 @@ namespace OotModStudio.Preview.Render;
 /// uploads them into an RGBA32F texture (4 texels per bone) that the vertex shader reads with texelFetch.
 /// Rendering is on demand (Invalidate); set Animate = true for a continuous loop that raises BeforeRender each frame.
 [ToolboxItem(true)]
-public class ModelViewport : GLControl
+public partial class ModelViewport : GLControl
 {
     // ----- public state -------------------------------------------------------------------------------------------
 
@@ -106,6 +106,7 @@ public class ModelViewport : GLControl
             if (ReferenceEquals(_model, value)) return;
             _model = value;
             HiddenMaterials.Clear(); BoundModels.Clear(); _helper = null; _lastPose = null;
+            ForgetJointEdits();   // joint moves belong to the model they were made on
             _pruneTextures = true;   // the previous model's GL textures go on the next frame (PruneTextures)
             _bounds = value is { Meshes.Count: > 0 } ? value.Bounds() : null;
             if (value != null) SetPose(Pose.Bind(value)); else { _world = []; _skin = []; }
@@ -246,6 +247,7 @@ public class ModelViewport : GLControl
         if (m == null) return;
         if (pose == null || pose.Rotation.Length != m.Bones.Count) pose = Pose.Bind(m);
         _lastPose = pose;
+        pose = JointEdits.Apply(m, pose, ClipState?.Invoke().Frame);   // joints moved by hand (the skeleton editor)
         pose = GamePose.Apply(m, pose, _helper);   // the game's helper-bone rule, when one is set
         var w = m.World(pose);
         var s = new Matrix4x4[w.Length];
@@ -277,11 +279,13 @@ public class ModelViewport : GLControl
         Focus();
         _last = e.Location; _drag = e.Button;
         Capture = true;
+        JointMouseDown(e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        JointMouseUp(e);
         _drag = MouseButtons.None; Capture = false;
     }
 
@@ -291,6 +295,7 @@ public class ModelViewport : GLControl
         if (_drag == MouseButtons.None) return;
         int dx = e.X - _last.X, dy = e.Y - _last.Y;
         _last = e.Location;
+        if (JointMouseMove(e, dx, dy)) return;
         if (_drag == MouseButtons.Left) Camera.Orbit(-dx * 0.01f, dy * 0.01f);
         else if (_drag is MouseButtons.Right or MouseButtons.Middle) Camera.Pan(dx, dy, ClientSize.Height);
         else return;
@@ -314,6 +319,7 @@ public class ModelViewport : GLControl
     {
         base.OnKeyDown(e);
         if (e.KeyCode == Keys.F && e.Modifiers == Keys.None) { FrameModel(); e.Handled = true; }
+        else JointKeyDown(e);
     }
 
     // ----- frame loop ---------------------------------------------------------------------------------------------
@@ -697,6 +703,7 @@ public class ModelViewport : GLControl
 
         if (_grid) DrawGrid(vp);
         if (_skeleton && model != null && _world.Length > 0) DrawSkeleton(model, vp);
+        if (_lasso.Count > 1) DrawLasso(w, h);
         GL.BindVertexArray(0);
     }
 
@@ -909,7 +916,11 @@ public class ModelViewport : GLControl
         }
         int lineVerts = _lines.Count / 7;
         var jointCol = new Vector4(0.25f, 0.9f, 1f, 1f);
-        for (int i = 0; i < nb; i++) AddVert(_world[i].Translation, HiddenBones.Contains(model.Bones[i].Name) ? hidCol : jointCol);
+        for (int i = 0; i < nb; i++) if (!_selected.Contains(i)) AddVert(_world[i].Translation, HiddenBones.Contains(model.Bones[i].Name) ? hidCol : jointCol);
+        int plain = _lines.Count / 7;
+        // selected joints, larger: orange when a move applies to every frame, magenta when to this frame only
+        var selCol = ClipState?.Invoke() is { FrameOnly: true } ? new Vector4(1f, 0.3f, 0.9f, 1f) : new Vector4(1f, 0.55f, 0.1f, 1f);
+        foreach (int i in _selected) if (i < nb) AddVert(_world[i].Translation, selCol);
         int total = FlushLines();
 
         _lineProg!.Use();
@@ -922,7 +933,8 @@ public class ModelViewport : GLControl
         GL.DrawArrays(PrimitiveType.Lines, 0, lineVerts);
         _lineProg.Int("uRound", 1);
         _lineProg.Float("uPointSize", 6f);
-        GL.DrawArrays(PrimitiveType.Points, lineVerts, total - lineVerts);
+        GL.DrawArrays(PrimitiveType.Points, lineVerts, plain - lineVerts);
+        if (total > plain) { _lineProg.Float("uPointSize", 10f); GL.DrawArrays(PrimitiveType.Points, plain, total - plain); }
         GL.Disable(EnableCap.Blend);
         GL.Disable(EnableCap.ProgramPointSize);
         GL.Enable(EnableCap.DepthTest);

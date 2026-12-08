@@ -157,7 +157,7 @@ public static class ClipSwap
         if (working == null) return NoWorkingModText;
         if (holder != null && !Workspace.PathsEqual.Same(holder.Root, working.Root))
             return $"{who}'s {ShortSet(setName)} set is in “{holder.Name}”, and the game uses that copy; a copy in “{working.Name}” would hide its animations or be hidden by them. " +
-                   $"Work on “{holder.Name}” to swap this animation there. Nothing was changed.";
+                   $"Choose “{holder.Name}” under Into: at the top to swap this animation there. Nothing was changed.";
         return null;
     }
 

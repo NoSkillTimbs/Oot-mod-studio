@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Games;
 using OotModStudio.Gui.Audio;
 using OotModStudio.Gui.Shell2;
@@ -96,7 +96,7 @@ public sealed partial class MainForm
         tabs.SelectedIndexChanged += (_, _) => AudioTabShown(tabs.SelectedTab == page);
         // Characters left for another tab: its audio deck stops (it stayed "shown", its tick and
         // player running, and its edits' origin set to Characters while the Audio tab was open); back, it resumes
-        tabs.SelectedIndexChanged += (_, _) => CharactersAudioOnScreen(tabs.SelectedTab?.Text == "Characters");
+        tabs.SelectedIndexChanged += (_, _) => CharactersAudioOnScreen(tabs.SelectedTab?.Text == "Models");
     }
 
     /// The Characters tab came into view or went: Characters › Audio resumes or stops with it (when it is the sub-tab shown).
@@ -177,7 +177,7 @@ public sealed partial class MainForm
         ShowAudioForGame(_audioGame ?? _game);
     }
 
-    const string AudioTabHint = "Pick a sound on the left to hear it and change it.\r\nApply to mod writes the changes into the working mod; Install puts them in the game.\r\nA character's own voice and sounds are also under Characters › Audio.";
+    const string AudioTabHint = "Pick a sound on the left to hear it and change it.\r\nSave to… keeps the changes in the mod under Into: at the top; Install puts them in the game.\r\nOn Models, ♪ Open in Audio brings a character's sounds here.";
 
     /// The Audio tab's centre for the selected sound: its name, what it is, what it will play and what the mod plays
     /// now. Called again on every change of the model and after an Apply.
@@ -186,7 +186,7 @@ public sealed partial class MainForm
         if (_audioTabFrame is not { } f) return;
         if (e == null) { f.Title = "Audio"; f.Description = "Every sound of the game: music, fanfares, effects, voices, instruments"; if (_audioTabNote != null) _audioTabNote.Text = AudioTabHint; return; }
         f.Title = e.Name;
-        f.Description = $"{AudioCatalog.CategoryName(e.Category)} · {e.Group} · {e.KindText} · {e.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s · in the game: {e.Cue}";
+        f.Description = $"{AudioCatalog.CategoryName(e.Category)} · {e.Group} · {e.Facts} · in the game: {e.Cue}";
         if (_audioTabNote != null && AudioModel is { } m) _audioTabNote.Text = AudioTabNoteFor(m, e, _tabAudio!.Panel.List.PickText) + "\r\n\r\nPress Play below to hear it.";
     }
 
@@ -205,10 +205,10 @@ public sealed partial class MainForm
             var was = m.AppliedPickOf(e.Cue);
             // an origin not recorded is an earlier version of the studio's Apply (worded as who set it, not where from)
             string by = m.AppliedOriginOf(e.Cue) is { } o ? $"set from {AudioOrigin.Name(o)}" : "set by an earlier version of the studio";
-            now = was == pick ? by : $"{pickText(was)}, {by} (Apply to mod changes it)";
+            now = was == pick ? by : $"{pickText(was)}, {by} (a save here changes it)";
         }
-        else if (take != null && !pick.IsOriginal) now = $"{take}, from the voice swap (Apply to mod changes it)";
-        else if (!pick.IsOriginal) now = "its own sound (Apply to mod changes it)";
+        else if (take != null && !pick.IsOriginal) now = $"{take}, from the voice swap (a save here changes it)";
+        else if (!pick.IsOriginal) now = "its own sound (a save here changes it)";
         return $"Plays: {plays}" + (now != null ? $"\r\nIn the mod now: {now}." : "");
     }
 

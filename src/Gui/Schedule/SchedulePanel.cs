@@ -11,7 +11,7 @@ namespace OotModStudio.Gui.Schedule;
 ///   two steps); drag it to the storage box to keep it; drag stored nodes out onto any timeline.
 ///   Swap schedule: two characters trade whole schedules, one copies the other's, or two tables trade.
 /// Step times never move and a step keeps its place, so characters keep their rhythm and can still meet. Every
-/// edit can be undone (Ctrl+Z) and nothing is written until "Write to mod". Text and dialogue edits are not
+/// edit can be undone (Ctrl+Z) and nothing is written until "Save to <mod>". Text and dialogue edits are not
 /// written into a mod: Save puts them into the studio's text layer, which every install puts on top of the mods.
 /// The state and the rules live in <see cref="ScheduleSession"/> (schedules, edits, unsaved, warnings, writing)
 /// and <see cref="CharacterAnimations"/> (what each character can play); this view shows them and asks them.
@@ -83,10 +83,9 @@ public sealed partial class SchedulePanel : UserControl
     readonly Button _pendingBtn = new() { Text = "● 0 pending ▾", AutoSize = true, Visible = false };
     /// "?" beside the timeline's buttons: the words the hint row used to show all the time (also the timeline's tooltip).
     readonly Button _dayHelp = new() { Text = "?", Width = 30, Height = 27 };
-    /// "Save" when only text is unsaved (it goes into the text layer); "Write to <mod>" when schedule edits are too
+    /// "Save" when only text is unsaved (it goes into the text layer); "Save to <mod>" when schedule edits are too
     /// (they still go into a mod; the text still goes into the layer).
     readonly Button _write = new() { Text = "Save", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Tag = "primary", Enabled = false };
-    readonly Button _writeOther = WorkingModWrite.Arrow();   // "▾": the other mods
 
     readonly TimelineView _timeline = new() { Dock = DockStyle.Fill };
     readonly Panel _tools = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(0, 0, 0, 4) };
@@ -118,7 +117,7 @@ public sealed partial class SchedulePanel : UserControl
     /// editor above the timeline), Lines (the Lines page as built). The Places page is gone: its cards are the
     /// inspector's Place and Row views, "Pick a new place" is the Move drawer's New Location side.
     readonly ViewSwitch _tabs = new("Day", "Lines");
-    // no third tab level (UI decision 5): the schedule as text is a view of the Day tab, the tags a panel beside the dialogue
+    // no third tab level: the schedule as text is a view of the Day tab, the tags a panel beside the dialogue
     readonly Button _asText = new() { Text = "As text", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
     readonly Panel _dayBox = new() { Dock = DockStyle.Fill };
     readonly Splitter _tagsSplit = new() { Dock = DockStyle.Right, Width = 6, Visible = false };
@@ -219,7 +218,6 @@ public sealed partial class SchedulePanel : UserControl
         _dialogue.SaveMirror = () => (_write.Text, _write.Enabled, _tips.GetToolTip(_write) ?? "");
         _dialogue.SaveRequested = () => Write();
         _dialogue.SaveIntoRequested = root => { string full = Path.GetFullPath(root); WriteInto(new ModTarget(Path.GetFileName(full.TrimEnd('\\', '/')), full)); };
-        _dialogue.OtherModRequested = at => { if (_writeOther.Enabled) ModPicker.Show(at, _studio, "Save the edits into:", m => WriteInto(m)); };
         // the files changed outside the app (the index found it in the background): the views follow
         _session.Places.Replaced += () =>
         {
@@ -274,22 +272,19 @@ public sealed partial class SchedulePanel : UserControl
         _tips.SetToolTip(_variants, "On: each quest step's own schedule is a row of its own, named by its quest (\"Door of Time, step 1\"). Off: one row per character; its quest steps are in the Lines page's Quest steps section.");
 
         // grouped: history | the view | the other character | (spacer) storage and writing on the right. The spacer
-        // takes what is left of the width, so "Write to mod" sits at the right edge; on a narrow window the left
-        // groups wrap onto a second row and the bar grows to hold it (they used to be cut off).
+        // takes what is left of the width, so "Save to <mod>" sits at the right edge; on a narrow window the left
+        // groups wrap onto a second row and the bar grows to hold it (E6: they used to be cut off).
         var tools = _tools;
         var toolsLeft = _toolsLeft;
         // "Show places" is gone: the placement index reads where everyone stands by itself, once for the tab
         _dayOnly = [Divider(), _zoomOut, _zoomIn, _zoomFit, _dayHelp, Divider(), _pin, _swap, _asText];
         toolsLeft.Controls.AddRange([_undo, _redo, .. _dayOnly]);
         var toolsRight = _toolsRight;
-        toolsRight.Controls.AddRange([_storageBtn, _pendingBtn, _write, _writeOther, _shown]);
+        toolsRight.Controls.AddRange([_storageBtn, _pendingBtn, _write, _shown]);
         _dayOnly.Add(_storageBtn);
         _pendingBtn.Click += (_, _) => SetRail(!_rail.Visible);
         _dayHelp.Click += (_, _) => _tips.Show(IdleHint.Replace("   ·   ", "\n").Replace(".   ", ".\n"), _dayHelp, 0, _dayHelp.Height, 8000);
         _tips.SetToolTip(_dayHelp, "How the timeline works");
-        _writeOther.Height = _write.PreferredSize.Height;
-        _writeOther.Margin = new Padding(0, _write.Margin.Top, _write.Margin.Right, _write.Margin.Bottom);
-        _tips.SetToolTip(_writeOther, WorkingModWrite.ArrowTip);
         tools.Controls.Add(toolsLeft);
         tools.Controls.Add(toolsRight);
         tools.Resize += (_, _) => FitToolbar();
@@ -355,7 +350,6 @@ public sealed partial class SchedulePanel : UserControl
         _zoomOut.Click += (_, _) => _timeline.Zoom /= 1.5f;
         _zoomFit.Click += (_, _) => _timeline.Zoom = 1;
         _write.Click += (_, _) => Write();
-        _writeOther.Click += (_, _) => { if (_writeOther.Enabled) ModPicker.Show(_writeOther, _studio, "Save the edits into:", m => WriteInto(m)); };
         _shown.Click += (_, _) => { try { if (_writtenFolder != null && Directory.Exists(_writtenFolder)) System.Diagnostics.Process.Start("explorer.exe", $"\"{_writtenFolder}\""); } catch (Exception ex) { _status.Text = "Couldn't open the folder: " + ex.Message; } };
 
         _timeline.SelectionChanged += () => { ShowInspector(InspectorView.Step); ShowNode(); };
@@ -1405,7 +1399,7 @@ public sealed partial class SchedulePanel : UserControl
     /// "Save to <mod>" (something goes into a mod: the working mod's name, or the imported clip's when only a binding
     /// waits), "Save text" (only text, into the text layer), "Save" (nothing to save).
     internal static string SaveLabel(int modEdits, int bindings, int text, ModTarget? working, string? clipMod) =>
-        modEdits > 0 ? (working == null ? "Save to mod…" : $"Save to {WorkingModWrite.Short(working.Name)}")
+        modEdits > 0 ? (working == null ? "Save to…" : $"Save to {WorkingModWrite.Short(working.Name)}")
         : bindings > 0 ? $"Save to {WorkingModWrite.Short(clipMod ?? "the clip's mod")}"
         : text > 0 ? "Save text" : "Save";
 
@@ -1419,13 +1413,12 @@ public sealed partial class SchedulePanel : UserControl
         var entries = pending.Entries;
         int mod = ModEdits, bindings = pending.WaitingBindings, text = entries.Count(e => e.Target == PendingTarget.TextLayer);
         _write.Enabled = entries.Count > 0;
-        _writeOther.Enabled = mod > 0;   // ▾ picks a mod: only schedule edits go into the working mod
         var into = ModTargetNow();
         string? clipMod = entries.FirstOrDefault(e => e.Kind == PendingKind.AnimationBinding)?.IntoMod;
         _write.Text = SaveLabel(mod, bindings, text, into, clipMod);
         string what = entries.Count == 0 ? "Nothing is waiting to be saved."
             : "Save writes:\n" + string.Join("\n", entries.Take(8).Select(e => "• " + e.Description + (e.Target == PendingTarget.TextLayer ? "  (text layer)" : ""))) + (entries.Count > 8 ? $"\n… and {entries.Count - 8} more" : "");
-        _tips.SetToolTip(_write, what + "\n" + (mod > 0 && into == null ? "Choose the mod to save the schedule edits into. ▾ always asks.\n" : mod > 0 ? "▾ saves the schedule edits into another mod.\n" : "") + WriteTargets(into));
+        _tips.SetToolTip(_write, what + "\n" + (mod > 0 && into == null ? "No mod is chosen yet (Into: at the top): the save asks which one.\n" : "") + WriteTargets(into));
         _pendingBtn.Text = $"● {entries.Count} pending ▾";
         _pendingBtn.Visible = entries.Count > 0 || _rail.Visible;
         if (_rail.Visible) _rail.Refresh();
@@ -1813,7 +1806,7 @@ public sealed partial class SchedulePanel : UserControl
         " a spare sequence for an imported animation → that animation's own mod (on Save, with the others).";
 
     /// The one Save of the tab: every pending change (<see cref="PendingChanges"/>). Schedule edits go straight into
-    /// the working mod; with none, the mod menu asks (▾ always does). Text and imported animations need no working mod.
+    /// the working mod; with none, the Into list asks. Text and imported animations need no working mod.
     void Write(Func<string, bool>? confirm = null)
     {
         var pending = _session.Pending;
@@ -1821,7 +1814,7 @@ public sealed partial class SchedulePanel : UserControl
         if (pending.Count == 0) return;
         if (ModEdits == 0) { WriteInto(ModTargetNow(), confirm); return; }
         if (ModTargetNow() is { } mod) WriteInto(mod, confirm);
-        else ModPicker.Show(_write, _studio, "Save the edits into:", m => WriteInto(m, confirm));
+        else ModPicker.Show(_write, _studio, "Save the edits into which mod?", m => WriteInto(m, confirm));
     }
     internal void ClickWrite(Func<string, bool>? confirm = null) => Write(confirm);
     internal string WriteText => _write.Text;

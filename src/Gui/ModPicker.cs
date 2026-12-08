@@ -2,15 +2,24 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// The one way a tab asks "which mod should this go into": a menu under the button that was pressed, listing the
-/// library's mods with the working mod (the chip's) first and marked, and "Another folder…" last. Closing the menu writes
-/// nothing. Used by Schedules, Dialogue and the animation import window, so the same edit never lands in a
-/// different mod depending on which button wrote it.
+/// A window whose "Into:" list can be asked for a mod by the panels in it (and the windows it opens).
+internal interface IIntoList
+{
+    /// Opens the Into list (at <paramref name="at"/> when the bar can't be reached from there);
+    /// <paramref name="chosen"/> runs with the mod picked or made. False: there is no list to open.
+    bool AskInto(Control at, string title, Action<ModTarget> chosen);
+}
+
+/// How Schedules, its lines and the animation import window ask "which mod should this go into" when none is chosen
+/// yet: the main window's Into list. A panel outside the main window gets a menu under the button that was pressed,
+/// listing the library's mods and "Another folder…" last. Closing the menu writes nothing.
 public static class ModPicker
 {
     /// Shows the menu under <paramref name="anchor"/>; <paramref name="chosen"/> runs with the mod picked.
     public static void Show(Control anchor, Studio studio, string title, Action<ModTarget> chosen, bool otherFolder = true)
     {
+        for (var f = anchor.FindForm(); f != null; f = f.Owner)
+            if (f is IIntoList into && into.AskInto(anchor, title, chosen)) return;
         List<ModTarget> mods;
         try { mods = ModWrites.Targets(studio); } catch { mods = []; }
         var current = ModWrites.Current(studio);

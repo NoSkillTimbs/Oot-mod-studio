@@ -21,7 +21,7 @@ public sealed partial class MainForm
 
     /// Items › right panel: SubTabs "Item | Swap model" over the item's page (replace, add original, animate) and the
     /// Swap panel. On the swap page the side panel's title is the panel's heading.
-    void BuildItemSwapTab(CatalogView v, SidePanel right, Panel itemPage)
+    void BuildItemSwapTab(CatalogView v, ViewRight right, Panel itemPage)
     {
         var panel = v.Swap = new SwapPanel { Visible = false, ShowHeading = false, ForItems = true };
         string itemTitle = right.Title;
@@ -54,7 +54,6 @@ public sealed partial class MainForm
         panel.SourceChanged += async s => await ItemSwapSourcePicked(v, s);
         panel.PrimaryClicked += async () => await RunItemSwap(v);
         panel.FromFileClicked += async () => await UseOwnModel(v.Selected);   // the item import (MainForm.ItemImport.cs)
-        panel.IntoClicked += anchor => SwapIntoMenu(v, anchor);
         panel.SetUpDump = () => OpenSetup(SetupItem.GameDump);
         // "Only the same kind" (1.5.2): on by default, remembered
         panel.SetOnlyGood(_cfg.ItemSwapOnlyGood);

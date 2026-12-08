@@ -37,6 +37,7 @@ public sealed partial class MainForm
         ed.PlayRequested += (cue, original) => _ = PlayVoice(cue, original);
         ed.SaveClicked += async () => await SaveVoiceChoices(v);
         ed.ApplyClicked += async () => await ApplyVoicesNow(v);
+        NamesWorkingMod(ed.ApplyNow, "Save");
     }
 
     /// The editor for what the panel shows now, read for <paramref name="root"/> (default: the working mod).
@@ -168,7 +169,7 @@ public sealed partial class MainForm
         catch (Exception e) { Toast(Tone.Warn, $"The voice choices weren't saved: {e.Message}"); }
     }
 
-    /// "Apply voices now": the voice written into the working mod, without swapping the model again.
+    /// "Save to <mod>": the voice written into the working mod, without swapping the model again.
     async Task ApplyVoicesNow(CatalogView v)
     {
         if (v.Swap is not { } panel || panel.Voices.Model is not { } shown) return;
@@ -253,7 +254,7 @@ public sealed partial class MainForm
     /// <see cref="ApplyVoices"/> with the editor in hand, through the sound-bank module: the mod's banks held, the
     /// sounds someone else set asked about once (Replace / Keep / Cancel), the voice written and the replaced sounds
     /// let go of in one rebuild, then checked apart (a check that throws is a problem, not "Voice not
-    /// changed"). The caller holds the write session (the swap's, or Apply voices now's); the module's rebuild, the
+    /// changed"). The caller holds the write session (the swap's, or the Voices section's save's); the module's rebuild, the
     /// voice taken out included, writes inside a session of its own nested in it.
     async Task<VoiceOutcome> ApplyVoiceModel(CatalogView v, VoiceEditorModel model, ModTarget into, bool on)
     {
@@ -266,7 +267,7 @@ public sealed partial class MainForm
             // reads for the Audio tab, asked for before the banks are held (a full read of it
             // ran here with the lease and the write session held, so an install and the Audio tab's Apply waited too)
             var audioCat = on ? await VoiceScanCatalog(into, model.TargetBank) : null;
-            banks = await OpenSoundBanks(into.Root);   // the caller's write session is open (the swap's, or Apply voices now)
+            banks = await OpenSoundBanks(into.Root);   // the caller's write session is open (the swap's, or the Voices section's save)
             // the editor for this mod: its choices written first (the next swap uses them)
             var change = await Task.Run(() => on ? model.Change(banks, audioCat) : banks.VoiceOff(_studio, model.TargetBank));
             if (!on)

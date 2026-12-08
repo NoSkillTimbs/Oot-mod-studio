@@ -29,7 +29,7 @@ public static class RecompTargets
     [
         new("Ocarina Reborn", "ocarina_reborn.exe", ["ocarina_reborn", "OcarinaReborn"], ["Ocarina Reborn", "OcarinaReborn", "Ocarina-Reborn"]),
         new("Hookshot", "hookshot.exe", ["hookshot"], ["Hookshot"], d => BuildOfOot(d, ".hookshot"), "hookshot_version.txt"),
-        new("Longshot", "longshot.exe", ["longshot"], ["Longshot"], d => BuildOfOot(d, ".longshot"), "longshot_version.txt"),
+        new("Longshot", "longshot.exe", ["longshot", "longshot-game"], ["Longshot"], d => BuildOfOot(d, ".longshot"), "longshot_version.txt"),
     ];
 
     /// Whether a HookshotBuilder / LongshotLauncher build (they build other games' recomps too) is of this game: the
@@ -92,6 +92,9 @@ public static class RecompTargets
     /// A target's build folder (the folder holding its mods folder).
     internal static string BuildOf(DeployTarget t) => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.Path)) ?? t.Path;
 
+    /// The build a target's game runs from: its build folder, or for a Longshot 4 profile the build it plays.
+    static string PlayedBuildOf(DeployTarget t) => BuildOf(t) is var b && LongshotProfiles.IsProfileFolder(b) ? LongshotProfiles.BuildOfProfile(b) ?? b : b;
+
     /// The recomp a target is a mods folder of (by its name, else by the exe in its build folder); null for others.
     internal static Recomp? RecompOf(DeployTarget t) =>
         Known.FirstOrDefault(r => t.Name.Contains(r.Name, StringComparison.OrdinalIgnoreCase)) ??
@@ -109,7 +112,7 @@ public static class RecompTargets
         {
             var members = g.ToList();
             if (members.Count == 1 || RecompOf(members[0]) is not { } r) { res.AddRange(members); continue; }
-            var pick = members.FirstOrDefault(m => running.Contains(Path.GetFullPath(BuildOf(m))))
+            var pick = members.FirstOrDefault(m => running.Contains(Path.GetFullPath(PlayedBuildOf(m))))
                        ?? members.OrderByDescending(m => BuildVersion(BuildOf(m), r), VersionComparer.Instance).ThenByDescending(m => BuiltAt(BuildOf(m))).First();
             res.Add(pick);
         }
@@ -160,6 +163,8 @@ public static class RecompTargets
     /// A build's version: its version file ("version=v3.0.0-rc.7"), else the start of its folder's name; null when neither says.
     static string? BuildVersion(string build, Recomp r)
     {
+        // a Longshot 4 profile: the version of the build its profile.json names
+        if (LongshotProfiles.IsProfileFolder(build)) return LongshotProfiles.BuildOfProfile(build) is { } played ? BuildVersion(played, r) : null;
         try
         {
             if (r.VersionFile != null && Path.Combine(build, r.VersionFile) is var vf && File.Exists(vf))
@@ -174,6 +179,7 @@ public static class RecompTargets
     /// When a build was made: its image.bin (written by the builder), else the folder's creation time.
     static DateTime BuiltAt(string build)
     {
+        if (LongshotProfiles.IsProfileFolder(build) && LongshotProfiles.BuildOfProfile(build) is { } played) build = played;
         try
         {
             string image = Path.Combine(build, "image.bin");

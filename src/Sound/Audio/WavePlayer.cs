@@ -72,6 +72,8 @@ public sealed class WavePlayer : IDisposable
             _pcm = [];
             if (DspWav(wav) is not { } p) return false;
             (_pcm, _channels, _rate) = p;
+            // the cutscene mixes are 6 channels: winmm's plain PCM format is for mono and stereo, so they play as stereo
+            if (_channels > 2) (_pcm, _channels) = (Stereo(_pcm, _channels), 2);
             _startFrame = 0;
             return true;
         }
@@ -192,6 +194,35 @@ public sealed class WavePlayer : IDisposable
             _startFrame = 0;
             if (ReferenceEquals(_active, this)) _active = null;
         }
+    }
+
+    /// Interleaved samples of 3 or more channels down to stereo, in the 5.1 order (front left, front right, centre,
+    /// LFE, back left, back right; checked as the game's 6-channel streams number them 0..5): left = FL + 0.71 C +
+    /// 0.71 BL, right = FR + 0.71 C + 0.71 BR, the LFE left out, scaled so a full-scale mix doesn't clip. Other counts:
+    /// even channels left, odd right.
+    internal static short[] Stereo(short[] pcm, int channels)
+    {
+        int frames = pcm.Length / channels;
+        var o = new short[frames * 2];
+        for (int f = 0; f < frames; f++)
+        {
+            int at = f * channels;
+            double l = 0, r = 0;
+            if (channels == 6)
+            {
+                l = pcm[at] + 0.7071 * pcm[at + 2] + 0.7071 * pcm[at + 4];
+                r = pcm[at + 1] + 0.7071 * pcm[at + 2] + 0.7071 * pcm[at + 5];
+                l /= 2.4142; r /= 2.4142;
+            }
+            else
+            {
+                for (int c = 0; c < channels; c++) { if (c % 2 == 0) l += pcm[at + c]; else r += pcm[at + c]; }
+                l /= (channels + 1) / 2; r /= channels / 2;
+            }
+            o[2 * f] = (short)Math.Clamp(Math.Round(l), short.MinValue, short.MaxValue);
+            o[2 * f + 1] = (short)Math.Clamp(Math.Round(r), short.MinValue, short.MaxValue);
+        }
+        return o;
     }
 
     /// A 16-bit PCM WAV's samples, channels and rate.

@@ -76,7 +76,7 @@ public sealed partial class MainForm
             schedules.NavPartsChanged += moved;
             Disposed += (_, _) => schedules.NavPartsChanged -= moved;
         }
-        // the breadcrumb: in the bar under the banner, after the working-mod chip (added once that bar is made)
+        // the breadcrumb: at the left of the bar under the banner (added once that bar is filled)
         _crumbs = new Breadcrumb { AccessibleName = "Where you are" };
         void AddCrumbs() { if (_crumbs.Parent == null) { _contextBar.AddLeft(_crumbs); NavPlaceChanged(); } }
         if (_chip is { } chip && chip.Parent == _contextBar) AddCrumbs();
@@ -116,8 +116,8 @@ public sealed partial class MainForm
     {
         switch (kind)
         {
-            case "Character": UI(() => PublishCatalog(_charsView, "Characters", "Character")); break;
-            case "Item": UI(() => PublishCatalog(_itemsView, "Items", "Item")); break;
+            case "Character": UI(() => PublishCatalog(_charsView, "Models", "Character")); break;
+            case "Item": UI(() => PublishCatalog(_itemsView, "Models", "Item")); break;
             case "Sound": UI(PublishSounds); break;
             default: _palette.Invalidate(kind); break;
         }
@@ -137,8 +137,8 @@ public sealed partial class MainForm
     void PaletteSync()
     {
         if (IsDisposed) return;
-        if (!ReferenceEquals(_paletteChars.Catalog, _catalog) || !ReferenceEquals(_paletteChars.View, _charsView)) PublishCatalog(_charsView, "Characters", "Character");
-        if (!ReferenceEquals(_paletteItems.Catalog, _catalog) || !ReferenceEquals(_paletteItems.View, _itemsView)) PublishCatalog(_itemsView, "Items", "Item");
+        if (!ReferenceEquals(_paletteChars.Catalog, _catalog) || !ReferenceEquals(_paletteChars.View, _charsView)) PublishCatalog(_charsView, "Models", "Character");
+        if (!ReferenceEquals(_paletteItems.Catalog, _catalog) || !ReferenceEquals(_paletteItems.View, _itemsView)) PublishCatalog(_itemsView, "Models", "Item");
         if (!ReferenceEquals(_paletteSounds, SoundCatalogNow)) PublishSounds();
         SyncPaletteNpcs();
         PaletteReadsSchedules();
@@ -210,6 +210,7 @@ public sealed partial class MainForm
         string? sub = name switch
         {
             "Files" when _filesSub != null => _filesSub.Items[_filesSub.Selected],
+            "Models" when _modelsTab.ShownTabs is { } mt => mt.Items[mt.Selected],
             "Characters" when _charsView?.RightTabs is { } rt => rt.Items[rt.Selected],
             "Items" when _itemsView?.RightTabs is { } it => it.Items[it.Selected],
             "Schedules" when _schedules is { NavParts.Count: > 0 } sp => string.Join(" › ", sp.NavParts),
@@ -279,6 +280,7 @@ public sealed partial class MainForm
         var subs = tab switch
         {
             "Files" => _filesSub?.Items,
+            "Models" => _modelsTab.ShownTabs?.Items,
             "Characters" => _charsView?.RightTabs?.Items,
             "Items" => _itemsView?.RightTabs?.Items,
             _ => null,
@@ -340,8 +342,7 @@ public sealed partial class MainForm
         string[] Words(string tab) => tab switch
         {
             "Mods" => ["library", "install", "load order", "enable", "turn on", "clash", "import", "package"],
-            "Characters" => ["model", "npc", "link", "preview", "parts", "equipment", "animation"],
-            "Items" => ["weapon", "sword", "shield", "item", "equipment"],
+            "Models" => ["model", "character", "characters", "items", "npc", "link", "preview", "parts", "equipment", "animation", "creature", "enemy", "weapon", "sword", "shield", "item"],
             "Audio" => ["audio", "sound", "music", "voice", "sfx", "effect", "fanfare", "ocarina", "bgm", "replace sound"],
             "Schedules" => ["schedule", "day", "lines", "talk", "dialogue", "places", "where", "npc", "time"],
             "Files" => ["files", "dump", "romfs", "browse"],
@@ -353,11 +354,12 @@ public sealed partial class MainForm
             string p = pages[i];
             yield return new(p, "Section", null, Words(p), () => ShowTab(p), KeyOf(i));
         }
-        yield return new("Animations", "Section", "Characters", ["animation", "clip", "pose", "play"], () => ShowTab("Characters", "Animations"));
-        yield return new("Swap model", "Section", "Characters", ["swap", "replace", "give another model", "fbx", "glb", "3d file"], () => ShowTab("Characters", "Swap model"));
-        yield return new("Character sounds", "Section", "Characters", ["audio", "sound", "voice", "character sounds", "footsteps"], () => ShowTab("Characters", "Audio"));
-        yield return new("Equipment", "Section", "Characters", ["equipment", "sword", "shield", "mask", "position", "attach"], () => ShowCharactersEquipment(focusAutoFit: false));
-        // the Schedules pages (Day, Lines, Places)
+        yield return new("Animations", "Section", "Models", ["animation", "clip", "pose", "play"], () => ShowTab("Characters", "Animations"));
+        yield return new("Swap model", "Section", "Models", ["swap", "replace", "give another model", "fbx", "glb", "3d file"], () => ShowTab("Characters", "Swap model"));
+        yield return new("Character sounds", "Section", "Audio", ["audio", "sound", "voice", "character sounds", "footsteps"], () => ShowTab("Audio"));
+        yield return new("Equipment", "Section", "Models", ["equipment", "sword", "shield", "mask", "position", "attach"], () => ShowCharactersEquipment(focusAutoFit: false));
+        // the Schedules sheet's views (Day | Lines), and its Move drawer: a step to another time, row or storage, and
+        // the character to a new location (what the Places page was: "places" still finds it)
         foreach (var page in Gui.Schedule.SchedulePanel.SubPages)
         {
             string[] words = page switch { "Lines" => ["lines", "dialogue", "talk", "text", "masks", "quest steps", "conversation"], _ => ["day", "timeline", "schedule", "node", "inspector"] };
@@ -366,7 +368,7 @@ public sealed partial class MainForm
         }
         yield return new("New location", "Section", "Schedules › Move", ["places", "where", "move", "scene", "new place", "location", "pick a new place"], () => { ShowTab("Schedules"); _schedules?.ShowSubPage("Places"); });
         yield return new("Move this step", "Command", "Schedules › Move", ["move", "storage", "store", "step", "time", "row", "drawer"], () => { ShowTab("Schedules"); _schedules?.OpenDrawer(Gui.Schedule.SchedulePanel.MoveSide.Step); });
-        yield return new("Models", "Section", "Files", ["model", "bfres", "preview", "export", "gltf"], () => ShowTab("Files", "Models"));
+        yield return new("Model files", "Section", "Files", ["model", "bfres", "preview", "export", "gltf"], () => ShowTab("Files", "Model files"));
         yield return new("Workshop", "Section", "Files", ["workshop", "dump", "nup", "restbl", "size table", "toolbox"], () => ShowTab("Files", "Workshop"));
         foreach (var (card, words) in new (string, string[])[]
         {
@@ -384,12 +386,16 @@ public sealed partial class MainForm
     /// The actions: what the pages' buttons do, by name, with their keys.
     IEnumerable<PaletteItem> CommandItems()
     {
-        yield return new("Install changes", "Command", "Mods", ["install", "deploy", "emulator", "apply"], () => _ = InstallClicked(), "Ctrl+I");
+        yield return new("Install", "Command", "Mods", ["install changes", "deploy", "emulator", "apply"], () => _ = InstallClicked(), "Ctrl+I");
+        if (_schedules is { SaveEnabled: true } edits)
+            yield return new(edits.SaveText, "Command", "Schedules", ["save", "write", "save text", "keep"], () => { ShowTab("Schedules"); edits.ClickWrite(); });
+        if (PeekWorkingMod() is { } into && _studio.Library.Mods.FirstOrDefault(x => Workspace.PathsEqual.Same(x.Folder, into.Root)) is { } open)
+            yield return new("Export", "Command", open.Info.Name, ["export", "zip", "share", "send"], () => _ = ExportModZip(open));
         yield return new("New mod", "Command", "Mods", ["new", "create", "make a mod"], () => { ShowTab("Mods"); NewMod(); });
-        yield return new("Swap model…", "Command", "Characters › Swap model", ["swap", "replace", "give another model", "player swap"], () => ShowTab("Characters", "Swap model"));
-        yield return new("Swap animation…", "Command", "Characters › Animations", ["animation", "swap animation", "replace animation", "clip", "native"], () => { ShowTab("Characters", "Animations"); _ = SwapAnimation(_chars); });
-        yield return new("Auto-fit equipment…", "Command", "Characters › Equipment", ["auto-fit", "fit", "equipment", "sword", "shield", "position"], () => ShowCharactersEquipment(focusAutoFit: true));
-        yield return new(FitLongHairText, "Command", "Mods", ["hair", "long hair", "ponytail", "equipment", "shield", "fit"], () => { if (PeekWorkingMod() is { } wm && _studio.Library.Mods.FirstOrDefault(x => Workspace.PathsEqual.Same(x.Folder, wm.Root)) is { } lm) _ = FitLongHair(lm); else Say("Choose a mod to work on first."); });
+        yield return new("Swap model…", "Command", "Models › Swap model", ["swap", "replace", "give another model", "player swap"], () => ShowTab("Characters", "Swap model"));
+        yield return new("Swap animation…", "Command", "Models › Animations", ["animation", "swap animation", "replace animation", "clip", "native"], () => { ShowTab("Characters", "Animations"); _ = SwapAnimation(_chars); });
+        yield return new("Auto-fit equipment…", "Command", "Models › Equipment", ["auto-fit", "fit", "equipment", "sword", "shield", "position"], () => ShowCharactersEquipment(focusAutoFit: true));
+        yield return new(FitLongHairText, "Command", "Mods", ["hair", "long hair", "ponytail", "equipment", "shield", "fit"], () => { if (PeekWorkingMod() is { } wm && _studio.Library.Mods.FirstOrDefault(x => Workspace.PathsEqual.Same(x.Folder, wm.Root)) is { } lm) _ = FitLongHair(lm); else Say("Choose a mod under Into: first."); });
         yield return new(FaceGhostText, "Command", "Mods", ["dlss", "ghosting", "blur", "trail", "face", "smear"], () => ShowFaceGhostFix(null));
         yield return new("Look for emulators and PC ports again", "Command", "Settings › Mods", ["scan", "look again", "emulator", "recomp", "port", "find"], () => { ShowSettingsCard("Mods"); _ = LookForTargets(lookAgain: true); });
         yield return new("Search all dialogue…", "Command", "Schedules › Lines", ["search", "replace", "find", "dialogue", "text", "lines", "words", "quotes", "rename"], () => { ShowTab("Schedules"); _schedules?.StartDialogueSearch(); });
@@ -446,11 +452,12 @@ public sealed partial class MainForm
         if (!v.Shown.Contains(e))
         {
             v.Search.Text = "";
-            if (v.Category.Items.Count > 0) v.Category.SelectedIndex = 0;
-            FillCatalogList(v);
+            RevealInModels(e);
+            FillModelsList();
         }
-        v.List.SelectedTag = e;
-        _ = SelectCatalogEntry(v, e);
+        _modelsTab.Filling = true;
+        try { v.List.SelectedTag = e; } finally { _modelsTab.Filling = false; }
+        _ = PickModel(e);
     }
 
     /// The Schedules tab's characters (once it has read them).
@@ -522,12 +529,10 @@ public sealed partial class MainForm
     /// takes the focus (the palette goes there; the fit itself is the button's, which writes the mod).
     void ShowCharactersEquipment(bool focusAutoFit)
     {
-        ShowTab("Characters", "Animations");
-        var page = _tabs?.TabPages.Cast<TabPage>().FirstOrDefault(p => p.Text == "Characters");
-        if (page == null) return;
+        // the right panel's Equipment sub-tab (the sword / shield / mask pickers and Position)
+        ShowTab("Characters", "Equipment");
         static IEnumerable<Control> All(Control c) { foreach (Control ch in c.Controls) { yield return ch; foreach (var x in All(ch)) yield return x; } }
-        if (All(page).OfType<SubTabs>().FirstOrDefault(t => t.Items.Contains("Equipment")) is { } box) box.Selected = box.Items.ToList().IndexOf("Equipment");
-        if (focusAutoFit && All(page).OfType<AttachPositionPanel>().FirstOrDefault() is { } pos && pos.AutoFit.CanFocus) pos.AutoFit.Focus();
+        if (focusAutoFit && _modelsTab.EquipPage is { } page && All(page).OfType<AttachPositionPanel>().FirstOrDefault() is { } pos && pos.AutoFit.CanFocus) pos.AutoFit.Focus();
     }
 
     // ------------------------------------------------------------------ Settings cards

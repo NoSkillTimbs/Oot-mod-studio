@@ -315,9 +315,14 @@ public static class RecompCodePatches
     /// <paramref name="noPlan"/>) when the build already has them, no mod has any, or it can't be planned (the reason).
     /// The patches are baked into a clean main: the target build's own when it is unpatched, else another build's of
     /// the same game build that holds none of them; never a patched copy.
+    /// Longshot 4 builds the profile's mods' ExeFS patches into the game itself (once the player accepts them in the
+    /// launcher), so a rebuild with baked patches is never needed there.
+    public static bool BuildsPatchesItself(DeployTarget t) => RecompTargets.IsLongshotAtLeast(t, "v4.0.0");
+
     public static Plan? PlanFor(DeployTarget target, IEnumerable<LibraryMod> enabled, out NoPlan noPlan, IEnumerable<string>? otherBuilds = null)
     {
         noPlan = new NoPlan(null);
+        if (BuildsPatchesItself(target)) return null;
         if (RecompTargets.RecompOf(target) is not { } recomp) { noPlan = new($"{target.Name} is not a recomp"); return null; }
         string build = RecompTargets.BuildOf(target);
         var patches = FromMods(enabled, out var notBakeable);

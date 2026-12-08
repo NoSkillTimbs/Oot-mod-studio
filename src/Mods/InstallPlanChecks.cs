@@ -265,7 +265,7 @@ public static class InstallPlanChecks
                     Resource = set, Kind = DecisionKind.ClipSwapNotPlayed, Mods = [m], Outcome = DecisionOutcome.Flagged,
                     Reason = $"{m.Name} has swapped animations ({list}) in {name}, but {by} makes {p.Actor} play {copy} in its place, so those animations don't play. The file is installed as it is.",
                     Warning = $"{m.Name}'s swapped animations in {name} ({list}) don't play: {by} swaps {p.Actor}, who plays {copy} instead. " +
-                              $"Work on {by} and use Swap animation… there again (it now writes into {copy}).",
+                              $"Choose {by} under Into: at the top and use Swap animation… there again (it now writes into {copy}).",
                 });
             }
         return res;

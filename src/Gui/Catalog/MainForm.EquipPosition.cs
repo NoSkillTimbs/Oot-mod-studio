@@ -117,6 +117,7 @@ public sealed partial class MainForm
         var p = Pos(v);
         var panel = p.Panel;
         panel.Save.Text = WriteLabel("Save");
+        panel.Reset.Text = "Reset all";   // all six sliders back at once (Models › Equipment)
         panel.Save.Click += async (_, _) => await SaveEquipPosition(v);
         panel.Reset.Click += (_, _) =>
         {
@@ -304,7 +305,7 @@ public sealed partial class MainForm
         if (p.Saving) return GateState.Closed("Saving…");
         return EquipSwapChoice.SaveGate(p.Saving, p.Panel.Bone ?? (!forFit ? Gear(v).Panel.Picked?.Actor : null),_studio.Vanilla != null, PeekWorkingMod(), EquipHolder(v, p.User), EquipShown(v, p.User),
                                         (m, pl) => EquipSwap(v, m, pl), p.Moved,
-                                        pickMod: () => _ = PickWorkingMod("Work on which mod?"),
+                                        pickMod: () => _ = PickWorkingMod(IntoWhich),
                                         setUp: () => OpenSetup(SetupItem.GameDump),
                                         showMods: () => { if (!v.ShowMods.Checked) v.ShowMods.PerformToggle(); },
                                         forFit: forFit);

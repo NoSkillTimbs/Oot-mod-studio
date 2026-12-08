@@ -1,4 +1,4 @@
-using OotModStudio.Games;
+﻿using OotModStudio.Games;
 using OotModStudio.Gui.Modes;
 using OotModStudio.Gui.Shell2;
 
@@ -70,14 +70,13 @@ public sealed partial class MainForm
     void RegisterGamePages()
     {
         _pages.Register("Mods", GameView.Section("Mods"));
-        _pages.Register("Characters", GameView.Section("Characters"));
-        _pages.Register("Items", GameView.Section("Items"));          // ModesPanel's note: what this game supports
+        _pages.Register("Models", GameView.Section("Characters"));    // the Models tab: this game's characters
         _pages.Register("Schedules", GameView.Section("Schedules"));
         // the Audio tab edits the Switch game's sound banks: it shows its own page for the other games, with nothing
         // of the editor behind it (MainForm.AudioTab.cs, ShowAudioForGame)
         _pages.Register("Audio", GameView.Own, follow: ShowAudioForGame);
         _pages.Register("Files", GameView.Own);                        // its two pages register their own
-        _pages.Register("Models", GameView.Section("Models"));
+        _pages.Register("Model files", GameView.Section("Models"));
         _pages.Register("Workshop", GameView.Section("Workshop"));
         // Settings is one page; its game cards follow the game (MainForm.GameSettings.cs)
         _pages.Register("Settings", GameView.Own, follow: _ => { ApplyGameToSettings(); SettleSettingsCards(); });

@@ -90,7 +90,7 @@ public static partial class CharacterNames
 /// Keys: Up/Down move, Right opens, Left closes or goes to the parent, Enter or Space folds a heading.
 public class FoldingTree : ListBox
 {
-    enum Kind { Heading, Name, Item }
+    enum Kind { Heading, Name, Item, Section }
     sealed class Row
     {
         public Kind Kind; public string Text = ""; public string Key = ""; public int Depth; public string Right = "";
@@ -174,6 +174,13 @@ public class FoldingTree : ListBox
         Rebuild();
     }
 
+    /// The kind a heading belongs to (the Models list under All: "Characters", "Items"…): a small gold line names it
+    /// above the first of its headings. Null (or a null answer): no such lines.
+    public Func<string, string?>? SectionOf { get; set; }
+
+    /// Every heading and sublist open, as while <see cref="Filter"/> is set (a search the host ran itself).
+    public bool OpenAll { get; set; }
+
     /// Words to look for ("" shows everything); matches show with their headings opened.
     public string Filter { get => _filter; set { value ??= ""; value = value.Trim(); if (value == _filter) return; _filter = value; Rebuild(); } }
 
@@ -239,10 +246,16 @@ public class FoldingTree : ListBox
     void LayRows(RowAnchor? keep = null, bool reveal = false)
     {
         var anchor = keep ?? (TopIndex >= 0 && TopIndex < Items.Count && Items[TopIndex] is Row first ? new RowAnchor(first.Key, 0) : null);
-        bool searching = _filter.Length > 0;
+        bool searching = _filter.Length > 0 || OpenAll;
         var rows = new List<Row>();
+        string? section = null;
         foreach (var (group, names) in _tree)
         {
+            if (SectionOf?.Invoke(group) is { } sec && sec != section)
+            {
+                section = sec;
+                rows.Add(new Row { Kind = Kind.Section, Text = sec.ToUpperInvariant(), Key = "S:" + sec });
+            }
             string gk = "G:" + group;
             bool go = searching || _open.Contains(gk) || _tree.Count == 1;
             rows.Add(new Row { Kind = Kind.Heading, Text = group, Key = gk, Right = names.Sum(n => n.Variants.Count).ToString(), Open = go });
@@ -280,6 +293,7 @@ public class FoldingTree : ListBox
     /// Opens or closes a heading where it is: it stays on its line in view, its rows open below it.
     void Toggle(Row r, bool? open = null)
     {
+        if (r.Kind == Kind.Section) return;   // a kind's gold line: nothing to fold
         bool now = open ?? !_open.Contains(r.Key);
         if (now) { _open.Add(r.Key); _shut.Remove(r.Key); } else { _open.Remove(r.Key); _shut.Add(r.Key); }
         int line = Items.IndexOf(r) is int i and >= 0 ? i - TopIndex : 0;
@@ -372,6 +386,17 @@ public class FoldingTree : ListBox
         bool sel = (e.State & DrawItemState.Selected) != 0;
         var b = e.Bounds;
         bool hov = e.Index == _hoverRow;
+        if (r.Kind == Kind.Section)
+        {
+            using (var back = new SolidBrush(Theme.Surface)) g.FillRectangle(back, e.Bounds);
+            int sx = e.Bounds.X + 2 * Shell2.Metrics.S(this);
+            using var small = new Font(Font.FontFamily, Font.Size * .82f, FontStyle.Bold);
+            var tr = new Rectangle(sx, e.Bounds.Y, e.Bounds.Width - sx, e.Bounds.Height);
+            TextRenderer.DrawText(g, r.Text, small, tr, Theme.Gold, TextFormatFlags.Bottom | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            int tw = TextRenderer.MeasureText(g, r.Text, small).Width;
+            using (var line = new Pen(Theme.Mix(Theme.Surface, Theme.GoldSolid, .5f))) g.DrawLine(line, sx + tw + 4, e.Bounds.Bottom - small.Height / 2 - 2, e.Bounds.Right - 4, e.Bounds.Bottom - small.Height / 2 - 2);
+            return;
+        }
         bool heading = r.Kind != Kind.Item;
         var bg = sel || hov ? Theme.Mix(Theme.Surface, Theme.Text, .08f) : Theme.Surface;
         using (var fill = new SolidBrush(bg)) g.FillRectangle(fill, b);

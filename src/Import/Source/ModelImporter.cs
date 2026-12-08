@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using A = Assimp;
 using OotModStudio.Workspace;
 
@@ -814,7 +814,7 @@ public static class ModelImporter
     /// (<see cref="IsAnimationOnly"/>).
     static InvalidDataException AnimationOnly(string file)
     {
-        var e = new InvalidDataException($"{Path.GetFileName(file)} has no triangle meshes: it holds only animations. Import it as an animation (drop it on the Characters or Models tab with a character picked, or use Import animation).");
+        var e = new InvalidDataException($"{Path.GetFileName(file)} has no triangle meshes: it holds only animations. Import it as an animation (drop it on the Models tab with a character picked, or use Import animation).");
         e.Data[AnimationOnlyKey] = file;
         return e;
     }

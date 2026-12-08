@@ -41,7 +41,7 @@ public static class AudioImport
 
     public static Pcm ReadBwav(byte[] bwav)
     {
-        if (BwavBuilder.Codec(bwav) != 1) throw new NotSupportedException("Only DSP-ADPCM .bwav files can be imported.");
+        if (BwavBuilder.Codec(bwav) is not (1 or OpusBwav.Codec)) throw new NotSupportedException("Only DSP-ADPCM and Opus .bwav files can be imported.");
         var (pcm, ch, rate) = DspAdpcm.Decode(bwav);
         return new Pcm(pcm, ch, rate);
     }

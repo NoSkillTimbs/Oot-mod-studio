@@ -3,8 +3,8 @@ using OotModStudio.Mods;
 namespace OotModStudio.Gui.Schedule;
 
 /// The write buttons of the Schedules files (schedules, dialogue, animation import) follow one rule: the button
-/// names the working mod (the header chip's) and writes straight into it; a small "▾" beside it offers the other mods
-/// (<see cref="ModPicker"/>). With no working mod the button asks, as before.
+/// names the working mod ("Into:" at the top) and writes straight into it. With none the button asks, with the Into
+/// list (<see cref="ModPicker"/>).
 static class WorkingModWrite
 {
     public const int MaxName = 24;
@@ -19,12 +19,9 @@ static class WorkingModWrite
 
     public static string Short(string name) => name.Length <= MaxName ? name : name[..(MaxName - 1)] + "…";
 
-    /// "Write to Malon swap", or "Write to mod…" (it will ask) with no working mod.
+    /// "Save to My mod", or "Save to…" (it will ask) with no working mod.
     public static string Label(ModTarget? mod, string what = "") =>
-        mod == null ? $"Save{what} to mod…" : $"Save{what} to {Short(mod.Name)}";
-
-    public static Button Arrow() => new() { Text = "▾", AutoSize = false, Width = 28, Enabled = false };
-    public const string ArrowTip = "Save into another mod instead";
+        mod == null ? $"Save{what} to…" : $"Save{what} to {Short(mod.Name)}";
 
     /// Runs a write of these tabs (a Talk line, Schedules, a place's lines, an animation import, sequence slots) into
     /// <paramref name="mod"/> inside a write session: the install countdown, installs and

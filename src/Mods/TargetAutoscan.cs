@@ -207,7 +207,7 @@ public static class TargetAutoscan
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         }
         places.AddRange(exeFolders);
-        var recomps = RecompTargets.Current(RecompTargets.FoundIn(places));
+        var recomps = RecompTargets.Current(RecompTargets.FoundIn(places).Concat(LongshotProfiles.Targets(LocalAppData)));   // Longshot 4: its profiles
         var recompInfo = new RecompTargets.ScanInfo(walk, rc.Elapsed, recomps.Count);
 
         // kept for the next launches: the walk's folders (and those on a drive not plugged in now), the recomps'

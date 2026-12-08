@@ -35,6 +35,8 @@ public static class RebuildFromRecord
         plan.LeftOut.Clear();
         foreach (var o in leftOut ?? (IReadOnlyCollection<string>?)s?.LeftOut ?? []) plan.LeftOut.Add(o);
         if (s?.JointOverrides is { } jo) foreach (var (bone, p) in jo) if (p.Length == 3) plan.JointOverrides[bone] = new System.Numerics.Vector3(p[0], p[1], p[2]);
+        if (s?.HandJointOffsets is { } hj)
+            ImportSession.PlaceHandJoints(plan, hj.Where(kv => kv.Value.Length == 3).ToDictionary(kv => kv.Key, kv => new System.Numerics.Vector3(kv.Value[0], kv.Value[1], kv.Value[2])));
         int tris = s is { Triangles: > 0 } ? s.Triangles : plan.Tiers.FirstOrDefault().Triangles;
         if (tris <= 0) tris = plan.Budget.RecommendedTriangles;
         var rest = progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((0.5 + p.Item1 * 0.5, p.Item2)));

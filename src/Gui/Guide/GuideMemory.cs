@@ -1,4 +1,4 @@
-using OotModStudio.Workspace;
+﻿using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui.Guide;
 
@@ -7,7 +7,7 @@ namespace OotModStudio.Gui.Guide;
 public sealed class GuideMemory(StudioConfig cfg)
 {
     /// The tabs with lessons. Files and Settings have none.
-    public static readonly string[] Tabs = ["Mods", "Characters", "Items", "Audio", "Schedules"];
+    public static readonly string[] Tabs = ["Mods", "Models", "Audio", "Schedules"];
 
     public static bool Has(string? tab) => tab != null && Tabs.Contains(tab);
 

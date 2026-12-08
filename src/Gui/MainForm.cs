@@ -114,12 +114,11 @@ public sealed partial class MainForm : Form
         StartPosition = FormStartPosition.Manual;
 
         // the pages are built in the order below (each may use what the one before it set up), then shown in the
-        // header's order (TabNames, MainForm.FilesTab.cs): Mods · Characters · Items · Audio · Schedules ·
-        // Files (Models | Workshop) · Settings. Audio is put in after Items by InitNav (MainForm.AudioTab.cs)
+        // header's order (TabNames, MainForm.FilesTab.cs): Mods · Models · Audio · Schedules ·
+        // Files (Model files | Workshop) · Settings. Audio is put in after Models by InitNav (MainForm.AudioTab.cs)
         var mods = BuildModsTab();
-        var characters = BuildCharactersTab();
+        var catalogModels = BuildModelsCatalogTab();   // the Models tab: Characters and Items in one (MainForm.ModelsTab.cs)
         var schedules = BuildSchedulesTab();
-        var items = BuildItemsTab();
         var models = BuildModelsTab();
         var workshop = BuildModTab();
         var settings = BuildSettingsTab();
@@ -130,7 +129,7 @@ public sealed partial class MainForm : Form
         _filesInner = filesInner;
         filesInner.SelectedIndexChanged += (_, _) => ModelsMaybeShown();
         var tabs = new HeadlessTabs { Dock = DockStyle.Fill };
-        tabs.TabPages.AddRange([mods, characters, items, schedules, files, settings]);
+        tabs.TabPages.AddRange([mods, catalogModels, schedules, files, settings]);
 
         var header = new HeaderTabs();
         header.SetItems(tabs.TabPages.Cast<TabPage>().Select(t => t.Text));
@@ -141,7 +140,7 @@ public sealed partial class MainForm : Form
         InitFrame(header);   // the banner is the window's top edge, with its caption buttons (MainForm.Frame.cs)
         InitGameSwitch(header, tabs);   // the game button at the header's right end (MainForm.Modes.cs)
         InitNav(header, tabs);   // back / forward, search, the Settings gear, page fades (MainForm.Nav.cs)
-        // Activity (part B's bar, TerminalBar.cs): a one-line bar that opens into the log, closed on every tab
+        // Activity: a one-line bar that opens into the log, closed on every tab
         _log.BorderStyle = BorderStyle.None;
         var termBody = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 2, 10, 4) };
         // the log column: the log, and under it a meter per running job (no text bars in the log)
@@ -256,7 +255,7 @@ public sealed partial class MainForm : Form
     /// What to do with unsaved Schedules edits when the window closes.
     internal enum UnsavedChoice { Write, Discard, Cancel }
 
-    /// Closing with unsaved Schedules edits: timeline, place and swap edits live only in memory until "Write to mod…"
+    /// Closing with unsaved Schedules edits: timeline, place and swap edits live only in memory until "Save to <mod>"
     /// (dialogue text is kept as drafts), so closing used to lose them without a word. Asks Write / Discard / Cancel;
     /// true when the window may close. <paramref name="mod"/>: the Workshop mod a write goes into (null: none is
     /// chosen, so the question only offers Discard or Cancel); <paramref name="write"/>: true when all was written.
@@ -277,7 +276,7 @@ public sealed partial class MainForm : Form
         string them = unsaved == 1 ? "it" : "them";
         return $"You have {unsaved} unsaved Schedules edit{(unsaved == 1 ? "" : "s")} (timeline, places, swaps or imported animations). Closing now loses {them}." +
                (textDrafts > 0 ? $" Your {textDrafts} text edit{(textDrafts == 1 ? " is kept as a draft" : "s are kept as drafts")} for next time." : "") +
-               (mod != null ? $"\n\nSave {them} to \"{mod}\" first?" : $"\n\nYou aren't working on a mod: choose Cancel, then pick one with the \"Working on\" chip and save them from the Schedules tab.");
+               (mod != null ? $"\n\nSave {them} to \"{mod}\" first?" : $"\n\nNo mod is chosen yet: choose Cancel, then pick one under \"Into:\" at the top and save them from the Schedules tab.");
     }
 
     /// The close question's button that saves the edits into the working mod (the app's verb: "Save to &lt;mod&gt;").
@@ -840,11 +839,11 @@ public sealed partial class MainForm : Form
         _details.Text = string.Join("\r\n", lines).Replace("\n", "\r\n").Replace("\r\r", "\r");
     }
 
-    void AddSelectedToMod()
+    async void AddSelectedToMod()
     {
         var sel = Selected();
         if (sel.Count == 0) { Log("Select one or more models in the list first."); return; }
-        var mod = EnsureTargetMod($"Add {sel.Count} file(s) to which mod?");
+        var mod = await EnsureTargetMod($"Save {sel.Count} file(s) into which mod?");
         if (mod == null) return;
         var written = mod.Add(sel);
         Log(written.Count > 0 ? $"Added {written.Count} file(s) to {Path.GetFileName(mod.Root)}" : $"{Path.GetFileName(mod.Root)} already has {(sel.Count == 1 ? "that file" : "those files")}");
@@ -852,11 +851,11 @@ public sealed partial class MainForm : Form
         RefreshMods();
     }
 
-    void EditSelected()
+    async void EditSelected()
     {
         var e = Selected().FirstOrDefault();
         if (e == null) { Log("Select a model in the list first."); return; }
-        if (EnsureTargetMod($"Switch Toolbox edits a copy of {Describe.Path(e.RomfsPath)} inside a mod (the original is never touched). Which mod?") == null) return;
+        if (await EnsureTargetMod($"Switch Toolbox edits a copy of {Describe.Path(e.RomfsPath)} inside a mod (the original is never touched). Which mod?") == null) return;
         try { _studio.EditInToolbox(e); RefreshModFiles(); RefreshMods(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Edit in Switch Toolbox"); }
     }
@@ -983,11 +982,11 @@ public sealed partial class MainForm : Form
 
     /// The line over the Workshop's file list when it is empty: where files come from (a new mod used to show a
     /// blank list, and the only add button there takes a file from disk). Only the tabs that have such a button are
-    /// named (Characters has Swap… and From file…, not Add to mod). Without a mod it says nothing: Step 3's line
+    /// named (Characters has Swap… and From file…, not Save to <mod>). Without a mod it says nothing: Step 3's line
     /// above it already says to pick one.
     internal static string ModFilesEmptyText(bool haveMod, int files) =>
         !haveMod || files > 0 ? ""
-        : "This mod has no files yet. To edit a game model, find it on the Models tab and use Add to mod (or Add original to mod on Items); " +
+        : "This mod has no files yet. To edit a game model, find it on the Models tab and use Save to <mod> (or Save original to <mod> on Items); " +
           "you can also drop a file on the window, or use Add edited file… for one from disk.";
 
     /// Lists the Workshop mod's files. Every model file is read and checked against the game, which takes a while
@@ -1056,7 +1055,7 @@ public sealed partial class MainForm : Form
         // without the size-table data this used to throw outside the job and open the "unexpected error" window
         if (!_studio.HasGame) { Say(WorkshopWhy(haveData: false, haveToolbox: true, haveMod: true).CheckWhy); return; }
         var mod = _studio.Mod;
-        if (mod == null && (mod = EnsureTargetMod("Check the RESTBL of which mod?")) == null) return;
+        if (mod == null && (mod = await EnsureTargetMod("Check the RESTBL of which mod?")) == null) return;
         GameData game; int ver;
         // a data folder typed into Settings that isn't one: said like any other problem (whatever reading it threw)
         try { game = _studio.Game; ver = _studio.Version; }
@@ -1081,11 +1080,11 @@ public sealed partial class MainForm : Form
         RefreshModFiles();
     }
 
-    void Recompress()
+    async void Recompress()
     {
         // used to do nothing at all without a mod: now it asks which one, and says what is missing
         if (!_studio.HasGame) { Say(WorkshopWhy(haveData: false, haveToolbox: true, haveMod: true).CheckWhy); return; }
-        var mod = _studio.Mod ?? EnsureTargetMod("Re-apply the game dictionary to which mod?");
+        var mod = _studio.Mod ?? await EnsureTargetMod("Re-apply the game dictionary to which mod?");
         if (mod == null) return;
         try
         {
@@ -1098,9 +1097,9 @@ public sealed partial class MainForm : Form
         RefreshInstallState();
     }
 
-    void InstallFile()
+    async void InstallFile()
     {
-        var mod = _studio.Mod ?? EnsureTargetMod("Add the edited file to which mod?");   // used to do nothing without a mod
+        var mod = _studio.Mod ?? await EnsureTargetMod("Add the edited file to which mod?");   // used to do nothing without a mod
         if (mod == null) return;
         if (PickFile("BFRES (*.bfres;*.bfres.zs;*.bfres.mc)|*.bfres;*.zs;*.mc|All files|*.*") is not { } f) return;
         try

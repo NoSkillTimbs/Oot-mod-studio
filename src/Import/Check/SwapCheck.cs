@@ -304,6 +304,7 @@ public static class SwapCheck
             }
         }
         foreach (var (k, v) in plan.JointOverrides) d[k] = v;
+        foreach (var (k, v) in plan.HandJoints) d[k] = v;   // the joints dragged by hand win
         return d;
     }
 

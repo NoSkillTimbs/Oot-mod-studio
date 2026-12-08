@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Shell2;
+﻿using OotModStudio.Gui.Shell2;
 using OotModStudio.Models;
 using OotModStudio.Nup;
 
@@ -12,10 +12,11 @@ namespace OotModStudio.Gui;
 public sealed partial class MainForm
 {
     /// The header's tabs, in order.
-    internal static readonly string[] TabNames = ["Mods", "Characters", "Items", "Audio", "Schedules", "Files", "Settings"];
+    internal static readonly string[] TabNames = ["Mods", "Models", "Audio", "Schedules", "Files", "Settings"];
 
     /// The Files tab's sub-tabs, in order: today's Models and Workshop pages.
-    internal static readonly string[] FilesSubTabs = ["Models", "Workshop"];
+    /// "Model files" (it was "Models" until the Models tab took the name).
+    internal static readonly string[] FilesSubTabs = ["Model files", "Workshop"];
 
     SubTabs? _filesSub;
     HeadlessTabs? _filesInner;
@@ -24,7 +25,10 @@ public sealed partial class MainForm
     /// of the Workshop). Any other name, and its sub-tab, as given.
     internal static (string Tab, string? Sub) RouteTab(string name, string? sub) => name switch
     {
-        "Models" => ("Files", "Models"),
+        // the old Characters and Items tabs are the Models tab now (ShowTab picks the chip); their Audio sub-tab is
+        // the Audio tab
+        "Characters" or "Items" => sub == "Audio" ? ("Audio", null) : ("Models", sub),
+        "Model files" => ("Files", "Model files"),
         "Workshop" or "Dump" => ("Files", "Workshop"),
         "Files" => ("Files", sub == "Dump" ? "Workshop" : sub),
         _ => (name, sub),
@@ -100,6 +104,7 @@ public sealed partial class MainForm
     /// A sub-tab other than Files' goes to <see cref="ShowSubTab"/> (the tab's owner implements it).
     void ShowTab(string name, string? sub)
     {
+        if (ChipForAlias(name) is { } chip && sub != "Audio") ShowModelsAlias(chip);   // MainForm.ModelsTab.cs
         var (tab, s) = RouteTab(name, sub);
         if (_tabs?.TabPages.Cast<TabPage>().ToList().FindIndex(t => t.Text == tab) is int i and >= 0) _header!.Selected = i;
         else return;
@@ -231,7 +236,7 @@ public sealed partial class MainForm
     {
         if (IsDisposed) return;
         RefreshModFiles();   // fills now in view, else marks the Workshop stale
-        if (CurrentTabName == "Models") RefreshWorkingModSource(); else _modelsModStale = true;
+        if (CurrentTabName == "Model files") RefreshWorkingModSource(); else _modelsModStale = true;
     }
 
     /// A file of the working mod changed on disk (written by a tab, Explorer, Switch Toolbox): the page in view reads
@@ -246,7 +251,7 @@ public sealed partial class MainForm
     void FilesPageShown()
     {
         if (CurrentTabName == "Workshop" && _workshopStale) RefreshModFiles();
-        if (CurrentTabName == "Models" && _modelsModStale && _modelsWanted) RefreshWorkingModSource();
+        if (CurrentTabName == "Model files" && _modelsModStale && _modelsWanted) RefreshWorkingModSource();
     }
 
     /// The Workshop's preview back to "Pick a model file": the old mod's model doesn't stay on screen.

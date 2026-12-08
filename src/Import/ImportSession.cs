@@ -135,6 +135,7 @@ public sealed class ImportSession
         Subject = null; Result = null;
         UndoJoints = null;   // a new plan starts without corrections
         SyncLeftOut();
+        ApplyHand();         // the joints moved by hand stay moved: the same offsets from the new fit's joints
         return plan;
     }
 
@@ -222,6 +223,7 @@ public sealed class ImportSession
         if (fix.Count == 0 || !ReferenceEquals(Plan, plan)) return null;
         UndoJoints ??= new Dictionary<string, Vector3>(plan.JointOverrides, StringComparer.Ordinal);
         foreach (var (bone, pos) in fix) plan.JointOverrides[bone] = pos;
+        ApplyHand();
         float moved = fix.Max(kv => Vector3.Distance(kv.Value, subject.Model.Bones[subject.Model.Bone(kv.Key)].BindWorld.Translation));
         return (fix, moved);
     }
@@ -233,7 +235,68 @@ public sealed class ImportSession
         plan.JointOverrides.Clear();
         foreach (var (bone, pos) in UndoJoints) plan.JointOverrides[bone] = pos;
         UndoJoints = null;
+        ApplyHand();
         return true;
+    }
+
+    // ------------------------------------------------------------------ joints moved by hand (the skeleton editor)
+
+    readonly Dictionary<string, Vector3> _hand = new(StringComparer.Ordinal);   // in the file's units (ImportPlan.HandOffsets)
+    readonly Stack<Dictionary<string, Vector3>> _handUndo = new();
+    /// The joints dragged in the preview: offsets from where the fit (and corrections) put them, in the file's units.
+    public IReadOnlyDictionary<string, Vector3> HandOffsets => _hand;
+    public bool CanUndoHand => _handUndo.Count > 0;
+
+    /// Moves joints of the built skeleton by hand (model-space rest offsets, by bone name; one undo step). Call
+    /// <see cref="Rebuild"/> after it.
+    public void MoveJoints(IReadOnlyDictionary<string, Vector3> restDelta)
+    {
+        if (restDelta.Count == 0) return;
+        float scale = Plan?.Fitted is { Scale: > 1e-6f } f ? f.Scale : 1;
+        _handUndo.Push(new Dictionary<string, Vector3>(_hand, StringComparer.Ordinal));
+        foreach (var (bone, d) in restDelta) _hand[bone] = _hand.GetValueOrDefault(bone) + d / scale;
+        ApplyHand();
+    }
+
+    /// Puts back the last hand move (or Reset). False when there was nothing to undo.
+    public bool UndoHand()
+    {
+        if (_handUndo.Count == 0) return false;
+        _hand.Clear();
+        foreach (var (k, v) in _handUndo.Pop()) _hand[k] = v;
+        ApplyHand();
+        return true;
+    }
+
+    /// Puts every joint moved by hand back where the fit put it (one undo step). False when none was moved.
+    public bool ResetHand()
+    {
+        if (_hand.Count == 0) return false;
+        _handUndo.Push(new Dictionary<string, Vector3>(_hand, StringComparer.Ordinal));
+        _hand.Clear();
+        ApplyHand();
+        return true;
+    }
+
+    void ApplyHand() { if (Plan is { } p) PlaceHandJoints(p, _hand); }
+
+    /// Sets the plan's hand moves (<see cref="ImportPlan.HandOffsets"/>, the file's units) and places them:
+    /// <see cref="ImportPlan.HandJoints"/> = the fitted joint (corrections included) + offset × the fit's scale. A bone
+    /// the target lacks keeps its offset for a later fit but isn't placed. Also used by a rebuild from the record.
+    public static void PlaceHandJoints(ImportPlan p, IReadOnlyDictionary<string, Vector3> offsets)
+    {
+        var keep = new Dictionary<string, Vector3>(offsets, StringComparer.Ordinal);
+        p.HandOffsets.Clear(); p.HandJoints.Clear();
+        foreach (var (k, v) in keep) p.HandOffsets[k] = v;
+        if (keep.Count == 0 || p.Target == null) return;
+        float scale = p.Fitted is { Scale: > 1e-6f } f ? f.Scale : 1;
+        var fitted = SwapCheck.BuildJoints(p);   // without the hand moves (cleared above)
+        foreach (var (bone, d) in keep)
+        {
+            int i = p.Target.Bone(bone);
+            if (i < 0) continue;
+            p.HandJoints[bone] = (fitted.TryGetValue(bone, out var at) ? at : p.Target.Bones[i].BindWorld.Translation) + d * scale;
+        }
     }
 
     /// A window that closes stops what is still running for it.

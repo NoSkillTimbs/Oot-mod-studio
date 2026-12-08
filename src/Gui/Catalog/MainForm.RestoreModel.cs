@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Import.Swap;
 using OotModStudio.Mods;
@@ -29,7 +29,7 @@ public sealed partial class MainForm
         // replace the palette's own commands)
         if (v.Characters)
             AddPaletteSource("Restore model", () =>
-                [new PaletteItem(RestoreModelMenuText, "Command", "Characters › Swap model", ["restore", "model", "default", "original", "undo swap", "game's model", "unswap"],
+                [new PaletteItem(RestoreModelMenuText, "Command", "Models › Swap model", ["restore", "model", "default", "original", "undo swap", "game's model", "unswap"],
                                  () => { ShowTab("Characters", "Swap model"); _ = RestoreModelFromPanel(v); })]);
     }
 
@@ -125,7 +125,7 @@ public sealed partial class MainForm
     {
         if (v.Swap is not { } panel) return;
         if (v.Selected is not { } target) { Toast(Tone.Info, "Pick a character on the left first: its model is the one restored."); return; }
-        if (WorkingMod is not { } into) { Toast(Tone.Info, "Pick the mod to restore it in first (Into: … under the list)."); return; }
+        if (WorkingMod is not { } into) { Toast(Tone.Info, "Pick the mod to restore it in first (Into: at the top)."); return; }
         string who = target.DisplayName;
         SwapRestore.ModelChange? change;
         SwapRestore.RestorePlan? plan;
@@ -188,7 +188,7 @@ public sealed partial class MainForm
         foreach (var c in plan.Conflicts) Log("  left: " + c);
         await AfterModelRestore(v, target);
         Toast(Tone.Good, RestoredText(who, into.Name, done.Count, on),
-              [new ToastAction("Undo", () => _ = UndoModelRestore(v, target, done)), .. on ? new[] { new ToastAction("Install", () => _ = InstallClicked()) } : []]);
+              new ToastAction("Undo", () => _ = UndoModelRestore(v, target, done)));
     }
 
     async Task UndoModelRestore(CatalogView v, CatalogEntry target, SwapRestore.RestoreDone done)
@@ -205,8 +205,7 @@ public sealed partial class MainForm
         await AfterModelRestore(v, target);
         if (problem != null) { Toast(Tone.Warn, $"Undo didn't run: {problem}"); return; }
         bool on = LibraryModAt(done.Mod)?.Enabled == true;
-        Toast(Tone.Good, $"{target.DisplayName}'s model is back as the swap made it in “{done.Mod.Name}”." + (on ? " Install so the game follows." : ""),
-              on ? [new ToastAction("Install", () => _ = InstallClicked())] : []);
+        Toast(Tone.Good, $"{target.DisplayName}'s model is back as the swap made it in “{done.Mod.Name}”." + (on ? " Install so the game follows." : ""));
     }
 
     async Task AfterModelRestore(CatalogView v, CatalogEntry target)

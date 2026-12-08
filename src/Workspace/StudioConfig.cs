@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -17,6 +17,8 @@ public sealed class StudioConfig
     public string? ModelSource { get; set; }     // (old single source; migrated into ModelSources)
     public List<string> ModelSources { get; set; } = [];  // folders / .nup files listed in Models
     public string? ModRoot { get; set; }         // the mod being built (<mod>/romfs/...)
+    /// The mods worked in last (their folders, the newest first): the "Into:" list shows them.
+    public List<string> RecentMods { get; set; } = [];
     public string? LastNup { get; set; }
     public int? Version { get; set; }            // game version for RESTBL work, e.g. 111
     public bool AutoRestbl { get; set; } = true; // rebuild the mod's RESTBL when Toolbox saves a file in it
@@ -54,6 +56,8 @@ public sealed class StudioConfig
     /// Mods tab: the two lists closed at their headings.
     public bool YourModsClosed { get; set; }
     public bool ImportedModsClosed { get; set; }
+    /// Models tab: the chip chosen last ("All", "Characters", "Creatures", "Enemies", "Items", "Equipment"); null = All.
+    public string? ModelsChip { get; set; }
     public string? LastCharTab { get; set; }         // Characters' right panel: "Animations" or "Swap model"
     public bool AudioOnlyInvolved { get; set; } = true;   // Characters › Audio: "Only the characters in this swap" (1.5.2)
     public bool SwapOnlyGood { get; set; } = true;        // Characters › Swap model: "Only good fits" (1.5.2)

@@ -7,29 +7,25 @@ public sealed class ContextBar : Panel
 {
     readonly List<Control> _left = [], _right = [];
 
+    /// The "Into:" pill: on a narrow window it gives way, so nothing in the row overlaps.
+    public WorkingModChip? GivesWay { get; set; }
+
     public ContextBar()
     {
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
         Dock = DockStyle.Top;
         AccessibleRole = AccessibleRole.ToolBar;
-        AccessibleName = "Working mod and install status";
+        AccessibleName = "Where you are, the mod you save into, and Install";
         Fit();
     }
 
-    /// Adds a control at the left (the working-mod chip).
+    /// Adds a control at the left (Refresh, then the where-you-are line).
     public void AddLeft(Control c) { _left.Add(c); Controls.Add(c); PerformLayout(); }
 
-    /// Adds a control at the left, right after <paramref name="after"/> (the Refresh pill after the chip, whatever
-    /// was added after the chip since); at the end when <paramref name="after"/> isn't on the left.
-    public void AddLeftAfter(Control after, Control c)
-    {
-        int i = _left.IndexOf(after);
-        if (i < 0) _left.Add(c); else _left.Insert(i + 1, c);
-        Controls.Add(c);
-        PerformLayout();
-    }
+    /// Adds a control at the left end, before what is there.
+    public void AddLeftFirst(Control c) { _left.Insert(0, c); Controls.Add(c); PerformLayout(); }
 
-    /// Adds a control at the right; the first one added sits rightmost (the readiness pill, then the install pill).
+    /// Adds a control at the right; the first one added sits rightmost (Setup, Install, Into, Guide).
     public void AddRight(Control c) { _right.Add(c); Controls.Add(c); PerformLayout(); }
 
     void Fit()
@@ -59,7 +55,9 @@ public sealed class ContextBar : Panel
             x += c.Width + s;
         }
         int r = Width - edge;
-        foreach (var c in _right.Where(c => c.Visible || !IsHandleCreated))
+        var right = _right.Where(c => c.Visible || !IsHandleCreated).ToList();
+        if (GivesWay is { } into && right.Contains(into)) into.Room = Math.Max(1, r - x - right.Where(c => c != into).Sum(c => c.Width + s));
+        foreach (var c in right)
         {
             r -= c.Width;
             c.Location = new Point(Math.Max(x, r), (Height - c.Height) / 2);

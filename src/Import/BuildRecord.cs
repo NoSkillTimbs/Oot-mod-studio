@@ -49,6 +49,9 @@ public sealed class BuildSettings
     public bool? Physics { get; set; }
     /// Joint positions chosen in the import screen ("Try to correct"): bone name -> model-space x, y, z.
     public Dictionary<string, float[]>? JointOverrides { get; set; }
+    /// Joints dragged by hand in the import preview (ImportPlan.HandOffsets): bone name -> x, y, z offset from the
+    /// fitted joint in the file's units, so a rebuild with another size or a changed file places them again.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointOffsets { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
     /// the same swap again. Null: an import, or a swap recorded before this section (its choices are
     /// in <see cref="FlatDetail"/> under "swap:" names, still read).

@@ -389,7 +389,7 @@ internal sealed class SearchReplacePanel : UserControl
     /// into the mod with "Save to &lt;mod&gt;"; when both were touched it says both, and that one Undo takes both back.
     internal static string NotSavedNote(int texts, int places, string? mod)
     {
-        string save = mod == null ? "Save to mod…" : "Save to " + WorkingModWrite.Short(mod);
+        string save = mod == null ? "Save to…" : "Save to " + WorkingModWrite.Short(mod);
         static string Lines(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
         if (places == 0) return "Not saved yet: Save text puts them in your text layer.";
         if (texts == 0) return $"Not saved yet: {save} writes them into the mod (they are lines said at places).";

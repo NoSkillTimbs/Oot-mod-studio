@@ -5,7 +5,7 @@ namespace OotModStudio.Gui;
 // what the guide's import lesson points at in the import window
 public sealed partial class ImportScreen
 {
-    internal enum Part { Replaces, MadeFrom, Quality, Head, Weights, Colours, N64, Voice, Watch, Parts, Materials, Bones, Checks, Animation, IntoMod, Build }
+    internal enum Part { Replaces, MadeFrom, Quality, Head, Weights, Colours, N64, Voice, Watch, Parts, Materials, Bones, Checks, Animation, Build }
 
     Control[] Of(Part p) => p switch
     {
@@ -23,7 +23,6 @@ public sealed partial class ImportScreen
         Part.Bones => [_rigText],
         Part.Checks => [_issuesText, _checksStatus],
         Part.Animation => [_clipPick],
-        Part.IntoMod => [_modPick],
         _ => [_build],
     };
 

@@ -4,7 +4,9 @@ using OotModStudio.Text;
 
 namespace OotModStudio.Sound.Audio;
 
-public enum AudioCategory { Music, Fanfares, Effects, Voices, Instruments }
+/// Cutscenes (last, so the stored numbers of the others stay): the cutscenes' own mixes (Dm_*, one per cutscene, most of
+/// them 6-channel Opus) and their music (BGM_Dm_*).
+public enum AudioCategory { Music, Fanfares, Effects, Voices, Instruments, Cutscenes }
 
 /// One sound the audio editor can replace: a cue of the game's banks (Sound/Resource/*.bars.zs), held by one or more
 /// banks (the same cue in several banks is one entry: a swap changes all of them).
@@ -20,7 +22,8 @@ public sealed record AudioEntry(
     int Type,
     BankForm Form,
     double Seconds,
-    int SampleRate)
+    int SampleRate,
+    int Codec = 1)
 {
     public bool Streamed => (Type & 1) != 0;
     /// What may replace it: the same channel count (the AMTA's channel layout stays the slot's) and the same looping
@@ -30,16 +33,31 @@ public sealed record AudioEntry(
     public static string KeyFor(int channels, bool loops) => $"{channels}ch-{(loops ? "loop" : "once")}";
     /// "Mono, plays once" / "Stereo, loops".
     public string KindText => $"{(Channels switch { 1 => "Mono", 2 => "Stereo", _ => $"{Channels} channels" })}, {(Loops ? "loops" : "plays once")}";
+    /// How the game stores it: "DSP-ADPCM" (codec 1) or "Opus" (codec 2, the cutscene mixes). A replacement is always DSP-ADPCM.
+    public string CodecName => Codec switch { 1 => "DSP-ADPCM", OpusBwav.Codec => "Opus", _ => $"codec {Codec}" };
+    /// The entry's facts for a tooltip or a details line: "Opus, 6 channels, 1:01, plays once".
+    public string Facts
+    {
+        get
+        {
+            var t = TimeSpan.FromSeconds(Math.Max(0, Seconds));
+            string len = t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.TotalSeconds >= 60 ? t.ToString(@"m\:ss") : $"{Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s";
+            string chans = Channels switch { 1 => "mono", 2 => "stereo", _ => $"{Channels} channels" };
+            return $"{CodecName}, {chans}, {len}, {(Loops ? "loops" : "plays once")}";
+        }
+    }
     public override string ToString() => $"{Name} ({Cue})";
 }
 
 /// Every sound of the game dump the audio editor offers: read once per dump from the 1,153
 /// banks (seconds, off the UI thread) and kept on disk per dump (<see cref="For"/>), so later sessions load it at once.
 ///
-/// Left out, with the reason (<see cref="Skipped"/> counts them): cutscene banks and cues (Event_*, Dm_*, BGM_Dm_*,
-/// SE_Dm_/SE_Demo_, AMTA type 0x53, NPC cutscene lines), placeholders (DummyBlank, BaseNoiseSource), other languages'
-/// copies of per-language voices (only USen is offered, as the voice swap does), sounds that aren't DSP-ADPCM (the
-/// 6-channel PCM cutscene tracks), and streamed cues whose stream file is missing.
+/// Offered under Cutscenes: each cutscene's own mix (Dm_X, the one stream cue of the bank Event_Dm_X; 108 of them are
+/// 6-channel Opus) and the cutscene music (BGM_Dm_*, in BGM_Static). Left out, with the reason (<see cref="Skipped"/>
+/// counts them): the other cutscene banks and cues (Event_* banks not Event_Dm_*, Dm_* banks, the cutscene banks' other
+/// cues, SE_Dm_/SE_Demo_, AMTA type 0x53, NPC cutscene lines), placeholders (DummyBlank, BaseNoiseSource), other
+/// languages' copies of per-language voices (only USen is offered, as the voice swap does), sounds that are neither
+/// DSP-ADPCM nor Opus, and streamed cues whose stream file is missing.
 public sealed class AudioCatalog
 {
     const string Res = "Sound/Resource/";
@@ -80,7 +98,7 @@ public sealed class AudioCatalog
     // ------------------------------------------------------------------ reading the dump, and the disk cache
 
     /// Bumped whenever what is kept per sound (or how it is named) changes: older cache files are then read again.
-    public const int SchemaVersion = 3;   // 3: the house naming rules (Text/NameRules): Title Case, "Young X", takes numbered as the Voices list does
+    public const int SchemaVersion = 4;   // 4: Cutscenes (the Dm_ mixes and BGM_Dm_ music), the codec per sound   // 3: the house naming rules (Text/NameRules): Title Case, "Young X", takes numbered as the Voices list does
     static readonly object CacheGate = new();
     static (string Key, AudioCatalog Catalog)? _current;   // the dump in use only: another dump replaces it
 
@@ -131,7 +149,7 @@ public sealed class AudioCatalog
     internal static void Save(AudioCatalog cat, string file, string key)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var rows = cat.Entries.Select(e => new object[] { e.Cue, (int)e.Category, e.Group, e.Name, e.Banks.ToArray(), e.Channels, e.Loops, e.Type, (int)e.Form, e.Seconds, e.SampleRate }).ToList();
+        var rows = cat.Entries.Select(e => new object[] { e.Cue, (int)e.Category, e.Group, e.Name, e.Banks.ToArray(), e.Channels, e.Loops, e.Type, (int)e.Form, e.Seconds, e.SampleRate, e.Codec }).ToList();
         string tmp = file + ".writing";
         using (var fs = File.Create(tmp)) System.Text.Json.JsonSerializer.Serialize(fs, new CacheFile(key, new(cat.Skipped), rows));
         File.Move(tmp, file, overwrite: true);
@@ -158,7 +176,8 @@ public sealed class AudioCatalog
             {
                 var banks = r[4].EnumerateArray().Select(b => b.GetString()!).ToArray();
                 list.Add(new AudioEntry(r[0].GetString()!, (AudioCategory)r[1].GetInt32(), r[2].GetString()!, r[3].GetString()!, banks,
-                                        r[5].GetInt32(), r[6].GetBoolean(), r[7].GetInt32(), (BankForm)r[8].GetInt32(), r[9].GetDouble(), r[10].GetInt32()));
+                                        r[5].GetInt32(), r[6].GetBoolean(), r[7].GetInt32(), (BankForm)r[8].GetInt32(), r[9].GetDouble(), r[10].GetInt32(),
+                                        r.GetArrayLength() > 11 ? r[11].GetInt32() : 1));
             }
             return list.Count == 0 ? null : new AudioCatalog(list, skipped);
         }
@@ -226,7 +245,7 @@ public sealed class AudioCatalog
             var (e, holders) = found[cue];
             var b = e.Bwav!;
             int ch = BwavBuilder.Channels(b);
-            list.Add(new AudioEntry(cue, sort.Category, sort.Group, names[cue], holders, ch, BwavBuilder.Loops(b), (int)e.TypeField, BwavBuilder.FormOf(b), e.Seconds, e.Info?.SampleRate ?? 0));
+            list.Add(new AudioEntry(cue, sort.Category, sort.Group, names[cue], holders, ch, BwavBuilder.Loops(b), (int)e.TypeField, BwavBuilder.FormOf(b), e.Seconds, e.Info?.SampleRate ?? 0, BwavBuilder.Codec(b)));
         }
         return new AudioCatalog(list, skipped);
     }
@@ -253,22 +272,27 @@ public sealed class AudioCatalog
 
     internal static string? SkipBank(string bank)
     {
-        if (bank.StartsWith("Event_", StringComparison.Ordinal) || bank.StartsWith("Dm_", StringComparison.Ordinal)) return "cutscene bank";
+        // a cutscene's own bank (Event_Dm_X) is read for its mix, the cue Dm_X (SkipCue leaves the rest out)
+        if ((bank.StartsWith("Event_", StringComparison.Ordinal) && !bank.StartsWith(CutsceneBank, StringComparison.Ordinal)) || bank.StartsWith("Dm_", StringComparison.Ordinal)) return "cutscene bank";
         var lang = Regex.Match(bank, "^NV_([A-Z]{2}[a-z]{2})_Custom_");
         if (lang.Success && lang.Groups[1].Value != VoiceSwap.DefaultLanguage) return "another language's voice bank";
         return null;
     }
 
+    const string CutsceneBank = "Event_Dm_";
+
     internal static string? SkipCue(string bank, BarsEntry e)
     {
         string c = e.Name;
         if (e.Bwav == null) return "cue without audio";
-        if (c.StartsWith("Dm_", StringComparison.Ordinal) || c.StartsWith("BGM_Dm_", StringComparison.Ordinal) || c.StartsWith("SE_Dm_", StringComparison.Ordinal)
-            || c.StartsWith("SE_Demo_", StringComparison.Ordinal) || c.Contains("_Dm_", StringComparison.Ordinal) || (e.TypeField & 0xFF) == 0x53) return "cutscene cue";
+        bool cutscene = c.StartsWith("BGM_Dm_", StringComparison.Ordinal) || (c.StartsWith("Dm_", StringComparison.Ordinal) && bank == "Event_" + c);
+        if (bank.StartsWith(CutsceneBank, StringComparison.Ordinal) && !cutscene) return "cutscene cue";
+        if (!cutscene && (c.StartsWith("Dm_", StringComparison.Ordinal) || c.StartsWith("BGM_Dm_", StringComparison.Ordinal) || c.StartsWith("SE_Dm_", StringComparison.Ordinal)
+            || c.StartsWith("SE_Demo_", StringComparison.Ordinal) || c.Contains("_Dm_", StringComparison.Ordinal) || (e.TypeField & 0xFF) == 0x53)) return "cutscene cue";
         if (c.StartsWith("DummyBlank", StringComparison.Ordinal) || c.StartsWith("BaseNoise", StringComparison.Ordinal)) return "placeholder";
         if (c.StartsWith("NV_", StringComparison.Ordinal) && bank.StartsWith("NV_", StringComparison.Ordinal)
             && VoiceSwap.IsCutsceneCategory(VoiceSwap.CategoryOf(c, bank + "_"))) return "cutscene cue";
-        if (e.Bwav.Length < 0x10 + 0x4C || BwavBuilder.Codec(e.Bwav) != 1) return "not DSP-ADPCM";
+        if (e.Bwav.Length < 0x10 + 0x4C || BwavBuilder.Codec(e.Bwav) is not (1 or OpusBwav.Codec)) return "neither DSP-ADPCM nor Opus";
         return null;
     }
 
@@ -288,6 +312,8 @@ public sealed class AudioCatalog
 
     static (AudioCategory, string, string, bool) Sort(string cue, string bank)
     {
+        if (cue.StartsWith("Dm_", StringComparison.Ordinal)) return CutsceneOf(cue[3..], false);
+        if (cue.StartsWith("BGM_Dm_", StringComparison.Ordinal)) return CutsceneOf(cue[7..], true);
         // instruments: the ocarina's notes and songs, the lessons, the piccolo notes
         if (cue.StartsWith("Ocarina_", StringComparison.Ordinal))
         {
@@ -353,6 +379,48 @@ public sealed class AudioCatalog
         }
         string rest = string.Join("_", t.Skip(Math.Min(skip, t.Length - 1)));
         return (AudioCategory.Effects, group, Words(rest), HasTake(rest));
+    }
+
+    /// The places the cutscenes are named by (the words after Dm_ / BGM_Dm_; the longest match wins).
+    static readonly Dictionary<string, string> CutscenePlaces = new(StringComparer.Ordinal)
+    {
+        ["TimeTemple"] = "Temple of Time", ["Deku"] = "Deku Tree", ["DodongoCave"] = "Dodongo's Cavern", ["InsideJabu_Jabu"] = "Jabu-Jabu's Belly",
+        ["ForestTemple"] = "Forest Temple", ["FireTemple"] = "Fire Temple", ["WaterTemple"] = "Water Temple", ["ShadowTemple"] = "Shadow Temple",
+        ["SpiritTemple"] = "Spirit Temple", ["HrlCastle"] = "Hyrule Castle", ["HrlField"] = "Hyrule Field", ["LakeHrl"] = "Lake Hylia",
+        ["DeathMtTrail"] = "Death Mountain Trail", ["DesertColossus"] = "Desert Colossus", ["Goron"] = "Goron City", ["Kakariko"] = "Kakariko Village",
+        ["Kokiri"] = "Kokiri Forest", ["LostWood"] = "Lost Woods", ["SageRoom"] = "Chamber of the Sages", ["ZoraFountain"] = "Zora's Fountain",
+        ["InsideGanonCastle"] = "Inside Ganon's Castle", ["GanonCastle"] = "Ganon's Castle", ["FinalBattle"] = "Final battle", ["LonLon"] = "Lon Lon Ranch",
+        ["StaffCredit"] = "Staff credits", ["Title"] = "Title screen", ["Ending"] = "Ending",
+    };
+
+    /// A cutscene's mix or music by place and number, as its event flow is named (Event/EventFlow/Dm_TimeTemple_0050):
+    /// "Temple of Time cutscene 0050", "Deku Tree: boss intro", "Temple of Time cutscene 0050 music (A intro)";
+    /// the sages' awakenings ("Sage awakens: Fire") and the song lessons ("Sun's Song lesson (part 4)") by what they are.
+    static (AudioCategory, string, string, bool) CutsceneOf(string rest, bool music)
+    {
+        string group, name;
+        var t = rest.Split('_', StringSplitOptions.RemoveEmptyEntries);
+        if (t.Length >= 2 && t[0] == "Awake") { group = "Chamber of the Sages"; name = $"Sage awakens: {Words(string.Join("_", t[1..]))}"; }
+        else if (t.Length >= 2 && t[0] == "MelodyGet")
+        {
+            group = "Song lessons";
+            name = $"{SongName(t[1] + "Song")} lesson";
+            if (t.Length >= 3 && t[2].All(char.IsAsciiDigit)) name += $" (part {int.Parse(t[2])})";
+        }
+        else
+        {
+            string? key = CutscenePlaces.Keys.Where(k => rest == k || rest.StartsWith(k + "_", StringComparison.Ordinal)).OrderByDescending(k => k.Length).FirstOrDefault();
+            group = key != null ? CutscenePlaces[key] : NameRules.Words(t[0]);
+            var tail = (key != null ? rest[key.Length..] : rest[t[0].Length..]).Split('_', StringSplitOptions.RemoveEmptyEntries).ToList();
+            name = $"{group} cutscene";
+            if (tail.Count > 0 && tail[0].Length > 0 && tail[0].All(char.IsAsciiDigit)) { name += " " + tail[0]; tail.RemoveAt(0); }
+            else if (tail.Count > 0 && tail[0] is "BossIn" or "BossOut") { name = $"{group}: {(tail[0] == "BossIn" ? "boss intro" : "boss defeated")}"; tail.RemoveAt(0); }
+            if (!music && tail.Count > 0) { name += $" ({NameRules.Words(string.Join("_", tail))})"; tail.Clear(); }
+            if (music) { name += " music"; if (tail.Count > 0) name += $" ({NameRules.Words(string.Join("_", tail))})"; }
+            return (AudioCategory.Cutscenes, group, name, false);
+        }
+        if (music) name += " music";
+        return (AudioCategory.Cutscenes, group, name, false);
     }
 
     static string Strip(string cue)
@@ -452,6 +520,7 @@ public sealed class AudioCatalog
         AudioCategory.Fanfares => "Fanfares and jingles",
         AudioCategory.Effects => "Sound effects",
         AudioCategory.Voices => "Voices",
+        AudioCategory.Cutscenes => "Cutscenes",
         _ => "Instruments and ocarina",
     };
 

@@ -1,4 +1,4 @@
-using OotModStudio.Games;
+﻿using OotModStudio.Games;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Import;
 using OotModStudio.Import.Source;
@@ -231,7 +231,7 @@ public sealed partial class MainForm
     /// character's animation list (Models tab: its model's character), else the import window to choose one.
     internal async Task ImportAnimationFile(string path)
     {
-        var into = CurrentTabName == "Models" && _modelAnims.Selected != null ? _modelAnims : _chars.Selected != null ? _chars : null;
+        var into = CurrentTabName == "Model files" && _modelAnims.Selected != null ? _modelAnims : _chars.Selected != null ? _chars : null;
         if (into != null) await QuickImportAnimations(into, [path]);
         else OpenAnimationImport(null, path);
     }
@@ -324,7 +324,7 @@ public sealed partial class MainForm
     /// The character a dropped or opened model file starts on in the import screen: the one picked on the Characters
     /// tab while that tab is in view (the user can see the pick), else none, and the screen detects it from the file.
     /// The Characters tab's selection used to count from every tab, so a Malon edit dropped on Models opened on Link.
-    internal static string? ImportTargetFor(string? tab, Catalog.CatalogEntry? charactersPick) => tab == "Characters" ? charactersPick?.Id : null;
+    internal static string? ImportTargetFor(string? tab, Catalog.CatalogEntry? charactersPick) => tab is "Characters" or "Models" ? charactersPick?.Id : null;
 
     async Task ImportSourceModelOnce(string path)
     {
@@ -337,7 +337,7 @@ public sealed partial class MainForm
             if (AskWhichItem(path) is { } forItem) await UseOwnModel(forItem, path, read);
             return;
         }
-        string? targetId = ImportTargetFor(CurrentTabName, _chars.Selected);
+        string? targetId = ImportTargetFor(CurrentTabName, _modelsTab.Shown == _charsView ? _chars.Selected : null);
         var target = targetId != null ? _catalog?.Get(targetId) : null;
         var mod = await DropMod(target != null ? $"Import {Path.GetFileName(path)} for {target.DisplayName}" : $"Import {Path.GetFileName(path)}");
         if (mod == null) return;
