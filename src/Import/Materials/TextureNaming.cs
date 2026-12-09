@@ -11,8 +11,8 @@ public sealed record TextureWrite(string Name, RgbaImage? Image, string? CopyOf,
 /// depend on which game parts the build keeps). Identical content shares one name.
 ///
 /// The game loads a texture by the name its material lists (each texture is its own Tex/&lt;name&gt;.bntx.zs, and the
-/// installed size table covers new files): the reference mods ship names no game model uses (one mod's
-/// Mt_Cloth_Npc_Hylia_WN_Malon_Adult_Goron_Alb, PlayableZelda's six tunic textures), and the swap's tunic textures
+/// installed size table covers new files): the reference mods ship names no game model uses (one reference mod's
+/// Mt_Cloth_Npc_Hylia_WN_Malon_Adult_Goron_Alb, another's six tunic textures), and the swap's tunic textures
 /// depend on it too (IMP-C1). So the target's own names that no other model uses go out first, by importance (base
 /// colours, then the neutral maps the plan needs, then the made-from character's AO, normal and other maps, then the
 /// averaged masks), and what is left goes under new names (Mt_Imp{n}_&lt;model&gt;…). Nothing falls back to a flat map

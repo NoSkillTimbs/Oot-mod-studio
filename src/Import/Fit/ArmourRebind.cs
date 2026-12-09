@@ -3,7 +3,7 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Fit;
 
-/// The worn gauntlets and boots on an import's own skeleton (an import's gauntlets stretched in game). The game
+/// The worn gauntlets and boots on an import's own skeleton (gauntlets stretched in game). The game
 /// draws an armour model bound bone for bone to the wearer by name (each armour bone takes the wearer bone's place,
 /// GameDrawScene): a vertex goes through its armour bone's inverse bind (Link's rest) and then the wearer's bone. Where
 /// the import's forearm, wrist and fingers rest elsewhere than Link's, each bone carries its share of the vertex to a
@@ -15,7 +15,7 @@ namespace OotModStudio.Import.Fit;
 /// the next is spread along the piece instead of tearing the faces on the weights' edge (a bone's rest map differs
 /// from its neighbour's when the import's forearm is shorter than Link's, or its fingers sit elsewhere). Each vertex
 /// goes where the smoothed weights put it, stored as v' = target · inv(Σ w_b M_b) with the piece's own weights w_b, so
-/// the game draws it there at rest and bends it with the same weights as before. Measured on an import: the
+/// the game draws it there at rest and bends it with the same weights as before. Measured on one import: the
 /// Golden Gauntlets' worst edge stretch 362% -> 81% (mean 3.5% -> 3.1%), the Iron Boots' 119% -> 60%. Nothing moves
 /// on a body that rests like Link's.
 public static class ArmourRebind

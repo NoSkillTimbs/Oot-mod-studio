@@ -45,6 +45,12 @@ public static class Throttle
     /// <see cref="ParallelOptions"/> for CPU-bound work.
     public static ParallelOptions CpuOptions(CancellationToken ct = default) => new() { MaxDegreeOfParallelism = Cpu, CancellationToken = ct };
 
+    /// Threads for jobs that each hold about a gigabyte (re-fitting a whole animation set): at most 3, so a build stays within ordinary RAM.
+    public static int Heavy => Math.Min(Cpu, 3);
+
+    /// <see cref="ParallelOptions"/> for <see cref="Heavy"/> work.
+    public static ParallelOptions HeavyOptions(CancellationToken ct = default) => new() { MaxDegreeOfParallelism = Heavy, CancellationToken = ct };
+
     /// <see cref="ParallelOptions"/> for reading the files under <paramref name="path"/>.
     public static ParallelOptions DiskOptions(string? path, CancellationToken ct = default) => new() { MaxDegreeOfParallelism = Disk(path), CancellationToken = ct };
 

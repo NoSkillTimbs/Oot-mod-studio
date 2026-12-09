@@ -19,7 +19,7 @@ public enum ModelOverrideKind
 public sealed record ModelOverride(string Actor, ModelOverrideKind Kind, string? ModelPath, string? ModelProject, string? Fmdb,
                                    string? ShownActor, string ShownName, string ModName, string ModRoot)
 {
-    /// "shows Young Link (a swap)" / "its own model, changed by Malon (glow fix)".
+    /// "shows Young Link" / "its own model, changed by Malon (glow fix)".
     public string Describe() => Kind == ModelOverrideKind.OtherCharacter ? $"shows {ShownName} ({ModName})" : $"its own model, changed by {ModName}";
 }
 
@@ -46,7 +46,7 @@ public static class ModelOverrides
         if (mods.Count == 0) return res;
         var index = ActorIndex.For(studio);
         // characters and animals only (what the Schedules tab lists): not the player, its inventory copy, or equipment
-        // (a swap can also point the Goron and Zora tunics, Armor_Adult_*, at her model)
+        // (such a mod also points the Goron and Zora tunics, Armor_Adult_*, at her model)
         static bool Player(string a) => !(NpcPlaces.IsCharacter(a) || a.StartsWith("Animal_", StringComparison.Ordinal));
 
         // 1. who a character shows: the highest mod whose copy of its pack says another model than the game's

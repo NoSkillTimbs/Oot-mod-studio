@@ -8,8 +8,7 @@ using OotModStudio.Restbl;
 namespace OotModStudio.Import.Swap;
 
 /// A playable character's model and cloth fitted to Link's motion and to the game's player rendering: the fixes the
-/// play-as tests proved in game (2026-11-17/18, the user's runs on Lichii, Hookshot and the patched Longshot,
-/// confirmed "playablemalontunic works" on test build v7). Run on a whole set of a character's files (the main player
+/// reference-mod tests proved in game (on three emulators). Run on a whole set of a character's files (the main player
 /// model, its tunic models, its cloth), because the fixes need each other: the legwear takes the body's weights. The
 /// cloth files are passed along but not changed.
 ///

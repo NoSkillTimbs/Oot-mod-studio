@@ -32,7 +32,7 @@ namespace OotModStudio.Import.Swap;
 /// (<see cref="EquipmentOffsets.TurnHeld"/>: only their move holds in game), so a scale there would be put back.
 ///
 /// FALLBACK (<see cref="Mode.Replace"/>, --gear-size-mode replace): whether the game loads a repointed armour model is
-/// not yet seen in game. If it doesn't, the copy is written over the piece's own game
+/// not yet seen in game (the "_work_Ruto_gear_T1" test). If it doesn't, the copy is written over the piece's own game
 /// model path instead (no pack change at all); then the pickups and the inventory show the scaled piece too.
 public static class GearSize
 {

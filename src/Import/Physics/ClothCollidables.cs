@@ -291,7 +291,7 @@ public static class ClothCollidables
     /// One entry of a simulation mesh's own collidable list: its place there (its mask bit), its name, the
     /// cloth-skeleton bone it is bound to, and whether the file's shared list (the container's, which
     /// <see cref="ClothFile.Collidables"/>, GameCloth and <see cref="Apply"/> go by) holds it too. A mod author's
-    /// tool can leave a collidable in a mesh's own list only (a mod's equipment shapes on Spine_2).
+    /// tool can leave a collidable in a mesh's own list only (a reference mod's equipment shapes on Spine_2).
     public sealed record MeshUse(int Index, string Name, string Bone, bool Listed);
 
     /// A simulation mesh's own collidable list, in index order, read from the mesh itself.

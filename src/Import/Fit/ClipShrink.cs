@@ -481,7 +481,7 @@ public static class ClipShrink
             }
             return null;
         }
-        if (doc0.GetValueOrDefault("FmdbName") as string == nm.Fmdb && doc0.GetValueOrDefault("ModelProjectName") as string == nm.Project) return null;
+        if (doc0.GetValueOrDefault("FmdbName") as string == nm.Fmdb && doc0.GetValueOrDefault("ModelProjectName") as string == nm.Project) return plain;   // already named: kept as it is (a rebuild that left it out lost it as a leftover)
         var doc = Clone(doc0);
         doc["FmdbName"] = nm.Fmdb; doc["ModelProjectName"] = nm.Project;
         var outFiles = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);

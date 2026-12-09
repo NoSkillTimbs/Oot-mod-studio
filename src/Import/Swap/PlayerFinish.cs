@@ -227,7 +227,7 @@ public static class PlayerFinish
             var pm = Preview.PreviewModelLoader.Load(model);
             // the hand grips (Weapon_L/R) keep Link's own place under the import's wrist: in game the sword sat off the
             // hand whenever the fit moved them (one import: 8 cm by the forearm rule on a wide coat sleeve; another: 3 cm by
-            // the palm rule), and at Link's offset it sat in the hand (in game). A point the mod keeps is still kept.
+            // the palm rule), and at Link's offset it sat in the hand (two variants). A point the mod keeps is still kept.
             var open = EquipmentFit.Points(gear).Where(b => !kept.ContainsKey(b) && !IsHandGrip(b)).ToList();
             var gripsKept = EquipmentFit.Points(gear).Where(IsHandGrip).Where(b => !kept.ContainsKey(b)).ToList();
             if (gripsKept.Count > 0) o.Notes.Add($"equipment fit: {string.Join(", ", gripsKept)} kept at Link's place on the wrist (the grip the game's clips hold)");

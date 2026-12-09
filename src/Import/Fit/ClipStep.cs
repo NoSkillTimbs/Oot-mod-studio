@@ -22,7 +22,12 @@ public static class ClipStep
         {
             var model = o.Final(ch.Model)!;
             Func<string, byte[]?> read = p => o.Final(p) ?? i.Planned?.Invoke(p) ?? i.Current(p);
-            var res = Check(model, ch.Model, i.Player, read, i.Game, i.Adjust, fix && i.Policy.ClipHide, fix && i.Policy.ClipPull, i.Cancel, shrink: fix && i.Policy.ClipHide && i.Policy.ClipShrink);
+            // the check measures the body against the game's own gauntlets and boots: their packs as the game has them,
+            // never this mod's repointed copies (a rebuild otherwise checked against the last build's fitted copies and
+            // wrote a different model)
+            var gearPacks = ClipShrink.Actors.Select(ResourcePaths.ActorPack).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Func<string, byte[]?> checkRead = p => gearPacks.Contains(p) ? i.Game(p) : read(p);
+            var res = Check(model, ch.Model, i.Player, checkRead, i.Game, i.Adjust, fix && i.Policy.ClipHide, fix && i.Policy.ClipPull, i.Cancel, shrink: fix && i.Policy.ClipHide && i.Policy.ClipShrink);
             o.Clips = res;
             if (res == null) return;
             o.Notes.AddRange(res.Notes);

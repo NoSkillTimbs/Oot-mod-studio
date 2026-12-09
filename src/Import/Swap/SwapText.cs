@@ -7,7 +7,7 @@ namespace OotModStudio.Import.Swap;
 
 /// The player swap's text pass (<see cref="SwapOptions.Dialogue"/>): with a character as the player, the game's
 /// lines about Link call the player by that character's name and pronouns (<see cref="PlayerText"/>; which words
-/// are about Link is the map learned from a hand-made mod). Written into the swap's mod for each language the pass
+/// are about Link is the map learned from a reference mod). Written into the swap's mod for each language the pass
 /// covers (<see cref="PlayerText.Languages"/>, USen and EUen); other languages keep the game's words.
 ///
 /// Each age has its own player: a line of the young era takes the character young Link shows, a line of the adult

@@ -192,7 +192,7 @@ public static class FileIdentification
 
     /// A romfs file named without ".zs" (the game reads it as it is) whose bytes are a zstd frame. The game ships every
     /// such file uncompressed. Lichii copes with a compressed one; Hookshot and Ocarina Reborn don't. A compressed
-    /// Phive/Cloth/*.bphcl (a mod's) leaves the player without cloth, and the first gameplay frame
+    /// Phive/Cloth/*.bphcl (a reference mod's) leaves the player without cloth, and the first gameplay frame
     /// crashes. Such a file is installed (and imported) decompressed.
     public static bool IsZstdUnderPlainName(string romfsPath, ReadOnlySpan<byte> head) =>
         !romfsPath.EndsWith(".zs", StringComparison.OrdinalIgnoreCase) && Containers.GameZstd.IsZstd(head);

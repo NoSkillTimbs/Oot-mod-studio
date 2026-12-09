@@ -3,7 +3,7 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Rig;
 
-/// Maps an imported face rig (anime-style rig: Eye_up_01_L, Eyebrow_02_L, Mouth_up_01_C, Chin, ...) onto the game's face bones
+/// Maps an imported face rig (an anime rig: Eye_up_01_L, Eyebrow_02_L, Mouth_up_01_C, Chin, ...) onto the game's face bones
 /// under Face_Root (Eyelid_Up_Mid_L, Eyebrow_In_L, Lip_Up, Chin_Point, ...), so the game's expressions (blinks, brows,
 /// lips, all bones the clips move) move the imported face. Without it every face bone fell to Head and only the jaw
 /// followed.

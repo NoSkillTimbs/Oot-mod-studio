@@ -421,7 +421,7 @@ public static class RigFitter
             if (opt.Size is { } rule && rule != SizeRule.OotRelative && SizeTo(rule, fit, target) is { } sized) fit.Notes.Add(sized);
         }
         // an N64 Link model's head, sized to the game's head: OoT's adult Link carries a smaller head on the same body
-        // than this game's Link (an N64 import: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
+        // than this game's Link (one model: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
         // on Link's joints the head sat low and small, the worn head gear (hung on Link's Head_2, made for his skull)
         // floated over it and the hands came up to its eyes. The head part is scaled about its own pivot at the base of
         // the neck, uniformly (the face keeps its shape), until its top meets the top of the game's head.
@@ -465,7 +465,7 @@ public static class RigFitter
 
     /// An N64 limb stretched to the game's joints (x k along its length) also grows across, by up to k in its middle and
     /// not at all at its two ends (1 + (k - 1) sin(pi t), t along the game's bone): the stretch alone made the forearms
-    /// (x1.26) and thighs (x1.11) of an N64 import longer at the same thickness, "thin". The ends stay as they were, so
+    /// (x1.26) and thighs (x1.11) of one model longer at the same thickness, "thin". The ends stay as they were, so
     /// the seams with the limbs above and below don't move. Vertices are moved by their weight on the stretched limb.
     static string? LimbSections(SourceModel src, List<MeshData> meshes, Dictionary<int, (Vector3 A, Vector3 B, float K)> axes)
     {

@@ -10,8 +10,7 @@ namespace OotModStudio.Import.Swap;
 ///  * the game draws a worn Goron or Zora tunic as its own actor (Armor_Adult_Goron / _Zora: its ModelInfo names the
 ///    model, bound bone for bone to the player) and hides the player's material groups its ArmorParam lists (G_Body,
 ///    G_Angin, G_Angin_Acs, G_Vest, G_Leater_Upper, G_Feather), which the player's EquipmentUserParam defines. An
-///    imported body's materials are in none of those groups, so Link's Goron tunic was drawn over it (the user's
-///    screenshot of a test build);
+///    imported body's materials are in none of those groups, so Link's Goron tunic was drawn over it (seen in a screenshot);
 ///  * so, as the swap does: every material of the imported model goes into G_Body (the tunics hide the body), and each
 ///    tunic's ModelInfo names a model of the import's own. An N64 play-as model whose outfit takes the worn tunic's
 ///    colour (its combiner reads the environment colour) gets that outfit baked in each tunic's colour (Goron red
@@ -133,7 +132,7 @@ public static class ImportTunics
         }
         // 4) each tunic whose model is the import hides exactly the body's gloves and boots on its copy: its
         // G_<Tunic>_Glove / _Boots hold the player's G_Glove / G_Boots materials the model has (nothing drawn twice under
-        // a tunic, nothing missing), and no names the model doesn't have (left from an earlier import)
+        // a tunic, nothing missing); names already listed (the clip fix's split materials) stay
         var (gloves, boots) = PlayerHandsAndFeet(read);
         foreach (var armor in Armors)
         {
@@ -150,7 +149,10 @@ public static class ImportTunics
             {
                 var g = list.OfType<Dictionary<string, object?>>().FirstOrDefault(x => x.GetValueOrDefault("GroupName") as string == group);
                 if (g == null) list.Add(g = new Dictionary<string, object?>(StringComparer.Ordinal) { ["GroupName"] = group });
-                g["MaterialNameList"] = materials.Where(m => want.Contains(m)).Cast<object?>().ToList();
+                // added to, never cut: the clip fix's split materials (ClipFix.Groups) are in these groups too
+                var names = g.GetValueOrDefault("MaterialNameList") as List<object?> ?? [];
+                foreach (var m in materials) if (want.Contains(m) && !names.OfType<string>().Contains(m)) names.Add(m);
+                g["MaterialNameList"] = names;
             }
             var outFiles = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);
             Put(outFiles, member, d, files);

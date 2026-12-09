@@ -247,7 +247,7 @@ internal static class N64JointWeights
             if (!inBand) return own;
             // one joint with a helper bone: the middle of the band follows the helper (parent -> helper -> child), so the
             // seam ring turns with the helper's half-way turn instead of shrinking between the two bones (a linear blend
-            // of a ring between two bones bent 90 degrees pinches it: an N64 import's thighs went to a third of their depth)
+            // of a ring between two bones bent 90 degrees pinches it: a model's thighs went to a third of their depth)
             if (shares.Count == 1 && shares[0].J.Helper >= 0)
             {
                 var (hj, f1) = shares[0]; f1 = Math.Clamp(f1, 0, 1);
@@ -263,7 +263,7 @@ internal static class N64JointWeights
         }
 
         // the seams: the two copies of a seam vertex (one per limb) are weighted at ONE point, the middle of the copies
-        // within 1 cm of each other across the joint. An N64 limb's copies don't coincide (one import's lie 5-7 mm apart),
+        // within 1 cm of each other across the joint. An N64 limb's copies don't coincide (one model's lie 5-7 mm apart),
         // and the band's weights change steeply across them (a band 2 x Half wide, the helper's share twice as fast): at
         // the right elbow the two copies took 58 % and 90 % of Ph_Elbow_R, and the seam opened 1.9 cm running, 2.4 cm in
         // the ocarina clip, once the own-shape forearm moved at its own length. Weighted at one point they can't part.

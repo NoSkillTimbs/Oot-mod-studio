@@ -54,17 +54,6 @@ public static class ClipPoses
         return res;
     }
 
-    /// Link's parsed clip archives, kept between checks: keyed on their contents.
-    static readonly ConcurrentDictionary<string, (AnimationArchive Archive, long Used)> Archives = new(StringComparer.Ordinal);
-    static long _use;
-
-    internal static AnimationArchive Archive(string key, byte[] bytes)
-    {
-        string k = $"{key}|{bytes.Length}|{System.IO.Hashing.XxHash64.HashToUInt64(bytes):x16}";
-        long use = Interlocked.Increment(ref _use);
-        var hit = Archives.AddOrUpdate(k, _ => (AnimationArchive.Load(bytes), use), (_, v) => (v.Archive, use));
-        if (Archives.Count > 8)
-            foreach (var old in Archives.OrderBy(kv => kv.Value.Used).Take(Archives.Count - 8).Select(kv => kv.Key).ToList()) Archives.TryRemove(old, out _);
-        return hit.Archive;
-    }
+    /// Link's parsed clip archive, from the app's one cache of parsed archives.
+    internal static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(key, bytes);
 }

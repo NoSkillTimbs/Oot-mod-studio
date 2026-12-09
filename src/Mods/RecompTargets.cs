@@ -428,8 +428,8 @@ public static class RecompTargets
     /// (default: the startup look's roots: every fixed drive and the user's own folders), walked with the startup
     /// look's one walk (<see cref="TargetWalk"/>, at most <paramref name="budget"/>; it keeps what it found by then).
     /// Folders are listed down to <paramref name="depth"/> levels below each root (a full walk one level deeper took 40 s
-    /// on a big C: drive); below that only the usual folder names are looked for, so a recomp folder two levels down
-    /// is found from <root> with depth 2. Reads only, and keeps nothing (the startup look keeps its own finds).
+    /// on a big C: drive); below that only the usual folder names are looked for, so S:\Claude\ZeldaStuff\Ocarina Reborn
+    /// is found from S:\ with depth 2. Reads only, and keeps nothing (the startup look keeps its own finds).
     /// <paramref name="current"/>: one target per recomp, the build in use (<see cref="Current"/>); false gives every
     /// build found (a folder picked by hand is that build, whatever else there is).
     public static List<DeployTarget> Detect(IEnumerable<string>? roots = null, IEnumerable<string>? hints = null, TimeSpan? budget = null, int depth = 2, bool current = true)

@@ -1101,7 +1101,7 @@ public sealed partial class MainForm
         _loadOrder.SetEntries(lines);
     }
 
-    /// The clash summary's line on the player's body: "The player's body: child: an import, adult: Link (the game's)".
+    /// The clash summary's line on the player's body: "The player's body: child: an imported model, adult: Link (the game's)".
     internal static string PlayerBodyLine(InstallDecisions decisions) => "The player's body: " + decisions.Bodies;
 
     /// The load order list's word for how a clash came out (it showed the enum's name, "[MergedClean]").

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using OotModStudio.Import.Anim;
 using OotModStudio.Import.Rig;
 using OotModStudio.Import.Write;
@@ -249,7 +249,7 @@ public static class CutsceneRetarget
 
     /// How much bigger the face region a face bone belongs to is on the new face than on the old one, from spans
     /// both rigs have (the first pair found in both): eyelids and eyeballs by the eye gap, brows by the brow spacing,
-    /// the mouth (lips, chin, teeth, tongue, cheeks, smile lines, nose) by its height, nose to chin (the jaw opens
+    /// the mouth (lips, chin, teeth, tongue, cheeks, smile lines, nose) by its height, or its width when that is under 3/4 of it (the jaw opens
     /// up and down: by the width, 4.4x on Dampé against 2.6x tall, his lower lip dropped twice as far as Link's for
     /// his face); anything else, or a region with no such pair, by the eyes' spacing; 1 when nothing can be measured.
     /// Not the reach of the face from the head: that is set by where the head's pivot sits (Dampé's chin is 2x
@@ -260,13 +260,19 @@ public static class CutsceneRetarget
         (string, string)[] eyes = [("Eyelid_Up_Mid_L", "Eyelid_Down_Mid_L"), ("Eyelid_Up_Mid_R", "Eyelid_Down_Mid_R")];
         (string, string)[] spacing = [("Eyeball_Root_L", "Eyeball_Root_R")];
         (string, string)[] brows = [("Eyebrow_In_L", "Eyebrow_In_R"), ("Eyebrow_Mid_L", "Eyebrow_Mid_R")];
-        (string, string)[] mouth = [("Nose", "Chin_Point"), ("Lip_Up", "Chin_Point"), ("Nose", "Chin"), ("Lip_Up_2_L", "Lip_Up_2_R")];
+        (string, string)[] mouth = [("Nose", "Chin_Point"), ("Lip_Up", "Chin_Point"), ("Nose", "Chin")];
+        (string, string)[] mouthWidth = [("Lip_Up_2_L", "Lip_Up_2_R"), ("Lip_Up_3_L", "Lip_Up_3_R"), ("Lip_Up_1_L", "Lip_Up_1_R")];
         static bool Starts(string x, params string[] p) => p.Any(q => x.StartsWith(q, StringComparison.Ordinal));
         var region = Starts(n, "Eyelid", "Eyeball") ? eyes
                    : Starts(n, "Eyebrow") ? brows
                    : Starts(n, "Lip", "Chin", "Teeth", "Tongue", "Mouth", "SmileLine", "Cheek", "Nose") ? mouth
                    : spacing;
-        return Ratio(from, to, region) ?? Ratio(from, to, spacing) ?? 1f;
+        // a mouth much narrower than its height says moves by its width: an anime mouth is small on a long face (one
+        // model's: 1.6x Ganondorf's nose to chin, 0.25x his width), and by the height alone her lips were pulled 1.6x
+        // as far as his on a mouth a quarter as wide, pinching her face in the cutscenes. Faces of the game's own build
+        // (Malon on Link) are within this and keep the height (CutsceneBakeBaseline)
+        if (region == mouth && Ratio(from, to, mouth) is { } tall && Ratio(from, to, mouthWidth) is { } wide && wide < 0.75f * tall) return wide;
+        return Ratio(from, to, region) ?? (region == mouth ? Ratio(from, to, mouthWidth) : null) ?? Ratio(from, to, spacing) ?? 1f;
     }
 
     static float? Ratio(PreviewModel from, PreviewModel to, (string A, string B)[] pairs)

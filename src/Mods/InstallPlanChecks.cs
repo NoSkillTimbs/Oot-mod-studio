@@ -63,8 +63,8 @@ public static class InstallPlanChecks
     static readonly Regex VersionToken = new(@"(?<![A-Za-z0-9])(v\d+(\.\d+)*|test\s?\d+|ver(sion)?\s?\d+(\.\d+)*)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// A mod name without its version: the text before the first version word ("v11", "test7", "version 2"), with the
-    /// punctuation before it dropped. "My Mod v11 - face edit" -> "My Mod"; "My Mod (test7
-    /// child v8)" -> "My Mod". <paramref name="versioned"/>: a version word was found.
+    /// punctuation before it dropped. "Some Model (HD) v11 - face edit" -> "Some Model (HD)"; "Some Mod (test7
+    /// child v8)" -> "Some Mod". <paramref name="versioned"/>: a version word was found.
     public static string NameStem(string name, out bool versioned)
     {
         var m = VersionToken.Match(name);

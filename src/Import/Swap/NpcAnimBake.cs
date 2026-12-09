@@ -6,10 +6,9 @@ using OotModStudio.Preview;
 namespace OotModStudio.Import.Swap;
 
 /// An import onto a game character other than the player (it replaces the character's own model file): the clips the
-/// character plays are fitted to the new model offline, as the player's import fits Link's (in-game tests 2026-12-08,
-/// an anime-style import on adult Zelda and Ganondorf):
+/// character plays are fitted to the new model offline, as the player's import fits Link's (in-game tests on adult Zelda and Ganondorf):
 ///  * the game plays animation-set clips and cutscene clips with their own bone translations, so the old character's
-///    clips pull every joint to the old skeleton's lengths (an import's neck twice as long in Ganondorf's organ
+///    clips pull every joint to the old skeleton's lengths (one model's neck twice as long in Ganondorf's organ
 ///    scene). Each clip is baked onto the model (<see cref="CutsceneRetarget.Bake"/>: its bone lengths and rest);
 ///  * a set the game retargets ships the model itself as its skeleton file, so the game's retarget is an identity
 ///    (with the old skeleton the rest correction is applied twice);
@@ -220,7 +219,12 @@ public static class NpcAnimBake
                     var ne = ActorPacks.Clone(d); ne["ModelProjectName"] = copy; ne["IsRetarget"] = true; ne["RetargetModel"] = "Skeleton";
                     list.Add(ne); changed = true;
                 }
-                else list.Add(e is Dictionary<string, object?> d2 ? ActorPacks.Clone(d2) : e);
+                else
+                {
+                    list.Add(e is Dictionary<string, object?> d2 ? ActorPacks.Clone(d2) : e);
+                    // a rebuild: the pack already names the copy, and is written again (left out, it went as a leftover)
+                    if (e is Dictionary<string, object?> d3 && d3.GetValueOrDefault("ModelProjectName") is string named && copies.ContainsValue(named)) changed = true;
+                }
             }
             if (!changed) continue;
             doc["AnimationResources"] = list;

@@ -254,9 +254,10 @@ public static partial class ModelSwap
             var skeletons = bakeFrom.Values.Distinct(StringComparer.Ordinal).ToDictionary(p => p, p => B.Game(p), StringComparer.Ordinal);
             var setsBaked = new (string, byte[])[toBake.Count];
             var setWarn = new System.Collections.Concurrent.ConcurrentBag<string>();
-            Parallel.For(0, toBake.Count, Workspace.Throttle.CpuOptions(cancel), i =>
+            Parallel.For(0, toBake.Count, Workspace.Throttle.HeavyOptions(cancel), i =>
             {
                 var (path, plain) = toBake[i];
+                toBake[i] = (path, null!);   // the copy is released once baked
                 setsBaked[i] = (path, plain);
                 if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
                 try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Preview.PreviewModelLoader.Load(fromPlain), Preview.PreviewModelLoader.Load(model), out _, false)); }

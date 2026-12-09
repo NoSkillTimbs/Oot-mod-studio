@@ -219,26 +219,11 @@ public static class EquipmentFit
     /// mask (the one the user saw on the side of Dampé's face).
     static readonly (string Actor, string Words)[] MaskItems = [("Armor_Child_Mask_Keaton", "Keaton Mask"), ("Armor_Child_Mask_Amiibo0", "amiibo Mask 1")];
 
-    /// Link's parsed clip archives, kept between fits (FIT-P2): keyed on their contents (a hash, not only the length,
-    /// so another dump's archive is never taken for this one's), and only the last <see cref="ArchivesKept"/> are
-    /// kept (one player's four and the other age's four).
-    static readonly ConcurrentDictionary<string, (AnimationArchive Archive, long Used)> Archives = new(StringComparer.Ordinal);
-    const int ArchivesKept = 8;
-    static long _archiveUse;
-
-    static AnimationArchive Archive(string key, byte[] bytes)
-    {
-        string k = $"{key}|{bytes.Length}|{System.IO.Hashing.XxHash64.HashToUInt64(bytes):x16}";
-        long use = Interlocked.Increment(ref _archiveUse);
-        var hit = Archives.AddOrUpdate(k, _ => (AnimationArchive.Load(bytes), use), (_, v) => (v.Archive, use));
-        if (Archives.Count > ArchivesKept)
-            foreach (var old in Archives.OrderBy(kv => kv.Value.Used).Take(Archives.Count - ArchivesKept).Select(kv => kv.Key).ToList())
-                Archives.TryRemove(old, out _);
-        return hit.Archive;
-    }
+    /// Link's parsed clip archive, from the app's one cache of parsed archives.
+    static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(key, bytes);
 
     /// The archives kept now (tests).
-    internal static int ArchivesCached => Archives.Count;
+    internal static int ArchivesCached => ParsedArchives.Count;
 
     /// The model has vertices skinned to <paramref name="bone"/>: moving it would move the mesh, so a fit leaves it.
     public static bool Skinned(PreviewModel m, string bone)

@@ -1,3 +1,4 @@
+﻿using System.Numerics;
 using System.Collections.Concurrent;
 using OotModStudio.Preview.Animation;
 
@@ -37,7 +38,7 @@ public static class FaceStep
         var fix = FaceFix.TargetLayoutJoints(plan.Target, Check.SwapCheck.BuildJoints(plan));
         // face joints the import's own face bones were mapped onto (Rig.FaceBoneMap) stay on its face: its clips are
         // baked onto the model (the player's sets and cutscenes, a character's sets and cutscenes), and the bake moves
-        // each face bone from the model's own rest, so nothing pulls them to the target's layout (anime-style face rigs)
+        // each face bone from the model's own rest, so nothing pulls them to the target's layout (anime face rigs)
         var own = OwnFace(plan);
         int moved = 0;
         foreach (var (bone, pos) in fix)
@@ -62,6 +63,15 @@ public static class FaceStep
         if (!plan.OwnShape || Rig.RigFitter.IsGameModel(plan.Source)) return res;
         foreach (int t in plan.Mapping.SourceToTarget)
             if (t >= 0 && InFace(plan.Target, t)) res.Add(plan.Target.Bones[t].Name);
+        // a game pivot or helper sitting on a mapped bone (a Ph_ brow helper on its brow, at the same point in the game's
+        // rest) went with it in the fit (RigFitter) and stays with it: sent back to the target's layout, an anime model's
+        // brow helpers sat 11 cm off her brows on Ganondorf's, and any skin on them swung up to 8 cm with a brow turn
+        var t0 = plan.Target;
+        var mapped = res.Select(t0.Bone).Where(b => b >= 0).ToList();
+        for (int b = 0; b < t0.Bones.Count && mapped.Count > 0; b++)
+            if (InFace(t0, b) && !res.Contains(t0.Bones[b].Name) && t0.Bones[b].Name != "Face_Root"
+                && mapped.Any(m => Vector3.Distance(t0.Bones[b].BindWorld.Translation, t0.Bones[m].BindWorld.Translation) < 1e-3f))
+                res.Add(t0.Bones[b].Name);
         return res;
     }
 

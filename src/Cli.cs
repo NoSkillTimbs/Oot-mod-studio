@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using OotModStudio.Models;
 using OotModStudio.Mods;
 using OotModStudio.Nup;
@@ -38,7 +38,7 @@ public static class Cli
                                                            data) with their GitHub sources
           tools update toolbox|restbl|restbl-data|all      update from GitHub (old copies kept beside each folder)
 
-          export-playable <mod | actor> <out folder|.zip> [--layout eden|ryujinx|zip] [--name "Playable Dampe"] [--version 111]
+          export-playable <mod | actor> <out folder|.zip> [--layout eden|ryujinx|zip] [--name "Playable Example"] [--version 111]
                                                            one player swap as a standalone mod with its own RESTBL
 
           mods list                                        library, load order (1 = wins clashes), on/off
@@ -291,13 +291,13 @@ public static class Cli
                     bool keepColors = Flag(args, "--keep-colors");
                     // --play-as-colours: an N64 play-as model's tunic parts in its mod's own colours (package.json), not the game's green / red / blue
                     bool playAsColours = Flag(args, "--play-as-colours");
-                    // the fit (design 2026-11-26): an N64 model onto the player keeps its own shape by default, scaled evenly to
+                    // the fit (design): an N64 model onto the player keeps its own shape by default, scaled evenly to
                     // Link's hip height (--size height: his standing height; --size oot: OoT's relative size), and is
                     // written like a player swap (Link's animation sets retargeted onto its own joints; --no-cutscenes leaves
                     // the cutscene re-fit out, for a quick try). --keep-proportions asks for the own-shape fit for any file.
                     // The round-5 reshape is an option: --reshape (or --n64-proportions S, 0..1: how far the parts are
                     // reshaped toward the game character's, joints snapped to its, limbs stretched); --n64-face-stretch F
-                    // allows the head to grow F (a fraction) taller than wide; --n64-big-head = round 4's even head scale
+                    // allows the head to grow F (a fraction) taller than wide; --n64-big-head = an even head scale
                     Import.Rig.RigFitter.Options? fitOpt = null;
                     string? np = Opt(args, "--n64-proportions"), nf = Opt(args, "--n64-face-stretch"); bool bigHead = Flag(args, "--n64-big-head"), reshape = Flag(args, "--reshape");
                     string? sizeWord = Opt(args, "--size");
@@ -475,6 +475,8 @@ public static class Cli
                 // swap (face bones mapped/dropped, rest offsets, how far her eyes/mouth slide under the target's face
                 // clips) before and after FaceFix, plus close-up renders (target, as built, fixed, eyes frozen)
                 case "expressions": return Import.Face.FaceCli.Expressions(studio, args);
+                // face-transplant <import file> <target romfs model> <out mod folder> [--donor <actor>]: a game face fitted onto the import (test)
+                case "face-transplant": return Import.Face.FaceTransplantCli.Run(studio, args);
                 // game modes (N64 OoT/MM, 3DS OoT3D/MM3D): see Games.ModesCli for the sub-commands
                 case "modes":
                 case "export-zobj":
@@ -842,7 +844,7 @@ public static class Cli
 
     /// rebuild-mod &lt;mod folder&gt; [romfs model path] [--keep-head]: makes a mod's model build(s) again from the saved
     /// build records, exactly as the Mods tab's Rebuild does (<see cref="Import.RebuildRoute"/>): an import through the
-    /// importer from the mod's source copy, a swap through the swap (2026-11-26: a swap's record used to be handed to
+    /// importer from the mod's source copy, a swap through the swap (a swap's record used to be handed to
     /// the importer). Each build is written inside a write session for the mod.
     internal static int RebuildMod(Studio studio, List<string> args, TextWriter said)
     {
@@ -874,7 +876,7 @@ public static class Cli
     }
 
     /// `mods remove <name>... [--no-install]` (1.5.4): takes mods out of the library. Every name is checked first (an
-    /// unknown one removes nothing); each mod's folder is MOVED, never deleted (the user's rule of 2026-11-26: finished
+    /// unknown one removes nothing); each mod's folder is MOVED, never deleted (rule: finished
     /// and old mods go to "Older versions\Old mods and tests", not the Recycle Bin), to <see cref="OldModsFolder"/>
     /// under its own name (a number added when taken: "Malon (2)"), inside a write session (an install copying it is
     /// waited for); the library list is saved and the working mod let go. When one was on, the mods are installed
@@ -960,7 +962,7 @@ public static class Cli
     }
 
     /// Where removed mods go: "Old mods and tests" in an "Older versions" folder beside the library when there is one
-    /// (Mods\ and Older versions\Old mods and tests side by side), else
+    /// (for example a Mods folder with an Older versions\Old mods and tests folder beside it), else
     /// "Old mods and tests" beside the library folder itself. Like the app's other folders it is found from the
     /// library's own place, never a fixed path.
     internal static string OldModsFolder(string libraryRoot)

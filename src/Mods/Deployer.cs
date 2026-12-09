@@ -1330,7 +1330,7 @@ public static partial class Deployer
     }
 
     /// The folder names a recomp target gets for this library's mods: a name starting with '_' or '-' (the recomps'
-    /// loader leaves such a folder out as "off") without them, "_My Mod" -> "My Mod".
+    /// loader leaves such a folder out as "off") without them, "_work_DressPhysics_Malon" -> "work_DressPhysics_Malon".
     /// Not when that name is another mod's, or two mods would get the same one: those keep their names (and the
     /// warning). Emulators load any name; their folders are never renamed.
     internal static Dictionary<string, string> RecompNames(DeployPlan plan)

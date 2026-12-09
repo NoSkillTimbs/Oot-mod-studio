@@ -60,6 +60,10 @@ public static class PlayerTunics
         public IReadOnlyDictionary<string, float[]> Regions { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
         /// Source texture -> the name the player model uses for it, where the Kokiri tint renamed it.
         public IReadOnlyDictionary<string, string> InModel { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        /// The character's own tunic rule (<see cref="TunicRules"/>), null: none.
+        public TunicRules.Rule? Rule { get; init; }
+        /// The part of a texture that keeps its colours (metal, the rule's kept materials): one value per pixel.
+        public IReadOnlyDictionary<string, float[]> Keep { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
     }
 
     /// Her accent: its hue (degrees), the saturation ramp the mask rises over, and its share of her body/fin pixels.
@@ -72,6 +76,10 @@ public static class PlayerTunics
         public TunicSurface? Surface { get; init; }
         /// <see cref="Tunic.Regions"/>
         public IReadOnlyDictionary<string, float[]> Regions { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        /// <see cref="Tunic.Rule"/>
+        public TunicRules.Rule? Rule { get; init; }
+        /// <see cref="Tunic.Keep"/>
+        public IReadOnlyDictionary<string, float[]> Keep { get; init; } = new Dictionary<string, float[]>(StringComparer.Ordinal);
     }
 
     /// Materials that are skin, face, hair, eyes or teeth (never recoloured as clothing).
@@ -127,7 +135,10 @@ public static class PlayerTunics
     {
         if (choice.Off) return new([], [], [], null, "Goron and Zora tunics: off (the user's choice): all three tunics show her own look.");
         var mats = Materials(plainModel);
+        var rule = TunicRules.For(Preview.ResLoader.Load(plainModel).Models[0].Name);
         var candidates = ClothingAlbedos(plainModel);
+        // what the character's own rule keeps (her metal, named materials or textures) is not clothing (TunicRules)
+        candidates = candidates.Where(t => !TunicRules.KeptWhole(t, mats.Where(m => m.Textures.Contains(t)).Select(m => m.Name), rule)).ToList();
         // a texture the game never shipped (the model names it all the same) has nothing to recolour
         if (texture != null) candidates = candidates.Where(t => texture(t) != null).ToList();
         List<string> clothing;
@@ -135,6 +146,7 @@ public static class PlayerTunics
         {
             var set = named.ToHashSet(StringComparer.Ordinal);
             clothing = mats.Where(m => set.Contains(m.Name) && !IsSkin(m.Textures)).SelectMany(m => m.Textures).Where(IsAlbedo).Distinct().ToList();
+            clothing = clothing.Where(t => !TunicRules.KeptWhole(t, mats.Where(m => m.Textures.Contains(t)).Select(m => m.Name), rule)).ToList();
         }
         else
         {
@@ -183,7 +195,13 @@ public static class PlayerTunics
         TunicSurface? surface = null;
         if (texture != null && clothing.Count > 0 && (accent.Count == 0 || share >= LittleClothing))
             surface = TunicSurface.Of(model, clothing.Select(t => (t, d: Pixels(texture, t))).Where(x => x.d != null).ToDictionary(x => x.t, x => (x.d!.Width, x.d.Height, x.d.Rgba), StringComparer.Ordinal));
-        return new(clothing, accent, eyes, key, "Goron and Zora tunics take: " + string.Join("; ", why) + ".") { Surface = surface, Regions = regions };
+        // the rule's metal and kept materials inside a clothing texture keep their colours
+        var keep = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        if (texture != null)
+            foreach (var t in clothing)
+                if (Pixels(texture, t) is { } d && TunicRules.KeepMask(model, t, d.Width, d.Height, rule) is { } km) keep[t] = km;
+        if (rule != null) why.Add("the character's own tunic rule (TunicRules)");
+        return new(clothing, accent, eyes, key, "Goron and Zora tunics take: " + string.Join("; ", why) + ".") { Surface = surface, Regions = regions, Rule = rule, Keep = keep };
     }
 
     /// A face texture belongs to the fins when at least this share of what it draws is moved by fin bones.
@@ -254,7 +272,7 @@ public static class PlayerTunics
     /// The Kokiri tint (<see cref="TunicChoice.KokiriTint"/>): the player model's own textures that take the Kokiri colour.
     /// Unasked, only clothes that already look like the Goron or Zora tunic, and nothing of her body.
     public static Tunic? Kokiri(string fmdb, Selection pick, TunicChoice choice) =>
-        choice.KokiriTint ?? pick.Surface?.LooksLikeATunic == true
+        choice.KokiriTint ?? pick.Rule?.Kokiri ?? pick.Surface?.LooksLikeATunic == true
             ? Look(fmdb, choice.KokiriTint == null ? pick with { Accent = [], Eyes = [] } : pick, "", "Kokiri", fmdb, choice, null) : null;
 
     static Tunic? Look(string fmdb, Selection pick, string armor, string variant, string tunicFmdb, TunicChoice choice, Tunic? kokiri)
@@ -274,7 +292,7 @@ public static class PlayerTunics
         }
         return new Tunic(armor, variant, tunicFmdb, names)
         {
-            Parts = parts, Accent = pick.Key, Hue = choice.HueFor(variant), Surface = pick.Surface, Regions = pick.Regions,
+            Parts = parts, Accent = pick.Key, Hue = choice.HueFor(variant), Surface = pick.Surface, Regions = pick.Regions, Rule = pick.Rule, Keep = pick.Keep,
             // the copies are made from the untinted model (ModelSwap.Maker), so no InModel names: kept for callers that rename twice
         };
     }
@@ -301,6 +319,13 @@ public static class PlayerTunics
 
     /// The pixels of <see cref="Make"/> (a new array): her texture <paramref name="from"/> as the look has it.
     public static byte[] Pixels(byte[] rgba, Tunic t, string from, (double Hue, double Saturation) colour)
+    {
+        var general = GeneralPixels(rgba, t, from, colour);
+        var keep = t.Keep.GetValueOrDefault(from);
+        return t.Rule == null && keep == null ? general : TunicRules.Apply(rgba, general, t.Variant, t.Rule, keep);
+    }
+
+    static byte[] GeneralPixels(byte[] rgba, Tunic t, string from, (double Hue, double Saturation) colour)
     {
         double hue = t.Hue ?? colour.Hue;
         switch (t.Parts.GetValueOrDefault(from, Part.Clothing))
@@ -539,7 +564,7 @@ public static class PlayerTunics
 
     internal static double HueOf(byte r, byte g, byte b) { ToHsv(r, g, b, out double h, out _, out _); return h; }
 
-    static void ToHsv(byte r8, byte g8, byte b8, out double h, out double s, out double v)
+    internal static void ToHsv(byte r8, byte g8, byte b8, out double h, out double s, out double v)
     {
         double r = r8 / 255.0, g = g8 / 255.0, b = b8 / 255.0;
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), c = max - min;
@@ -550,7 +575,7 @@ public static class PlayerTunics
         else h = 60 * ((r - g) / c + 4);
     }
 
-    static void FromHsv(double h, double s, double v, out byte r, out byte g, out byte b)
+    internal static void FromHsv(double h, double s, double v, out byte r, out byte g, out byte b)
     {
         double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
         (double r1, double g1, double b1) = (h / 60) switch
