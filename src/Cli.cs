@@ -166,7 +166,7 @@ public static class Cli
                     tex.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
                     Console.WriteLine($"textures: {tex.CachedCount} decoded in {sw.ElapsedMilliseconds} ms");
                     // Optional: pose it with an animation (render <file> <png> --anim Model/X.anim.bfres.zs --clip Wait --frame 10 [--source <model file>])
-                    Action<Gui.ModelViewportHost>? pose = null;
+                    Action<Gui.ModelViewportHost>? pose = null; Preview.Pose? poseOf = null;
                     if (Opt(args, "--anim") is { } animPath)
                     {
                         string clipName = Opt(args, "--clip") ?? throw new ArgumentException("--clip needed");
@@ -208,7 +208,7 @@ public static class Cli
                             p.Translation[0] -= new System.Numerics.Vector3(off.X, Preview.Animation.ClothSim.IsRidingClip(clipName) ? off.Y : floor, off.Z);
                         }
                         Console.WriteLine($"posed with {clipName} frame {frame} ({clip.FrameCount} frames), {(source == null ? "same skeleton" : $"retargeted, match {binding.MatchScore:P0}, height ratio {binding.HeightRatio:F2}")}");
-                        pose = h => h.SetPose(p);
+                        pose = h => h.SetPose(p); poseOf = p;
                     }
                     // --glass: the liquid-glass frame on a black stage (the live preview's look)
                     bool glass = Flag(args, "--glass");
@@ -221,6 +221,18 @@ public static class Cli
                             vp.VignetteRim = Color.FromArgb(235, 214, 172, 86); vp.VignetteOutside = Color.FromArgb(30, 22, 16);
                         }
                         pose?.Invoke(new Gui.ModelViewportHost(vp));
+                        // --face: a close-up of the face, seen from in front of the head however the clip turned it
+                        if (Flag(args, "--face") && poseOf != null && model.Bone("Head") is var hb && hb >= 0)
+                        {
+                            var w = model.World(poseOf);
+                            int fr = model.Bone("Face_Root") is var f0 and >= 0 ? f0 : hb;
+                            var fwd = System.Numerics.Vector3.TransformNormal(System.Numerics.Vector3.UnitZ, System.Numerics.Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.CreateFromRotationMatrix(w[hb]) * System.Numerics.Quaternion.Inverse(System.Numerics.Quaternion.CreateFromRotationMatrix(model.Bones[hb].BindWorld))));
+                            vp.Camera.Target = w[fr].Translation;
+                            vp.Camera.Yaw = MathF.Atan2(fwd.X, fwd.Z); vp.Camera.Pitch = 0.05f;
+                            // a bigger model gets the camera further out: by its head height over Link's (1.6 m)
+                            vp.Camera.Distance = float.TryParse(Opt(args, "--distance"), System.Globalization.CultureInfo.InvariantCulture, out var dist) ? dist : 0.30f * MathF.Max(1, model.Bones[hb].BindWorld.Translation.Y / 1.6f);
+                            vp.GroundShadow = false;
+                        }
                     });
                     Console.WriteLine($"Rendered {model.Name} ({model.Meshes.Sum(m => m.Indices.Length / 3):N0} tris, {model.Bones.Count} bones) to {png}");
                     return 0;

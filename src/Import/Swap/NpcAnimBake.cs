@@ -160,7 +160,7 @@ public static class NpcAnimBake
             try
             {
                 var f = from != null && skeletons[from] is { } skp ? PreviewModelLoader.Load(skp) : fromGame.Value;
-                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false));
+                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true));
             }
             catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
             lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
@@ -193,7 +193,7 @@ public static class NpcAnimBake
             try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
             string copy = SharedCopyName(set, modelRomfs);
             var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
-            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false))); }
+            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true))); }
             catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
             res.Files.Add((ResourcePaths.Skeleton(copy), BfresNames.Rename(model, copy + ".Skeleton", "Skeleton")));
             if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));

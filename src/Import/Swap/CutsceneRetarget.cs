@@ -110,12 +110,14 @@ public static class CutsceneRetarget
     /// the cutscene (a uniform scale on Root, by the pelvis heights) so the cutscene's camera frames it as it framed the
     /// old one; its motion then plays as the clip's. The tracks are written without segment scale compensation so the
     /// scale carries down the skeleton. See <see cref="Report.Size"/>.</param>
-    public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report, bool sizeToOriginal = false)
+    /// <param name="importedFace">the new model is an import with its own face (<see cref="Map.Surface"/>): its lids,
+    /// brows, lips and cheeks are moved to where the old face's go, not turned</param>
+    public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report, bool sizeToOriginal = false, bool importedFace = false)
     {
         report = new Report();
         var arc = AnimationArchive.Load(archivePlain);
         var existing = Fska.ReadAll(new BfresImage(archivePlain));
-        var map = new Map(from, to, sizeToOriginal);
+        var map = new Map(from, to, sizeToOriginal, importedFace);
         report.Size = map.Size;
         report.PelvisScale = map.PelvisScale;
         var edits = new List<AnimArchiveWriter.Edit>();
@@ -150,7 +152,20 @@ public static class CutsceneRetarget
 
         public readonly float Size = 1;          // Root's scale when the model is shown at the old one's size (1: its own)
 
-        public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false)
+        /// Per new bone, for an imported face: a surface face bone (lid, brow, lip, cheek, nose, chin point and the pivots
+        /// and helpers among them, teeth and tongue; not the eyeballs or the jaw) is moved, not turned: it goes where the old
+        /// bone goes relative to the head (scaled by <see cref="FaceScale"/>) and keeps its rest turn. The old face's
+        /// bones turn about points laid out for its own lids and lips; an import's skin reaches much further from them
+        /// (lash wings 2-3 cm from the lid bones, a mouth's unmapped bones' skin moved onto the lip bones),
+        /// and the 46 degree lid turn of Link's ocarina blink swung the lashes off the face, the 38 degree lip turns tore
+        /// the mouth 3.5 cm open. Moved only, the skin keeps its shape and follows the old face's lid and lip lines.
+        public readonly bool[] Surface = [];
+        public readonly Vector3[] RestInHeadTo = [], RestInHeadFrom = [];   // rest position in the head's rest frame
+        /// The new face's up (lower lid to upper lid) and forward (out of the face) in its head's rest frame, zero when
+        /// it has no lids or nose; and per side (0 = _L, 1 = _R) its mid lid bones and their rest gap along up.
+        public readonly Vector3 FaceUp, FaceForward;
+        public readonly (int Up, int Down, float Gap)[] Lids = [];
+        public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false, bool importedFace = false)
         {
             From = from; To = to;
             if (sizeToOriginal && PelvisHeight(from) is > 0.05f and var sf && PelvisHeight(to) is > 0.05f and var st && MathF.Abs(sf / st - 1) > PelvisTolerance) Size = sf / st;
@@ -173,6 +188,31 @@ public static class CutsceneRetarget
                     }
                 FaceScale = new float[n];
                 for (int b = 0; b < n; b++) if (Face[b]) FaceScale[b] = RegionScale(from, to, to.Bones[b].Name);
+                if (importedFace)
+                {
+                    Surface = new bool[n]; RestInHeadTo = new Vector3[n]; RestInHeadFrom = new Vector3[from.Bones.Count];
+                    var tw = to.World(Pose.Bind(to)); var fw = from.World(Pose.Bind(from));
+                    Matrix4x4.Invert(tw[HeadTo], out var thi); Matrix4x4.Invert(fw[HeadFrom], out var fhi);
+                    for (int b = 0; b < n; b++)
+                    {
+                        RestInHeadTo[b] = Vector3.Transform(tw[b].Translation, thi);
+                        Surface[b] = Face[b] && IsSurface(to.Bones[b].Name);
+                    }
+                    for (int b = 0; b < from.Bones.Count; b++) RestInHeadFrom[b] = Vector3.Transform(fw[b].Translation, fhi);
+                    var lids = new List<(int, int, float)>();
+                    foreach (var side in new[] { "_L", "_R" })
+                        if (to.Bone("Eyelid_Up_Mid" + side) is var u and >= 0 && to.Bone("Eyelid_Down_Mid" + side) is var d and >= 0 && from.Bone("Eyelid_Up_Mid" + side) >= 0 && from.Bone("Eyelid_Down_Mid" + side) >= 0)
+                        {
+                            if (FaceUp == Vector3.Zero && (RestInHeadTo[u] - RestInHeadTo[d]).Length() > 1e-4f) FaceUp = Vector3.Normalize(RestInHeadTo[u] - RestInHeadTo[d]);
+                            lids.Add((u, d, Vector3.Dot(RestInHeadTo[u] - RestInHeadTo[d], FaceUp)));
+                        }
+                    if (FaceUp != Vector3.Zero && to.Bone("Nose") is var nose and >= 0)
+                    {
+                        var f = RestInHeadTo[nose] - Vector3.Dot(RestInHeadTo[nose], FaceUp) * FaceUp;
+                        if (f.Length() > 1e-4f) FaceForward = Vector3.Normalize(f);
+                    }
+                    Lids = FaceUp != Vector3.Zero ? [.. lids] : [];
+                }
             }
             Source = new int[n]; Correction = new Quaternion[n]; RestOffset = new Vector3[n];
             // C[b] (old bone frame -> new bone frame), from the root down: the new bone's rest relative to its parent
@@ -254,6 +294,17 @@ public static class CutsceneRetarget
     /// his face); anything else, or a region with no such pair, by the eyes' spacing; 1 when nothing can be measured.
     /// Not the reach of the face from the head: that is set by where the head's pivot sits (Dampé's chin is 2x
     /// Link's from it, his eye gap 0.78x), and Dampé's lids opened to 3x their rest gap.
+    /// A face bone moved, not turned (see <see cref="Map.Surface"/>): every one but the eyeballs and the jaw.
+    static bool IsSurface(string bone)
+    {
+        string n = bone.StartsWith("Ph_", StringComparison.Ordinal) ? bone[3..] : bone;
+        if (n == "Chin" || n.StartsWith("Eyeball", StringComparison.Ordinal)) return false;
+        // teeth and tongue too: turned, an import's lower teeth swung 5.8 cm in the organ scene
+        return n.StartsWith("Teeth", StringComparison.Ordinal) || n.StartsWith("Tongue", StringComparison.Ordinal) || n.StartsWith("Eyelid", StringComparison.Ordinal) || n.StartsWith("Eyebrow", StringComparison.Ordinal) || n.StartsWith("Lip", StringComparison.Ordinal)
+            || n.StartsWith("Cheek", StringComparison.Ordinal) || n.StartsWith("SmileLine", StringComparison.Ordinal) || n.StartsWith("Mouth", StringComparison.Ordinal)
+            || n == "Nose" || n == "Chin_Point";
+    }
+
     static float RegionScale(PreviewModel from, PreviewModel to, string bone)
     {
         string n = bone.StartsWith("Ph_", StringComparison.Ordinal) ? bone[3..] : bone;
@@ -268,8 +319,8 @@ public static class CutsceneRetarget
                    : Starts(n, "Lip", "Chin", "Teeth", "Tongue", "Mouth", "SmileLine", "Cheek", "Nose") ? mouth
                    : spacing;
         // a mouth much narrower than its height says moves by its width: an anime mouth is small on a long face (one
-        // model's: 1.6x Ganondorf's nose to chin, 0.25x his width), and by the height alone her lips were pulled 1.6x
-        // as far as his on a mouth a quarter as wide, pinching her face in the cutscenes. Faces of the game's own build
+        // import's: 1.6x Ganondorf's nose to chin, 0.25x his width), and by the height alone its lips were pulled 1.6x
+        // as far as his on a mouth a quarter as wide, pinching the face in the cutscenes. Faces of the game's own build
         // (Malon on Link) are within this and keep the height (CutsceneBakeBaseline)
         if (region == mouth && Ratio(from, to, mouth) is { } tall && Ratio(from, to, mouthWidth) is { } wide && wide < 0.75f * tall) return wide;
         return Ratio(from, to, region) ?? (region == mouth ? Ratio(from, to, mouthWidth) : null) ?? Ratio(from, to, spacing) ?? 1f;
@@ -316,6 +367,14 @@ public static class CutsceneRetarget
         return r;
     }
 
+    /// A Surface bone's offset from its rest in the new head's rest frame: the old bone's (source <paramref name="s"/>)
+    /// offset from its rest relative to the old head, turned into the new head's frame and scaled to the face.
+    static Vector3 SurfaceOffset(Map map, int s, int b, Vector3[] sPos, Quaternion[] sWorld)
+    {
+        var inHeadNow = Vector3.Transform(sPos[s] - sPos[map.HeadFrom], Quaternion.Inverse(sWorld[map.HeadFrom]));
+        return Vector3.Transform(inHeadNow - map.RestInHeadFrom[s], map.HeadTurn) * map.FaceScale[b];
+    }
+
     static RetargetResult Retarget(SkeletalClip clip, Map map)
     {
         var from = map.From; var to = map.To;
@@ -325,11 +384,22 @@ public static class CutsceneRetarget
         for (int b = 0; b < nt; b++) driven[b] = map.Source[b] >= 0 && clip.TrackIndex(to.Bones[b].Name) >= 0;
         var rot = new Quaternion[nf][]; var tr = new Vector3[nf][];
         var sWorld = new Quaternion[ns]; var tWorld = new Quaternion[nt];
+        bool surface = map.Surface.Length > 0;
+        var lidK = new float[3];   // per side (_L, _R, neither): how much of the lids' offsets is kept this frame
+        var sPos = new Vector3[ns]; var tPos = new Vector3[nt];   // positions (rest scales, Root's size left out) for Surface
         for (int f = 0; f < nf; f++)
         {
             var p = Pose.Bind(from);
             clip.Sample(f, p, binding);
             for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sWorld[i] = Quaternion.Normalize(par >= 0 ? sWorld[par] * p.Rotation[i] : p.Rotation[i]); }
+            if (surface) for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sPos[i] = par >= 0 ? sPos[par] + Vector3.Transform(p.Translation[i] * from.Bones[par].Scale, sWorld[par]) : p.Translation[i]; }
+            lidK[0] = lidK[1] = lidK[2] = 1;
+            for (int side = 0; side < map.Lids.Length && surface; side++)
+            {
+                var (u, d, gap) = map.Lids[side];
+                float closing = Vector3.Dot(SurfaceOffset(map, map.Source[u], u, sPos, sWorld) - SurfaceOffset(map, map.Source[d], d, sPos, sWorld), map.FaceUp);
+                if (gap > 0 && gap + closing < 0) lidK[map.To.Bones[u].Name.EndsWith('L') ? 0 : 1] = Math.Clamp(-gap / closing, 0, 1);
+            }
             var r = new Quaternion[nt]; var t = new Vector3[nt];
             for (int b = 0; b < nt; b++)
             {
@@ -338,6 +408,22 @@ public static class CutsceneRetarget
                 int s = map.Source[b];
                 string name = to.Bones[b].Name;
                 if (!driven[b]) { r[b] = to.Bones[b].Rotation; t[b] = to.Bones[b].Translation; }
+                else if (surface && map.Surface[b] && par >= 0)
+                {
+                    // moved, not turned (Map.Surface): the old bone's offset from its rest, in the old head's rest frame,
+                    // turned into the new head's and scaled to the face, from the new bone's rest; the rest turn kept
+                    var headNow = tWorld[map.HeadTo];
+                    var offset = SurfaceOffset(map, s, b, sPos, sWorld);
+                    // the lids meet but don't cross: Link's lids squeeze 0.8 cm past each other (his lid mesh is made
+                    // for it); scaled onto an import's they still crossed 0.5 cm and folded its eyes shut into creases
+                    if (name.Contains("Eyelid", StringComparison.Ordinal) && name.Length > 2) offset *= lidK[name.EndsWith('L') ? 0 : name.EndsWith('R') ? 1 : 2];
+                    // brows slide over the face, not into it (Link's sink back up to 0.35 cm under his brow ridge)
+                    if (name.Contains("Eyebrow", StringComparison.Ordinal) && map.FaceForward != Vector3.Zero) offset -= Vector3.Dot(offset, map.FaceForward) * map.FaceForward;
+                    var at = tPos[map.HeadTo] + Vector3.Transform(map.RestInHeadTo[b] + offset, headNow);
+                    var world = Quaternion.Normalize(headNow * map.FaceRestTo[b]);
+                    r[b] = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);
+                    t[b] = Vector3.Transform(at - tPos[par], Quaternion.Inverse(parentWorld)) / to.Bones[par].Scale;
+                }
                 else if (map.Face[b] && par >= 0 && from.Bones[s].Parent is var sp and >= 0)
                 {
                     // a face bone: Link's turn and offset relative to his head (head motion taken out), seen from the
@@ -365,6 +451,7 @@ public static class CutsceneRetarget
                          : p.Translation[s] + map.RestOffset[b];
                 }
                 tWorld[b] = Quaternion.Normalize(parentWorld * r[b]);
+                if (surface) tPos[b] = par >= 0 ? tPos[par] + Vector3.Transform(t[b] * to.Bones[par].Scale, parentWorld) : (name == "Root" ? Vector3.Zero : t[b]);
             }
             rot[f] = r; tr[f] = t;
         }
