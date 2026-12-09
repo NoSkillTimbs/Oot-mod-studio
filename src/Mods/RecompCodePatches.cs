@@ -353,7 +353,7 @@ public static class RecompCodePatches
     }
 
     /// Where the baked exefs folders are made: %LOCALAPPDATA%\OotModStudio\recomp-exefs. Inside a test run a folder
-    /// in temp instead (GUARD-B1: a test's Prepare used to bake into the owner's real profile folder).
+    /// in temp instead (GUARD-B1: a test's Prepare used to bake into the real profile folder).
     internal static string ExefsRoot => Workspace.StudioConfig.RunningUnderTests
         ? Path.Combine(Workspace.AppPaths.Temp, "tests", "recomp-exefs")
         : Path.Combine(Workspace.AppPaths.Local, "recomp-exefs");

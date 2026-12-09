@@ -25,7 +25,7 @@ namespace OotModStudio.Mods;
 ///   - One time budget for the whole walk (8 s at the startup look, where the two walks had 8 s each); what it
 ///     found by then is kept.
 ///
-/// A walk the budget cuts picks up where it stopped (SCAN-N1, review of 2026-11-25 candidate 7): its outcome lists
+/// A walk the budget cuts picks up where it stopped (SCAN-N1 candidate 7): its outcome lists
 /// the folders it had not looked at yet (<see cref="Outcome.Pending"/>: what was still queued, in the order it would
 /// have gone on), and <see cref="Resume"/> walks exactly those. A cut walk used to count as a whole one, so on a slow
 /// PC the same tail of drives was skipped every day. The resumed walk keeps to the same budget and the same rules

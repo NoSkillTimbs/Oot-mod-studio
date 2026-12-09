@@ -264,7 +264,7 @@ public sealed partial class MainForm
         try
         {
             // the game's sound list (which banks a sound is in), for a mod that already has sounds: the one the window
-            // reads for the Audio tab, asked for before the banks are held (speed note 2026-11-25: a full read of it
+            // reads for the Audio tab, asked for before the banks are held (a full read of it
             // ran here with the lease and the write session held, so an install and the Audio tab's Apply waited too)
             var audioCat = on ? await VoiceScanCatalog(into, model.TargetBank) : null;
             banks = await OpenSoundBanks(into.Root);   // the caller's write session is open (the swap's, or the Voices section's save)

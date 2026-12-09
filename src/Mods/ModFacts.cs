@@ -48,7 +48,7 @@ public sealed class ModFacts
     }
 
     /// The mod's model builds the importer made with an older version (or before versions were recorded): what the
-    /// row's "made by an older importer" flag and its Rebuild link are for. A swap's record is never one (2026-11-26):
+    /// row's "made by an older importer" flag and its Rebuild link are for. A swap's record is never one:
     /// the importer doesn't make swaps, and the swap's own Rebuild (the Parts list) makes it again through the swap.
     public static List<(string Target, BuildSettings? Settings)> OlderBuildsOf(string modFolder) =>
         BuildRecords.ForMod(modFolder).Where(kv => kv.Key.StartsWith("Model/", StringComparison.Ordinal) && !Import.Swap.SwapBuild.IsSwap(kv.Value.Build)

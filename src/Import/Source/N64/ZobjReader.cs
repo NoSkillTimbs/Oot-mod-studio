@@ -33,7 +33,7 @@ public static class ZobjReader
     }
 
     /// <param name="playAsColours">draw the tunic-coloured parts in the colour the play-as mod's package.json gives the
-    /// Kokiri tunic (off, the default since 2026-11-26: the game's own Kokiri green; the user wants green / red / blue)</param>
+    /// Kokiri tunic (off, the default: the game's own Kokiri green; the choices are green / red / blue)</param>
     /// <param name="tunic">draw them in this colour instead (the Goron and Zora variants of an import onto the player)</param>
     public static SourceModel Load(string file, IProgress<(double frac, string step)>? progress = null, bool playAsColours = false, System.Numerics.Vector3? tunic = null)
     {

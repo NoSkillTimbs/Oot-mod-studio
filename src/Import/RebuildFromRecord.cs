@@ -46,7 +46,7 @@ public static class RebuildFromRecord
 
     /// The fit a record asks for again: "own shape" keeps the model's own shape (at the recorded size); "onto the game's
     /// joints" for an N64 model onto the player asks for the snapped fit at the recorded reshape strength (0: rounds 3/4,
-    /// snapped and stretched but not reshaped); anything else (no word: records from before 2026-11-26, game models)
+    /// snapped and stretched but not reshaped); anything else (no word: records from, game models)
     /// takes the default.
     internal static (bool KeepOwnShape, Rig.RigFitter.Options? FitOptions) RecordedFit(BuildSettings? s, SourceModel src, string target) => s?.Fit switch
     {

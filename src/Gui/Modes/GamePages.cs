@@ -14,7 +14,7 @@ namespace OotModStudio.Gui.Modes;
 //     _pages.Register("Audio", game => game == GameModes.SwitchOot ? GameView.Own
 //                                       : GameView.Custom(g => AudioFor(g)));  // the page's own control per game
 //     _pages.Register("Settings", GameView.Own, follow: g => ApplyGameToSettings());   // the page follows the game itself
-// A page is known by its id, not by what its tab says now (retest 2026-11-25, GP-N1): its Name when a rule is
+// A page is known by its id, not by what its tab says now: its Name when a rule is
 // registered for that, else the text it had when the registry first saw it. A tab whose text changes later (a count,
 // a rename, a translation) keeps its rule.
 // OWNER: review 3 shell and nav.

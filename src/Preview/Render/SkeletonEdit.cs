@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace OotModStudio.Preview.Render;
 
-/// Screen-space picking of skeleton joints in the 3D preview (the skeleton editor, 2026-12-08).
+/// Screen-space picking of skeleton joints in the 3D preview (the skeleton editor).
 public static class JointPick
 {
     /// The joint nearest <paramref name="at"/> within <paramref name="radius"/> pixels, or -1 (nothing near: the drag

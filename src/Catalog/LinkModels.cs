@@ -28,7 +28,7 @@ public static class LinkModels
         string name = Path.GetFileName(pathOrName.Replace('\\', '/'));
         var parts = name.Split('.');
         // the project decides (Player_*); a model inside another project counts only when it is named Link itself, so a
-        // playable-Malon mod's Npc_Hylia_WC_Malon_Child.Player_Malon_Child is Malon, not Link
+        // a playable-character mod's Npc_Hylia_WC_Malon_Child.Player_Malon_Child is Malon, not Link
         return parts.Length > 0 && (IsLinkName(parts[0]) || (parts.Length > 2 && IsLinkWord(parts[1])));
     }
 

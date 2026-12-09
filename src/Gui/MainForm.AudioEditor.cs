@@ -7,7 +7,7 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// The audio editor's glue (AUDIO-EDITOR-NOTES.md) between <see cref="AudioEditorPanel"/> and the audio core, for
+/// The audio editor's glue between <see cref="AudioEditorPanel"/> and the audio core, for
 /// its two places (1.5.2):
 ///  * Characters › Audio, the third sub-tab of the Characters side panel (Animations | Swap model | Audio): the
 ///    sounds of the characters in the working mod's swap (the switch over the list; off: every sound), with the 3D

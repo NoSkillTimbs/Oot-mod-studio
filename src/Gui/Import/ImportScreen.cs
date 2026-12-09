@@ -59,7 +59,7 @@ public sealed partial class ImportScreen : Form
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
-    // off by default (2026-11-26): an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
+    // off by default: an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
     // on: the model keeps its own height from the file (a tall character stands taller than Link); off: its hips at
     // the game character's hip height. N64 models always use hip height (their units aren't a real size)
@@ -326,7 +326,7 @@ public sealed partial class ImportScreen : Form
         FormClosed += (_, _) => { _session.Close(); _anim.Dispose(); _watcher?.Dispose(); _debounce.Dispose(); };
     }
 
-    /// What the last build that the user asked for wrote (UI-PROTOTYPE-SPEC.md section 4): the opener turns it into
+    /// What the last build that the user asked for wrote: the opener turns it into
     /// the same result card a swap gets. Null when nothing was built.
     /// <param name="Source">the file's (or swapped-in character's) name</param>
     /// <param name="Target">the character it went onto</param>

@@ -14,8 +14,8 @@ public sealed record AudioClash(string Cue, string Name, string? Owner, string N
 /// write nothing.
 public enum OverlapAnswer { Replace, Keep, Cancel }
 
-/// Finds the sounds a change would alter that the mod already plays because of someone else (the user's rule: "if a
-/// change made in Characters alters something that is in the Audio tab, warn and confirm", and the other way round),
+/// Finds the sounds a change would alter that the mod already plays because of someone else (the rule: a
+/// change made in Characters that alters something in the Audio tab is warned about and confirmed, and the other way round),
 /// and words the one question. Used by the sound-bank module (<see cref="ModSoundBanks"/>), which reads what the mod
 /// holds (<see cref="ISoundsInMod"/>) and decides with the answer. Who set a sound:
 ///  * the Audio tab or Characters: .audio-choices.json (<see cref="AudioChoiceSet"/>);

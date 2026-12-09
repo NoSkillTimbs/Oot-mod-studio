@@ -337,7 +337,7 @@ public sealed class ModLibrary
 
     /// Packs the mod into a .zip holding one folder, &lt;mod&gt;/ (its romfs/, exefs/ and records inside), ready to drop
     /// into an emulator's game folder (…\load\&lt;title id&gt;\&lt;mod&gt;\romfs): emulators read a mod from a folder of its
-    /// own there, and ignore a romfs/ put straight into the game folder (integration pass 2026-11-26: the zip held
+    /// own there, and ignore a romfs/ put straight into the game folder (the zip held
     /// romfs/ at its top, and an unzipped export loaded nothing). The app's own import finds the romfs at any depth.
     public string Export(LibraryMod mod, string zipPath)
     {

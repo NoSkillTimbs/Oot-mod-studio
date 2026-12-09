@@ -912,7 +912,7 @@ public sealed class DialoguePanel : UserControl
         var words = quoted ? [] : typed.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         _conversations = !AllScope && _index != null && _character != null ? _index.ConversationsFor(_character) : [];
         var shown = _base;
-        // a location slot (owner's request 2026-12-01): only the conversations its tables start, a shared one marked
+        // a location slot: only the conversations its tables start, a shared one marked
         // "shared with …"; lines only other slots' conversations say are left out; lines no conversation says stay
         // only in the Everywhere slot (the data can't tell where they are said)
         if (!AllScope && Slot is { } slot && _conversations.Count > 0)

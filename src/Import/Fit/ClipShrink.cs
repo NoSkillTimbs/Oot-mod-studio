@@ -8,7 +8,7 @@ using static OotModStudio.Catalog.ActorPacks;   // Doc, Merged, Put, Clone, Writ
 
 namespace OotModStudio.Import.Fit;
 
-/// THE GEAR FIT: "drawn slimmer while the gauntlets / boots are worn" (2026-12-02, the owner's adult Ruto report). The
+/// THE GEAR FIT: "drawn slimmer while the gauntlets / boots are worn". The
 /// body keeps the shape it was made with whenever the gear is off; while a piece is worn the game draws a slimmer copy
 /// of the body's affected part instead:
 ///  * the ORIGINAL faces of the affected part go into the piece's hide group (G_Glove / G_Boots, as ClipFix's hide), so

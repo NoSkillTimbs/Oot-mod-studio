@@ -126,7 +126,7 @@ public static class GameText
     /// merged archive, the lines one contributor overrides in another, and where each changed line comes from.
     /// Made by <see cref="Merged(Studio, string, IReadOnlyList{ValueTuple{string, string}})"/>, which keeps it while
     /// its inputs stay as they are; the install check, the install and the Talk tab ask for the same one
-    /// (review 2026-11-25, candidate 5). Nothing in it may be changed: it is shared.
+    ///. Nothing in it may be changed: it is shared.
     public sealed class MergedText
     {
         readonly Dictionary<string, byte[]> _gameMembers;

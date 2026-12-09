@@ -5,7 +5,7 @@ using static OotModStudio.Catalog.ActorPacks;   // pack editing: Doc, Merged, Pu
 
 namespace OotModStudio.Import.Swap;
 
-/// An import onto the player written like a player swap (design 2026-11-26, decision 2; stage 1 of the import-fit plan).
+/// An import onto the player written like a player swap.
 /// An import that keeps its own skeleton (ImportPipeline's own-shape fit) can't play the player's animation sets as
 /// stored: every one of their 3,102 clips stores a translation for every bone, Link's lengths, which would pull the
 /// model's own joints back to his (measured: the forearm 19.4 -> 24.5 cm, the soles 5.7 cm into the floor). A player

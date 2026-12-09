@@ -25,7 +25,7 @@ public sealed partial class MainForm
         if (_cfg.HairOverEquipment == on) return;
         _cfg.HairOverEquipment = on;
         _cfg.Save();
-        // (conflict 5 of the 2026-11-26 review: "Mods already fitted keep their hair as it is" wasn't so: a swap made
+        // ("Mods already fitted keep their hair as it is" wasn't so: a swap made
         // again with the switch off writes the character's own, unfitted hair)
         Log(on ? "Long hair is laid over the equipment from now on (swaps onto Link, imports, the Position panel)." : "Long hair is left as the character's own from now on. Mods already fitted keep their hair until they're swapped again: a new swap writes the character's own hair.");
     }

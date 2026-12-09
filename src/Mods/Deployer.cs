@@ -1081,7 +1081,7 @@ public static partial class Deployer
 
     /// The message archive as this file's own archive merge makes it from these mods' copies (priority order, winner
     /// first), unpacked. <paramref name="lineOverrides"/>: the lines one mod's copy overrides in another's.
-    /// Since 2026-11-25 the install takes a message archive from the game text module's kept merge instead
+    /// The install takes a message archive from the game text module's kept merge instead
     /// (<see cref="GameText.Merged(GameData, VanillaStore, string, IReadOnlyList{ValueTuple{string, string}})"/>, in
     /// <see cref="SolveClash"/>): this stays as the reference the tests compare that merge with, byte for byte
     /// (FinalIntegrationTextTests). Nothing in the app calls it.

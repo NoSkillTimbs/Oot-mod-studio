@@ -1,7 +1,7 @@
 namespace OotModStudio.Workspace;
 
-// The first start of a new build (2026-11-26, the owner: "first run of any new test build should ask to create desktop
-// shortcut and remove previous version's desktop shortcut"). Asked once per build, whatever the answer; the decision
+// The first start of a new build (a new build should ask to create a desktop
+// shortcut and remove the previous version's desktop shortcut). Asked once per build, whatever the answer; the decision
 // is here, apart from any window, with the question passed in (as Gui/SettingsProblem.cs does), so it is tested with
 // a fake desktop and a fake shell. The window is Gui/FirstRunShortcut.cs; Program starts it once the window is shown.
 

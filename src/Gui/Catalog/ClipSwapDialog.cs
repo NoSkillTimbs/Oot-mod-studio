@@ -10,7 +10,7 @@ namespace OotModStudio.Gui;
 /// tab to retarget it (<see cref="Preview"/>) and, once made, to play it on the character (<see cref="Play"/>):
 /// nothing is written until Replace. Arrowing down the list starts one build, for the row the highlight stops on
 /// (<see cref="HighlightDelayMs"/>); a build for a row no longer highlighted is cancelled, and its result is never
-/// played or written (B3 / SWP-6, review 2026-11-26). Replace writes the result made for the highlighted row,
+/// played or written (B3 / SWP-6). Replace writes the result made for the highlighted row,
 /// building it first when it isn't made yet. What the importer says about the fit (bones matched, stretch) shows
 /// under the list before the write.
 public sealed class ClipSwapDialog : FooterDialog

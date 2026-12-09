@@ -3,11 +3,11 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Build;
 
-/// Head gear on an import that keeps its own head (design 2026-11-26, decision 4; stage 1 of the import-fit plan): the
+/// Head gear on an import that keeps its own head: the
 /// gear is seated by moving its attach point, never by reshaping the head. The game hangs every piece of head gear
 /// (the Bunny Hood, the masks) on the player's Head_2, at the offset it has on Link; an own-shape import keeps Link's
 /// Head_2 offset from its own head joint, so on a head shaped otherwise the gear floats or sinks (an imported model: the head
-/// reaches 8.1 cm less above Head_2 than Link's; round 3 measured the hood 7.5 cm over it). Head_2's translation is
+/// reaches 8.1 cm less above Head_2 than Link's; a later measurement found the hood 7.5 cm over it). Head_2's translation is
 /// never animated (no clip of Link's has a curve for it), and the game's retargeting keeps the model's own offsets, so
 /// the place holds in game.
 ///

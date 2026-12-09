@@ -3,8 +3,8 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
-// Close to the system tray (1.5.4, the user's request: "minimize into system tray instead of close, and toggle in
-// settings to turn this feature on and off").
+// Close to the system tray (1.5.4): minimise into the system tray instead of closing, with a
+// setting to turn this on and off.
 //  * Closing the window on screen (its X, Alt+F4, the taskbar's Close) hides it to the notification area when
 //    Settings › App › "Close to the system tray" is on (StudioConfig.CloseToTray, on by default). The app keeps
 //    running: a countdown, an install or a swap carries on.

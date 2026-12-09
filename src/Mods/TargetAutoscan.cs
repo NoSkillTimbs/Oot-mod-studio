@@ -7,9 +7,9 @@ using OotModStudio.Workspace;
 namespace OotModStudio.Mods;
 
 /// The look for every emulator, PC port and recompilation the studio can install mods into, run at every launch
-/// once the window is idle (1.5.3; the user asked: "autoscan for all emulation or recomps related to the games it was
-/// made for, and add their paths to settings whenever the application is opened"). What it finds is added to the
-/// settings switched OFF (the user's choice): they switch on the ones they want installs to go to.
+/// once the window is idle (1.5.3): it adds their paths to the settings whenever the
+/// application is opened. What it finds is added to the
+/// settings switched OFF (by design): they switch on the ones they want installs to go to.
 ///
 /// It is the studio's one target scanner (1.5.3 review 3, card 5): one drive walk (<see cref="TargetWalk"/>), one
 /// cache (installs-found.json, which took over targets-scan.json and recomps.json), one look per session shared by

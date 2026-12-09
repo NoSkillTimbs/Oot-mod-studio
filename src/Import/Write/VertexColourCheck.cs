@@ -2,8 +2,8 @@ using System.Numerics;
 
 namespace OotModStudio.Import.Write;
 
-/// COL-N64SHADE (colour review 11-27): what happens to a source's own vertex colours, said in plain words.
-/// Facts (read on the dump 11-27, see the report): the game's shaders read vertex colour attribute _c0 only on some
+/// COL-N64SHADE: what happens to a source's own vertex colours, said in plain words.
+/// Facts (see the report): the game's shaders read vertex colour attribute _c0 only on some
 /// materials (Link's face, hair, eyebrows, eyelashes, teeth and far boots do; his cloth, gloves, skin and metal don't),
 /// and on its own models _c0 holds shading masks, not paint - what a shader does with painted colours is not known.
 /// The import's "Keep the file's vertex colours" switch decides whether they are written; this says where they can't show.

@@ -87,7 +87,7 @@ static class Program
     internal static Import.FileIdentity? OpenWith(string arg)
     {
         // a full path only: Explorer's Open with and a drop onto the exe always give one. A bare word is a command,
-        // even where a folder of that name exists (2026-11-25: "mods" run from the folder holding "Mods" opened a
+        // even where a folder of that name exists ("mods" run from the folder holding "Mods" opened a
         // window and imported the mod library as a mod)
         if (!Path.IsPathFullyQualified(arg)) return null;
         if (!File.Exists(arg) && !Directory.Exists(arg)) return null;

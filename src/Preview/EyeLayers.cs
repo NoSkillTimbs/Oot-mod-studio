@@ -14,7 +14,7 @@ public enum EyeLayer
 
 /// The game's eyes are three layers its shader composes (iris, clear cornea shell, lid-shadow mask). Drawn as plain
 /// colours they cover the iris with a red sheet (the mask) or a flat cap (the shell). The rule is the VideoMocap
-/// project's blender_charlib.fix_eye_materials (2026-11-26), keyed on the eye-layer names AND what the material is:
+/// project's blender_charlib.fix_eye_materials, keyed on the eye-layer names AND what the material is:
 /// the shadow needs an albedo whose green and blue are (near) zero across the image; the cornea needs no albedo.
 public static class EyeLayers
 {

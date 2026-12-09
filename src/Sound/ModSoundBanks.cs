@@ -23,7 +23,7 @@ namespace OotModStudio.Sound;
 /// import screen) take the lease for the length of their call. Every rebuild writes inside a write session of its
 /// own (<see cref="SoundBankChange.Commit"/>), committed when the banks are whole and failed when it throws, so no
 /// bank is written outside one whoever calls (inside the window's session it nests).
-/// Since the retest of 2026-11-25 (candidate 6 and the speed notes): a lease keeps the banks it read
+/// A lease keeps the banks it read
 /// (<see cref="BankReads"/>), so the game's copy of a bank is unpacked and parsed once for the scan, the rebuild and
 /// the check (<see cref="SoundBankLease.CheckAudio"/>); an audio Apply builds only the banks holding a sound it
 /// changes (every bank again after a write that stopped part way); and a voice rebuild that throws after a file of
@@ -361,7 +361,7 @@ internal static class SoundBankWrite
         var owned = layer.Concat(restore).Select(e => e.Cue).ToHashSet(StringComparer.Ordinal);
         // a write that stopped part way (this editor's, or the voice swap's): every bank is built again from the picks,
         // as every Apply used to. Otherwise only the banks of the sounds this Apply changes are, and in them a sound
-        // it doesn't change stays as the mod's bank has it (speed note 2026-11-25: one changed sound rebuilt every
+        // it doesn't change stays as the mod's bank has it (one changed sound rebuilt every
         // bank and made every imported file into the game's format again)
         bool whole = model.Unfinished || VoiceApplied.Unfinished(model.ModRoot) != null;
         var touched = whole ? owned : Touched(model, plan, layer);

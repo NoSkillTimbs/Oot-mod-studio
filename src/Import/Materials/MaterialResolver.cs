@@ -243,7 +243,7 @@ public static class MaterialResolver
     /// IMP-EMISSIVE: a file material that glows (an emissive colour or image) puts its glow into the borrowed game
     /// material's emission colour slot (_ec*, an *_Emc sRGB texture, read when the shader has ns_enable_emission on) -
     /// the only place the importer can fill. A borrowed material without one can't glow (its shader options are kept as
-    /// they are), and that is said in plain words, never dropped silently. (Measured on the dump 11-27: of Link's
+    /// they are), and that is said in plain words, never dropped silently. (Measured on the game dump: of Link's
     /// materials only the eyes have emission enabled; Gerudo cloth and gems, bottles and a few bosses have _ec0.)
     static void CarryGlow(ResolvedMaterial r, SourceMaterial sm, GameMaterial borrowed, ResolveInput input, List<string> partNames, List<string> warnings)
     {

@@ -172,7 +172,7 @@ public sealed partial class SchedulePanel : UserControl
     bool _storageForDrag;
 
     CharacterSchedule? _current;
-    /// The location slot shown (owner's request 2026-12-01: "Young Malon — Hyrule Castle"), null: the whole character
+    /// The location slot shown ("Young Malon — Hyrule Castle"), null: the whole character
     /// (one location, or none). <see cref="_slots"/>: every slot of the character shown.
     LocationSlot? _slot;
     IReadOnlyList<LocationSlot> _slots = [];
@@ -1827,7 +1827,7 @@ public sealed partial class SchedulePanel : UserControl
 
     /// The folder of the last write (shown by "Show written files"); null when the last write wrote nothing.
     string? _writtenFolder;
-    /// "Write them anyway?" naming what each warning says (the user saw only examples of what a warning could be:
+    /// "Write them anyway?" naming what each warning says (an example of what a warning could be:
     /// Malon's moved-to place had switched her race tables off, and the box didn't say so). A few per character.
     string WarningQuestion(IEnumerable<CharacterSchedule> dirty)
     {

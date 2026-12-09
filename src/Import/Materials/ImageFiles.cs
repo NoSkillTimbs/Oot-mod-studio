@@ -398,7 +398,7 @@ public static class ColourMath
     public static readonly float[] LinearLut = Enumerable.Range(0, 256).Select(i => ToLinear(i / 255f)).ToArray();
 
     /// White and Blender's default grey (0.8) mean "not set" - with full alpha: a factor that makes the material
-    /// see-through (alpha below 1) is set (COL-TINT, 11-27: its alpha used to be ignored).
+    /// see-through (alpha below 1) is set (COL-TINT: its alpha used to be ignored).
     public static bool IsUnset(System.Numerics.Vector4 c) =>
         c.W > 0.996f && MathF.Abs(c.X - c.Y) < 0.004f && MathF.Abs(c.Y - c.Z) < 0.004f && (c.X > 0.996f || MathF.Abs(c.X - 0.8f) < 0.004f);
 

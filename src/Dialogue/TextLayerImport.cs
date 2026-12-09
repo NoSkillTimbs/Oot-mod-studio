@@ -4,7 +4,7 @@ using OotModStudio.Restbl;
 namespace OotModStudio.Dialogue;
 
 /// Moving text edits that live in a mod into the text layer (1.5.3 migration): before the layer, the Talk tab wrote its
-/// edits into a mod (the user's "Ruto" mod held only Mals\USen). The user starts this for one mod; it finds the lines
+/// edits into a mod (a mod held only Mals\USen). The user starts this for one mod; it finds the lines
 /// that mod's message archives change from the game's and puts them into the layer. The mod itself is never changed.
 ///
 /// Only the mod's own edits are moved (TXT-B3). Two kinds of changed line stay with the mod, because the layer

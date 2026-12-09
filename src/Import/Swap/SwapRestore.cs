@@ -39,7 +39,7 @@ public static class SwapRestore
     [
         EquipmentOffsets.FileName, HairFitStore.FileName, SwapTextRecord.FileName, Anim.ClipSwap.RecordName,
         ".imports.json", Sound.VoiceApplied.FileName, Sound.VoiceChoices.FileName, ".audio-choices.json",
-        Fit.ImportAdjust.FileName,   // a player swap's clip fix keeps its steps there (2026-12-02)
+        Fit.ImportAdjust.FileName,   // a player swap's clip fix keeps its steps there
     ];
 
     static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;

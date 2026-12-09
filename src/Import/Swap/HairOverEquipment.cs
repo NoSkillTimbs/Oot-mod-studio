@@ -1580,7 +1580,7 @@ public static class HairOverEquipment
                     Placement = new PlayerFinish.Placement { BackTurn = EquipmentOffsets.Points(target.Root, fmdb).GetValueOrDefault("Pod_A").Turn },
                     Current = InMod, Game = InGame, Policy = policy, HairSettings = settings,
                     // "Fit long hair over equipment" changes the hair only: no body fit (detail levels, legwear) of the
-                    // mod's models here; the hair is fitted on the model as the mod has it (as before 2026-11-26)
+                    // mod's models here; the hair is fitted on the model as the mod has it (as)
                     BodyFit = false,
                 });
                 res.Notes.AddRange(done.Notes);
@@ -1649,7 +1649,7 @@ public static class HairOverEquipment
     /// Whether the mod's player cloth is the swap's own copy of the character's cloth, so that it can be made again
     /// from the plan (which always gives the same bytes), or a cloth of the mod's own (a mod author's hair, as in an
     /// imported reference mod), which must be kept and fitted in place: what the write that made it kept says
-    /// (<see cref="HairFitStore.FromSwap"/>), and with nothing kept, the mod's own (bug B7, 2026-11-26: a mod imported
+    /// (<see cref="HairFitStore.FromSwap"/>), and with nothing kept, the mod's own (a mod imported
     /// with 1.5.3 or before, a package imported with the switch off, or a lost side-file could hold an author's hair
     /// variant that only a byte comparison of some values told from the plan's copy; fitted in place, the author's
     /// cloth is never replaced, and the plan's copy fitted in place gives the plan's fit anyway).

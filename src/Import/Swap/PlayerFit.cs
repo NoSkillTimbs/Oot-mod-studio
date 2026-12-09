@@ -25,17 +25,17 @@ namespace OotModStudio.Import.Swap;
 ///    of the middle) moves 6 mm out along its normals (8 mm on the Goron tunic's inner, which sits tighter): a tucked
 ///    roll showed skin through the seat; the render test's visible skin fell 70-75%. A cover that already follows the
 ///    body's weights (fitted before, or made that way) is left as it is, seat included.
-///  * Arm covers follow the arms (2026-11-26, <see cref="ArmCoverFit"/>): gauntlets, sleeves and suits lying over the
+///  * Arm covers follow the arms: gauntlets, sleeves and suits lying over the
 ///    arm skin take its weights (the game's forearm twist and elbow helpers included) and keep 3 mm off it; adult
 ///    Malon's wrists showed through her gauntlets standing and her elbows through the Zora suit running.
-///  * The hair is left as the character's own (2026-11-19, the user's in-game report on test build v8): the ponytail
+///  * The hair is left as the character's own: the ponytail
 ///    rules this fit used to have (drift 3/6 cm, 2 x 4 solver, heavier tail, no collisions below the chest, weights
 ///    smoothed down the tail and the tuft rigid on the band's bone) made adult Malon's tuft "awkwardly locked in place
-///    instead of hanging off the equipment like before". The user wants the ponytail to be "just an extension of how her
+///    instead of hanging off the equipment like before". The ponytail should be to be "just an extension of how her
 ///    hair worked before": her original cloth (its own drift, collisions with the body and the sword and shield, solver
-///    and links) and her original weights (the tuft on Ph_HairBack_9). The hair distortion the user saw on 11-18 started
-///    with test build v3, the first build that changed the hair (weights spread over five bones), so none of these
-///    rules is kept. Their code is in Backups\v1.5.2 - 2026-11-19 - before ponytail revert (SwapRebuild).
+///    and links) and her original weights (the tuft on Ph_HairBack_9). The hair distortion started
+///    with the first version that changed the hair (weights spread over five bones), so none of these
+///    rules is kept.
 /// Everything else in the files stays byte for byte; a file that already fits is not changed (running it twice changes
 /// nothing).
 public static class PlayerFit
@@ -44,7 +44,7 @@ public static class PlayerFit
     /// <param name="SeatPush">how far the leg cover's seat and crotch move out along their normals (m)</param>
     /// <param name="GoronSeatPush">the same for the Goron tunic's inner suit</param>
     /// <param name="ArmCovers">arm covers (gauntlets, sleeves) take the arm skin's weights (<see cref="ArmCoverFit"/>).
-    /// OFF by default (port of 2026-11-26): the user hasn't confirmed it in game yet; a fit policy turns it on
+    /// OFF by default: not yet confirmed in game; a fit policy turns it on
     /// (<see cref="FitPolicy.ArmCovers"/>, the CLI's --arm-covers). Off, every file is as before byte for byte.</param>
     /// <param name="ArmClearance">how far out from the arm skin an arm cover is kept at least (m; 0: weights only)</param>
     public sealed record Settings(int Lods = 3, float SeatPush = 0.006f, float GoronSeatPush = 0.008f, bool LegWeights = true, bool Seat = true,
@@ -189,7 +189,7 @@ public static class PlayerFit
 
     // ------------------------------------------------------------------ arm covers
 
-    /// Arm covers follow the arms (2026-11-26, adult Malon's gauntlets "clip at the wrists standing, at the wrists and
+    /// Arm covers follow the arms (adult Malon's gauntlets "clip at the wrists standing, at the wrists and
     /// elbows running"): a cover is a shape (not the skin, hair or face) with at least <see cref="MinCover"/> vertices
     /// within <see cref="Reach"/> outside the arm skin between the shoulder and the wrist, found from the model, never
     /// by name. Its vertices there take the skin's weights at their closest skin point, the game's helper bones
@@ -466,7 +466,7 @@ public static class PlayerFit
     /// The body's skin: the skinned shape named for skin (Skin/Hand/Body, not the face) with the most vertices in the leg
     /// band, among those whose weights this reads (the legwear takes them). A skin whose weights are in a layout
     /// <see cref="RawModel.Weights"/> doesn't read (Saria's Fado_Body_Hands__Mt_Skin: 4 + 2 weights, the second pair
-    /// in 2-wide columns) is not the body: the fit threw "Nullable object must have a value." on it (2026-11-26) and
+    /// in 2-wide columns) is not the body: the fit threw "Nullable object must have a value." on it and
     /// the model went without any of the fit; now the legwear step finds no body and the rest of the fit is made.
     static RawModel.Shape? SkinShape(RawModel m, Heights h)
     {
@@ -745,7 +745,7 @@ public static class PlayerFit
         $"{file} couldn't be read to fit it for the player ({why}); it's imported as it is, without the fit (detail levels, legwear).";
 
     // (PlayerFit.Apply, the post-write fit, is gone: nothing called it since the swap fits in memory before writing;
-    // architecture review 2026-11-26, DEAD. Every path finishes the player through PlayerFinish.)
+    // DEAD. Every path finishes the player through PlayerFinish.)
 
     // ------------------------------------------------------------------ the model's bytes
 

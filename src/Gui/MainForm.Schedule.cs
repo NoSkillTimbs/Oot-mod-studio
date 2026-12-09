@@ -12,7 +12,7 @@ public sealed partial class MainForm
     TabPage BuildSchedulesTab()
     {
         var page = new TabPage("Schedules");
-        // text edits are kept between sessions (not in a test run: a window built there must not touch the owner's drafts)
+        // text edits are kept between sessions (not in a test run: a window built there must not touch the real drafts)
         if (!Workspace.StudioConfig.RunningUnderTests) Dialogue.DialogueDrafts.Shared ??= new Dialogue.DialogueDrafts();
         _schedules = new SchedulePanel(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), ScheduleStoreForTests ?? (Workspace.StudioConfig.RunningUnderTests ? OotModStudio.Schedule.NodeStore.Throwaway() : null));   // integration: a throwaway box in the screenshot harness (null: the user's)
         // writing into a mod whose copy of an edited table differs: asked here, instead of refused with "make them again"

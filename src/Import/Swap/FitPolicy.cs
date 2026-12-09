@@ -1,7 +1,7 @@
 ﻿namespace OotModStudio.Import.Swap;
 
 /// How a playable character's files are finished (<see cref="PlayerFinish"/>), as ONE value built once per operation
-/// (architecture review 2026-11-26, candidate D4): the app's settings, then the command line's flags over them. Every
+///: the app's settings, then the command line's flags over them. Every
 /// path that finishes a player model takes it (a swap's write through <see cref="SwapOptions.Fit"/>, the Position
 /// panel's save, a mod package's import, a 3D import onto the player, the library mod's fix), so the GUI, the command
 /// line and the export agree on the switch (bug B11), and a cache of fitted files keys on <see cref="CacheKey"/>
@@ -15,7 +15,7 @@ public sealed record FitPolicy
     public bool HairOverEquipment { get; init; } = true;
 
     /// Arm covers (gauntlets, sleeves, suits) take the arm skin's weights (<see cref="PlayerFit.ArmCoverFit"/>).
-    /// OFF by default: the user hasn't confirmed it in game yet (2026-11-26). The setting StudioConfig.ArmCovers
+    /// OFF by default: not yet confirmed in game. The setting StudioConfig.ArmCovers
     /// (no switch in the window yet) turns it on; the command line's --arm-covers / --no-arm-covers win for one run.
     public bool ArmCovers { get; init; }
 
@@ -26,7 +26,7 @@ public sealed record FitPolicy
 
     /// The clip check's automatic fixes on an import (<see cref="Fit.ClipFix"/>): hide the faces wholly under the worn
     /// gauntlets / boots through the game's hide groups (decision 7), and pull partly covered skin in by up to 6 mm
-    /// (decision 8). Hiding is ON by default (approved 2026-11-26): it hides only skin that can't be seen while the gear
+    /// (decision 8). Hiding is ON by default: it hides only skin that can't be seen while the gear
     /// is worn. Pulling in is OFF by default (integration pass 3): it moved 6 vertices that show when the gear is NOT
     /// worn, and an import keeps its own shape; it is an opt-in: --clip-pull for every clip of one run, or "Pull in" on one
     /// row of the import screen's clip list (kept as "pull|&lt;clip&gt;" in the mod's .import-adjust.json). --no-clip-fix
@@ -36,7 +36,7 @@ public sealed record FitPolicy
 
     /// The gear fit (<see cref="Fit.ClipShrink"/>): skin through a worn gauntlet or boot (fins included, up to 70 mm) is
     /// drawn as a slimmer copy in that piece's own model while it is worn, its own faces hidden then; the body is
-    /// unchanged without the gear. OFF by default (2026-12-02, integration pass): the user's in-game test failed (feet
+    /// unchanged without the gear. OFF by default: an in-game test failed (feet
     /// stayed hidden after the boots came off, fingers vanished under the gauntlets, the slimmer copy wasn't drawn).
     /// --clip-shrink turns it on for one run (and with it the clip fix on a player swap of a game character, which is
     /// otherwise check-only as before the gear fit); --no-clip-shrink is still accepted; --no-clip-fix turns it off too.

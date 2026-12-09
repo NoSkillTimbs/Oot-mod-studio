@@ -2,7 +2,7 @@
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The day sheet (design 04-day-sheet, option A, owner's answers 2026-12-01): one sheet with a "Day | Lines" switch.
+/// The day sheet (design 04-day-sheet, option A): one sheet with a "Day | Lines" switch.
 ///   Day: the inspector (R4) shows what is selected — a step (its facts one per line, what it plays, the lines its row
 ///   says), a place (its name, the detail under it, who else is placed there, the lines said there), a row (its
 ///   condition in plain words, "Always use it", the places that show with it, its steps, its lines) or nothing — with

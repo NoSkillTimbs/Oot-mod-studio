@@ -10,7 +10,7 @@ namespace OotModStudio.Gui;
 
 // OWNER: E
 /// Characters › Equipment: the Gauntlets and Boots rows (preview only: what the player owns doesn't change) and the
-/// Size section (<see cref="GearSizePanel"/>, <see cref="GearSize"/>, 2026-12-02). A size shows in the preview at once
+/// Size section (<see cref="GearSizePanel"/>, <see cref="GearSize"/>). A size shows in the preview at once
 /// (a rigid piece scaled about its attach point, the gauntlets and boots widened about the forearm and lower leg) and is
 /// saved with the equipment's Save into the swap the section edits, kept beside its positions so a re-swap keeps it.
 /// Adult characters only.

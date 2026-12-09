@@ -1019,7 +1019,7 @@ public sealed class VoiceGroupTabs : Control
         }
     }
 
-    /// New tabs, <paramref name="selected"/> picked (no SelectedChanged: the owner builds its rows itself).
+    /// New tabs, <paramref name="selected"/> picked (no SelectedChanged: the host builds its rows itself).
     public void SetItems(IReadOnlyList<string> items, int selected)
     {
         _items.Clear();

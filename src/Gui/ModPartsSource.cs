@@ -28,10 +28,10 @@ public sealed record ModPart(string Name, bool Kept);
 /// <param name="Build">the build record's settings (an import), else null</param>
 public sealed record ModPartsView(string RomfsPath, ModPartsOrigin Origin, IReadOnlyList<ModPart> Parts, bool CanRebuild, string Note, BuildSettings? Build);
 
-/// The Mods tab's Parts list for the model the preview shows. Before 2026-11-26 the list showed the parts of every
+/// The Mods tab's Parts list for the model the preview shows. Formerly the list showed the parts of every
 /// 3D-import record of the mod whatever model was shown (a swap mod with a Malon import left in it listed that import's
 /// parts, young Link's meshes among them, under Dampé's body), and never a swap's body, which has no record. Now:
-/// the shown model's own record when it is an import (rebuilt from its source) or a swap (2026-11-26: a swap writes a
+/// the shown model's own record when it is an import (rebuilt from its source) or a swap (a swap writes a
 /// record, SwapBuild.Record, and is made again without the unticked parts), else the meshes of the file the mod
 /// installs, as that file names them, listed only (a swap made before swaps had records; a package has no source).
 /// A swap's parts are its record's (the source model's parts), so the empty stand-ins a left-out part keeps in the

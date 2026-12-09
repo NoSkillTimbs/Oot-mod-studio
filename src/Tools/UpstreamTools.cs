@@ -82,7 +82,7 @@ public sealed class UpstreamTools(string? toolboxExe, string? dataRoot)
         throw new InvalidDataException($"{repo}'s latest release has no {asset}");
     }
 
-    /// Commit lines ("2026-11-12  message") on a repository's default branch after a time.
+    /// Commit lines ("  message") on a repository's default branch after a time.
     static async Task<List<string>> CommitsSince(string repo, DateTimeOffset since, CancellationToken ct)
     {
         var list = new List<string>();

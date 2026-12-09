@@ -6,7 +6,7 @@ using OotModStudio.Preview.Textures;
 namespace OotModStudio.Import.Swap;
 
 /// The Goron and Zora tunics for a character on the adult player: copies of her player model whose clothes use
-/// recoloured copies of her clothing textures, the way the Playable Malon mod makes them
+/// recoloured copies of her clothing textures, the way a community mod makes them
 /// (Player_Malon_Adult_Goron: Mt_Cloth_..._Alb -> Mt_Cloth_..._Goron_Alb, every other texture shared).
 ///
 /// The colour: each clothing texture's hues gather around the hue of Link's own tunic
@@ -250,7 +250,7 @@ public static class PlayerTunics
     }
 
     /// The copy's name of <paramref name="texture"/> for a look: "&lt;stem&gt;_&lt;Variant&gt;_Alb" for her own textures (as
-    /// Playable Malon names them); a shared game texture (CmnTex…, or a ".N" variant) gets the swap's own name
+    /// a community mod names them); a shared game texture (CmnTex…, or a ".N" variant) gets the swap's own name
     /// "&lt;fmdb&gt;_&lt;stem without CmnTex_Chara_&gt;_&lt;Variant&gt;_Alb", so no other character's texture is ever overwritten.
     public static string NewName(string texture, string variant, string fmdb)
     {

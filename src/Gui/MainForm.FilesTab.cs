@@ -114,7 +114,7 @@ public sealed partial class MainForm
         else ShowSubTab(tab, s);
     }
 
-    /// A sub-tab of a tab other than Files ("Characters", "Swap model"): the owner of that tab implements it (part E
+    /// A sub-tab of a tab other than Files ("Characters", "Swap model"): the code behind that tab implements it (part E
     /// for Characters' right panel). Without an implementation the call is left out.
     partial void ShowSubTab(string tab, string sub);
 

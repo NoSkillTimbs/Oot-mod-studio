@@ -22,7 +22,7 @@ namespace OotModStudio.Import.Fit;
 ///     as it is and listed with a plain sentence and the ways forward; Fix (the user's choice, kept as "approved" in
 ///     the side-file) hides a hideable patch, at the cost of the piece's surface showing where the skin stood out.
 /// Items with no hide group (the hood, back items, the mod's own covers, a game tunic) are never changed here: items
-/// keep their looks (the owner's rule) and the body keeps its shape.
+/// keep their looks (a rule of the app) and the body keeps its shape.
 /// With nothing to fix the model's bytes are not touched.
 public static class ClipFix
 {

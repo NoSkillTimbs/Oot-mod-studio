@@ -8,8 +8,8 @@ namespace OotModStudio.Import.Swap;
 ///
 /// WHY. A character's dress data is tuned for an NPC: she walks at about 1 m/s and never runs, rolls or jumps. As the
 /// player it meets Link's motion (runs at 4 m/s, rolls, jumps, falls off ledges). In-game recordings: young Zelda
-/// (2026-11-13) - a stiff wide cone walking out of the house, the over-skirt flipping up running (legs bare), the whole
-/// dress whipping round in jumps; young Malon (2026-11-17, bone axes already fixed) - the dress lifting to hip height
+/// - a stiff wide cone walking out of the house, the over-skirt flipping up running (legs bare), the whole
+/// dress whipping round in jumps; young Malon - the dress lifting to hip height
 /// in jumps (rolling fine). Measured with <see cref="GameCloth"/> (the files' own particles, links, local range,
 /// collidables, damping and air drag; one solver iteration per frame as every game cloth file has), young Link's clips
 /// at his speeds, young Zelda's dress before -> after this tuning:
@@ -74,8 +74,8 @@ public static class PlayerDress
 
     /// Picked from the measurements (DressPhysicsTests.Measure over 11 dressed characters, young Link's and adult Link's
     /// walk, run, roll, jump, jump attack and ledge fall): the loosest values that keep young Zelda's and young Malon's
-    /// hems below mid-thigh in every jump and below the knees running. The thigh following (2026-11-18, the user's
-    /// in-game report of knees and shins through young Zelda's tabard and dress panel at full stride): the range alone
+    /// hems below mid-thigh in every jump and below the knees running. The thigh following (an in-game
+    /// observation of knees and shins through young Zelda's tabard and dress panel at full stride): the range alone
     /// pulled the front panel back into a knee swinging forward; with the skin following the thighs the leg points
     /// showing through the fabric fell (young Zelda / young Malon, both solver orders) walking 42% / 47% -> 3% / 10%,
     /// running 61% / 74% -> 48% / 40%, in the running jump 61% / 63% -> 54% / 44%, the hem staying within 2 cm of

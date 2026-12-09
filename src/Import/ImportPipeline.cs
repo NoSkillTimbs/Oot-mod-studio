@@ -145,7 +145,7 @@ public static class ImportPipeline
     /// reshaped toward the game character's proportions (<see cref="RigFitter.Options.MatchN64Proportions"/>)</param>
     /// <param name="keepProportions">fit an imported file keeping its own proportions (<see cref="ImportFit.OwnShape"/>:
     /// the game's joints move to the model's, nothing is stretched to fit Link), whatever the file. The default for an
-    /// N64 model onto the player (design 2026-11-26, decision 3): such a build is written like a player swap, so the
+    /// N64 model onto the player: such a build is written like a player swap, so the
     /// game retargets the player's clips onto the model's own joints.</param>
     /// <param name="n64Proportions">above 0: the round-5 reshape at that strength (<see cref="ImportFit.Reshape"/>:
     /// joints snapped to the game's, limbs stretched, N64 parts reshaped), the off-by-default option; 0 or null: the

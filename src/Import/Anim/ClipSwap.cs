@@ -99,7 +99,7 @@ public static class ClipSwap
 
     /// Where the swap of a clip of <paramref name="gameSet"/> is written in the working mod: the set the character
     /// (<paramref name="actors"/>: its actors) plays there. A mod that holds a swap of the character plays the swap's
-    /// renamed copy, not the game's set at the game's path (B2, review 2026-11-26).
+    /// renamed copy, not the game's set at the game's path (B2).
     public static PlayedSets.Played WhereToWrite(Studio studio, ModTarget working, string gameSet, IEnumerable<string>? actors) =>
         PlayedSets.For(studio, working.Root).Where(gameSet, actors);
 
@@ -238,7 +238,7 @@ public static class ClipSwap
         studio.Vanilla?.Read(set) is { } raw ? Clips(Plain(studio, raw, set)).ToDictionary(c => c.Name, Fingerprint, StringComparer.Ordinal) : null;
 
     /// The clips a mod's copy of a set replaces, each with what the mod's record says it plays now. Only clips a swap
-    /// recorded (<see cref="RecordName"/>) count (B8, review 2026-11-26): a set a player swap bakes at the game's path
+    /// recorded (<see cref="RecordName"/>) count (B8): a set a player swap bakes at the game's path
     /// (its cutscene sets) or a mod author's own set differs from the game's in every clip without any of them being
     /// a swap. A recorded clip that is the game's again (put back another way) isn't one either. Empty when the mod has
     /// no copy of the set or nothing is recorded for it; then neither the set nor the game's is read. Throws
@@ -314,7 +314,7 @@ public static class ClipSwap
 
     /// &lt;mod&gt;/.animation-swaps.json (beside .imports.json and .equipment-offsets.json; outside romfs, so it is never
     /// installed): set (romfs path) -> clip -> what it plays now, in words. Which clips of a mod's set are swaps is
-    /// read from it (<see cref="Replaced"/>). Read and written through <see cref="LibraryFile"/> (review 2026-11-26,
+    /// read from it (<see cref="Replaced"/>). Read and written through <see cref="LibraryFile"/> (
     /// D1 / B9): atomically, and never over a file that couldn't be read (a set-aside copy is kept beside it).
     public const string RecordName = ".animation-swaps.json";
 

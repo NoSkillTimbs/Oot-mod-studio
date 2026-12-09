@@ -5,10 +5,10 @@ using OotModStudio.Import.Materials;
 
 namespace OotModStudio.Import.Write;
 
-/// What a texture is for. It decides the colour space of every stage (colour review 2026-11-27):
+/// What a texture is for. It decides the colour space of every stage:
 /// colour (base colour, albedo) and emissive colour are sRGB-encoded bytes; normal maps, masks (roughness, metal,
 /// AO, the game's _gn masks) and other data maps are linear values. The game agrees: its _Alb and _Emc textures are
-/// *_SRGB formats, its _Nrm, _Rgh, _AO, _Gn, _Emm and _Trs are *_UNORM (measured on the dump, 11-27).
+/// *_SRGB formats, its _Nrm, _Rgh, _AO, _Gn, _Emm and _Trs are *_UNORM .
 public enum TextureUse { Colour, Emissive, Normal, Mask, Data }
 
 /// What the texture's alpha means. Every caller states it; one that can't know says <see cref="Data"/> (the safe
@@ -64,7 +64,7 @@ public sealed record PreparedTexture(byte[] Bntx, uint Format, int Levels, strin
 public static class ColourPipeline
 {
     /// Encode a texture's full-size level and its smaller levels side by side (the bytes are the same either way).
-    /// Off: measured 11-27 on the 6-thread budget, 3 runs each, the levels one after another were as fast as the old
+    /// Off: measured on the 6-thread budget, 3 runs each, the levels one after another were as fast as the old
     /// encoder making its own mips (1024²: 92-129 s vs 107-124 s on a heavily loaded PC; 256²: 6.2 vs 6.1-8.0 s) and
     /// side by side 20-40 % slower (the encoder already spreads one level over every thread it is given).
     internal static bool ParallelLevels = false;
@@ -88,10 +88,10 @@ public static class ColourPipeline
         known = true;
         if (Ends("_nrm", "_norm", "_normal", "_n")) return TextureUse.Normal;
         if (Ends("_rgh", "_ao", "_mask", "_msk", "_mtl", "_metal", "_spm", "_orm", "_gn", "_gn0", "_gn1", "_gn2", "_gn3", "_thc",
-                 // glow masks and transmission: every one the game ships is UNORM (counted 11-27: _Emm 141 of 141, _Trs 57 of 57)
+                 // glow masks and transmission: every one the game ships is UNORM (_Emm 141 of 141, _Trs 57 of 57)
                  "_emm", "_trs")) return TextureUse.Mask;
         if (Ends("_hgt", "_disp")) return TextureUse.Data;
-        // glow colour: every _Emc the game ships is sRGB (310 of 310, counted 11-27)
+        // glow colour: every _Emc the game ships is sRGB (310 of 310)
         if (Ends("_emc", "_emi", "_emission", "_emissive", "_glow")) return TextureUse.Emissive;
         if (Ends("_alb", "_albedo", "_basecolor", "_base_color", "_diffuse", "_col", "_color", "_colour")) return TextureUse.Colour;
         known = false;
@@ -101,7 +101,7 @@ public static class ColourPipeline
     // ------------------------------------------------------------------ the BC7 quality rule (COL-BC7Q)
 
     /// Levels at or under this many texels (64x64: N64-size textures, and every texture's small levels) are encoded at
-    /// BC7's best quality. Measured 11-27 on one thread: best costs 0.8 s on 64x32 (balanced 0.3 s) but 3.1 s on 128²
+    /// BC7's best quality. Measured on one thread: best costs 0.8 s on 64x32 (balanced 0.3 s) but 3.1 s on 128²
     /// (0.5 s), 9.4 s on 256² (1.6 s) and 28 s on 512² (6.4 s), so larger levels stay balanced; the gain is on small,
     /// sharp, few-colour images (a synthetic 64x32 tile: p99 ΔE 6.4 -> 3.2, worst 10.2 -> 6.4).
     public const int BestQualityTexels = 64 * 64;

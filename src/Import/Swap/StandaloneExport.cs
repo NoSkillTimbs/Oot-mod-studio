@@ -35,7 +35,7 @@ public sealed class StandaloneExportOptions
     public required string Destination { get; set; }
     /// The game version the RESTBL is built for (111 = 1.1.1). Null: the studio's.
     public int? GameVersion { get; set; }
-    /// Also ship the mod's non-player character swaps (the NPC showing Link, as Playable Zelda and Malon do).
+    /// Also ship the mod's non-player character swaps (the NPC showing Link, as the community's player-swap mods do).
     public bool IncludeCharacterSwaps { get; set; } = true;
     /// Also ship the mod's files that no swap wrote (voices, text, other edits).
     public bool IncludeOtherFiles { get; set; }
@@ -96,7 +96,7 @@ public sealed class StandaloneExportResult
 }
 
 /// Exports one playable character as a standalone mod that runs in any emulator's mod folder (or a recomp's) on its
-/// own, laid out like the community's Playable Zelda and Playable Malon: &lt;Name&gt;/romfs/… with only the files the
+/// own, laid out like the community's player-swap mods: &lt;Name&gt;/romfs/… with only the files the
 /// swap needs and the mod's OWN RESTBL (System/Resource/ResourceSizeTable.Product.&lt;version&gt;…), built the way the
 /// studio's install builds its merged one but for this mod's files alone. Nothing depends on the studio's install
 /// folders (~OoT Mod Studio Merged / RESTBL).
@@ -170,7 +170,7 @@ public static class StandaloneExport
 
     /// Builds a new player swap (<paramref name="actor"/> as Young or Adult Link) into a new, empty mod folder under
     /// the temp folder and returns it (the caller deletes it). With <paramref name="npcShowsLink"/>, every other
-    /// character showing the actor's model shows Link, as in Playable Zelda and Malon.
+    /// character showing the actor's model shows Link, as in the community's player-swap mods.
     /// <param name="cancel">checked before each file (<see cref="ModelSwap.Write"/>) and between the steps: a Cancel
     /// throws <see cref="OperationCanceledException"/>. Cancelled or failed, the temp folder it made is deleted.</param>
     public static string BuildSwap(Studio studio, string actor, PlayerKind kind, SwapOptions options, bool npcShowsLink, List<string> log, IProgress<(double Fraction, string File)>? progress = null, CancellationToken cancel = default)

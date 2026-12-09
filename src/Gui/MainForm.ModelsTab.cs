@@ -3,7 +3,7 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-/// The Models tab (picture 2, approved with the user's answers of 2026-11-27): Characters and Items in one tab.
+/// The Models tab (picture 2): Characters and Items in one tab.
 /// Left: the chips (All / Characters / Creatures / Enemies / Items / Equipment, the choice remembered), one search
 /// across every kind (each chip counts what it found), the modded-models switch, one list, and Parts as a fold under
 /// it. Centre and right: the picked model's view — a character's (Animations | Swap model | Equipment) or an item's

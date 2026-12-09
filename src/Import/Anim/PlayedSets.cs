@@ -18,7 +18,7 @@ public interface IAnimationParams
     IEnumerable<string> ModActors { get; }
 }
 
-/// Which animation set a character actually plays in a mod (review 2026-11-26, D3 / B2). A character swap points
+/// Which animation set a character actually plays in a mod. A character swap points
 /// the target's AnimationResources at renamed copies of its sets (Player_Adult_01_Animation becomes
 /// Malon__Adult_01_Animation: the copy is what the swapped character plays) and leaves the game's set at the game's
 /// path, which that character then no longer plays. This module is the one place that knows the redirect:

@@ -7,7 +7,7 @@ using OotModStudio.Containers;
 namespace OotModStudio.Import.Swap;
 
 /// The Swap (GLOSSARY): any game character's own model on any other character, the player included, the way the
-/// working community mods (Playable Zelda, Playable Malon) do it.
+/// working community mods do it.
 ///  * The new model is the source's own game model under a new fmdb in the source's own model project, so its
 ///    materials, texture names, colour parameters and vertex colours are the game's and its textures load as they do
 ///    for the source. Only added: the bones the target's data and code name (unskinned), the hair material's name.
@@ -169,7 +169,7 @@ public static partial class ModelSwap
         var targetMaterials = SwapMaterials.MaterialNames(tModelPlain);
         foreach (var (from, to) in SwapMaterials.HairRenames(sourceMaterials, targetMaterials)) plan.MaterialRenames[from] = to;
         // no hair material at all (adult Ruto): one of hers stands in for the player's Mt_Hairs, which the game's mask
-        // code looks up (a mask on a player model without it crashed the game, 2026-12-02)
+        // code looks up (a mask on a player model without it crashed the game)
         if (player && SwapMaterials.HairStandIn(sModelPlain, targetMaterials) is var (standIn, why))
         {
             plan.MaterialRenames[standIn] = SwapMaterials.PlayerHair;

@@ -49,7 +49,7 @@ public sealed record AudioEntry(
     public override string ToString() => $"{Name} ({Cue})";
 }
 
-/// Every sound of the game dump the audio editor offers (AUDIO-EDITOR-NOTES.md): read once per dump from the 1,153
+/// Every sound of the game dump the audio editor offers: read once per dump from the 1,153
 /// banks (seconds, off the UI thread) and kept on disk per dump (<see cref="For"/>), so later sessions load it at once.
 ///
 /// Offered under Cutscenes: each cutscene's own mix (Dm_X, the one stream cue of the bank Event_Dm_X; 108 of them are

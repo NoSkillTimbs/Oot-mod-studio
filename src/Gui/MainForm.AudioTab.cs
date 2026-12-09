@@ -9,10 +9,9 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// 1.5.2, the user's request: "audio swapping in Characters should only reflect the characters involved in the mod
-/// (Dampé replaces Link: only Dampé and Link by default), like a filter that shows all the audio files when it is off.
-/// Make an Audio tab for overall changes, and if a change made in Characters alters something that is in the Audio
-/// tab, warn about it and confirm."
+/// Audio swapping in Characters only reflects the characters involved in the mod (Dampé replaces Link: only Dampé and
+/// Link by default), like a filter that shows all the audio files when it is off. An Audio tab holds the overall
+/// changes, and a change made in Characters that alters something in the Audio tab is warned about and confirmed.
 ///  * Characters › Audio: "Only the characters in this swap" (on by default, remembered): the sounds of the selected
 ///    character and of the characters the working mod swaps it with (<see cref="AudioInvolved"/>).
 ///  * the Audio tab (after Items): the same editor over every sound, no preview. Built when it is first shown; the

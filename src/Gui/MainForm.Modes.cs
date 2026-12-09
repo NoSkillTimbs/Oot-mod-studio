@@ -24,8 +24,8 @@ public sealed partial class MainForm
     /// after this was wired (Audio) gets its host too, and a page nobody registered shows "not for this game".
     GamePages _pages = null!;
 
-    /// Tests: the window reads and saves the game choice here instead of the owner's modes.json (null: a throwaway
-    /// file per test run, so the Switch game is picked and nothing of the owner's is written).
+    /// Tests: the window reads and saves the game choice here instead of the real modes.json (null: a throwaway
+    /// file per test run, so the Switch game is picked and nothing real is written).
     [ThreadStatic] internal static string? ModesFileForTests;
 
     static string? ModesFile => !OotModStudio.Workspace.StudioConfig.RunningUnderTests ? null

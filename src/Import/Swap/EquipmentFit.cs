@@ -42,7 +42,7 @@ namespace OotModStudio.Import.Swap;
 /// Order (FIT-C2): the fit measures the model as the swap makes it, before the player fit (<see cref="PlayerFit"/>)
 /// pushes the seat out (6-8 mm) and re-weights legwear. That is under the 1 cm dead zone, so it doesn't change a move;
 /// a bigger PlayerFit change to the hips would have to move the fit after it. That order is held in one place,
-/// <see cref="PlayerFinish"/> (step 1, before the body fit), for the import too (IMP-ATTACH, 2026-11-26).
+/// <see cref="PlayerFinish"/> (step 1, before the body fit), for the import too (IMP-ATTACH).
 ///
 /// Threads (FIT-P1): every parallel loop runs inside <see cref="Throttle.Cpu"/> (2 on a 2-core or low-RAM PC) and
 /// stops at the caller's cancel.
@@ -216,7 +216,7 @@ public static class EquipmentFit
     public const string FaceBone = "Head_2";
 
     /// The masks the face fit hangs: the Keaton Mask (a face mask the shape most masks have) and the first amiibo
-    /// mask (the one the user saw on the side of Dampé's face).
+    /// mask (the one seen on the side of Dampé's face).
     static readonly (string Actor, string Words)[] MaskItems = [("Armor_Child_Mask_Keaton", "Keaton Mask"), ("Armor_Child_Mask_Amiibo0", "amiibo Mask 1")];
 
     /// Link's parsed clip archive, from the app's one cache of parsed archives.

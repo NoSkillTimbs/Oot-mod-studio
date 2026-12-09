@@ -3,8 +3,8 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Mods;
 
-/// Inside a test run, nothing is ever installed into a real emulator or recomp folder (2026-11-18: a window test's
-/// install wrote junk mods into the owner's Lichii, Eden and Ryujinx folders, rewrote their records and removed their
+/// Inside a test run, nothing is ever installed into a real emulator or recomp folder (a window test's
+/// install wrote junk mods into the real Lichii, Eden and Ryujinx folders, rewrote their records and removed their
 /// size tables). Every write to a target asks <see cref="Check(string, string)"/> first; outside tests it does nothing.
 /// The installers don't ask by hand: they write through <see cref="TargetWriter"/>, which asks (GUARD-B1: the other
 /// games' install and the recomps' code-patch rebuild used to skip the guard).

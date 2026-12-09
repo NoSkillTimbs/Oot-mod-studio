@@ -1,6 +1,6 @@
 namespace OotModStudio.Import.Rig;
 
-/// What the one uniform scale of an own-shape fit matches on the game character (design E1, approved 2026-11-26).
+/// What the one uniform scale of an own-shape fit matches on the game character .
 public enum SizeRule
 {
     /// The hip joints (Leg_1) at the game character's hip height: the stride, sitting and steps match its clips (default).

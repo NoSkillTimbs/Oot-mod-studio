@@ -18,7 +18,7 @@ namespace OotModStudio.Import.Build;
 ///    the clavicles; weights of the game's cloth chains (skirt, belt, sleeves) count as the body bone they hang from;
 ///  * the head and hands stay rigid (the face rig and fingers would bend a face and fists drawn on one piece): the band
 ///    at the neck and wrists lies wholly on the trunk / forearm side.
-/// Round 2 copied the game's weights to the limbs as well: an N64 thigh took Link's tunic skirt weights (folded onto
+/// An earlier version copied the game's weights to the limbs as well: an N64 thigh took Link's tunic skirt weights (folded onto
 /// Waist) on half its vertices, so walking the thigh flattened into a sheet. No limb vertex takes a weight from a game
 /// vertex here, so no cloth, helper or other-side weight can reach it.
 internal static class N64JointWeights
@@ -179,7 +179,7 @@ internal static class N64JointWeights
             var (cx, cy, cz) = Key(p);
             Dictionary<int, float>? res = null;
             // the nearest game vertex within 6 cm; a body broader than Link's looks further out (12, then 24 cm) instead
-            // of putting the point on one bone (integration pass 3: Goku 56 of 63 trunk points, Master Chief 190 of 316
+            // of putting the point on one bone (on imported models, 56 of 63 trunk points on one and 190 of 316
             // had none within 6 cm, and the skin tore 10-13 cm at the neck and shoulders in a walk)
             for (float reach = Reach; res == null && reach <= MaxReach + 1e-4f; reach *= 2)
             {

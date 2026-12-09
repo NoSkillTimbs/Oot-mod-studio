@@ -35,7 +35,7 @@ public sealed class StudioConfig
     public bool CloseToTray { get; set; } = true;
     /// The one-time note "still running in the system tray" has been shown.
     public bool TrayNoteSeen { get; set; }
-    /// The builds whose first start already asked about a desktop shortcut (2026-11-26, NewBuildShortcut): each
+    /// The builds whose first start already asked about a desktop shortcut: each
     /// "&lt;exe folder&gt;|&lt;version&gt;", so a new folder or a new version is asked once, whatever the answer was.
     public List<string> ShortcutAskedBuilds { get; set; } = [];
     public bool PreviewTextured { get; set; } = true;
@@ -68,8 +68,8 @@ public sealed class StudioConfig
     /// mod's fix, the Position panel's save. One switch for all of them (1.5.4).
     public bool HairOverEquipment { get; set; } = true;
     /// Arm covers (gauntlets, sleeves, suits) take the arm skin's weights wherever a player model is finished
-    /// (Import.Swap.FitPolicy.ArmCovers). OFF by default and no switch in the window yet: the user hasn't confirmed
-    /// the rule in game (2026-11-26). The command line's --arm-covers / --no-arm-covers win over it for one run.
+    /// (Import.Swap.FitPolicy.ArmCovers). OFF by default and no switch in the window yet: not yet confirmed
+    /// in game. The command line's --arm-covers / --no-arm-covers win over it for one run.
     public bool ArmCovers { get; set; }
     public Dictionary<string, bool> UiFolds { get; set; } = [];   // Fold key -> open
     /// The widths side panels were dragged to (1.5.4), each a share of its page's width (0..1), by panel
@@ -85,7 +85,7 @@ public sealed class StudioConfig
 
     internal static string FilePath => Path.Combine(AppPaths.Roaming, "config.json");
 
-    /// The owner's settings file (tests read it as it is, with <see cref="Load(string)"/>, to compare).
+    /// The real settings file (tests read it as it is, with <see cref="Load(string)"/>, to compare).
     internal static string UsersFile => FilePath;
 
     /// Running inside a test run (xUnit loaded into this process).
@@ -93,8 +93,8 @@ public sealed class StudioConfig
         AppDomain.CurrentDomain.GetAssemblies().Any(a => (a.GetName().Name ?? "").StartsWith("xunit", StringComparison.OrdinalIgnoreCase));
 
     /// The app's settings. Inside a test run they keep the game dump and tool paths (tests read the game) but never
-    /// point at the owner's mod library, working mod or emulator folders, and are never saved: the window tests build
-    /// the whole main window from these, and with the real settings that window opened the owner's real library.
+    /// point at the real mod library, working mod or emulator folders, and are never saved: the window tests build
+    /// the whole main window from these, and with the real settings that window opened the real library.
     public static StudioConfig Load()
     {
         var cfg = Load(FilePath);
@@ -106,12 +106,12 @@ public sealed class StudioConfig
             cfg.Targets = [];
             cfg.DismissedTargets = [];
             cfg.KeptClashes = [];
-            cfg.PanelWidths = [];   // the owner's dragged widths never move the tests' panels
+            cfg.PanelWidths = [];   // the saved dragged widths never move the tests' panels
         }
         return cfg;
     }
 
-    /// The settings in <paramref name="file"/>, read through <see cref="LibraryFile"/> (review 2026-11-26, D1 / B10).
+    /// The settings in <paramref name="file"/>, read through <see cref="LibraryFile"/>.
     /// Not there: a new profile's, and saving makes the file. There but unreadable (cut short by a crash, bad JSON,
     /// locked): a new profile's in memory, with <see cref="LoadProblem"/> saying so; the damaged file is copied aside
     /// (config.json.unreadable) when its bytes could be read, and <see cref="Save"/> won't write over it until

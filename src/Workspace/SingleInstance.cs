@@ -8,7 +8,7 @@ namespace OotModStudio.Workspace;
 /// One window per copy of the app (1.5.4; since the architecture review, whatever the close-to-tray switch says): a
 /// second start of the same exe asks the running one to bring its window forward and ends, instead of opening a
 /// second window (two windows would each write library.json, and each has its own write gate). "Open with" on a
-/// second start hands the file to the running window. Per copy (the exe's path): another version or test build starts
+/// second start hands the file to the running window. Per copy (the exe's path): another version starts
 /// as it always did. The event's names are in the session's Local\ namespace; the file pipe is per session and
 /// current user only.
 /// Program claims and listens before the window is built (B5): requests that arrive during the slow constructor wait

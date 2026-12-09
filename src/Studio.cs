@@ -32,11 +32,11 @@ public sealed class Studio : IDisposable
         if (GameFiles.Of(Config) == null) Config.GameNup ??= SingleNup(AppContext.BaseDirectory);
         Config.ModLibrary ??= DefaultLibrary();
         // first run: every Switch emulator found by name (Lichii, Eden, Ryujinx, the yuzu family) is listed as a target,
-        // switched OFF like everything the startup look finds (1.5.3, the user's choice): the Setup checklist and the
+        // switched OFF like everything the startup look finds (1.5.3): the Setup checklist and the
         // install pill then say to switch one on. The rest (recomps, portable copies, the other games' ports) is
         // found by that look once the window is idle (TargetAutoscan).
-        // Never under tests: a test config with no targets picked up the user's real Lichii/Eden/Ryujinx folders and
-        // its throwaway installs went there (2026-11-18)
+        // Never under tests: a test config with no targets picked up the real Lichii/Eden/Ryujinx folders and
+        // its throwaway installs went there
         if (Config.Targets.Count == 0 && !Workspace.StudioConfig.RunningUnderTests) TargetAutoscan.AddSwitch(Config, DeployTarget.Detect());
     }
 

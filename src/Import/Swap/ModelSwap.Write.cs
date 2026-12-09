@@ -233,7 +233,7 @@ public static partial class ModelSwap
                 // a planned file (the player's packs the clip fix adds its hide groups to) as this write makes it
                 Planned = p => mine.TryGetValue(p, out var pf2) && pf2.Source != null ? (madeOnce.TryGetValue(p, out var mo) ? mo : madeOnce[p] = Made(p)) : null,
                 // the clip fix and the gear fit only when the gear fit is asked for (--clip-shrink; off by default since
-                // the in-game test of 2026-12-02 failed): else check-only, as before the gear fit
+                // an in-game test failed): else check-only, as before the gear fit
                 FixClips = plan.Options.Fit.ClipShrink ? true : null, Adjust = OotModStudio.Import.Fit.ImportAdjust.For(plan.ModRoot, plan.NewModel),
             });
             r.ClipSteps = plan.Options.Fit.ClipShrink ? done.Clips?.Steps.ToList() : null;   // kept only when the fit ran

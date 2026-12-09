@@ -9,7 +9,7 @@ using OotModStudio.Preview.GameDraw;
 
 namespace OotModStudio.Import.Swap;
 
-/// THE EQUIPMENT SIZE (Characters › Equipment › Size, 2026-12-02): every piece the player wears or carries (sword,
+/// THE EQUIPMENT SIZE (Characters › Equipment › Size): every piece the player wears or carries (sword,
 /// shield, mask, gauntlets, boots) drawn 50-200 % of its own size on a swapped character, kept per swap in the mod's
 /// equipment file (<see cref="EquipmentOffsets"/>, beside the positions) so a re-swap keeps it.
 ///
@@ -17,7 +17,7 @@ namespace OotModStudio.Import.Swap;
 /// (Model/&lt;project&gt;.&lt;swap&gt;_GearSize_&lt;piece&gt;.bfres.zs), and the piece's own actor pack pointed at it through a NEW
 /// ModelInfo member of its own name (Component/ModelInfo/&lt;copy&gt;.engine__component__ModelInfo.bgyml) and its ActorParam's
 /// ModelInfoRef. Never a member another game pack has at the same path (the armour's ModelInfo is shared with the
-/// item pickup's and the inventory's packs: a changed shared member is what broke the 2026-12-02 gear-fit test), so the
+/// item pickup's and the inventory's packs: a changed shared member is what broke the gear-fit test), so the
 /// item pickups and the inventory keep the game's model. At 100 % nothing is written (no copy, no pack), and a size put
 /// back to 100 % takes its copy and its pack change back out.
 ///  * gauntlets and boots are skinned to the wearer's arm/hand and leg/foot bones: their copy is scaled RADIALLY about

@@ -10,7 +10,7 @@ namespace OotModStudio.Gui;
 // "#" mods, "?" lists the prefixes.
 // Fast by design: every name and keyword is lower-cased once, when its source is read, and a keystroke filters the
 // built index on the UI thread (a test holds it under 5 ms for 10,000 rows).
-// Sources that stay current (retest 2026-11-25, PAL-B1 and PAL-B2; architecture candidate 8): the palette only reads.
+// Sources that stay current: the palette only reads.
 //  * the tiny sources (sections, commands, settings, mods) are read again on every open (PaletteIndex.Open), so a
 //    mod switched on or a setting changed elsewhere is never stale;
 //  * the big ones (characters, items, sounds) are published by their owner when they change, built off the UI

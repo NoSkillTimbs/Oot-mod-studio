@@ -4,7 +4,7 @@ using OotModStudio.Mods;
 namespace OotModStudio.Import.Swap;
 
 /// FINISH THE PLAYER MODEL: the one module every path that makes or changes a playable character's files goes
-/// through (architecture review 2026-11-26: imports candidate 1 "one readiness module for the player", bugs review
+/// through (imports candidate 1 "one readiness module for the player", bugs review
 /// D2). Its interface is one call, <see cref="Run"/>: the player's files (main model, tunic variants, cloth, pack),
 /// the equipment placement, the kept side-file record (the hair cloth's own ranges) and one <see cref="FitPolicy"/>
 /// in; the files to write and what to keep out. The callers are adapters that differ only in where the bytes come
@@ -81,14 +81,14 @@ public static class PlayerFinish
         public PlayerFit.Settings? BodySettings { get; init; }
         /// Step 3 runs (the body fit). False: the library mod's "Fit long hair over equipment" (<see
         /// cref="HairOverEquipment.ApplyToMod"/>), which changes the hair only (its cloth, the pack's cloth list and the
-        /// side-file), never the mod's models: the hair is fitted on the mod's model as the mod has it (as before
-        /// 2026-11-26), and a body with no long hair is left byte for byte.
+        /// side-file), never the mod's models: the hair is fitted on the mod's model as the mod has it (as before),
+        /// and a body with no long hair is left byte for byte.
         public bool BodyFit { get; init; } = true;
         /// The mod's kept adjustments for this model (<see cref="Fit.ImportAdjust"/>: steps the user removed, fixes
         /// approved, clips ignored), or null: none.
         public Fit.ImportAdjust.Record? Adjust { get; init; }
         /// The clip step fixes (hide, gear fit) as well as checks: true for a player swap of a game character (the
-        /// swap's write, 2026-12-02); null: an import fixes (it fits its equipment here), a mod package is checked only.
+        /// swap's write); null: an import fixes (it fits its equipment here), a mod package is checked only.
         public bool? FixClips { get; init; }
         /// A file this operation itself makes (a swap's planned packs), before <see cref="Current"/>: the clip fix
         /// adds its hide groups to the pack the swap writes, not to the mod's older copy. Null: none.

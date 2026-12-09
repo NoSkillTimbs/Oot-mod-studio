@@ -617,7 +617,7 @@ public sealed class SwapPanel : Panel
         Voices.Enabled = !running;
         Footer.Visible = !card;
         Primary.Visible = !running && !card;
-        _fromFile.Visible = !running && !card;   // items too since 2026-12-02 (the item import: MainForm.ItemImport.cs)
+        _fromFile.Visible = !running && !card;   // items too (the item import: MainForm.ItemImport.cs)
         _run.Visible = running;
         CancelRun.Visible = running && _cancel != null;
         ModelLine.Visible = NoteShown;

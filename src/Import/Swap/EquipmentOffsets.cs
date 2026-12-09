@@ -69,7 +69,7 @@ public static class EquipmentOffsets
     /// 1.5.2 file (<see cref="OldCopyName"/>).
     public sealed record Stored(Dictionary<string, Dictionary<string, Point>> Swaps, bool OldFormat)
     {
-        /// The equipment sizes per swap (GearSize, 2026-12-02): top-level "sizes" { swap: { "pieces": { actor: size }, "mode"? } }.
+        /// The equipment sizes per swap (GearSize): top-level "sizes" { swap: { "pieces": { actor: size }, "mode"? } }.
         public Dictionary<string, SizeSet> Sizes { get; init; } = new(StringComparer.Ordinal);
     }
 
@@ -456,7 +456,7 @@ public static class EquipmentOffsets
         return res;
     }
 
-    // ------------------------------------------------------------------ sizes (GearSize, 2026-12-02)
+    // ------------------------------------------------------------------ sizes (GearSize)
 
     /// The sizes of one swap's pieces (actor -> size, 100 % left out) and how they reach the game.
     public sealed record SizeSet(Dictionary<string, float> Pieces, GearSize.Mode Mode)

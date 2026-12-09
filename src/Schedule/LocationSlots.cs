@@ -2,7 +2,7 @@ using OotModStudio.Scene;
 
 namespace OotModStudio.Schedule;
 
-/// One location slot of a character (owner's request, 2026-12-01): "Young Malon — Hyrule Castle". The character's
+/// One location slot of a character: "Young Malon — Hyrule Castle". The character's
 /// day, lines and interactions at that location only. <see cref="Tables"/>: the schedule tables (by index, -1 =
 /// Default) that run there; <see cref="Placements"/>: where it is placed there; <see cref="Everywhere"/>: the slot of
 /// what no location can claim (tables no placement's flag gates, conversations no table starts).

@@ -8,7 +8,7 @@ namespace OotModStudio.Gui.Audio;
 /// round Play button, Next, Repeat; below, the time played, a thin seek bar the width of the bar, and the length.
 /// Play is a Triforce turned on its side to point right like ▶, in metallic gold in every colour scheme; playing,
 /// it is a gold pause sign. One control, painted by hand; sized from L and S only (Metrics), so it scales with the
-/// screen. A view: it raises events, the owner plays (MainForm.AudioEditor.cs).
+/// screen. A view: it raises events, the host plays (MainForm.AudioEditor.cs).
 public sealed class AudioPlayerBar : Control
 {
     public enum Part { None, Shuffle, Previous, Play, Next, Repeat, Seek }

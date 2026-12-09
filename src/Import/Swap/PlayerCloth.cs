@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace OotModStudio.Import.Swap;
 
-/// A character's cloth made calmer for the player, the change the Playable Malon mod makes to adult Malon's dress
+/// A character's cloth made calmer for the player, the change a community mod makes to adult Malon's dress
 /// (Phive/Cloth/Player_Malon_Adult.bphcl): the player runs, rolls and fights, and a garment built for a walking NPC
 /// swings far away from the body and through the legs.
 ///

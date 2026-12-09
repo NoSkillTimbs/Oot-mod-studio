@@ -5,7 +5,7 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui.Audio;
 
-/// Characters › Audio (AUDIO-EDITOR-NOTES.md): every sound of the game by category, as Ship of Harkinian's audio
+/// Characters › Audio: every sound of the game by category, as Ship of Harkinian's audio
 /// editor has it. Top to bottom: the search box; Randomize all, Reset all, Lock all, Unlock all; the animation the
 /// selected sound goes with (or "Not tied to an animation"); the list; what is changed, Import a file…, Save choices
 /// and Save to <mod>.

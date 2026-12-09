@@ -162,7 +162,7 @@ public sealed partial class MainForm : Form
         _term.Controls.Add(_termBar);
         _termBar.Toggled += () => { _termUser = !_termBar.Open; ApplyTerminal(); };
         _termSplit.SplitterMoved += (_, _) => { if (_termBar.Open) _termBodyHeight = Math.Max(60, _term.Height - _termBar.Height); };
-        // a panel the user opened closes on a tab switch (the owner judges this)
+        // a panel the user opened closes on a tab switch (the host judges this)
         tabs.SelectedIndexChanged += (_, _) => { _termUser = null; ApplyTerminal(); ModelsMaybeShown(); };
         Resize += (_, _) => ApplyTerminal();
         InitJobs();

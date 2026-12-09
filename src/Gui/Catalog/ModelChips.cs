@@ -3,7 +3,7 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-/// The Models tab's filter chips (picture 2, with the user's answers of 2026-11-27, P3/P4).
+/// The Models tab's filter chips (picture 2, P3/P4).
 public enum ModelChip { All, Characters, Creatures, Enemies, Items, Equipment }
 
 /// Which chip a model is under, apart from any window: Creatures are animals only (Cucco, Cow, Fish, horses and

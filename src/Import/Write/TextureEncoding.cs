@@ -36,7 +36,7 @@ public static class EncodedTextureCache
 {
     const uint Magic = 0x43374342;   // "BC7C"
     /// The encoder and its settings: part of every key, so a change of either never reuses old results.
-    /// (v2, 11-27: the mips are built by <see cref="ColourPipeline"/>, which adds its own version and the request to the key.)
+    /// (v2: the mips are built by <see cref="ColourPipeline"/>, which adds its own version and the request to the key.)
     public const string Version = "bcn-2.2.1|levels-encoded-one-by-one|v2";
 
     /// Where the files go; null = off (tests set their own folder).

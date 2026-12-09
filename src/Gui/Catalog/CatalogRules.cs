@@ -28,7 +28,7 @@ public static class CatalogRules
         e.Category == "Horse tack" || LinkModels.IsHorseTack(e.Archive);
 
     /// An entry listed under "Link": his own models (Player_*, a model named Link), or one whose name says Link.
-    /// A horse and its tack are not, whatever they are called (2026-11-25: "Link Mane", "Link Reins", "Link Saddle"
+    /// A horse and its tack are not, whatever they are called ("Link Mane", "Link Reins", "Link Saddle"
     /// sat in the Link section, because only the category "Horse" was exempt and theirs is "Horse tack").
     public static bool IsLinkEntry(CatalogEntry e) =>
         e.Category == "Player" || LinkModels.IsLinkFile($"{e.Archive}.{e.ModelName}.bfres")

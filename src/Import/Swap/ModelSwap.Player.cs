@@ -224,7 +224,7 @@ public static partial class ModelSwap
                 plan.Add(asPath, "the game's own (an earlier player swap had pointed its face nodes at that character's clips)", false, new SwapSource.Built(asGame));
         }
 
-        // ---- adult: the Goron and Zora tunics (her model with recoloured clothes, as Playable Malon does)
+        // ---- adult: the Goron and Zora tunics (her model with recoloured clothes, as a community mod does)
         if (kind != PlayerKind.Adult) return;
         string[] tunicArmors = ["Armor_Adult_Goron", "Armor_Adult_Zora"];
         // what takes the tunic's colour: the user's choice (TunicChoice), else her clothing (torso/skirt), or her body's
@@ -292,7 +292,7 @@ public static partial class ModelSwap
     ///  * bones given the target's axes (<see cref="SwapPlan.AxisTurns"/>): each helper bone document that names one is
     ///    re-expressed in the new frames (<see cref="SwapAxes.Helper"/>) under the model's name, and each cloth file whose
     ///    skeleton holds one is re-framed (<see cref="SwapAxes.Cloth"/>), so both measure and drive what they did;
-    ///  * <paramref name="calm"/> (the player): cloth that swings far gets calmer (<see cref="PlayerCloth"/>), as Playable
+    ///  * <paramref name="calm"/> (the player): cloth that swings far gets calmer (<see cref="PlayerCloth"/>), as a community mod does
     ///    Malon does for adult Malon's dress.
     /// A changed cloth file is a copy named after the new model with a ClothParam of its own pointing at it; files that
     /// need neither stay the character's own.
@@ -371,7 +371,7 @@ public static partial class ModelSwap
                     cp["FilePath"] = ResourcePaths.WorkRef(clothParam);
                 }
             if (onlyCalm)
-                plan.Notes.Add($"cloth: the player uses {y}, a calmer copy of {x} (so it doesn't swing through her legs when running and fighting, as Playable Malon does); the inventory screen keeps {x}");
+                plan.Notes.Add($"cloth: the player uses {y}, a calmer copy of {x} (so it doesn't swing through her legs when running and fighting, as community player-swap mods do); the inventory screen keeps {x}");
             else
                 plan.Notes.Add($"cloth: {(calm ? "the player" : plan.IsPlayer ? "the inventory player" : plan.TargetActor)} uses {y}, a copy of {x} with {string.Join("; ", what)}");
         }

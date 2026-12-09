@@ -35,14 +35,14 @@ public static partial class QuestNames
         "Get_StoneOfFire",                     // child: Goron's Ruby (Dodongo's Cavern)
         "Get_StoneOfWater",                    // child: Zora's Sapphire (Jabu-Jabu)
         "DoorOfTime",                          // the Door of Time, the Master Sword
-        "Get_Epona",                           // adult: Epona from Lon Lon Ranch (owner, 2026-12-01: after the Door of Time)
+        "Get_Epona",                           // adult: Epona from Lon Lon Ranch (after the Door of Time)
         "SageOfFire",                          // adult: Fire Temple, Darunia
         "SageOfWater",                         // adult: Water Temple, Ruto
         "SageOfSpirit",                        // adult: Gerudo Fortress, Spirit Temple, Nabooru
         "EscapeFromCrumblingGanonCastle",      // the end: out of Ganon's castle
     ];
 
-    /// The groups quest steps are listed in (owner, 2026-12-01): the story quests in story order, then the side quests
+    /// The groups quest steps are listed in: the story quests in story order, then the side quests
     /// ("SubEvent_*") A–Z, then the minigames ("MiniGame_*" / "Minigame_*") A–Z, then anything not recognised.
     public enum Category { Story, SideQuest, Minigame, Other }
 

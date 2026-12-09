@@ -18,7 +18,7 @@ namespace OotModStudio.Import.Swap;
 public static class SwapSize
 {
     /// Pelvis heights within this fraction of the animation skeleton's are left to the game's retargeting and foot IK:
-    /// the young characters differ from young Link by 2.6%, and the reference mods (Playable Malon's young Malon) ship
+    /// the young characters differ from young Link by 2.6%, and the reference mods (young Malon) ship
     /// none there. Adults (adult Malon +9%, adult Zelda +15%, Impa +30%) and cross-age swaps (+74%) get one.
     public const double Tolerance = 0.05;
 

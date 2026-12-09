@@ -25,7 +25,7 @@ public static class SwapMaterials
         return res;
     }
 
-    /// The player's hair material name the game's mask code looks up (2026-12-02 crash: wearing any mask, the game
+    /// The player's hair material name the game's mask code looks up (crash: wearing any mask, the game
     /// finds "Mt_Hairs" in the player's models to set its ns_tex_mtx0; with no such material it reads before the start
     /// of its list and crashes).
     public const string PlayerHair = "Mt_Hairs";

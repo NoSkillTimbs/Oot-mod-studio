@@ -151,7 +151,7 @@ public sealed partial class MainForm
         };
         Gate.Bind(panel.Save, panel.Why, () => EquipSaveGate(v));
         Gate.Bind(panel.AutoFit, null, () => EquipAutoFitGate(v));
-        // the Gauntlets and Boots rows under Mask, and the Size section above this one (2026-12-02): saved with the same Save
+        // the Gauntlets and Boots rows under Mask, and the Size section above this one: saved with the same Save
         if (v.Mask.Parent is TableLayoutPanel grid) { AddGearRows(grid, EquipGearRows(v)); AddLinkCapRow(grid, v); }
         return new EquipSections(BuildGearSize(v), panel) { Dock = DockStyle.Top };
     }
@@ -554,7 +554,7 @@ public sealed partial class MainForm
         bool sizes = !SameSizes(g), points = !SameEdit(p);
         if (points || !sizes)
             if (!await WriteEquipOffsets(v, holder.Mod, holder.Swap, p.User, prev: new(p.SavedPoints, StringComparer.Ordinal), next: EquipmentOffsets.HandSet(p.SavedPoints, p.Edit, p.EditTurns), undo: false)) return;
-        // the sizes (2026-12-02): their copies and packs, kept beside the positions
+        // the sizes: their copies and packs, kept beside the positions
         if (sizes && p.User == "Player_Adult")
             await WriteGearSizes(v, holder.Mod, holder.Swap, new(g.Saved, StringComparer.Ordinal), new(g.Edit, StringComparer.Ordinal), g.SavedMode, undo: false);
     }

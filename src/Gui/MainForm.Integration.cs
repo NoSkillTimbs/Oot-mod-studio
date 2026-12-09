@@ -3,8 +3,7 @@
 namespace OotModStudio.Gui;
 
 // OWNER: integration (stage 2). The small hooks between the parts that no single part owned: each part left a
-// partial method or a "call this from …" note for the others, and this file joins them up. See
-// Prototype\PROTOTYPE-NOTES.md, "Integration fixes".
+// partial method or a "call this from …" note for the others, and this file joins them up.
 public sealed partial class MainForm
 {
     /// The screenshot harness's storage box for the Schedules tab (a throwaway file; null: the user's own, as always).

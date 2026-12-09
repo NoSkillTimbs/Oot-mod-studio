@@ -246,7 +246,7 @@ public static class NpcAnimBake
         var pairs = new[] { ("Eyeball_L", "Eyeball_Q"), ("Eyeball_R", "Eyeball_W") }.Where(p => EquipmentFit.Skinned(m, p.Item1)).ToList();
         // the eyelid helpers the game turns with the eye look (the LookIK_Eyelid bone group and the helper-bone rules,
         // gameplay only): an import's own lids hung under them (FaceBoneMap's Eyelid_Up_Mid_L ...) swung about Link's
-        // pivot, so in game her face sat offset and stretched on blinks while the pause menu was right (2026-12-08).
+        // pivot, so in game her face sat offset and stretched on blinks while the pause menu was right.
         // Renamed, they stay where the lid bones above them put them (the blinks turn Eyelid_Up/Down_L/R)
         foreach (var (from, to) in new[] { ("Ph_Eyelid_Up_L", "Ph_Eyelid_Up_Q"), ("Ph_Eyelid_Up_R", "Ph_Eyelid_Up_W"), ("Ph_Eyelid_Down_L", "Ph_Eyelid_Down_Q"), ("Ph_Eyelid_Down_R", "Ph_Eyelid_Down_W") })
             if (m.Bone(from) is var h and >= 0 && SkinnedUnder(m, h)) pairs.Add((from, to));

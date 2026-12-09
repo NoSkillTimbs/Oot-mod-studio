@@ -63,7 +63,7 @@ public static class ShadingMatch
 
     /// How far a colour is from the nearest skin of the game's characters (the same distance as <see cref="Nearest"/>).
     /// Measured: human skin textures 0-4, Princess Ruto's cyan Zora skin 5, white and grey cloth about 13; a green
-    /// tunic 33, Goku's orange gi 32, navy 26, pink 25, a red dress 26, purple 57.
+    /// tunic 33, an imported orange gi 32, navy 26, pink 25, a red dress 26, purple 57.
     public static double SkinDistance(Vector3 albedoLinear)
     {
         var lab = Lab(albedoLinear);

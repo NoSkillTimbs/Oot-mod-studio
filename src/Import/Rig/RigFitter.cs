@@ -29,8 +29,8 @@ public static class RigFitter
         /// (none at its two ends, so the joints still meet): a short chunky N64 leg doesn't turn into a long thin one.
         public bool ScaleN64Sections { get; init; } = true;
         /// An N64 Link model's head part is scaled (uniformly, about the base of its neck) to the game's head height.
-        /// Round 4's rule; off by default (the user: "instead of making the head larger, can you not just match the
-        /// proportions of the switch 2 model?"): <see cref="MatchN64Proportions"/> reshapes the head instead. When on,
+        /// An older rule; off by default (matching the proportions of the Switch 2 model instead of making the head larger):
+        /// <see cref="MatchN64Proportions"/> reshapes the head instead. When on,
         /// it replaces the head part of that rule.
         public bool ScaleN64Head { get; init; }
         /// An N64 Link model (play-as .zobj, SoH pack) fitted onto the game's joints: how far each part is reshaped toward
@@ -616,7 +616,7 @@ public static class RigFitter
     public const int SeamRings = 2;
 
     /// An N64 model's vertices follow one limb each, and the triangles bridging two limbs (the skinned joints) are all
-    /// that holds the skin together: posed, those stretch alone, 10 to 30 cm at Goku's hips and knees. This spreads the
+    /// that holds the skin together: posed, those stretch alone, 10 to 30 cm at an imported model's hips and knees. This spreads the
     /// bend over the vertices of those triangles and <see cref="SeamRings"/> rings of their neighbours on each side:
     /// linearly from the seam outwards, a vertex at ring d (0 = on a bridging triangle) of a seam between its limb and
     /// another gives (SeamRings + 1 - d) / (2 SeamRings + 3) of its weight to the other limb, so each band of the joint
