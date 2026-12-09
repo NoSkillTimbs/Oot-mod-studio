@@ -4,6 +4,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// "Into: <mod> ▾", beside the Install button: the mod your next save goes into. It opens a list of "New mod…" (inline),
 /// the recent mods and all mods. It only shows the mod and asks for the menu
 /// (<see cref="MenuRequested"/>); MainForm builds the <see cref="ChipMenu"/> and makes the change.

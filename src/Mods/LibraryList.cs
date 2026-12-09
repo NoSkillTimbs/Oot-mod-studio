@@ -23,8 +23,8 @@ public sealed class ListState
 /// What a merge made: the list to write, and a plain sentence for each change that no longer applied.
 public sealed record ListMerge(ListState Result, IReadOnlyList<string> Notes);
 
-/// The one rule for writing library.json when someone else changed it since this copy last read or wrote it:
-/// never write a stale copy. The file is read again and only THIS copy's own changes are
+/// The one rule for writing library.json when someone else changed it since this copy last read or wrote it
+/// (architecture review D6): never write a stale copy. The file is read again and only THIS copy's own changes are
 /// put on top of it: a mod switched on or off, moved, added or taken out. A merge of intents, not of whole files.
 /// A change about a mod that is no longer there (removed underneath) is not brought back: it is said instead.
 ///

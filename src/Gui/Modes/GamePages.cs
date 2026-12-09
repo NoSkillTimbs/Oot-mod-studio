@@ -3,7 +3,7 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui.Modes;
 
-// The page registry for the game button. Every top tab (and each of Files' two pages)
+// Review 3, card 4 (AUD-B6): the page registry for the game button. Every top tab (and each of Files' two pages)
 // says what it shows per game: its own content, a part of ModesPanel, a "not for this game" panel, or a control of
 // its own for that game. The game switch applies the rule to every page, including pages added after it was wired
 // (Track watches the tab controls), so a new tab can't miss the game switch again: a page nobody registered shows
@@ -14,9 +14,10 @@ namespace OotModStudio.Gui.Modes;
 //     _pages.Register("Audio", game => game == GameModes.SwitchOot ? GameView.Own
 //                                       : GameView.Custom(g => AudioFor(g)));  // the page's own control per game
 //     _pages.Register("Settings", GameView.Own, follow: g => ApplyGameToSettings());   // the page follows the game itself
-// A page is known by its id, not by what its tab says now: its Name when a rule is
+// A page is known by its id, not by what its tab says now (retest 2026-11-25, GP-N1): its Name when a rule is
 // registered for that, else the text it had when the registry first saw it. A tab whose text changes later (a count,
 // a rename, a translation) keeps its rule.
+// OWNER: review 3 shell and nav.
 
 /// What a page shows for a game.
 public abstract record GameView
@@ -90,7 +91,7 @@ public sealed class GamePages
         _rules[page] = new Rule(view, follow);
         if (_applied) follow?.Invoke(Game);
         // the views the old rule made for this page are the registry's (GameView.Custom: "made once per game"):
-        // dropped here, so disposed here (they were only forgotten, and their controls stayed alive)
+        // dropped here, so disposed here (GP-N1: they were only forgotten, and their controls stayed alive)
         foreach (var k in _custom.Keys.Where(k => k.Page.Equals(page, StringComparison.OrdinalIgnoreCase)).ToList())
         {
             if (!_custom.Remove(k, out var old)) continue;
@@ -311,7 +312,7 @@ public sealed class NotForGamePanel : Panel
     }
 
     /// The line under the title: what the tab is for, and what this game does have. Only the parts the game has
-    /// are named (every game was told "Characters shows who can be replaced" and "Files › Workshop
+    /// are named (GP-N1's wording: every game was told "Characters shows who can be replaced" and "Files › Workshop
     /// builds a mod", also one with no characters listed or nothing the studio can build for it).
     internal static string Explain(string page, GameMode game)
     {

@@ -131,7 +131,7 @@ public sealed class ScheduleHistory
     public HistoryChange? Undo() => Swap(_undo, _redo, undo: true);
     public HistoryChange? Redo() => Swap(_redo, _undo, undo: false);
 
-    /// Undoes one step that is not the newest (an older change undone alone). The caller has checked that no
+    /// Undoes one step that is not the newest (P20: an older change undone alone). The caller has checked that no
     /// later step changed what this one did (<see cref="PendingChanges.Blocker"/>): its schedules and documents are put
     /// back as they were before it, and it goes on top of the redo list. Null when no such step is in the undo list.
     public HistoryChange? UndoStep(long id)

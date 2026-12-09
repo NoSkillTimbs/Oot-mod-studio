@@ -3,7 +3,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Mods;
 
-/// The one drive walk of the startup look (it replaces the two walks TargetAutoscan and
+/// The one drive walk of the startup look (1.5.3, review 3 card 5: it replaces the two walks TargetAutoscan and
 /// RecompTargets each ran, one after the other, up to about 16 s on a day both were due). It only lists folders and
 /// reads nothing else; it finds the folders that hold one of the exes looked for (every emulator, port and recomp the
 /// studio installs into), and the callers say what each one is (<see cref="TargetAutoscan"/>: a portable Switch
@@ -14,7 +14,7 @@ namespace OotModStudio.Mods;
 /// unpacked as SoH\SoH-Ackbar-Win64, Longshot's version folders Longshot\v3.0.0). A folder of a usual name at the
 /// last listed level is looked into one level too.
 ///
-/// Speed:
+/// Speed (SCAN-P1):
 ///   - A folder is listed once per walk, even when two roots reach it (C:\ and C:\Program Files used to be walked
 ///     separately, each to depth 2): a folder already listed with as many levels left is skipped. The roots inside a
 ///     drive go first, so the drive's own root skips what they covered.
@@ -25,7 +25,7 @@ namespace OotModStudio.Mods;
 ///   - One time budget for the whole walk (8 s at the startup look, where the two walks had 8 s each); what it
 ///     found by then is kept.
 ///
-/// A walk the budget cuts picks up where it stopped: its outcome lists
+/// A walk the budget cuts picks up where it stopped (SCAN-N1, review of 2026-11-25 candidate 7): its outcome lists
 /// the folders it had not looked at yet (<see cref="Outcome.Pending"/>: what was still queued, in the order it would
 /// have gone on), and <see cref="Resume"/> walks exactly those. A cut walk used to count as a whole one, so on a slow
 /// PC the same tail of drives was skipped every day. The resumed walk keeps to the same budget and the same rules

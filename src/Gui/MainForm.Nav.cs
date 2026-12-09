@@ -10,7 +10,7 @@ namespace OotModStudio.Gui;
 // The window's navigation behaviour (a top bar with back / forward, search and a gear):
 //  * back / forward through every place visited (a section, and its sub-tab), also on the mouse's side buttons and
 //    Alt+Left / Alt+Right, as a browser;
-//  * the search box is the command palette (CommandPalette.cs): Ctrl+K anywhere, it finds a
+//  * the search box is the command palette (review 3, card 7; CommandPalette.cs): Ctrl+K anywhere, it finds a
 //    section, a sub-tab, a Settings card, a character, an item, a sound, a mod or an NPC, and runs actions (Install,
 //    Swap model, Auto-fit, the Settings switches, the game), each row with its key;
 //  * a breadcrumb in the bar under the banner for the sub-tabs ("Characters › Swap model", each part clickable);
@@ -57,10 +57,10 @@ public sealed partial class MainForm
         else _onCatalogReady.Add(() => { if (_charsView?.RightTabs is { } rt) rt.SelectedChanged += _ => NavRecord(); });
         if (_itemsView?.RightTabs is { } itemTabs) itemTabs.SelectedChanged += _ => NavRecord();
         else _onCatalogReady.Add(() => { if (_itemsView?.RightTabs is { } it) it.SelectedChanged += _ => NavRecord(); });
-        // what the palette offers follows the catalog, the schedules and the sounds: the catalog's lists
+        // what the palette offers follows the catalog, the schedules and the sounds (PAL-B1): the catalog's lists
         // are indexed again, off this thread, when it is read; the NPCs are published again when the Schedules
         // session reads them or follows another mod. PaletteSync checks the same on every open, so a
-        // page built later (the Audio tab) is never missed. No handler goes on ModWrites.Changed (it was
+        // page built later (the Audio tab) is never missed. No handler goes on ModWrites.Changed (PAL-B2: it was
         // never removed and ran on the writer's thread): the mods are read again on every open.
         _onCatalogReady.Add(() => { PaletteChanged("Character"); PaletteChanged("Item"); });
         if (_schedules is { } schedules)
@@ -130,9 +130,9 @@ public sealed partial class MainForm
 
     /// On every open (PaletteIndex.BeforeOpen, the window's thread): what the pages hold now against what the
     /// palette was last given. Three reference checks, so a palette opened before Schedules or Audio had read
-    /// anything is not empty for the rest of the session, whoever forgot to say so. What no page has read
+    /// anything is not empty for the rest of the session (PAL-B1), whoever forgot to say so. What no page has read
     /// yet (the schedules, the game's sounds) the palette asks for itself, in the background, and the open list fills
-    /// in when it lands ("@Talon" and "Vo_" found nothing until the Schedules and
+    /// in when it lands (the window check of 1.5.3 test 2: "@Talon" and "Vo_" found nothing until the Schedules and
     /// Audio tabs had been opened).
     void PaletteSync()
     {
@@ -264,7 +264,7 @@ public sealed partial class MainForm
     void SyncNavButtons()
     {
         // the history is the mouse's side buttons and Alt+Left / Alt+Right, with nothing on screen to update (the
-        // banner's ‹ › arrows are gone: every section always shows)
+        // banner's ‹ › arrows are gone since review 3: every section always shows)
     }
 
     // ------------------------------------------------------------------ the breadcrumb
@@ -311,7 +311,7 @@ public sealed partial class MainForm
 
     // ------------------------------------------------------------------ the palette's sources
 
-    /// What every page offers the palette:
+    /// What every page offers the palette (PAL-B1, candidate 8):
     ///  * sections, commands, settings and mods are a few dozen rows that say a state ("Mods · on", "turn off"):
     ///    read again on every open;
     ///  * characters, items and sounds are thousands of rows: published when they change, built off this thread
@@ -484,7 +484,7 @@ public sealed partial class MainForm
     }
 
     /// Opens Mods at the mod in <paramref name="folder"/>, as it is in the library now. A mod removed or renamed
-    /// since the row was made (the palette left open meanwhile): Mods opens and a toast says so (the row
+    /// since the row was made (the palette left open meanwhile): Mods opens and a toast says so (PAL-B1: the row
     /// held the mod as it was, and its details were shown for a folder that had gone).
     void ShowModFromPalette(string folder, string name)
     {
@@ -541,7 +541,7 @@ public sealed partial class MainForm
     static readonly string[] SwitchOnlyCards = ["Setup", "Game files", "Mods", "Tool updates", "Game update"];
 
     /// Opens Settings at the card titled <paramref name="title"/>. A Switch-only card (Mods: the install targets)
-    /// switches the game button to the Switch game first, and says so (the autoscan's Show landed on a
+    /// switches the game button to the Switch game first, and says so (SCAN-UI1: the autoscan's Show landed on a
     /// page without that card when another game was chosen).
     internal void ShowSettingsCard(string title)
     {
@@ -599,7 +599,7 @@ public sealed partial class MainForm
     }
 }
 
-/// The search at the header's right end, which is also the command palette: a magnifier until it
+/// The search at the header's right end, which is also the command palette (review 3, card 7): a magnifier until it
 /// is clicked (or Ctrl+K), then it stretches out to the left into a box (220 ms, ease-out) and takes the focus. The
 /// list under it (PaletteList) starts with the sections and commands; typing narrows it to the places, objects and
 /// actions that match (PaletteIndex). ↑ ↓ pick, Enter runs, Esc (or leaving it empty) folds it back.

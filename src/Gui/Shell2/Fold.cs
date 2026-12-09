@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: B
 /// A section with a 2L header that opens and closes and remembers it (StudioConfig.UiFolds, by Key);
 /// AccessibleRole Outline. The header shows a chevron, the title (gold) and a summary on the right (muted); click,
 /// Space or Enter opens and closes it. Docked Top or Bottom, its height is the header alone when closed and the

@@ -163,7 +163,7 @@ public sealed class ModesPanel : UserControl
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Theme.Changed -= ColourFeatures; _tips.Dispose(); }   // its own tooltip goes with it
+        if (disposing) { Theme.Changed -= ColourFeatures; _tips.Dispose(); }   // its own tooltip goes with it (TIP-N1)
         base.Dispose(disposing);
     }
 

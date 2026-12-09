@@ -10,6 +10,7 @@ namespace OotModStudio.Gui;
 // kept per game in modes.json (ModesConfig.GameFiles / Runtime / RuntimeFolder), so the Switch .nup is never used as
 // another game's files. Hook: BuildSettingsTab builds the cards; ShowGame calls ApplyGameToSettings. The Switch game's
 // Game update card comes with the Tool updates card (BuildToolUpdatesCard), so it shows and hides with the Switch cards.
+// OWNER: C
 public sealed partial class MainForm
 {
     readonly List<Control> _switchSettings = [];
@@ -20,7 +21,7 @@ public sealed partial class MainForm
     readonly Label _gRuntimeHelp = new() { AutoSize = true, Tag = "muted" };
     Label? _gFileTitle, _gFileHelp;
     bool _gLoading;
-    /// The game's kept install folders, each with Remove.
+    /// The game's kept install folders, each with Remove (SCAN-B2).
     readonly ModeTargetsList _gTargets = new();
 
     /// A card with the gap below it, so hiding the card hides its gap too.

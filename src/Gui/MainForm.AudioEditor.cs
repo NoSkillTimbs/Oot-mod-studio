@@ -7,7 +7,7 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// The audio editor's glue between <see cref="AudioEditorPanel"/> and the audio core, for
+/// The audio editor's glue (AUDIO-EDITOR-NOTES.md) between <see cref="AudioEditorPanel"/> and the audio core, for
 /// its two places (1.5.2):
 ///  * Characters › Audio, the third sub-tab of the Characters side panel (Animations | Swap model | Audio): the
 ///    sounds of the characters in the working mod's swap (the switch over the list; off: every sound), with the 3D
@@ -15,10 +15,10 @@ namespace OotModStudio.Gui;
 ///  * the Audio tab (MainForm.AudioTab.cs): every sound of the game, for overall changes, no preview.
 /// Each place is an <see cref="AudioDeck"/>: its panel, player bar and player. Both show one editor model for the
 /// working mod (a pick made in one shows in the other); each panel marks its edits with its origin. An Apply hands
-/// the sound-bank module (<see cref="ModSoundBanks"/>) its own place's edits: the module holds the
+/// the sound-bank module (<see cref="ModSoundBanks"/>, review 3 card 2) its own place's edits: the module holds the
 /// mod's banks, finds the sounds someone else set, takes the one answer and rebuilds each bank once; the other
-/// place's edits stay pending. The mod-write scope opens first, before the working mod is asked for, the
-/// scan and the question, and stays open until the rebuild is done.
+/// place's edits stay pending (AUD-C1). The mod-write scope opens first, before the working mod is asked for, the
+/// scan and the question, and stays open until the rebuild is done (AUD-B1).
 ///
 /// It reads the catalog off the UI thread (once per dump), keeps the editor for the working mod (stored choices
 /// merged), plays the rows' ▶ with <see cref="VoicePreview"/> and the bar with a <see cref="WavePlayer"/> (pause and
@@ -39,7 +39,7 @@ public sealed partial class MainForm
         public AudioEntry? Loaded;        // the sound the bar holds
         public AudioPick? LoadedPick;
         public bool Shown;
-        /// Characters › Audio is the sub-tab picked (Shown also needs the Characters tab in view).
+        /// Characters › Audio is the sub-tab picked (Shown also needs the Characters tab in view; review AUD-P1).
         public bool SubTabOn;
         public readonly AudioTurns Turns = new();
         public string Origin => Panel.Origin;
@@ -68,8 +68,8 @@ public sealed partial class MainForm
     AudioEditorModel? AudioModel => AudioDecks.Select(d => d.Panel.Model).FirstOrDefault(m => m != null);
 
     /// Shows <paramref name="model"/> (or <paramref name="note"/>) in every place. The same model again keeps each
-    /// place's selection and Characters' Animation box (every Save or Apply blanked it); another model
-    /// reads the selected sound's animations again. The Audio tab's centre follows the model's changes.
+    /// place's selection and Characters' Animation box (review AUD-B4: every Save or Apply blanked it); another model
+    /// reads the selected sound's animations again. The Audio tab's centre follows the model's changes (AUD-B5).
     void SetAudioModel(AudioEditorModel? model, string? note = null)
     {
         var was = AudioModel;
@@ -80,7 +80,7 @@ public sealed partial class MainForm
             if (was != null) was.Changed -= AudioModelChanged;
             if (model != null) model.Changed += AudioModelChanged;
             if (model != null && _charAudio is { View: not null } c && c.Panel.List.Selected is { } sel) _ = AudioSelected(c, sel);
-            PaletteChanged("Sound");   // the palette's sounds are this model's catalog (it stayed empty when opened first)
+            PaletteChanged("Sound");   // the palette's sounds are this model's catalog (PAL-B1: it stayed empty when opened first)
         }
         AudioTabSelected(_tabAudio?.Panel.List.Selected);
     }
@@ -219,9 +219,9 @@ public sealed partial class MainForm
 
     /// Puts <paramref name="from"/>'s picks and locks on <paramref name="to"/> (the same dump, another mod), with the
     /// tab each pick came from. An imported file is carried by its full path: nothing is copied into
-    /// <paramref name="to"/>'s folder until it is saved or applied (changing the working mod used to copy
+    /// <paramref name="to"/>'s folder until it is saved or applied (review GUI-B6: changing the working mod used to copy
     /// files into that library mod at once).
-    /// Each pick keeps the place it came from: pending there, else the one that applied it (an applied
+    /// Each pick keeps the place it came from: pending there, else the one that applied it (review AUD-C3: an applied
     /// pick took the new model's default, "characters", and EditOrigin was copied only after the loop).
     internal static void CopyAudioChoices(AudioEditorModel from, AudioEditorModel to)
     {
@@ -294,14 +294,14 @@ public sealed partial class MainForm
 
     /// Save to <mod>: this place's changed sounds written into the working mod, through the sound-bank module.
     ///  1. the write session for the mod opens (after an install already running; installs and the install check
-    ///     wait for it) before the clash scan and the question, and stays open until the rebuild is done;
-    ///  2. the mod's banks are held (the voice swap or another Apply of the same mod waits, and this one
+    ///     wait for it) before the clash scan and the question (review AUD-B1), and stays open until the rebuild is done;
+    ///  2. the mod's banks are held (AUD-C4: the voice swap or another Apply of the same mod waits, and this one
     ///     decides from the records as they are now);
     ///  3. the sounds this place changed that someone else set are asked about once: Replace, Keep theirs (the rest is
     ///     written), or Cancel (nothing is: the session is committed, so a waiting install still runs);
     ///  4. one rebuild per bank; the session is committed when it is done, failed when it throws; the check runs
-    ///     after, apart (a check that throws is a problem, not a failed write).
-    /// The other place's pending edits aren't written: the toast says how many wait for its Apply.
+    ///     after, apart (AUD-B3: a check that throws is a problem, not a failed write).
+    /// The other place's pending edits aren't written (AUD-C1): the toast says how many wait for its Apply.
     async Task ApplyAudio(AudioDeck d)
     {
         var panels = AudioDecks.Select(x => x.Panel).ToList();
@@ -339,7 +339,7 @@ public sealed partial class MainForm
             }
             writing.Commit();   // the banks and records are whole: what follows reports, and may never fail the write
             var res = done.Audio!;
-            // checked while the banks are still held, through the banks the rebuild read (each bank parsed once)
+            // checked while the banks are still held, through the banks the rebuild read (each bank parsed once, AUD-P2)
             var problems = await Task.Run(() => AfterSoundWrite(() => banks.CheckAudio(_studio, model))).ConfigureAwait(false);
             await AudioUi();
             await AfterWrite(() => { ModFilesChanged(); return Task.CompletedTask; }, "refreshing the lists", Log);
@@ -356,7 +356,7 @@ public sealed partial class MainForm
         {
             // every way out above ends the session itself (committed after the rebuild or at Cancel, failed in the
             // catches). Still open here, something left without saying the write succeeded (an OutOfMemoryException
-            // skips the catches): it fails, so an install waiting for it isn't run over it (it was committed)
+            // skips the catches): it fails, so an install waiting for it isn't run over it (AUD-N3: it was committed)
             if (writing is { Ended: false }) writing.Fail();
             await AudioUi();
             foreach (var p in panels) p.Enabled = true;
@@ -365,7 +365,7 @@ public sealed partial class MainForm
     }
 
     /// The steps after a good write (the check): an exception there is one more problem to report, never a failed
-    /// write.
+    /// write (review AUD-B3).
     internal static List<string> AfterSoundWrite(Func<List<string>> check)
     {
         try { return check(); }
@@ -377,8 +377,8 @@ public sealed partial class MainForm
     int _bankLeases;
 
     /// Holds <paramref name="modRoot"/>'s sound banks (<see cref="ModSoundBanks"/>): waits while another writer of the
-    /// same mod finishes. The window doesn't close while it holds one (it closes when the last one ends, see
-    /// MainForm.Jobs.cs, OnFormClosing), and a window gone mid-way lets go of it. Call on the window's thread;
+    /// same mod finishes. The window doesn't close while it holds one (it closes when the last one ends, review
+    /// AUD-B2: MainForm.Jobs.cs, OnFormClosing), and a window gone mid-way lets go of it. Call on the window's thread;
     /// dispose on any.
     async Task<SoundBankLease> OpenSoundBanks(string modRoot)
     {
@@ -402,7 +402,7 @@ public sealed partial class MainForm
     // ------------------------------------------------------------------ playing
 
     /// A row's ▶ (original) or ▷ (pick): decoded off the UI thread, played with the voice editor's player. ▶ on a
-    /// sound left Original plays what the game will play there: the voice swap's take when the mod has one.
+    /// sound left Original plays what the game will play there: the voice swap's take when the mod has one (AUD-C2).
     async Task PlayAudioRow(AudioDeck d, AudioEntry e, AudioPick pick)
     {
         if (d.Panel.Model is not { } m) return;

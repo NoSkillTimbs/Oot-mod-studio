@@ -4,7 +4,7 @@ using OotModStudio.Import.Source.N64;
 namespace OotModStudio.Export.N64;
 
 /// Import -> N64: fits a model onto Link's N64 skeleton, reduces it to the N64 budget and builds its display lists.
-/// The result is written as a .zobj (<see cref="ZobjWriter"/>) or as Ship of Harkinian resources (Export/Otr).
+/// The result is written as Ship of Harkinian resources (Export/Otr); the play-as .zobj writer is turned off.
 public static class N64Export
 {
     public sealed class Prepared

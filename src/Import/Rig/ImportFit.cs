@@ -1,6 +1,6 @@
 namespace OotModStudio.Import.Rig;
 
-/// What the one uniform scale of an own-shape fit matches on the game character.
+/// What the one uniform scale of an own-shape fit matches on the game character (design E1, approved 2026-11-26).
 public enum SizeRule
 {
     /// The hip joints (Leg_1) at the game character's hip height: the stride, sitting and steps match its clips (default).
@@ -16,7 +16,7 @@ public enum SizeRule
 }
 
 /// The import's fit choices, in one place (the seam the import screen, the command line, the build record and the
-/// pipeline go through): an imported file onto the player keeps its own shape and proportions: one uniform
+/// pipeline go through): an imported file onto the player keeps its own shape and proportions (design A): one uniform
 /// scale (<see cref="SizeRule"/>), limbs turned rigidly into the game's bind pose, the game's joints moved to the
 /// model's own (<see cref="RigFitter.Options.KeepProportions"/>); written like a player swap so the game retargets the
 /// player's clips onto those joints (ImportPipeline.Build, Swap.ModelSwap.Import). The round-5 reshape (joints snapped

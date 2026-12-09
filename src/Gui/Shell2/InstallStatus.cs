@@ -1,6 +1,7 @@
 namespace OotModStudio.Gui.Shell2;
 
-/// The Install button's state from what MainForm knows. Pure.
+// OWNER: C
+/// The Install button's state from what MainForm knows (UI-PROTOTYPE-SPEC.md section 2, InstallStatus table). Pure.
 public sealed partial record InstallStatus
 {
     /// <param name="targetsOn">install targets switched on</param>
@@ -11,7 +12,7 @@ public sealed partial record InstallStatus
     /// <param name="firstPlanPending">the first plan since start-up isn't worked out yet</param>
     /// <param name="switchedOff">with no target on, the name of one that is there but switched off (the startup look
     /// adds what it finds off), or null: the pill says to switch it on rather than add one. An emulator found but not
-    /// added yet (before the look has run) isn't offered: the look adds it, switched off</param>
+    /// added yet (before the look has run) isn't offered: the look adds it, switched off (SCAN-UI3)</param>
     /// The order matters: a running install is shown whatever else is true; with nowhere to install, that comes before
     /// an old failure (the fix is the same: add an emulator); then a failure, then "still working it out", then the
     /// count of changes.

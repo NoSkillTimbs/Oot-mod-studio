@@ -161,11 +161,11 @@ public sealed record SaveReport(IReadOnlyList<SavedEntry> Entries, WriteReport? 
     public List<string> Lines() => Entries.Select(e => e.Written ? "✔ " + e.Entry.Description : $"✖ {e.Entry.Description} — {e.Why}").ToList();
 }
 
-/// The Schedules tab's pending changes: every unsaved change as an entry — the session's schedule, place and
+/// The Schedules tab's pending changes (D3): every unsaved change as an entry — the session's schedule, place and
 /// place-line edits, the Talk list's text edits, an imported animation's spare-sequence binding — with one undo and
 /// redo history over all of them, and one Save that writes them in a fixed order: the bindings, then the session's
 /// files (place talk, scenes, schedules), inside one mod write session; then the text layer, whether or not the mod
-/// write could run. A failure says which entries were written and which were not; those stay pending.
+/// write could run (E3). A failure says which entries were written and which were not; those stay pending.
 ///
 /// The module does no file or window work of its own: the mod write, the text layer's save and the text itself are
 /// ports (<see cref="IModWriteSession"/>, <see cref="ITextLayerSave"/>, <see cref="ITextLines"/>), so it is tested
@@ -480,7 +480,7 @@ public sealed class PendingChanges
         return new UndoOutcome(e, why);
     }
 
-    // ------------------------------------------------------------------ undo of one chosen entry
+    // ------------------------------------------------------------------ undo of one chosen entry (P20)
 
     /// Why an entry can't be undone on its own now, in plain words: a later change still in the undo list needs it
     /// (null: it can). "Needs" by kind: a later change of the same schedule (a step of one schedule is undone by putting
@@ -516,7 +516,7 @@ public sealed class PendingChanges
         return null;
     }
 
-    /// Undoes one chosen entry, also an older one. The newest is an ordinary undo. An older one is undone alone
+    /// Undoes one chosen entry, also an older one (P20). The newest is an ordinary undo. An older one is undone alone
     /// when nothing later needs it (<see cref="Blocker"/>); otherwise it is refused with the reason and stays where it
     /// is (unlike an undo that fails, it does not leave the list). Null when the entry has no undo step.
     public UndoOutcome? UndoEntry(PendingEntry e)
@@ -622,7 +622,7 @@ public sealed class PendingChanges
                 catch (Exception ex) { notRun = ex.Message; }
             }
         }
-        // the text layer is no mod write: it is saved whatever came of the mod write
+        // the text layer is no mod write: it is saved whatever came of the mod write (E3)
         TextSaveOutcome? saved = null;
         if (pending.Any(e => e.Texts.Count > 0 && e.Target == PendingTarget.TextLayer || e.Kind == PendingKind.Several && e.Texts.Count > 0))
             saved = text?.Save() ?? new TextSaveOutcome(TextSaveState.Refused, "There is no text layer to save into here.");

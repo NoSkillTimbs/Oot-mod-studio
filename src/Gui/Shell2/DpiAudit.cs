@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: A
 /// Looks for text cut off, children spilling out of their parent and buttons off the window (run on Shown, on
 /// Ctrl+Shift+D and in tests). Run it on a shown window, or on a panel with no parent: hidden controls are skipped,
 /// and an unshown form counts every control as hidden.

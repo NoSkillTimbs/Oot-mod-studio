@@ -2,7 +2,7 @@ using OotModStudio.Dialogue;
 
 namespace OotModStudio.Schedule;
 
-/// A source of the lines the Talk list shows and edits: the ordinary dialogue of the message files
+/// A source of the lines the Talk list shows and edits (D4): the ordinary dialogue of the message files
 /// (<see cref="TextLineSource"/>) and the lines a character says at a place (<see cref="PlaceLineSource"/>). The list
 /// asks the source a line belongs to; it keeps no state of its own about either kind. The rows it draws are
 /// <see cref="DialogueLine"/>s (the list's row type), made by the source that owns them.
@@ -79,11 +79,11 @@ public sealed class DialogueTextLines(DialogueSession session) : ITextLines
     }
 }
 
-/// The lines characters say at places, as a line source of the Talk list: one section per place (the places a
+/// The lines characters say at places (D4), as a line source of the Talk list: one section per place (the places a
 /// character was moved to and those with lines of its own, from <see cref="NpcDay.PlaceSections"/>), its lines as
 /// rows. An edit goes into the schedule session at once (<see cref="ScheduleSession.TypePlaceLine"/>: the keystrokes
 /// of one line are one step and one pending entry, amended as the user types), so there is no timer and nothing to
-/// flush: a character change or a save right after a keystroke already has it. Places are known by key
+/// flush: a character change or a save right after a keystroke already has it (E1, E2). Places are known by key
 /// ("~place:scene#hash") and resolved among everyone's placements, never by the character shown.
 public sealed class PlaceLineSource(ScheduleSession session, Func<string, IReadOnlyList<PlaceText>> placesOf) : ITalkLineSource
 {

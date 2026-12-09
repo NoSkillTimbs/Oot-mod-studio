@@ -73,7 +73,7 @@ public sealed record ReplacePreview(SearchHit Hit, string Before, string? After,
     public SearchLine Line => Hit.Line;
 }
 
-/// Search and replace over the Schedules tab's dialogue (the module behind the screen; no
+/// Search and replace over the Schedules tab's dialogue (the module behind the screen the owner will approve; no
 /// window here): every appearance of a term in the lines of the tab's line sources, ordinary dialogue and place
 /// lines alike; a preview of a replacement that flags the lines that would run off the text box (the measure of
 /// "Fit to box", <see cref="TextFit"/>); and the replace itself as ONE pending change (one undo step, nothing written

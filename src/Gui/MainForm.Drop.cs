@@ -7,6 +7,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
+// OWNER: C
 /// Drag files or folders anywhere onto the window. Each kind of file goes where it belongs: a mod package is
 /// imported as a new mod; a texture or a model file goes into the working mod with no dialog (a toast offers Undo
 /// and Change mod); with no working mod the chip menu opens. The hint over the window names where the drop goes.
@@ -444,6 +445,7 @@ public sealed partial class MainForm
         if (vanilla == null) { NeedSetup(SetupItem.GameDump, $"{Path.GetFileName(path)} wasn't added: set your game dump first, so the studio can tell which game model it replaces."); return; }
         if (vanilla.Resolve(rp) is not { } resolved)
         {
+            // asked, not refused: the user picks the game model it replaces (it used to say "rename it")
             var hint = vanilla.SuggestPath(rp);
             if (GameModelPicker.Pick(this, Path.GetFileName(path), GameModelPicker.Models(vanilla.Paths), hint) is not { } picked) return;
             resolved = picked;
@@ -518,7 +520,7 @@ public sealed partial class MainForm
         Toast(tone, said, DropToastActions(Undo, PickOther, DropAgain, tone == Tone.Warn ? () => OpenActivity() : null));
     }
 
-    /// Puts back what a write replaced (its backup), or removes the file it added. In a write session:
+    /// Puts back what a write replaced (its backup), or removes the file it added. In a write session (WRITE-B2):
     /// with <paramref name="studio"/> (the window's) it waits for an install that is copying, holds the install
     /// countdown and is announced like any write. On the window's thread the wait is the small "Waiting for the
     /// install" dialog; "Don't write" there throws ModWriteRefusedException (an IOException: "Couldn't undo it: …").
@@ -659,7 +661,7 @@ internal static class DropUndo
 
     /// Undoes a write of <paramref name="written"/>: a file that was there gets its bytes back, one that wasn't is
     /// removed, and a file that wasn't looked at first is left alone (never deleted).
-    /// The files are a mod's: each mod's are put back in a write session (with <paramref name="studio"/>,
+    /// The files are a mod's: each mod's are put back in a write session (WRITE-B2; with <paramref name="studio"/>,
     /// the window's, it waits for an install that is copying, holds the install countdown and is announced).
     public static void Restore(IReadOnlyDictionary<string, byte[]?> before, IEnumerable<string> written, Studio? studio = null)
     {

@@ -333,7 +333,7 @@ public sealed partial class MainForm : IPanelWidthStore
                     if (Selected().FirstOrDefault() is { Kind: ModelKind.Model } m && IsExportableModel(m.RomfsPath)) await ExportModelEntry(m);
                     else Toast(Tone.Info, "Select a model (not an animation or .mc file) to export to Blender.");
                 })),
-            // the expert tools behind a fold
+            // decision 6: the expert tools behind a fold
             Remembered(AdvancedFold("models.advanced", Btn("Export decompressed…", (_, _) => ExportDecompressed()), Btn("Export list as CSV…", (_, _) => ExportCsv()))),
             PreviewPartsPanel(() => _modelViewport),
             Heading("Import"),
@@ -454,14 +454,14 @@ public sealed partial class MainForm : IPanelWidthStore
     readonly List<ModelEntry> _toAnalyze = [];
 
     /// Files › Models has been shown this session. Until then the model sources are neither opened nor checked: that
-    /// read every file of the model sources on every core at every start,
+    /// read all 7,893 files of the user's source (2.6 GB, on a hard disk) on every core at every start, 31–45 s,
     /// slowing the first previews and the Audio catalog 2–10×, whether or not Models was ever opened.
     bool _modelsWanted;
 
     /// Called whenever a page comes into view: the first time it is Files › Models, its sources are opened and checked.
     void ModelsMaybeShown()
     {
-        // either Files page names its files with the game's own names (they were only read when the
+        // either Files page names its files with the game's own names (GUI-B7: they were only read when the
         // Workshop's dump browser was opened, so the Models list's names depended on that)
         if (_tabs?.SelectedTab is { Text: "Files" }) LoadGameNames();
         if (CurrentTabName == "Workshop") OpenWorkshopDumpOnce();
@@ -606,7 +606,7 @@ public sealed partial class MainForm : IPanelWidthStore
 
     /// A mod picked in the Models or Workshop mod box. The box shows the working mod (it follows the chip); picking
     /// another one there is an explicit "work on this one", so it changes the working mod for every tab and says so
-    /// with Undo (WorkOnWithNotice), as a change made anywhere but the chip should (the working mod never
+    /// with Undo (WorkOnWithNotice), as a change made anywhere but the chip should (decision 2: the working mod never
     /// changes without the user seeing it).
     void OnTargetModPicked(ComboBox box)
     {
@@ -704,7 +704,7 @@ public sealed partial class MainForm : IPanelWidthStore
         // Steps 3 and 4 as gates: a button that can't run says why under itself, with the link that fixes it. Bound
         // once the page has its window: binding shows a closed gate's WhyLine, and a control made visible makes its
         // window and its parents' (the page has to have none until it is in Files, MergeFiles: every start logged
-        // "The Workshop page already has a window (WhyLine)"). The page gets its
+        // "The Workshop page already has a window (WhyLine)", the window check of 1.5.3 test 2). The page gets its
         // window when it is first shown, so the gates are right before anyone can see them.
         bool gatesBound = false;
         page.HandleCreated += (_, _) =>
@@ -813,7 +813,7 @@ public sealed partial class MainForm : IPanelWidthStore
     (GateState Edit, GateState Check) CurrentWorkshopGates() =>
         WorkshopGates(_studio.HasGame, _cfg.ToolboxExe != null, _studio.Mod != null, item => OpenSetup(item), () => OpenChipMenu(IntoWhich));
 
-    /// Step 4's expert tools: Re-apply the game dictionary and the size-table details (the entries
+    /// Step 4's expert tools (decision 6): Re-apply the game dictionary and the size-table details (the entries
     /// list under it shows while the fold is open; Check opens the fold, so its results are on screen).
     Control WorkshopAdvanced()
     {
@@ -941,7 +941,7 @@ public sealed partial class MainForm : IPanelWidthStore
             Row(Btn("Add Eden…", (_, _) => AddTarget(TargetLayout.Eden)), Btn("Add Ryujinx…", (_, _) => AddTarget(TargetLayout.Ryujinx)), Btn("Add custom folder…", (_, _) => AddTarget(TargetLayout.Custom))));
 
         var looksCard = Card("Appearance", "");
-        // One choice for the two looks (it was two switches that always mirrored each other)
+        // One choice for the two looks (review 3, GUI-C10: it was two switches that always mirrored each other)
         _lookHyrule.CheckedChanged += (_, _) => { if (_lookHyrule.Checked) PickLook(Theme.Mode.Hyrule); };
         _lookDark.CheckedChanged += (_, _) => { if (_lookDark.Checked) PickLook(Theme.Mode.Dark); };
         ShowLook();
@@ -980,7 +980,7 @@ public sealed partial class MainForm : IPanelWidthStore
         scroll.Resize += (_, _) => { column.Width = Math.Max(600, scroll.ClientSize.Width - 24); column.Left = 12; };
         page.Controls.Add(scroll);
         _settingsScroll = scroll;
-        // the cards settle to their rows' heights whenever the page's width changes or it is shown, and
+        // the cards settle to their rows' heights whenever the page's width changes or it is shown (GUI-UI2), and
         // again soon after a row changes its height on its own (a help line wraps, a status line grows)
         scroll.Resize += (_, _) => SettleSettingsCards();
         page.VisibleChanged += (_, _) => { if (page.Visible) SettleSettingsCards(); };
@@ -991,7 +991,7 @@ public sealed partial class MainForm : IPanelWidthStore
         return page;
     }
 
-    // ------------------------------------------------------------------ Appearance › Look
+    // ------------------------------------------------------------------ Appearance › Look (GUI-C10)
 
     /// Settings › Appearance › Look: Hyrule or Dark, one choice (it was two switches, "Hyrule style" and "Dark
     /// Mode", where turning one off turned the other on). Saved as the config's two old fields, always as a pair, so
@@ -1057,7 +1057,7 @@ public sealed partial class MainForm : IPanelWidthStore
         return p;
     }
 
-    // ------------------------------------------------------------------ the cards' heights
+    // ------------------------------------------------------------------ the cards' heights (GUI-UI2)
 
     Panel? _settingsScroll;
     bool _settling, _settleQueued;
@@ -1257,7 +1257,7 @@ public sealed partial class MainForm : IPanelWidthStore
         p.Controls.Add(sw);
         p.Controls.Add(head);
         p.Controls.Add(note);
-        // laid out from the parts' own sizes on every layout (the help ran past the card's edge
+        // laid out from the parts' own sizes on every layout (review 3, GUI-UI2: the help ran past the card's edge
         // at 1,100 px): the switch, then the title and the help beside it, the help wrapping at the row's width
         bool laying = false;
         void Lay()

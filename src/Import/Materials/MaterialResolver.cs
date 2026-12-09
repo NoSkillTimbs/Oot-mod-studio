@@ -125,7 +125,7 @@ public static class MaterialResolver
         Vector4? tint = ColourMath.IsUnset(sm.BaseColor) ? null : sm.BaseColor;
         string tintNote = tint is { } tn ? $"tinted ({tn.X:0.##}, {tn.Y:0.##}, {tn.Z:0.##})" : "";
 
-        // ---- base colour
+        // ---- base colour (Q2 / Q5)
         RgbaImage baseImg; string? baseGame = null; BaseColourSource from; string note = "";
         RgbaImage? madeImg = made?.Albedo is { } ma && made.ConstantAlbedo == null ? input.GameImage(ma) : null;
         if (fileImage != null)
@@ -141,7 +141,7 @@ public static class MaterialResolver
         else if (made != null && made.Albedo != null && made.ParamColor0 is { } pc)   // referenced but never shipped (Young Link's hair)
         { baseImg = ColourMath.Solid(pc); from = BaseColourSource.MadeFromColour; }
         else if (tint is { } t2) { baseImg = ColourMath.Solid(t2); from = BaseColourSource.FileColour; }
-        // Blender's untouched 0.8 grey with nothing else to go by: that light grey is the part's colour
+        // Blender's untouched 0.8 grey with nothing else to go by: that light grey is the part's colour (COL-TINT)
         else if (ColourMath.IsDefaultGrey(sm.BaseColor)) { baseImg = ColourMath.Solid(sm.BaseColor); from = BaseColourSource.FileColour; note = "Blender's default grey"; }
         else
         {
@@ -149,7 +149,7 @@ public static class MaterialResolver
             warnings.Add($"{string.Join(", ", partNames.Take(3))}{(partNames.Count > 3 ? "…" : "")}: material {sm.Name} has no usable image or colour{(input.MadeFrom != null ? $" and {input.MadeFromName ?? "the made-from character"} has no material like it" : "")}; it's grey.");
         }
 
-        // ---- transparency
+        // ---- transparency (Q6)
         Transparency tr; float cutoff = 0.5f; string trFrom;
         if (sm.FileTransparency is { } ft)
         {
@@ -171,7 +171,7 @@ public static class MaterialResolver
         // ---- borrowed material
         var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg));
 
-        // ---- same-character edit: keep the game material unless something actually changed
+        // ---- same-character edit (Q4 / Q11): keep the game material unless something actually changed
         if (input.SameCharacter && made != null)
         {
             var game = input.Target.FirstOrDefault(t => t.Name == made.Name) ?? made;
@@ -207,7 +207,7 @@ public static class MaterialResolver
             return edit;
         }
 
-        // ---- swap / import made from another character, or from scratch
+        // ---- swap / import made from another character, or from scratch (Q3)
         var r = new ResolvedMaterial
         {
             Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
@@ -240,10 +240,10 @@ public static class MaterialResolver
         return r;
     }
 
-    /// A file material that glows (an emissive colour or image) puts its glow into the borrowed game
+    /// IMP-EMISSIVE: a file material that glows (an emissive colour or image) puts its glow into the borrowed game
     /// material's emission colour slot (_ec*, an *_Emc sRGB texture, read when the shader has ns_enable_emission on) -
     /// the only place the importer can fill. A borrowed material without one can't glow (its shader options are kept as
-    /// they are), and that is said in plain words, never dropped silently. (Measured on the dump: of Link's
+    /// they are), and that is said in plain words, never dropped silently. (Measured on the dump 11-27: of Link's
     /// materials only the eyes have emission enabled; Gerudo cloth and gems, bottles and a few bosses have _ec0.)
     static void CarryGlow(ResolvedMaterial r, SourceMaterial sm, GameMaterial borrowed, ResolveInput input, List<string> partNames, List<string> warnings)
     {
@@ -459,6 +459,10 @@ public static class MaterialResolver
         if (role is Role.Skin or Role.Face && RoleOf(name) == Role.None && (madeFrom == null || RoleOf(madeFrom) == Role.None)
             && colour is { } c && ShadingMatch.SkinDistance(c) > ShadingMatch.SkinColourLimit)
         { role = Role.None; notSkin = ", not skin-coloured"; }
+        // the game's eye shader (Mt_Eye_Inner) draws the iris from Link's eye layout and the game moves it at run time:
+        // an eye with its own texture and UVs (not made from a game eye) shows nothing through it in game (only while a
+        // mask is worn). It borrows a plain material instead, which just shows its image.
+        if (role == Role.Eye && madeFrom == null) { role = Role.None; notSkin = ", own eye texture: plain material, not the game's eye shader"; }
         if (role != Role.None && same.FirstOrDefault(t => RoleOf(t.Name) == role) is { } byRole) return (byRole, $"role: {role.ToString().ToLowerInvariant()}, {tw}");
         Role[] order = want == Transparency.CutOut ? [Role.Hair, Role.Cloth, Role.Leather] : [Role.Cloth, Role.Leather, Role.Skin];
         foreach (var o in order) if (same.FirstOrDefault(t => RoleOf(t.Name) == o) is { } g) return (g, $"generic {o.ToString().ToLowerInvariant()}, {tw}{notSkin}{(matched ? "" : " (none matched its transparency)")}");

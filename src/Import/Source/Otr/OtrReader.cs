@@ -116,7 +116,7 @@ public static class OtrReader
         progress?.Report((0.7, $"{gfx.Triangles.Count:N0} triangles"));
         N64ModelBuilder.Build(model, skel, gfx.Triangles);
         if (model.Meshes.Count == 0) throw new InvalidDataException($"{Path.GetFileName(file)}: the skeleton's display lists drew no triangles.");
-        // Link stands on the ground, as a .zobj or .pak of him does (the root offset can lift the body)
+        // Link stands on the ground, as a .zobj or .pak of him does (IMP-C4: the root offset can lift the body)
         if (age != null) N64ModelBuilder.StandOnGround(model);
         if (store.FromBase > 0) model.Warnings.Add($"{store.FromBase} resource(s) the pack doesn't replace came from the game's {Path.GetFileName(baseFile)}");
         progress?.Report((1, "Done"));

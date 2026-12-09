@@ -14,8 +14,8 @@ public sealed record AudioClash(string Cue, string Name, string? Owner, string N
 /// write nothing.
 public enum OverlapAnswer { Replace, Keep, Cancel }
 
-/// Finds the sounds a change would alter that the mod already plays because of someone else (a change made in Characters that alters something in the Audio tab warns and asks to
-/// confirm, and the other way round),
+/// Finds the sounds a change would alter that the mod already plays because of someone else (the user's rule: "if a
+/// change made in Characters alters something that is in the Audio tab, warn and confirm", and the other way round),
 /// and words the one question. Used by the sound-bank module (<see cref="ModSoundBanks"/>), which reads what the mod
 /// holds (<see cref="ISoundsInMod"/>) and decides with the answer. Who set a sound:
 ///  * the Audio tab or Characters: .audio-choices.json (<see cref="AudioChoiceSet"/>);
@@ -113,7 +113,7 @@ public static class AudioOverlap
         clashes.Select(c => c.Owner).Distinct().OrderBy(o => o switch { AudioOrigin.AudioTab => 0, AudioOrigin.Characters => 1, AudioOrigin.VoiceSwap => 2, AudioOrigin.Mod => 3, _ => 4 }).ToList();
 
     /// "the Audio tab", "the Audio tab and the voice swap", "Characters, the voice swap and an earlier version"
-    /// (it said "the other tab" for mixed owners).
+    /// (review AUD-UI1: it said "the other tab" for mixed owners).
     public static string OwnersText(IEnumerable<AudioClash> clashes)
     {
         var names = Owners(clashes).Select(AudioOrigin.Name).ToList();

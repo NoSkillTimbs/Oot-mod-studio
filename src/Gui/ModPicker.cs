@@ -2,6 +2,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
+// OWNER: C
 /// A window whose "Into:" list can be asked for a mod by the panels in it (and the windows it opens).
 internal interface IIntoList
 {

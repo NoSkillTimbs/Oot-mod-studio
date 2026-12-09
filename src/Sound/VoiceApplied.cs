@@ -17,11 +17,11 @@ public sealed record VoiceAppliedSet(string Bank, IReadOnlyDictionary<string, st
 /// The voice choices (.voice-choices.json) say what the user picked; this says what is in the mod. The audio editor
 /// reads it to put a voice take back when it lets go of a cue (<see cref="SoundBanks"/>), and switching the voice off
 /// reads it to know which cues are the voice's. The file is deleted when no target is left.
-/// Read and written through <see cref="LibraryFile"/>: a file that can't be read
+/// Read and written through <see cref="LibraryFile"/> (review 2026-11-25, candidate 2): a file that can't be read
 /// (locked, or not this JSON) is never taken for "no voice swap" by a writer. <see cref="Load"/> still shows it as
 /// none; <see cref="Save"/> and the rebuilds (<see cref="ForWrite"/>) refuse, with a copy of the file set aside.
 /// A voice rebuild that stops part way leaves <see cref="LibraryFile.MarkUnfinished"/>'s mark beside the file
-/// (<see cref="Unfinished"/>): the records then name every take that may be in the bank.
+/// (<see cref="Unfinished"/>, AUD-N2): the records then name every take that may be in the bank.
 public static class VoiceApplied
 {
     public const string FileName = ".voice-applied.json";

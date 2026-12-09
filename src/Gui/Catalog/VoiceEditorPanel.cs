@@ -12,7 +12,7 @@ public sealed record VoicePick(string? Cue, string Text, bool Mixed = false)
     public override string ToString() => Text;
 }
 
-/// Characters › Swap model › Voices: which of the new character's clips plays for each of
+/// Characters › Swap model › Voices (VOICE-EDITOR-DECISIONS.md): which of the new character's clips plays for each of
 /// the replaced character's actions, as Ship of Harkinian's audio editor does it. Top to bottom: the switch
 /// "Give Young Link Dampé's voice" with Expand beside it; for an NPC whose voice others share, who else changes;
 /// Randomize all, Reset all, Lock all, Unlock all and "Any character"; the group tabs and their own four buttons;

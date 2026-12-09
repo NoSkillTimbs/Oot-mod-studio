@@ -1,6 +1,7 @@
 namespace OotModStudio.Gui.Shell2;
 
-/// A dialog whose buttons sit in a footer that wraps and can't be cut off:
+// OWNER: B
+/// A dialog whose buttons sit in a footer that wraps and can't be cut off (UI-PROTOTYPE-SPEC.md section 2):
 /// AutoScaleMode.Dpi, a body that scrolls, a bottom footer laid out right to left that wraps onto more rows when the
 /// window is narrow, a minimum size from the footer, and the whole window clamped to 90% of the work area.
 /// Put the content in <see cref="Body"/> and the buttons through <see cref="AddButton"/>.

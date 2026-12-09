@@ -2,8 +2,8 @@ using System.Runtime.CompilerServices;
 
 namespace OotModStudio.Mods;
 
-/// Write sessions: the one way into a mod. Before 1.5.3 each caller had to remember the window's
-/// write gate, and some forgot or opened it late, so an install could copy a mod half-written.
+/// Write sessions (review 3, card 1): the one way into a mod. Before 1.5.3 each caller had to remember the window's
+/// write gate, and some forgot or opened it late (X-C1, FIT-B1, AUD-B1), so an install could copy a mod half-written.
 /// Now a writer opens a session, writes, and commits or fails it; the session holds its studio's gate for as long as
 /// it is open, so the install countdown, the install itself and the install check all wait for it. The raw writes
 /// (<see cref="Write"/>, <see cref="WriteRaw"/>, <see cref="Remove"/>) check that a session covers their mod.
@@ -31,7 +31,7 @@ public static partial class ModWrites
     /// The older scope (<c>MainForm.BeginModWrite()</c>): a session whose Dispose commits unless Fail was called.
     internal static ModWriteSession OpenScope(Studio? studio, ModTarget? mod, string what) => Open(studio, mod, what, commitOnDispose: true);
 
-    /// The session waits for an install that is copying the studio's mods now (the gate owns the rule, so
+    /// The session waits for an install that is copying the studio's mods now (WRITE-B1; the gate owns the rule, so
     /// no caller can skip it): a pool thread blocks until the copy has ended; the window's thread waits the window's
     /// way and throws <see cref="ModWriteRefusedException"/> when that wait is given up. Async callers on the window's
     /// thread use <see cref="OpenAsync"/>.

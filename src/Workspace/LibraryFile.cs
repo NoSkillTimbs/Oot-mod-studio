@@ -83,7 +83,8 @@ public sealed class LibraryFileUnreadableException : IOException
 }
 
 /// The one way a library side-file (a small file a mod keeps beside its romfs: .equipment-offsets.json, the text
-/// layer, the voice records …) is read and written, so "couldn't read it" is never taken for "it's empty".
+/// layer, the voice records …) is read and written, so "couldn't read it" is never taken for "it's empty"
+/// (review 2026-11-25, candidate 2; EQ-N1 and its siblings).
 ///
 /// The rules, each kept here once:
 ///  1. A read is Found, Missing or Unreadable (<see cref="LibraryFileState"/>). Unreadable covers a file that can't

@@ -38,7 +38,7 @@ public sealed record AudioChoice(AudioPick Pick, bool Locked)
 /// "appliedFrom": what each applied sound plays and which tab set it (a mod from before 1.5.2 has none: its applied
 /// sounds are of unknown origin); "pending": the sounds changed since the last Apply and by which tab.
 /// Empty choices are left out; the file is deleted when nothing is left. A bad file or entry reads as nothing.
-/// Version 2: each Apply writes only its own tab's pending edits (<see cref="ModSoundBanks"/>), so
+/// Version 2 (1.5.3, review 3): each Apply writes only its own tab's pending edits (<see cref="ModSoundBanks"/>), so
 /// a file from before 1.5.2 (no "appliedFrom", no "pending") has its picks that weren't applied read as pending from
 /// Characters, the only place they could have been made then (<see cref="Legacy"/>); and an Apply first writes the
 /// records it is about to make true with <c>"unfinished": true</c>, so one stopped part way (the app closed, the PC
@@ -209,7 +209,7 @@ public sealed class AudioEditorModel
         foreach (var a in _set.Applied)
             if (!_set.AppliedFrom.ContainsKey(a)) _set.AppliedFrom[a] = new AppliedSound(PickOf(a), null);
         // before 1.5.2 the only audio editor was Characters › Audio: its picks not yet applied are Characters' edits
-        // (an Apply writes only its own tab's)
+        // (an Apply writes only its own tab's, review AUD-C1)
         if (_set.Legacy)
             foreach (var (cue, c) in _set.Sounds)
                 if (c.Pick != AppliedPickOf(cue) && !_set.Pending.ContainsKey(cue)) _set.Pending[cue] = AudioOrigin.Characters;
@@ -217,7 +217,7 @@ public sealed class AudioEditorModel
     }
 
     /// The voice swap's takes in the mod (cue -> "bank|clip", .voice-applied.json), as read with the choices: what a
-    /// sound the audio editor leaves Original plays there.
+    /// sound the audio editor leaves Original plays there (review AUD-C2).
     public IReadOnlyDictionary<string, string> VoiceTakes { get; private set; }
 
     /// The last Apply into the mod didn't finish (AudioChoiceSet.Unfinished).
@@ -415,7 +415,7 @@ public sealed class AudioEditorModel
     /// After an Apply (<see cref="ModSoundBanks"/>): the sounds of <paramref name="plan"/>'s layer are what the mod
     /// plays now. A sound the Apply wrote is the tab's whose edit it is (the one pending, else the one that set it
     /// before when unchanged, else the applying tab); a sound it didn't touch keeps whoever set it. Only the Apply's
-    /// own pending edits are done: the other tab's stay pending.
+    /// own pending edits are done: the other tab's stay pending (review AUD-C1).
     internal void MarkApplied(AudioApplyPlan plan)
     {
         var final = Marked(plan);
@@ -451,7 +451,7 @@ public sealed class AudioEditorModel
 
     /// Before the banks are written: the records as the Apply will leave them, with the sounds it puts back still
     /// listed as applied (and still pending), and "unfinished" set. Stopped part way, the next Apply then knows every
-    /// sound that may be in the banks and puts back what has to go.
+    /// sound that may be in the banks and puts back what has to go (review AUD-B2).
     internal void SaveJournal(AudioApplyPlan plan)
     {
         if (string.IsNullOrWhiteSpace(ModRoot)) return;

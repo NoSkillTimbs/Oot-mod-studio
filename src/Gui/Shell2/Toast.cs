@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace OotModStudio.Gui.Shell2;
 
-/// Toasts: an owned borderless window that never takes focus, at most 3 at the
+// OWNER: B
+/// Toasts (UI-PROTOTYPE-SPEC.md section 2): an owned borderless window that never takes focus, at most 3 at the
 /// bottom right, 6 s (10 s with an action, paused on hover; Bad stays until closed), a repeat within 2 s shown
 /// once (a Bad one: while the first is still up), held while a modal is open, each kept in Activity › Recent. The
 /// rules live in the pure ToastQueue; the windows (ToastWindow) and where they go (ToastLayout) only show what it says. ToastHost joins them to a window.

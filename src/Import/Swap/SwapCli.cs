@@ -20,7 +20,7 @@ public static class SwapCli
         bool planOnly = args.Remove("--plan");
         var options = new SwapOptions { Cutscenes = !args.Remove("--no-cutscenes"), CutsceneSize = !args.Remove("--cutscene-own-size"), MatchSize = !args.Remove("--no-size"), FixAxes = !args.Remove("--keep-axes"), TuneDresses = !args.Remove("--npc-dress"), Dialogue = !args.Remove("--no-dialogue"),
                                         FitEquipment = !args.Remove("--no-equip-fit"),
-                                        // the fit policy: Settings › Mods' switch, then --no-hair-over-equip / --hair-over-equip / --arm-covers
+                                        // the fit policy: Settings › Mods' switch, then --no-hair-over-equip / --hair-over-equip / --arm-covers (B11)
                                         Fit = FitPolicy.From(studio.Config, args),
                                         // adult player swaps: what takes the Goron/Zora tunic colour (none given: the mod's record, else the default)
                                         Tunics = TunicChoice.FromArgs(args) };
@@ -90,7 +90,7 @@ public static class SwapCli
     /// equipment" does), for a mod the app didn't make as a swap or after its equipment was moved. Writes only the
     /// player's cloth file (and the player's pack when the shapes aren't listed there yet), each with its backup;
     /// --plan fits in memory and only says what would change. It reads Settings › Mods' "Lay long hair over the
-    /// equipment" as the window does: off, nothing is fitted (exit 1) unless --hair-over-equip asks for it.
+    /// equipment" as the window does (B11): off, nothing is fitted (exit 1) unless --hair-over-equip asks for it.
     public static int RunHairFit(Studio studio, List<string> args)
     {
         bool planOnly = args.Remove("--plan");

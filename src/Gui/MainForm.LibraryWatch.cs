@@ -3,7 +3,8 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// The window notices when library.json is changed outside it (the command line, a text editor, another tool): the Mods tab is read and shown again with a quiet note, after any drag or rename under way. The rule itself
+/// The window notices when library.json is changed outside it (the command line, a text editor, another tool: review
+/// D6): the Mods tab is read and shown again with a quiet note, after any drag or rename under way. The rule itself
 /// is <see cref="LibraryListRefresh"/>; a change of the window's own that no longer applied when it was saved
 /// (<see cref="ModLibrary.ListNote"/>) is said in a toast; an unreadable list is asked about once
 /// (<see cref="LibraryListProblem"/>). Started from <see cref="RefreshMods"/>, so it follows the library in use.

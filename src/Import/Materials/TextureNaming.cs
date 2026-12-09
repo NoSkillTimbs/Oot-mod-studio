@@ -7,16 +7,16 @@ namespace OotModStudio.Import.Materials;
 public sealed record TextureWrite(string Name, RgbaImage? Image, string? CopyOf, NeutralMap? Neutral, bool Srgb, (byte R, byte G, byte B, byte A)? Flat = null,
                                   Preview.Transparency? Alpha = null, float Cutoff = 0.5f);
 
-/// Gives every texture of a <see cref="MaterialPlan"/> the name it goes under, when the build runs (the names
+/// Gives every texture of a <see cref="MaterialPlan"/> the name it goes under (Q9), when the build runs (the names
 /// depend on which game parts the build keeps). Identical content shares one name.
 ///
 /// The game loads a texture by the name its material lists (each texture is its own Tex/&lt;name&gt;.bntx.zs, and the
-/// installed size table covers new files): mods can ship names no game model uses (for example
-/// Mt_Cloth_Npc_Hylia_WN_Malon_Adult_Goron_Alb), and the swap's tunic textures
-/// depend on it too. So the target's own names that no other model uses go out first, by importance (base
+/// installed size table covers new files): the reference mods ship names no game model uses (one mod's
+/// Mt_Cloth_Npc_Hylia_WN_Malon_Adult_Goron_Alb, PlayableZelda's six tunic textures), and the swap's tunic textures
+/// depend on it too (IMP-C1). So the target's own names that no other model uses go out first, by importance (base
 /// colours, then the neutral maps the plan needs, then the made-from character's AO, normal and other maps, then the
 /// averaged masks), and what is left goes under new names (Mt_Imp{n}_&lt;model&gt;…). Nothing falls back to a flat map
-/// for lack of a name: that brought back the flat black mask and mid-grey roughness the colour fix removed.
+/// for lack of a name: that brought back the flat black mask and mid-grey roughness the colour fix removed (IMP-C2).
 public static class TextureNaming
 {
     /// Sets <see cref="SlotPlan.TextureName"/> on every slot of every material that is written (not

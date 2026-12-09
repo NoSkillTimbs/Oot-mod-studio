@@ -12,7 +12,7 @@ public abstract record DialogueWriteResult
     /// mod's text (load it again). StillWide: lines that were fitted but still have a word wider than the box.
     public sealed record Written(string ModRoot, string ModName, DialogueStore.Written Write, bool OtherMod, int StillWide = 0) : DialogueWriteResult
     {
-        /// "Wrote 2 lines in 1 message file to Mals/… in Story Rewrite".
+        /// "Wrote 2 lines in 1 message file to Mals/… in Ranch Rewrite".
         public string Summary => Write.Summary + " in " + ModName;
         /// The archive written, and the message files in it that changed.
         public string File => Write.File;
@@ -55,7 +55,7 @@ public sealed record DialogueText(DialogueStore Store, string? Mod, IReadOnlyLis
     /// Lines of the text layer put on the text (they show as the game will after the next install).
     public int Layered { get; init; }
     /// Why the text layer's file couldn't be read (<see cref="TextLayer.Problem"/>, a sentence); null when it was.
-    /// Its lines are then not on the text, and saving into it is refused until it can be read.
+    /// Its lines are then not on the text, and saving into it is refused until it can be read (TXT-B1).
     public string? LayerProblem { get; init; }
     /// The layer's entries that can't be used and were left out (<see cref="TextLayer.SkippedNote"/>); null: none.
     public string? LayerSkipped { get; init; }
@@ -153,7 +153,7 @@ public sealed class DialogueSession
     string? _closedMod;
     int _closedEdits;
 
-    /// Whose text a line reads as, for a sentence: "the game's", "Story Rewrite's", "the mods' (as installed)".
+    /// Whose text a line reads as, for a sentence: "the game's", "Ranch Rewrite's", "the mods' (as installed)".
     public string WhoseText(string? modRoot) =>
         modRoot == InGame ? "the mods' (as installed)" : string.IsNullOrWhiteSpace(modRoot) ? "the game's" : NameOf(modRoot) + "'s";
 
@@ -449,14 +449,14 @@ public sealed class DialogueSession
         if (Layer is not { } layer) return new DialogueWriteResult.Refused("There is no text layer to save into (the game dump is needed: Settings).");
         var edited = store.Edited;
         if (edited.Count == 0) return new DialogueWriteResult.Nothing();
-        // a new line for a message file that can't take one: said now, not as a line dropped at the install
+        // a new line for a message file that can't take one: said now, not as a line dropped at the install (TXT-B5)
         foreach (var l in edited)
             if (l.Beneath == null && !l.TakeOut && store.AddProblem(l.File) is { } cant)
                 return new DialogueWriteResult.Refused($"{cant} Nothing was saved: take the new line {l.Label} out (Revert line) and save again.");
         int added = 0;
         try
         {
-            // a layer whose file couldn't be read is not known to be empty: nothing is put in it or saved
+            // a layer whose file couldn't be read is not known to be empty: nothing is put in it or saved (TXT-B1)
             layer.EnsureCanSave();
             foreach (var l in edited)
             {
@@ -479,13 +479,13 @@ public sealed class DialogueSession
     /// "Take out of the text layer" as a pending edit (the Lines page's way; undoable, nothing changes in the layer
     /// until Save text): a line with text under it reads as that text again (an ordinary edit, which Save text takes
     /// out of the layer); a line only the layer has is marked (<see cref="DialogueLine.TakeOut"/>) and goes at Save
-    /// text. Refused, with nothing changed, while the layer's file can't be read. Null when it took.
+    /// text. Refused, with nothing changed, while the layer's file can't be read (TXT-B1). Null when it took.
     public string? StageUnlayer(DialogueLine line)
     {
         if (Store == null) return "No text is loaded.";
         if (!line.Layered) return $"{line.Label} is not in your text layer.";
         if (Layer is not { } layer) return "There is no text layer (the game dump is needed: Settings).";
-        if (layer.Problem is { } unread) return unread;   // never taken out of a layer that couldn't be read
+        if (layer.Problem is { } unread) return unread;   // never taken out of a layer that couldn't be read (TXT-B1)
         try
         {
             if (line.Beneath != null) Store.SetBytes(line, line.Beneath);
@@ -496,7 +496,8 @@ public sealed class DialogueSession
     }
 
     /// Takes a saved line out of the text layer at once: it reads as the mod's (or the game's) text again, and the
-    /// next install shows that. A line only the layer had goes. Null when it did; else why not.
+    /// next install shows that. A line only the layer had goes. Null when it did; else why not. (The Lines page
+    /// stages it instead, <see cref="StageUnlayer"/>.)
     public string? Unlayer(DialogueLine line)
     {
         if (Store == null) return "No text is loaded.";
@@ -504,7 +505,7 @@ public sealed class DialogueSession
         if (Layer is not { } layer) return "There is no text layer (the game dump is needed: Settings).";
         try
         {
-            layer.EnsureCanSave();   // never taken out of a layer that couldn't be read
+            layer.EnsureCanSave();   // never taken out of a layer that couldn't be read (TXT-B1)
             layer.Remove(Store.Language, line.File, line.Label);
             layer.Save();
         }

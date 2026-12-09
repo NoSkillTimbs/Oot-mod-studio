@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using OotModStudio.Catalog;
 using OotModStudio.Mods;
 using static OotModStudio.Catalog.ActorPacks;   // Doc, Merged, Put, Clone
@@ -10,7 +10,8 @@ namespace OotModStudio.Import.Swap;
 ///  * the game draws a worn Goron or Zora tunic as its own actor (Armor_Adult_Goron / _Zora: its ModelInfo names the
 ///    model, bound bone for bone to the player) and hides the player's material groups its ArmorParam lists (G_Body,
 ///    G_Angin, G_Angin_Acs, G_Vest, G_Leater_Upper, G_Feather), which the player's EquipmentUserParam defines. An
-///    imported body's materials are in none of those groups, so Link's Goron tunic was drawn over it;
+///    imported body's materials are in none of those groups, so Link's Goron tunic was drawn over it (the user's
+///    screenshot of a test build);
 ///  * so, as the swap does: every material of the imported model goes into G_Body (the tunics hide the body), and each
 ///    tunic's ModelInfo names a model of the import's own. An N64 play-as model whose outfit takes the worn tunic's
 ///    colour (its combiner reads the environment colour) gets that outfit baked in each tunic's colour (Goron red
@@ -98,10 +99,11 @@ public static class ImportTunics
         }
 
         // 3) the player's (and the inventory player's) G_Body takes the imported model's materials: each one in no group
-        // that both tunics hide (their ArmorParam's HideMaterialGroupNameList). A material the game's own groups for
-        // gloves and boots hold (Mt_Glove*, Mt_Boots*: G_Glove / G_Boots, hidden by the gauntlets and boots, not by the
-        // tunics) goes into G_Body too and stays in its own group, so under a tunic the body's hands and feet hide (the
-        // tunic copy draws them) and the gauntlets and boots still hide them
+        // that both tunics hide (their ArmorParam's HideMaterialGroupNameList), and none the game's groups for gloves and
+        // boots hold (G_Glove / G_Boots: hidden by the gauntlets and boots, not by the tunics). As on Link (the game's
+        // G_Body is Mt_Inner alone), a worn tunic leaves the body's hands and feet drawn and its copy hides its own
+        // (G_<Tunic>_Glove / _Boots, step 4): in game (an import in the Goron/Zora tunic) the tunic copy's glove
+        // and boot groups are hidden whenever a tunic is worn, so a body that hid them too lost its boots and shins
         var tunicHides = TunicHiddenGroups(read);
         foreach (var actor in new[] { "Player_Adult", "PouchPlayer_Adult" })
         {
@@ -116,18 +118,77 @@ public static class ImportTunics
                 d = Clone(d); list = (List<object?>)d["HiddenMaterialGroupList"]!;
                 var grouped = list.OfType<Dictionary<string, object?>>().Where(g => g.GetValueOrDefault("GroupName") is string gn && tunicHides.Contains(gn))
                                   .SelectMany(g => g.GetValueOrDefault("MaterialNameList") as List<object?> ?? []).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                var handsAndFeet = HandsAndFeet(list);
+                grouped.UnionWith(handsAndFeet);
                 var body = list.OfType<Dictionary<string, object?>>().FirstOrDefault(g => g.GetValueOrDefault("GroupName") as string == BodyGroup);
                 if (body == null) { body = new Dictionary<string, object?>(StringComparer.Ordinal) { ["GroupName"] = BodyGroup, ["MaterialNameList"] = new List<object?>() }; list.Insert(0, body); }
                 var names = body.GetValueOrDefault("MaterialNameList") as List<object?> ?? [];
-                foreach (var m in materials) if (!grouped.Contains(m)) names.Add(m);
+                names.RemoveAll(n => n is string x && handsAndFeet.Contains(x));
+                foreach (var m in materials) if (!grouped.Contains(m) && !names.OfType<string>().Contains(m)) names.Add(m);
                 body["MaterialNameList"] = names;
                 Put(outFiles, member, d, files);
                 changed++;
             }
             if (changed > 0) res.Files.Add((path, WriteSarc(plain, outFiles)));
         }
+        // 4) each tunic whose model is the import hides exactly the body's gloves and boots on its copy: its
+        // G_<Tunic>_Glove / _Boots hold the player's G_Glove / G_Boots materials the model has (nothing drawn twice under
+        // a tunic, nothing missing), and no names the model doesn't have (left from an earlier import)
+        var (gloves, boots) = PlayerHandsAndFeet(read);
+        foreach (var armor in Armors)
+        {
+            string path = ResourcePaths.ActorPack(armor);
+            var done = res.Files.FindIndex(f => f.RomfsPath == path);
+            var plain = done >= 0 ? res.Files[done].Plain : read(path);
+            if (plain == null) continue;
+            var files = Containers.GameSarc.Read(plain);
+            if (Merged(files, ResourcePaths.ActorParamMember(armor))?["Components"] is not Dictionary<string, object?> ac || ac.GetValueOrDefault("ArmorRef") is not string ar) continue;
+            string member = ResourcePaths.Member(ar), variant = armor[(armor.LastIndexOf('_') + 1)..];
+            var d = Clone(Merged(files, member) ?? new Dictionary<string, object?>(StringComparer.Ordinal));
+            if (d.GetValueOrDefault("HiddenMaterialGroupList") is not List<object?> list) d["HiddenMaterialGroupList"] = list = [];
+            foreach (var (group, want) in new[] { ($"G_{variant}_Glove", gloves), ($"G_{variant}_Boots", boots) })
+            {
+                var g = list.OfType<Dictionary<string, object?>>().FirstOrDefault(x => x.GetValueOrDefault("GroupName") as string == group);
+                if (g == null) list.Add(g = new Dictionary<string, object?>(StringComparer.Ordinal) { ["GroupName"] = group });
+                g["MaterialNameList"] = materials.Where(m => want.Contains(m)).Cast<object?>().ToList();
+            }
+            var outFiles = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);
+            Put(outFiles, member, d, files);
+            var bytes = WriteSarc(plain, outFiles);
+            if (done >= 0) res.Files[done] = (path, bytes); else res.Files.Add((path, bytes));
+        }
         res.Notes.Add($"tunics: the player's {BodyGroup} lists the imported model's {materials.Count} material(s), so a worn Goron or Zora tunic hides the body and draws {string.Join(" / ", Armors.Select(a => fmdbOf.GetValueOrDefault(a, fmdb)))} instead of Link's tunic");
         return res;
+    }
+
+    /// The game's groups for gloves and boots in an EquipmentUserParam's HiddenMaterialGroupList (G_Glove, G_Boots).
+    internal static HashSet<string> HandsAndFeet(List<object?> list) =>
+        list.OfType<Dictionary<string, object?>>().Where(g => g.GetValueOrDefault("GroupName") is "G_Glove" or "G_Boots")
+            .SelectMany(g => g.GetValueOrDefault("MaterialNameList") as List<object?> ?? []).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    /// The player's G_Glove and G_Boots materials (Player_Adult's EquipmentUserParam, through <paramref name="read"/>);
+    /// the game's when it can't be read.
+    internal static (HashSet<string> Gloves, HashSet<string> Boots) PlayerHandsAndFeet(Func<string, byte[]?> read)
+    {
+        HashSet<string> gl = new(StringComparer.Ordinal), bo = new(StringComparer.Ordinal);
+        try
+        {
+            if (read(ResourcePaths.ActorPack("Player_Adult")) is { } plain)
+            {
+                var files = Containers.GameSarc.Read(plain);
+                foreach (var k in files.Keys.Where(k => k.StartsWith("Component/EquipmentUserParam/", StringComparison.Ordinal)))
+                    if (Doc(files, k)?.GetValueOrDefault("HiddenMaterialGroupList") is List<object?> list)
+                        foreach (var g in list.OfType<Dictionary<string, object?>>())
+                        {
+                            var into = g.GetValueOrDefault("GroupName") switch { "G_Glove" => gl, "G_Boots" => bo, _ => null };
+                            if (into != null) into.UnionWith((g.GetValueOrDefault("MaterialNameList") as List<object?> ?? []).OfType<string>());
+                        }
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException) { }
+        if (gl.Count == 0) gl.UnionWith(["Mt_Glove", "Mt_Glove_Metal"]);
+        if (bo.Count == 0) bo.UnionWith(["Mt_Boots", "Mt_Boots_Far", "Mt_Boots_Metal", "Mt_Boots_Far_AlphaMask"]);
+        return (gl, bo);
     }
 
     /// The player's material groups that both tunics hide while worn (each tunic's ArmorParam HideMaterialGroupNameList,

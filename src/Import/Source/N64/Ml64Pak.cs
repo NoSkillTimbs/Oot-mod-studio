@@ -18,7 +18,7 @@ public sealed class Ml64Pak
     /// One file in the pak. <see cref="Path"/> is the path as packed, '/'-separated, starting with the mod's folder.
     public sealed record Entry(string Path, bool Compressed, int Start, int End)
     {
-        /// The path without the mod's own top folder ("Adult_Model/skin.zobj" → "skin.zobj").
+        /// The path without the mod's own top folder ("Adult_Goku/skin.zobj" → "skin.zobj").
         public string Inner => Path.IndexOf('/') is int i and >= 0 ? Path[(i + 1)..] : Path;
         public string Extension => System.IO.Path.GetExtension(Path).ToLowerInvariant();
     }

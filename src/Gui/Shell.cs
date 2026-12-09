@@ -3,7 +3,7 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-// Sizes follow the one spacing rule (Shell2.Metrics): L is a line of text, S
+// OWNER: A (the shell's own controls). Sizes follow the one spacing rule (Shell2.Metrics): L is a line of text, S
 // half of it. Each control sizes itself only in OnLayout, OnFontChanged, OnDpiChangedAfterParent and after
 // ScaleControl, so the window's AutoScale pass can't scale it twice.
 
@@ -132,7 +132,7 @@ public sealed class HeaderTabs : Control
     protected override AccessibleObject CreateAccessibilityInstance() => new HeaderAccessible(this);
 
     /// The banner to screen readers and UI Automation: a tab list with a tab per section, and the window's three
-    /// caption buttons as push buttons (Narrator and Inspect found none of them).
+    /// caption buttons as push buttons (review 3, GUI-UI3: Narrator and Inspect found none of them).
     sealed class HeaderAccessible(HeaderTabs owner) : ControlAccessibleObject(owner)
     {
         static readonly WindowFrame.Part[] Parts = [WindowFrame.Part.Min, WindowFrame.Part.Max, WindowFrame.Part.Close];
@@ -294,7 +294,7 @@ public sealed class HeaderTabs : Control
     /// The brand without its name (the app icon alone), for a banner too narrow for every section's name.
     int BrandIconWidth => 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this);
 
-    /// How the sections fit (every section always shows, there is no overflow):
+    /// How the sections fit (review 3, GUI-UI1: every section always shows, there is no overflow):
     /// Names: every name; NamesNoBrand: every name, the brand's text left out; IconsAndPicked: icons, the picked
     /// section's name beside its icon; Icons: icons only. The tooltips name each section and its Ctrl+N key.
     public enum TabFit { Names, NamesNoBrand, IconsAndPicked, Icons }
@@ -371,7 +371,7 @@ public sealed class HeaderTabs : Control
 
     Rectangle _prev, _next;
     /// Where the sections sit, and where the brand ends (tests). Prev and Next are the group's left and right edges,
-    /// no wider than a line: the ‹ › arrows are gone (Alt+← / Alt+→ step back and forward; every section
+    /// no wider than a line: review 3 took the ‹ › arrows away (Alt+← / Alt+→ step back and forward; every section
     /// always shows).
     internal (Rectangle Prev, Rectangle Next, IReadOnlyList<Rectangle> Tabs, int BrandRight) Placed => (_prev, _next, _rects, BrandNameShown ? BrandWidth : BrandIconWidth);
     const int HoverPrev = -2, HoverNext = -3;

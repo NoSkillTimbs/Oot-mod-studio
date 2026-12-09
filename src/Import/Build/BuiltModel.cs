@@ -89,7 +89,7 @@ public sealed class BuiltModel
         // an N64 model is rigid limb by limb: every vertex belongs to one limb's matrix. Kept rigid in this game, its limbs
         // open at every joint the game's skeleton bends where the N64 one has no joint (an N64 torso is one limb over
         // Spine_1, Spine_2 and both clavicles: 4-5 cm at the shoulders in the menu pose, 8 cm at the knees walking).
-        // Copying the game's weights to the limbs let an N64 thigh take Link's tunic-skirt weights, folded
+        // Copying the game's weights to the limbs (round 2) let an N64 thigh take Link's tunic-skirt weights, folded
         // onto Waist, on half its vertices: walking, the thigh flattened. So the limbs stay rigid and blend only across
         // their joints, the trunk follows the game's trunk bones, and the head and hands stay rigid
         // (N64JointWeights). The switch is not needed.

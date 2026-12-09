@@ -218,7 +218,7 @@ public sealed class ResourcePaths
         }) { _romfsDir = romfsDir, _dataId = InstallCache.IdOf(data) };
 
     /// What a mod's packs, tables and banks name, kept while those files stay as they are (the install check plans
-    /// again and again; reading every pack each time was a third of a second for a big mod): key = folder,
+    /// again and again; reading every pack each time was a third of a second for a large mod): key = folder,
     /// game data, and each input file's size and time.
     static readonly Dictionary<string, Dictionary<string, string>> ReferencedCache = new(StringComparer.OrdinalIgnoreCase);
 

@@ -16,7 +16,7 @@ public interface IJointEditHost
     bool Reset();
 }
 
-/// The skeleton editor. With the skeleton shown: a left click on a joint selects it (Ctrl / Shift: add
+/// The skeleton editor (2026-12-08). With the skeleton shown: a left click on a joint selects it (Ctrl / Shift: add
 /// or remove), a left drag on a joint moves the selected joints in the view plane, Shift- or Alt-drag on empty space
 /// draws a lasso that selects the joints inside (Shift adds), a plain drag orbits as before. Grabbing a joint raises
 /// <see cref="JointGrabbed"/> (a playing clip pauses there). A move applies to every frame, or only to the shown frame

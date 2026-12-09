@@ -2,6 +2,7 @@
 
 namespace OotModStudio.Gui;
 
+// OWNER: main window shell (2026-12-02 UI refresh)
 /// The top bar's Refresh pill, at the left end, before the where-you-are line. Shown on every tab
 /// but Files (whose Models and Workshop pages have their own Refresh buttons); F5 does the same on the same tabs. Each
 /// tab reloads what it shows from disk: <see cref="RefreshTipFor"/> says what.

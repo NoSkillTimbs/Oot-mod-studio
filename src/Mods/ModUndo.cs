@@ -15,7 +15,8 @@ public sealed record StashedMod(string Library, string Name, string Folder, stri
 /// What <see cref="ModUndo.Stash"/> did: the stash, or why it couldn't (nothing was changed then).
 public sealed record StashOutcome(StashedMod? Stash, string? Failure);
 
-/// Delete and Clear without a confirm: the folder (for Clear, everything but
+// OWNER: D
+/// Delete and Clear without a confirm (UI-PROTOTYPE-SPEC.md section 3): the folder (for Clear, everything but
 /// mod.json) is renamed into &lt;library&gt;\.studio-trash\&lt;name&gt;~&lt;ticks&gt; with its position, on/off state
 /// and working mod recorded, so Undo can put it back; after 10 s it goes to the Recycle Bin, and a start-up sweep
 /// clears leftovers. ModLibrary already skips dot-folders. A rename that fails (a file open elsewhere) changes

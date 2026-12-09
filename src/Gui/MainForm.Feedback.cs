@@ -3,7 +3,8 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// Where messages go: a log line goes to Activity; an instant act
+// OWNER: B
+/// Where messages go (UI-PROTOTYPE-SPEC.md section 1, Message routing): a log line goes to Activity; an instant act
 /// gets a toast (with Undo); a finished job gets a result card where it started (and a "View" toast when the user has
 /// left that tab); a blocking error a FooterDialog; a control that can't be used its WhyLine.
 ///
@@ -20,7 +21,7 @@ public sealed partial class MainForm
     int? _activityUserBody;   // the body height the user dragged the splitter to (null: not dragged)
     readonly InstallWatch _installWatch = new();
 
-    /// The set-up, from InitJobs (in the constructor, before the window has a handle: nothing here makes one).
+    /// Part B's set-up, from InitJobs (in the constructor, before the window has a handle: nothing here makes one).
     void InitFeedback()
     {
         Fold.UseStore(_cfg.UiFolds);
@@ -30,7 +31,7 @@ public sealed partial class MainForm
         _termBar.ActivityMode = true;
         var view = _activityView = new ActivityView(_activityLog) { Dock = DockStyle.Fill };
         // today's panes (the log and the Load-order status) give way to the Activity body. _log stays as a shim;
-        // LoadOrderList (_loadOrder) is shown on the Mods page now (LoadOrderFold).
+        // LoadOrderList (_loadOrder) is shown on the Mods page now (part D, LoadOrderFold).
         foreach (var c in _term.Controls.Cast<Control>().Where(c => c != _termBar).ToList()) _term.Controls.Remove(c);
         _meters.Parent?.Controls.Remove(_meters);
         view.AddUnderLog(_meters);
@@ -88,7 +89,7 @@ public sealed partial class MainForm
     // ================================================================== toasts
 
     /// A toast at the bottom right: <paramref name="actions"/> are its links (Undo, View, Set it up, Details…).
-    /// Kept in Activity › Recent for the session, and logged.
+    /// Kept in Activity › Recent for the session, and logged. Part B.
     internal void Toast(Tone tone, string text, params ToastAction[] actions)
     {
         Log(text, tone);
@@ -117,7 +118,7 @@ public sealed partial class MainForm
 
     /// A finished job's result card, hosted in <paramref name="host"/> (where the job started; null: the current
     /// tab), with a compact copy in Recent and a "View" toast when the user has left that tab. The whole result is
-    /// also logged under its key, so Details finds it.
+    /// also logged under its key, so Details finds it. Part B.
     internal void ShowResult(JobResult result, Control? host = null)
     {
         if (IsDisposed) return;
@@ -178,8 +179,10 @@ public sealed partial class MainForm
                 card.SetLine("Installing…");
                 // the install that starts after this click: one already running may not have this mod's change
                 var ended = _installWatch.Next();
-                if (mod is { Enabled: false }) SetModEnabled(mod, true);   // the switch-on clash check and the install run as when it is switched on
-                else _ = DeployNow();
+                // a click on the button is the go-ahead: switch it on without the countdown and install now (DeployNow
+                // ends any countdown other switches started and takes them in); clashes are said after the install
+                if (mod is { Enabled: false }) SwitchModNow(mod, true, offerUndo: false, deploy: false);
+                _ = DeployNow();
                 while (!ended.IsCompleted)
                 {
                     await Task.WhenAny(ended, Task.Delay(300));
@@ -213,7 +216,7 @@ public sealed partial class MainForm
 
     // ================================================================== Activity
 
-    /// Opens the Activity panel, at the lines of the job <paramref name="key"/> when given.
+    /// Opens the Activity panel, at the lines of the job <paramref name="key"/> when given. Part B.
     internal void OpenActivity(string? key = null)
     {
         if (_activityView == null) { _termUser = true; ApplyTerminal(); return; }

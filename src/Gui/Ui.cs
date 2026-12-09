@@ -10,7 +10,7 @@ public static class Ui
     /// tip to the native ToolTip control did not succeed") from a hidden test window onto the user's screen.
     /// The main window owns it (<see cref="OwnTips"/>): it is disposed with that window, and the next window made on
     /// the thread gets a new one (a second window used to share the first one's, by then disposed with it).
-    /// Once its window is gone this is that window's disposed tooltip, which ignores every tip (it used to
+    /// Once its window is gone this is that window's disposed tooltip, which ignores every tip (TIP-N1: it used to
     /// be a new one nobody owned, the "made and dropped" case OwnedToolTip exists to end). Only a thread that never
     /// had a window (a control built on its own, in a test) gets one made here.
     public static OwnedToolTip Tips => _tips ??= new OwnedToolTip();

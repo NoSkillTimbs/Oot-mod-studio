@@ -11,7 +11,7 @@ public sealed record SoundClip(string Actor, string AsbPath, string Command, str
     public override string ToString() => $"{Command}: {Clip}";
 }
 
-/// Which animations a sound goes with, for the Audio tab's preview.
+/// Which animations a sound goes with, for the Audio tab's preview (AUDIO-EDITOR-NOTES.md, "Sounds and animations").
 ///
 /// The game doesn't link a sound to a clip directly: Link's body sequences (CutS1, Jump, DamageS… in
 /// AS/Player_Child.root.asb) and his voice sequences (VoiceAttackS, VoiceJump, VoiceDamageS…, which drive the face) are

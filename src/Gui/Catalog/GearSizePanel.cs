@@ -3,7 +3,7 @@ using OotModStudio.Import.Swap;
 
 namespace OotModStudio.Gui;
 
-/// Characters › Equipment › Size: how big each piece the character wears or carries is drawn — the sword,
+/// Characters › Equipment › Size (2026-12-02): how big each piece the character wears or carries is drawn — the sword,
 /// shield and mask attached above and the gauntlets and boots picked above — 50-200 % of its own size. A pick of the
 /// pieces, a slider with a number box (whole percents), Reset (100 %) and, for the gauntlets and boots, "Fit to this
 /// character" (the smallest size with nothing through). Under them the clip line ("Left forearm through the Golden

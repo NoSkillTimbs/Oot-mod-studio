@@ -73,7 +73,7 @@ public static class DressCheck
     public static IEnumerable<(int K, float T, Pose Pose, Matrix4x4 Place, Matrix4x4[] World)> Frames(PreviewModel model, Move move, SkeletalClip clip, float fps, IReadOnlyCollection<string>? leftOut = null)
     {
         float speed = (move.Speed ?? 0) * (IsAdult(model) ? 1.5f : 1f), land = move.LandTime;
-        var bind = ClipBinding.Engine(clip, model, null, leftOut);
+        var bind = GamePlayback.Bind(clip, model, BuildPlayback.Swapped, null, leftOut);
         for (int k = (int)-fps; k < (int)(move.Seconds * fps); k++)
         {
             float t = Math.Max(0, k) / fps, f = t * 30;

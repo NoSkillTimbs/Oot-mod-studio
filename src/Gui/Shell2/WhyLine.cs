@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: B
 /// The line under a control that can't be used: why (Muted) and a fix link (Gold), e.g. "Needs the size-table
 /// data.  Set it up". Hidden while the control can be used. Windows shows no tooltip on a greyed-out button, so the
 /// reason is said here, next to it.

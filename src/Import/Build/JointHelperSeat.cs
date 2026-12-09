@@ -7,7 +7,7 @@ namespace OotModStudio.Import.Build;
 /// The game's volume helpers at the knee and hip (Ph_Knee under Leg_1, Ph_Leg_Support under Waist: bones the game
 /// turns about half a joint's bend, HelperBoneParam, so the skin over the joint keeps its volume) hang from the bone
 /// ABOVE the joint they serve. A skeleton whose joints moved to a model's own (an own-shape import) left them where they
-/// sat on Link: with an N64 thigh 4.2 cm shorter than his, Ph_Knee hung 3.7 cm down the shin and Ph_Leg_Support
+/// sat on Link: with an import's thigh 4.2 cm shorter than his, Ph_Knee hung 3.7 cm down the shin and Ph_Leg_Support
 /// 5.3 cm from the hip, so the knee band turned about a point off the knee and the hip band found no helper at all (both
 /// pinched in a dash: knee 67 %, hip 37 % of the thigh's section). Rule: such a helper keeps its rest offset from the
 /// joint it serves (the child joint), not from the bone it hangs from. A helper that hangs from the joint's own bone

@@ -5,7 +5,7 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui.Audio;
 
-/// Characters › Audio: every sound of the game by category, as Ship of Harkinian's audio
+/// Characters › Audio (AUDIO-EDITOR-NOTES.md): every sound of the game by category, as Ship of Harkinian's audio
 /// editor has it. Top to bottom: the search box; Randomize all, Reset all, Lock all, Unlock all; the animation the
 /// selected sound goes with (or "Not tied to an animation"); the list; what is changed, Import a file…, Save choices
 /// and Save to <mod>.
@@ -175,7 +175,7 @@ public sealed class AudioEditorPanel : Panel
         // always on the window's thread (a control's window is made on the thread that first shows it)
         if (IsHandleCreated && InvokeRequired) { BeginInvoke(() => SetModel(model, note)); return; }
         // the same model again (after a Save or an Apply): the counts follow; the selection and the Animation box stay
-        // (it went back to "Looking for its animations…" with an empty list)
+        // (review AUD-B4: it went back to "Looking for its animations…" with an empty list)
         if (model != null && ReferenceEquals(model, _model)) { ModelChanged(); SyncScope(); return; }
         if (_model != null) _model.Changed -= ModelChanged;
         _model = model;
@@ -1042,7 +1042,7 @@ public sealed class AudioPicker : ToolStripDropDown
 
 /// The catalog's sounds as the Audio list shows them: by category and group, in list order, each with one lowercase
 /// search key ("name|group|cue"), made once per catalog. Matching a search is a plain ordinal search over those keys,
-/// safe on any thread (the search used to group the whole catalog again on the window's thread).
+/// safe on any thread (perf.md hotspot 11: the search used to group the whole catalog again on the window's thread).
 public sealed class SoundIndex
 {
     public sealed record Group(string Name, AudioEntry[] Entries, string[] Keys);

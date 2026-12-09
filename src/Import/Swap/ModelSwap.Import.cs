@@ -5,7 +5,7 @@ using static OotModStudio.Catalog.ActorPacks;   // pack editing: Doc, Merged, Pu
 
 namespace OotModStudio.Import.Swap;
 
-/// An import onto the player written like a player swap.
+/// An import onto the player written like a player swap (design 2026-11-26, decision 2; stage 1 of the import-fit plan).
 /// An import that keeps its own skeleton (ImportPipeline's own-shape fit) can't play the player's animation sets as
 /// stored: every one of their 3,102 clips stores a translation for every bone, Link's lengths, which would pull the
 /// model's own joints back to his (measured: the forearm 19.4 -> 24.5 cm, the soles 5.7 cm into the floor). A player
@@ -222,14 +222,13 @@ public static partial class ModelSwap
         var unbind = leaveOut.Count > 0 ? SwapTracks.Unbind(leaveOut) : null;
         var outFiles = new List<(string, byte[])>();
         var made = new List<PlannedFile>();
+        // The game plays set clips with their stored bone lengths, so each set copy is baked onto the model and uses the model as its skeleton.
+        var bakeFrom = new Dictionary<string, string>(StringComparer.Ordinal);   // set archive -> the skeleton its clips were made for
         foreach (var set in plan.AnimSets)
         {
             made.Add(new PlannedFile(set.Archive, "", true) { Source = new SwapSource.Renamed(set.FromArchive, set.Project + ".anim", GameCopy: false, Missing: $"{set.FromArchive} not found; {set.Project} left out") { Unbind = unbind } });
-            made.Add(new PlannedFile(set.Skeleton, "", true)
-            {
-                Source = set.SkeletonIsModel ? new SwapSource.ModelAsSkeleton(plan.TargetModel, set.Project + ".Skeleton")
-                       : new SwapSource.Renamed(set.SkeletonFrom, set.Project + ".Skeleton", GameCopy: true, Missing: $"no {set.SkeletonFrom}: {set.Project} can't be retargeted", Needs: set.FromArchive),
-            });
+            bakeFrom[set.Archive] = set.SkeletonIsModel ? plan.TargetModel : set.SkeletonFrom;
+            outFiles.Add((set.Skeleton, BfresNames.Rename(model, set.Project + ".Skeleton", "Skeleton")));
             if (set.HasEvents) made.Add(new PlannedFile(set.Events, "", true) { Source = new SwapSource.Copied(set.FromEvents, Needs: set.FromArchive) });
         }
         var cutscenes = ImportCutscenes(studio, s);
@@ -240,13 +239,32 @@ public static partial class ModelSwap
             cutscenes = [];
         }
         int total = made.Count + cutscenes.Count, done = 0;
+        var toBake = new List<(string Path, byte[] Plain)>();
         foreach (var f in made)
         {
             cancel.ThrowIfCancellationRequested();
             progress?.Report((done++ / (double)Math.Max(1, total), f.RomfsPath));
             if (maker.Make(f.Source!) is not { } plain) continue;
             if (f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) plain = CarryClipSwaps(f, plain, B, plan.ModRoot!, res);
-            outFiles.Add((f.RomfsPath, plain));
+            if (bakeFrom.ContainsKey(f.RomfsPath)) toBake.Add((f.RomfsPath, plain));
+            else outFiles.Add((f.RomfsPath, plain));
+        }
+        if (toBake.Count > 0)
+        {
+            var skeletons = bakeFrom.Values.Distinct(StringComparer.Ordinal).ToDictionary(p => p, p => B.Game(p), StringComparer.Ordinal);
+            var setsBaked = new (string, byte[])[toBake.Count];
+            var setWarn = new System.Collections.Concurrent.ConcurrentBag<string>();
+            Parallel.For(0, toBake.Count, Workspace.Throttle.CpuOptions(cancel), i =>
+            {
+                var (path, plain) = toBake[i];
+                setsBaked[i] = (path, plain);
+                if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
+                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Preview.PreviewModelLoader.Load(fromPlain), Preview.PreviewModelLoader.Load(model), out _, false)); }
+                catch (Exception e) when (e is not OperationCanceledException) { setWarn.Add($"{path}: couldn't be baked onto the model ({e.Message}); its clips pull the model to {bakeFrom[path]}'s lengths"); }
+            });
+            outFiles.AddRange(setsBaked);
+            res.Warnings.AddRange(setWarn.Order(StringComparer.Ordinal));
+            s.Notes.Add($"animations: {toBake.Count - setWarn.Count} of {toBake.Count} set copies baked onto the model's own bone lengths, each with the model as its retarget skeleton (the game plays set clips with their own lengths)");
         }
         // the cutscenes: Link's clips re-fitted onto the model offline (the game plays them as stored), in parallel
         if (cutscenes.Count > 0)

@@ -14,7 +14,7 @@ public static partial class ScheduleEditor
     /// added last (it wins while the flag holds), starting as a copy of the Default table, events included, so the
     /// character keeps its usual day and talk there until it is changed;</item>
     /// <item>an "always there" place that is the character's only place (<paramref name="onlyPlace"/>) runs its day all
-    /// day: the Default table, with the story tables switched off (<see cref="ForceTable"/>;
+    /// day: the Default table, with the story tables switched off (<see cref="ForceTable"/>, the user's choice;
     /// no flag means "at this place");</item>
     /// <item>an "always there" place beside other places gets no row: every table runs there, as at the others.</item>
     /// </list>

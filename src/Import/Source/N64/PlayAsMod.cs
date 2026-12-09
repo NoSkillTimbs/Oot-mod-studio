@@ -7,7 +7,7 @@ namespace OotModStudio.Import.Source.N64;
 /// ("zzplayas" -> "OOT" -> "colors"). The mod's script writes those colours over the game's tunic colour table while
 /// the model is worn (ootscript: 0x800F7AD8 + tunic * 3), and the game draws Link with the worn tunic's colour as the
 /// environment colour: every part whose combiner multiplies by ENVIRONMENT takes it. A model made for a recoloured
-/// Kokiri tunic (one model: FF1600, a red jacket) is that colour in the game it was made for, not Kokiri green.
+/// Kokiri tunic (an N64 import: FF1600, a red jacket) is that colour in the game it was made for, not Kokiri green.
 public static class PlayAsMod
 {
     public const string PackageFile = "package.json";

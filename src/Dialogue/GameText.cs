@@ -14,7 +14,7 @@ public sealed record LineOrigin(TextContributor Kind, string? Mod)
     public static readonly LineOrigin Game = new(TextContributor.Game, null);
     public static readonly LineOrigin Layer = new(TextContributor.TextLayer, null);
 
-    /// "changed by the player swap (Malon swap)", "from Story Rewrite", "your text layer", "the game's text".
+    /// "changed by the player swap (Malon swap)", "from Ranch Rewrite", "your text layer", "the game's text".
     public string Describe => Kind switch
     {
         TextContributor.DialogueSwap => $"changed by the player swap ({Mod})",
@@ -23,7 +23,7 @@ public sealed record LineOrigin(TextContributor Kind, string? Mod)
         _ => "the game's text",
     };
 
-    /// "the dialogue swap in Malon swap", "Story Rewrite" (who wins a line, in the install check).
+    /// "the dialogue swap in Malon swap", "Ranch Rewrite" (who wins a line, in the install check).
     public string Who => Kind switch
     {
         TextContributor.DialogueSwap => $"the dialogue swap in {Mod}",
@@ -39,7 +39,7 @@ public sealed record LineOverride(string Language, string File, string Label, st
     public string Reference => DialogueStore.Reference(File, Label);
 }
 
-/// The game text module. The game's text is one message archive per language
+/// The game text module (1.5.3, architecture card 3). The game's text is one message archive per language
 /// (Mals/&lt;Lang&gt;.Product.N.sarc.zs), and three kinds of contributor change lines of it:
 /// - the mods that are on, by load order (each mod's lines that differ from the game's);
 /// - the dialogue swap (the lines a player swap's text pass wrote into a mod: <see cref="SwapTextRecord"/>);
@@ -126,7 +126,7 @@ public static class GameText
     /// merged archive, the lines one contributor overrides in another, and where each changed line comes from.
     /// Made by <see cref="Merged(Studio, string, IReadOnlyList{ValueTuple{string, string}})"/>, which keeps it while
     /// its inputs stay as they are; the install check, the install and the Talk tab ask for the same one
-    ///. Nothing in it may be changed: it is shared.
+    /// (review 2026-11-25, candidate 5). Nothing in it may be changed: it is shared.
     public sealed class MergedText
     {
         readonly Dictionary<string, byte[]> _gameMembers;
@@ -427,7 +427,7 @@ public static class GameText
     static readonly Dictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
 
     /// Holds a mod's copy of a message archive for a read-modify-write (the swap's text pass, a name plate, a write
-    /// from the Talk tab), so two writers on different threads never write back each other's stale copy.
+    /// from the Talk tab), so two writers on different threads never write back each other's stale copy (DLG-B3).
     /// Dispose to let go. On the same thread it can be taken again.
     public static IDisposable Hold(string modRoot, string romfsPath)
     {
@@ -448,7 +448,7 @@ public static class GameText
 
     // ------------------------------------------------------------------ the install check's lines
 
-    /// One line per mod whose lines are overridden, for the install check: "Game text: 2 lines of Story Rewrite are
+    /// One line per mod whose lines are overridden, for the install check: "Game text: 2 lines of Ranch Rewrite are
     /// overridden by the dialogue swap in Malon swap (USen, EUen): Npc_Kokiri_Saria_Child:Talk_22, …".
     public static List<string> Describe(IEnumerable<LineOverride> overrides)
     {

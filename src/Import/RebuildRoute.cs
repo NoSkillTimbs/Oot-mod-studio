@@ -3,7 +3,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Import;
 
-/// Where a model build's record goes to be made again: a swap's record
+/// Where a model build's record goes to be made again (second integration pass 2026-11-26): a swap's record
 /// (<see cref="Swap.SwapBuild.IsSwap"/>) through the swap (<see cref="Swap.SwapBuild.Rebuild"/>: the same swap made
 /// again with the record's choices and the parts left out), anything else through the importer
 /// (<see cref="RebuildFromRecord.Run"/>). The Mods tab's Rebuild (MainForm.RebuildModel) and the command line's

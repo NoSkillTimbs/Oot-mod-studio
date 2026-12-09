@@ -32,7 +32,7 @@ public interface IImportHost
     /// Files in a mod changed: lists that show mods refresh.
     void ModsChanged();
     /// Installs the enabled mods to the emulator again. Kept for hosts; the screen no longer installs by itself
-    /// (builds never install by themselves).
+    /// (UI-PROTOTYPE-SPEC.md: builds never install by themselves).
     Task Reinstall();
 }
 
@@ -59,7 +59,7 @@ public sealed partial class ImportScreen : Form
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
-    // off by default: an N64 model keeps its own shape; on asks for the reshape onto Link's joints
+    // off by default (2026-11-26): an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
     // on: the model keeps its own height from the file (a tall character stands taller than Link); off: its hips at
     // the game character's hip height. N64 models always use hip height (their units aren't a real size)
@@ -182,7 +182,7 @@ public sealed partial class ImportScreen : Form
     public ImportScreen(IImportHost host, ImportSession session, string name, bool swap, CatalogEntry target, ModTarget? intoMod, string? originRomfs)
     {
         _host = host; _session = session; _studio = host.Studio; _catalog = host.Catalog; _name = name; _intoMod = intoMod;
-        // scaled by DPI: laid out at 96 dpi below, scaled once on a bigger screen
+        // scaled by DPI (UI-PROTOTYPE-SPEC.md section 6): laid out at 96 dpi below, scaled once on a bigger screen
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -210,6 +210,8 @@ public sealed partial class ImportScreen : Form
         _gameWeightsHelp = Help(GameWeightsHelp);
         var playAsHelp = Help("N64 play-as models: off, the outfit is green in the Kokiri tunic, red in the Goron tunic and blue in the Zora tunic, as in the game. On: the colours the play-as mod sets for each tunic (its package.json), where it sets one.");
         var n64ProportionsHelp = Help(Import.Rig.RigFitter.Options.N64ProportionsHelp);
+        // the N64 reshape only means something for an N64 model (.zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr)
+        n64ProportionsHelp.Visible = _n64Proportions.Visible = FileIdentification.IsN64Model(session.SourceFile);
         var realHeightHelp = Help("On: the model keeps its own height from the file, so a tall character stands taller than Link and a short one shorter. Off: its hips are put at the game character's hip height, so its stride matches the clips. N64 models always use hip height.");
         var keepColorsHelp = Help("Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
         bool canWatch = session.WatchFile != null;
@@ -324,7 +326,7 @@ public sealed partial class ImportScreen : Form
         FormClosed += (_, _) => { _session.Close(); _anim.Dispose(); _watcher?.Dispose(); _debounce.Dispose(); };
     }
 
-    /// What the last build that the user asked for wrote: the opener turns it into
+    /// What the last build that the user asked for wrote (UI-PROTOTYPE-SPEC.md section 4): the opener turns it into
     /// the same result card a swap gets. Null when nothing was built.
     /// <param name="Source">the file's (or swapped-in character's) name</param>
     /// <param name="Target">the character it went onto</param>
@@ -333,7 +335,7 @@ public sealed partial class ImportScreen : Form
     /// <param name="Warnings">its warnings, each once</param>
     public sealed record BuildResult(ModTarget Mod, string Source, string Target, int Written, IReadOnlyList<string> Problems, int Warnings, bool ModOn)
     {
-        /// The result card (ResultCards.ForSwap's wording). <paramref name="changesWaiting"/>: the mod is on and
+        /// The result card (ResultCards.ForSwap, part B's wording). <paramref name="changesWaiting"/>: the mod is on and
         /// not installed yet.
         public Shell2.JobResult Card(bool changesWaiting) =>
             Shell2.ResultCards.ForSwap(Source, Target, ontoPlayer: false, Mod.Name, ModOn, changesWaiting, Written, Problems, Warnings) with { Key = "import-screen" };
@@ -829,7 +831,7 @@ public sealed partial class ImportScreen : Form
     /// Returns the line the build's result shows.
     async Task<string> ApplyVoiceSwap(string sourceId, string targetId, ModTarget mod)
     {
-        // the wait for the mod's sound banks ends when this screen closes (the synchronous wait sat on a pool
+        // the wait for the mod's sound banks ends when this screen closes (AUD-N5: the synchronous wait sat on a pool
         // thread for up to ten minutes behind a window Apply showing its Replace/Keep question, then failed)
         using var closed = new CancellationTokenSource();
         FormClosedEventHandler onClosed = (_, _) => { try { closed.Cancel(); } catch (ObjectDisposedException) { } };

@@ -4,10 +4,10 @@ using OotModStudio.Restbl;
 namespace OotModStudio.Dialogue;
 
 /// Moving text edits that live in a mod into the text layer (1.5.3 migration): before the layer, the Talk tab wrote its
-/// edits into a mod (such a mod held only Mals\USen). The user starts this for one mod; it finds the lines
+/// edits into a mod (the user's "Ruto" mod held only Mals\USen). The user starts this for one mod; it finds the lines
 /// that mod's message archives change from the game's and puts them into the layer. The mod itself is never changed.
 ///
-/// Only the mod's own edits are moved. Two kinds of changed line stay with the mod, because the layer
+/// Only the mod's own edits are moved (TXT-B3). Two kinds of changed line stay with the mod, because the layer
 /// outranks everything and they are not the user's text:
 /// - the lines its player swap's text pass wrote (<see cref="SwapTextRecord.Wrote"/>, origin "dialogue swap"): they
 ///   follow the player, so swapping again or swapping Link back must still be able to change them;
@@ -106,7 +106,7 @@ public static class TextLayerImport
     /// Puts what was found into the layer and saves it. A line the layer already has is the user's newer edit: it
     /// is kept, not replaced. The swap's lines and the name plates are never put in. Returns what it came to, in
     /// words. Refused (<see cref="Workspace.LibraryFileUnreadableException"/>, nothing changed) while the layer's
-    /// file couldn't be read: a layer that wasn't read is never added to and saved over.
+    /// file couldn't be read: a layer that wasn't read is never added to and saved over (TXT-B1).
     public static string Into(TextLayer layer, Found found, string name)
     {
         layer.EnsureCanSave();

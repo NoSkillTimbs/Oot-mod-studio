@@ -5,7 +5,7 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Gui;
 
-/// The import screen's list of the clip check: one row per body part and
+/// The import screen's list of the clip check (import-fit design F3, the approved list): one row per body part and
 /// worn piece, in plain words ("Left forearm through the Golden Gauntlets: 14 mm in the sword slash — hidden under
 /// the gauntlet (fixed)"), with Show (the patch red in the preview, at rest), Fix (a fix that changes the look,
 /// applied by rebuilding; kept in the mod's .import-adjust.json) and Ignore (kept there too). The automatic fixes'

@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// How a <see cref="StatusPill"/> is drawn.
 public enum PillLook
 {

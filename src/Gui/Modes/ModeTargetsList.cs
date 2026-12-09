@@ -5,7 +5,7 @@ using OotModStudio.Workspace;
 namespace OotModStudio.Gui.Modes;
 
 /// Settings › "&lt;game&gt; settings": the install folders kept for one of the other games (N64 and 3DS; modes.json),
-/// each with a Remove button (the folders the startup look found for these games were added to the game's
+/// each with a Remove button (SCAN-B2: the folders the startup look found for these games were added to the game's
 /// list, but nothing could take one out again; the Switch game's targets have had Remove in Settings › Mods).
 /// Ticking a folder to install into stays on the Mods tab; this list only shows what is kept and removes.
 public sealed class ModeTargetsList : FlowLayoutPanel

@@ -26,7 +26,7 @@ public sealed partial class SchedulePanel : UserControl
     // characters
     /// Finds characters by name; "words" in quotes search every line instead (the search and replace page).
     readonly TextBox _search = new() { Dock = DockStyle.Top, PlaceholderText = "Find a character, or \"words\" in lines" };
-    /// With it on, each quest-step schedule is a row of its own, named by its quest in words.
+    /// Kept (owner's answer 1): with it on, each quest-step schedule is a row of its own, named by its quest in words.
     readonly ToggleField _variants = new("Quest-step variants") { Dock = DockStyle.Top };
     // the quoted search: what the box is doing now, the way back, and the characters whose lines have the words
     readonly Label _searchNote = new() { Dock = DockStyle.Top, Height = 20, Tag = "gold", AutoEllipsis = true, Visible = false, UseMnemonic = false };
@@ -41,7 +41,7 @@ public sealed partial class SchedulePanel : UserControl
     /// The toolbar's buttons that work on the timeline: shown on the Day and Places pages, not on Lines.
     List<Control> _dayOnly = [];
     readonly ToggleField _flat = new("Characters without a day cycle") { Dock = DockStyle.Top };
-    /// Only the characters something changes: unsaved edits, the working mod's own schedule, placed elsewhere
+    /// Only the characters something changes (S0): unsaved edits, the working mod's own schedule, placed elsewhere
     /// than in the game, or lines in your text layer (the list's M and T badges).
     /// The Characters panel's switch: lists only characters with something changed (NpcDay.Changed). Not the Lines
     /// page's chip, which lists the lines that read differently than in the game.
@@ -49,7 +49,7 @@ public sealed partial class SchedulePanel : UserControl
     readonly ToggleField _changedOnly = new(ChangedCharactersText) { Dock = DockStyle.Top };
     /// The characters by region (where they are placed) ▸ name ▸ variants; see <see cref="CharacterTree"/>.
     readonly CharacterTree _list = new() { Dock = DockStyle.Fill };
-    /// Where everyone is placed, from the session's placement index (one read per mod, staged edits on top, no
+    /// Where everyone is placed, from the session's placement index (D2: one read per mod, staged edits on top, no
     /// scan of its own); null while the index is being read.
     Scene.PlacementSnapshot? Places => _session.Places.Peek();
     /// Where each character is placed now (actor → placements); null until the index was read.
@@ -100,24 +100,24 @@ public sealed partial class SchedulePanel : UserControl
 
     // the selected node
     readonly Label _nodeTitle = new() { Dock = DockStyle.Top, Height = 28, Font = Theme.TitleFont(11f), Tag = "gold", AutoEllipsis = true };
-    /// The selected step's facts, one per line with a small dim label.
+    /// The selected step's facts, one per line with a small dim label (day sheet change 3).
     readonly FactsView _nodeSub = new() { Dock = DockStyle.Top, Padding = new Padding(0, 2, 0, 4) };
     readonly ComboBox _anim = new() { Width = 250, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
     readonly Button _apply = new() { Text = "Change", AutoSize = true };
     readonly Button _keep = new() { Text = "Keep a copy in storage", AutoSize = true };
     readonly Button _remove = new() { Text = "Remove piece", AutoSize = true };
-    /// The inspector's "Says on this row": the lines the selected step's row says; double-click (or
+    /// The inspector's "Says on this row" (day sheet R4): the lines the selected step's row says; double-click (or
     /// Enter, or "Open line") opens one in the line editor on the Lines page.
     readonly Label _saysTitle = new() { Dock = DockStyle.Top, Height = 22, Text = "SAYS ON THIS ROW", TextAlign = ContentAlignment.BottomLeft, Tag = "gold", UseMnemonic = false };
     readonly ListView _says = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, BorderStyle = BorderStyle.None };
     readonly Button _openLine = new() { Text = "Open line ›", AutoSize = true, Dock = DockStyle.Bottom, Enabled = false };
     readonly TextBox _report = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
     readonly TextBox _details = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f), BorderStyle = BorderStyle.None };
-    /// The one sheet's "Day | Lines" switch: Day (the inspector and the line
+    /// The one sheet's "Day | Lines" switch (day sheet option A, owner's answer P14): Day (the inspector and the line
     /// editor above the timeline), Lines (the Lines page as built). The Places page is gone: its cards are the
-    /// inspector's Place and Row views, "Pick a new place" is the Move drawer's New Location side.
+    /// inspector's Place and Row views, "Pick a new place" is the Move drawer's New Location side (P15).
     readonly ViewSwitch _tabs = new("Day", "Lines");
-    // no third tab level: the schedule as text is a view of the Day tab, the tags a panel beside the dialogue
+    // no third tab level (UI decision 5): the schedule as text is a view of the Day tab, the tags a panel beside the dialogue
     readonly Button _asText = new() { Text = "As text", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
     readonly Panel _dayBox = new() { Dock = DockStyle.Fill };
     readonly Splitter _tagsSplit = new() { Dock = DockStyle.Right, Width = 6, Visible = false };
@@ -152,7 +152,7 @@ public sealed partial class SchedulePanel : UserControl
     /// Heads the clip names offered to a character without a sequence file (it can't be chosen).
     const string GuessedHeader = "── " + StepNames.GuessedNote + " ──";
 
-    /// The Changes rail: "● N pending ▾" opens it on the right of the sheet; folded otherwise.
+    /// The Changes rail (day sheet R6): "● N pending ▾" opens it on the right of the sheet; folded otherwise (P19).
     readonly ChangesRail _rail;
     readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 22, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
 
@@ -160,7 +160,7 @@ public sealed partial class SchedulePanel : UserControl
     readonly Panel _header = new() { Dock = DockStyle.Top, Height = 64, Padding = new Padding(0, 0, 0, 6) };
     readonly Label _who = new() { Dock = DockStyle.Top, Height = 30, TextAlign = ContentAlignment.BottomLeft, AutoEllipsis = true, Font = Theme.TitleFont(14f), Tag = "gold" };
     readonly Label _whereNow = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.TopLeft, AutoEllipsis = true, Tag = "muted" };
-    /// "Copy game name": the schedule's file name to the clipboard (shown nowhere as a label).
+    /// "Copy game name": the schedule's file name to the clipboard (day sheet change 4: shown nowhere as a label).
     readonly LinkLabel _copyName = new() { Text = "Copy game name", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 10, 8, 0), Visible = false };
     // the mod the schedules are read through and written to (the app's working mod)
     readonly Label _editing = new() { Dock = DockStyle.Right, Width = 360, TextAlign = ContentAlignment.TopRight, AutoEllipsis = true, Tag = "muted", Padding = new Padding(0, 8, 4, 0) };
@@ -172,7 +172,7 @@ public sealed partial class SchedulePanel : UserControl
     bool _storageForDrag;
 
     CharacterSchedule? _current;
-    /// The location slot shown ("Young Malon — Hyrule Castle"), null: the whole character
+    /// The location slot shown (owner's request 2026-12-01: "Young Malon — Hyrule Castle"), null: the whole character
     /// (one location, or none). <see cref="_slots"/>: every slot of the character shown.
     LocationSlot? _slot;
     IReadOnlyList<LocationSlot> _slots = [];
@@ -210,11 +210,11 @@ public sealed partial class SchedulePanel : UserControl
         _dialogue.TextSourceChanged += () => { if (_pages[3].Visible) _tags.ShowCharacter(_current?.Character); };
         _dialogue.LanguageChanged += () => { _tags.Language = _dialogue.Language; if (_pages[3].Visible) _tags.ShowCharacter(_current?.Character); };
         _where = new WherePanel(studio, _session, PlacesReported, Undo) { Dock = DockStyle.Fill };
-        // the Talk list's two line sources: the text, and the lines said at places (the session's, by place key);
-        // both record their edits in the tab's one list of pending changes
+        // the Talk list's two line sources (D4): the text, and the lines said at places (the session's, by place key);
+        // both record their edits in the tab's one list of pending changes (D3)
         _dialogue.UseSources(new PlaceLineSource(_session, PlaceGroupsOf), _session.Pending);
         _session.Pending.Changed += () => { if (!IsDisposed && !Disposing) UpdateButtons(); };
-        // one Save for the tab: the Talk row's Save mirrors the toolbar's and presses it
+        // one Save for the tab (review S0): the Talk row's Save mirrors the toolbar's and presses it
         _dialogue.SaveMirror = () => (_write.Text, _write.Enabled, _tips.GetToolTip(_write) ?? "");
         _dialogue.SaveRequested = () => Write();
         _dialogue.SaveIntoRequested = root => { string full = Path.GetFullPath(root); WriteInto(new ModTarget(Path.GetFileName(full.TrimEnd('\\', '/')), full)); };
@@ -260,7 +260,8 @@ public sealed partial class SchedulePanel : UserControl
         Dock = DockStyle.Fill;
 
         // the same framed column as the other tabs' left panels; the list scrolls itself, so the body doesn't
-        // the Characters menu is narrow, so the timeline gets the width (240 px: room for a quest step's name)
+        // the Characters menu is narrow, so the timeline gets the width (240 px: the Lines design's
+        // R1, room for a quest step's name; it was 170)
         var left = new SidePanel("Characters", 240, DockStyle.Left);
         left.Body.AutoScroll = false;
         left.Body.Controls.Add(_list); left.Body.Controls.Add(_hits); left.Body.Controls.Add(_moveBtn);
@@ -276,7 +277,7 @@ public sealed partial class SchedulePanel : UserControl
         // groups wrap onto a second row and the bar grows to hold it (E6: they used to be cut off).
         var tools = _tools;
         var toolsLeft = _toolsLeft;
-        // "Show places" is gone: the placement index reads where everyone stands by itself, once for the tab
+        // "Show places" is gone (P15): the placement index reads where everyone stands by itself, once for the tab
         _dayOnly = [Divider(), _zoomOut, _zoomIn, _zoomFit, _dayHelp, Divider(), _pin, _swap, _asText];
         toolsLeft.Controls.AddRange([_undo, _redo, .. _dayOnly]);
         var toolsRight = _toolsRight;
@@ -461,6 +462,7 @@ public sealed partial class SchedulePanel : UserControl
     /// A thin rule between toolbar groups.
     static Control Divider() => new Label { Width = 1, Height = 22, Margin = new Padding(8, 6, 8, 0), BackColor = Color.FromArgb(70, 128, 128, 128) };
 
+    /// "Move ▸ · 2 stored" (the storage box's button is the Move drawer's: R3 tool row), and the drawer's storage heading.
     void StorageTitles()
     {
         int n = _store.Nodes.Count;
@@ -468,12 +470,13 @@ public sealed partial class SchedulePanel : UserControl
         _storageBtn.Text = (_drawerOpen ? "Move ◂" : "Move ▸") + (n > 0 ? $" · {n} stored" : "");
     }
 
-    /// Opens or folds the storage drawer.
+    /// Opens the Move drawer on its "This step" side (storage is there), or folds it.
     void SetStorage(bool open)
     {
         if (open) OpenDrawer(MoveSide.Step); else CloseDrawer();
     }
 
+    /// The drawer is open on its "This step" side, where storage is (tests; the old storage box).
     internal bool StorageOpen => _storageOpen;
     internal bool CanImportFromDay => _importDay.Enabled && _importDay.Visible;
     /// The Day tab's line under the node title (tests).
@@ -492,7 +495,7 @@ public sealed partial class SchedulePanel : UserControl
         FillInspectorViews();
     }
 
-    /// A character's day, as the session has it now (<see cref="NpcDay"/>, the one read model every view here
+    /// A character's day, as the session has it now (D1: <see cref="NpcDay"/>, the one read model every view here
     /// asks). <paramref name="s"/>: the schedule (the shown one when null).
     NpcDay? Day(CharacterSchedule? s = null)
     {
@@ -524,7 +527,7 @@ public sealed partial class SchedulePanel : UserControl
 
     // ------------------------------------------------------------------ what switched-on mods show
 
-    /// What the library's switched-on mods show in characters' places (for example Link in Malon's place), by
+    /// What the library's switched-on mods show in characters' places (e.g. Link in Malon's place), by
     /// actor (Catalog.ModelOverrides). Read in the background when the tab is shown; empty until then.
     IReadOnlyDictionary<string, Catalog.ModelOverride> _overrides = new Dictionary<string, Catalog.ModelOverride>();
     /// For tests: the overrides to use instead of the library's switched-on mods.
@@ -645,7 +648,7 @@ public sealed partial class SchedulePanel : UserControl
 
     /// Has the placement index read where every character is placed (the scenes, through the mod for edits), in the
     /// background, then regroups the character tree by region. The index reads each mod's files once; staged edits
-    /// are put on top without a scan, so an edit or an undo never comes here.
+    /// are put on top without a scan, so an edit or an undo never comes here (E9).
     void ScanPlacements()
     {
         int ask = ++_placementsAsked;
@@ -680,8 +683,9 @@ public sealed partial class SchedulePanel : UserControl
     internal ScheduleSession Session => _session;
     internal WherePanel WherePage => _where;
     internal CharacterPortrait Portrait => _portrait;
-    /// Shows a page under the timeline by its old number: 0 Node (Day), 1 Dialogue, 2 Text view, 3 Tags (Talk),
-    /// 4 Where (Places).
+    /// Shows a page by its old number: 0 Node (Day: the inspector), 1 Dialogue (Lines), 2 Text view (Day, as text),
+    /// 3 Tags (Lines, with the tags), 4 Where (the Places page before the day sheet: now the Day view with the Move
+    /// drawer open on its New Location side, where "Pick a new place" is).
     internal void ShowPage(int page)
     {
         int shown = _pagesShown;
@@ -690,7 +694,7 @@ public sealed partial class SchedulePanel : UserControl
         else if (page == 4) { _tabs.Selected = 0; OpenDrawer(MoveSide.Place); }
         else { CloseDrawer(); SetAsText(false); _tabs.Selected = 0; }
         // once: the tab's change already showed the page when the tab changed (twice started the Places page's
-        // background check of the scenes twice when the first had finished)
+        // background check of the scenes twice when the first had finished: E9)
         if (_pagesShown == shown) PageShown();
     }
     int _pagesShown;
@@ -704,7 +708,7 @@ public sealed partial class SchedulePanel : UserControl
     }
     internal CharacterAnimations Animations => _anims;
 
-    /// Where the tab is, for the window's breadcrumb: the character shown and the page, as
+    /// Where the tab is, for the window's breadcrumb (S0): the character shown and the page, as
     /// "Schedules › Malon Adult › Talk" reads them (empty before a character is chosen). The window's breadcrumb
     /// (MainForm.Nav) shows them and listens to <see cref="NavPartsChanged"/>; <see cref="ShowSubPage"/> goes to a page.
     public IReadOnlyList<string> NavParts =>
@@ -714,8 +718,9 @@ public sealed partial class SchedulePanel : UserControl
     public static IReadOnlyList<string> SubPages { get; } = ["Day", "Lines"];
     /// The character or the page changed (<see cref="NavParts"/>).
     public event Action? NavPartsChanged;
-    /// Shows a page by its name ("Day", "Lines", "Places"; "Talk", its old name, is Lines); false for another name.
-    /// Leaves the search page (a breadcrumb or back step to a page).
+    /// Shows a view by its name ("Day", "Lines"); old names from history and Ctrl+K: "Talk" is Lines, "Places" is the
+    /// Day view with the Move drawer on its New Location side. False for another name. Leaves the search page (a
+    /// breadcrumb or back step to a page).
     public bool ShowSubPage(string page)
     {
         int go = page switch { "Day" => 0, "Lines" or "Talk" => 1, "Places" => 4, _ => -1 };
@@ -832,7 +837,7 @@ public sealed partial class SchedulePanel : UserControl
     /// The search page's results came in: the left list names the characters with how many lines.
     internal void HitsCounted(IReadOnlyList<(string Who, int Count)> rows) => _hits.Rows = rows;
 
-    /// Opens or folds the Changes rail (folded into "● N pending ▾" until clicked).
+    /// Opens or folds the Changes rail (P19: folded into "● N pending ▾" until clicked).
     internal void SetRail(bool open)
     {
         _rail.Visible = open;
@@ -880,7 +885,7 @@ public sealed partial class SchedulePanel : UserControl
             if (e.Character == _current.Character && !_entrySlots.TryGetValue(e, out _)) _entrySlots.AddOrUpdate(e, _slot?.Location ?? "");
     }
 
-    /// One chosen change undone, the newest or an older one; refused with the reason when a later one needs it.
+    /// One chosen change undone (P20), the newest or an older one; refused with the reason when a later one needs it.
     internal UndoOutcome? UndoEntry(PendingEntry e)
     {
         var u = _session.Pending.UndoEntry(e);
@@ -906,7 +911,7 @@ public sealed partial class SchedulePanel : UserControl
         if (_session.All.FirstOrDefault(x => !x.InPack && x.Character == key) is { } c) { Select(c); ShowPage(0); }
     }
 
-    /// "What this mod changed" for the character shown: what the WORKING mod's files change about its
+    /// "What this mod changed" (day sheet 4.6) for the character shown: what the WORKING mod's files change about its
     /// day (its own copy of the schedule, where it is placed, lines at a place). Other switched-on mods are not read
     /// here (the rail says so).
     (string Who, IReadOnlyList<(string Words, string? Key)> Items, string Covers)? ModChangedFor()
@@ -990,7 +995,7 @@ public sealed partial class SchedulePanel : UserControl
         try
         {
             var all = _session.All;
-            // from the placement index (the game's own files, with their anchors): no scan of its own
+            // from the placement index (the game's own files, with their anchors): no scan of its own (D2)
             await _session.Places.LoadAsync();
             var places = _session.Places.Get().SchedulePlaces(all.Select(s => s.Character));
             foreach (var s in all)
@@ -1054,8 +1059,8 @@ public sealed partial class SchedulePanel : UserControl
     internal CharacterTree CharacterList => _list;
 
     /// The characters the toggles let through (the search filters inside the tree), with unsaved edits marked and
-    /// the badges of what is changed: "M" its schedule is the working mod's copy or it is placed elsewhere than
-    /// in the game, "T" lines of it are in your text layer. "Changed only" lists just those (and unsaved ones).
+    /// the badges of what is changed (S0): "M" its schedule is the working mod's copy or it is placed elsewhere than
+    /// in the game, "T" lines of it are in your text layer. "Only characters with changes" lists just those (and unsaved ones).
     void Fill()
     {
         var places = Places;
@@ -1075,7 +1080,7 @@ public sealed partial class SchedulePanel : UserControl
             if (day.Badges.Length > 0) { note = note == null ? day.Badges : note + "  " + day.Badges; tip = tip == null ? day.BadgeTip : tip + "\n" + day.BadgeTip; }
             var slots = SlotsOf(s);
             if (slots.Count == 0) { chars.Add(new TreeCharacter(s.Name, s.Character, s, s.StepCount, dirty, s.InPack, note, tip)); continue; }
-            // one row per location: "Young Malon — Hyrule Castle", grouped under the character
+            // one row per location (owner's request): "Young Malon — Hyrule Castle", grouped under the character
             for (int i = 0; i < slots.Count; i++)
             {
                 var sl = slots[i];
@@ -1160,7 +1165,7 @@ public sealed partial class SchedulePanel : UserControl
     void Select(CharacterSchedule? s)
     {
         // another character: the typing runs end (a place line typed for the one shown until now is in the session
-        // already, with every keystroke)
+        // already, with every keystroke: E1)
         if (!ReferenceEquals(s, _current)) { _session.Pending.Seal(); if (_slot != null && _slot.Actor != s?.Character) _slot = null; }
         _current = s;
         ApplySlot();
@@ -1208,7 +1213,7 @@ public sealed partial class SchedulePanel : UserControl
     }
 
     /// The toolbar is as tall as its left groups need at its width: on a narrow window they wrap onto a second row
-    /// instead of being cut off.
+    /// instead of being cut off (E6).
     void FitToolbar()
     {
         if (_fittingTools || _toolsLeft.Width <= 0) return;
@@ -1263,6 +1268,7 @@ public sealed partial class SchedulePanel : UserControl
     /// The lines the inspector lists (tests).
     internal IReadOnlyList<string> SaysLines => _says.Items.Cast<ListViewItem>().Select(i => i.SubItems[1].Text).ToList();
 
+    /// "All lines ›": the line picked in "Says on this row" among all the character's lines, in the Lines view.
     void OpenSaid()
     {
         if (_says.SelectedItems.Count == 0 || _says.SelectedItems[0].Tag is not (string file, string label) || _current == null) return;
@@ -1270,7 +1276,7 @@ public sealed partial class SchedulePanel : UserControl
         if (!_dialogue.SelectFileLine(file, label)) _status.Text = $"{label} isn't listed on the Lines page of {PeopleNames.Of(_current)}.";
     }
 
-    /// A line picked in a "Says" list of the inspector: it opens in the line editor beside it, the
+    /// A line picked in a "Says" list of the inspector: it opens in the line editor beside it (day sheet R5), the
     /// Day view stays. <paramref name="focus"/>: the caret goes into the editor (Enter, double-click).
     void EditSaid(ListView list, bool focus)
     {
@@ -1369,12 +1375,12 @@ public sealed partial class SchedulePanel : UserControl
     void SessionChanged(SessionChange c)
     {
         if (IsDisposed || Disposing) return;
-        // one more keystroke of a place line: its run's first keystroke showed everything this changes
+        // one more keystroke of a place line (D4): its run's first keystroke showed everything this changes
         if (c.Typing) { UpdateButtons(); return; }
         Fill();   // unsaved marks; on a load or mod change also which characters there are
         // the placement index has the staged scenes on top already (no scan): the place sections follow at once
         if (c.Touches(SessionParts.Talks | SessionParts.Scenes)) _dialogue.RefreshPlaces();
-        _timeline.Invalidate();   // always (it read as if it were part of the condition above)
+        _timeline.Invalidate();   // E8: always (it read as if it were part of the condition above)
         // a read or another mod: the index reads that mod's files, once, in the background
         if (c.Why is ChangeReason.Load or ChangeReason.ModChange || c.Touches(SessionParts.Mod)) ScanPlacements();
         FitTimeline();
@@ -1559,7 +1565,7 @@ public sealed partial class SchedulePanel : UserControl
 
     /// Gives an imported clip no sequence plays a spare sequence of the character (see SequenceSlots) and puts a
     /// node for it in storage. The node names the spare sequence and is labelled with the clip. The slot is chosen
-    /// now (read only); the binding and the copy of the clip it plays are a pending change: Save
+    /// now (read only); the binding and the copy of the clip it plays are a pending change (owner's decision): Save
     /// writes them into the clip's own mod with the other edits, undo takes the binding and its node away, and
     /// closing with it pending asks as for every other edit. A clip bound already (its copy still there) is reused:
     /// nothing waits then.
@@ -1651,7 +1657,7 @@ public sealed partial class SchedulePanel : UserControl
             if (!confirm(Import.Anim.AnimImports.ClearPrompt(whose, found))) return;
 
             // the sets and the spare-sequence bindings whose clips went with those files, in one write session that
-            // covers every mod they are in: installs and the install check wait for it
+            // covers every mod they are in (review 3): installs and the install check wait for it
             var (cleared, failed, dropped) = await WorkingModWrite.InSessionAsync(_studio, null, "clearing the imported animations", async _ =>
             {
                 var c = Import.Anim.AnimImports.Clear(found, out var f);
@@ -1727,7 +1733,7 @@ public sealed partial class SchedulePanel : UserControl
 
     // ------------------------------------------------------------------ undo, pin, swap
 
-    /// Undoes the last change of the tab, whatever its kind (a schedule or place edit, a line said at a place, a
+    /// Undoes the last change of the tab, whatever its kind (D3: a schedule or place edit, a line said at a place, a
     /// text edit, an imported animation's binding); the status line names it.
     internal void Undo()
     {
@@ -1797,7 +1803,7 @@ public sealed partial class SchedulePanel : UserControl
 
     // ------------------------------------------------------------------ writing
 
-    /// Where each kind of edit goes (stated in the Save tooltips and the header's tooltip, so no tooltip has to be
+    /// Where each kind of edit goes (S0: stated in the Save tooltips and the header's tooltip, so no tooltip has to be
     /// read twice to learn it): schedules, moves and lines at a place into the mod; text into the text layer; an
     /// imported clip's spare-sequence binding into the clip's own mod; all of them on Save.
     internal static string WriteTargets(ModTarget? into) =>
@@ -1821,8 +1827,8 @@ public sealed partial class SchedulePanel : UserControl
 
     /// The folder of the last write (shown by "Show written files"); null when the last write wrote nothing.
     string? _writtenFolder;
-    /// "Write them anyway?" naming what each warning says (the old box gave only examples of what a warning could be:
-    /// a moved-to place had switched a character's race tables off, and the box didn't say so). A few per character.
+    /// "Write them anyway?" naming what each warning says (the user saw only examples of what a warning could be:
+    /// Malon's moved-to place had switched her race tables off, and the box didn't say so). A few per character.
     string WarningQuestion(IEnumerable<CharacterSchedule> dirty)
     {
         var sb = new System.Text.StringBuilder();
@@ -1849,7 +1855,7 @@ public sealed partial class SchedulePanel : UserControl
     /// Tests answer the "write them anyway?" question here (no message box may reach the desktop).
     internal Func<string, bool>? ConfirmForTests;
 
-    /// Set by the window: why a write into a mod can't start now (another write is under way: a swap's
+    /// Set by the window (DLG-B3): why a write into a mod can't start now (another write is under way: a swap's
     /// text pass reads and writes the same message archives), or null when it can. Nothing is written meanwhile; the
     /// edits stay unsaved.
     internal Func<string?>? WriteRefusal { get; set; }
@@ -1857,9 +1863,9 @@ public sealed partial class SchedulePanel : UserControl
     /// The last Save's report, entry by entry (tests, and what the Day report box shows).
     internal SaveReport? LastSave { get; private set; }
 
-    /// Saves every pending change (<see cref="PendingChanges.Save"/>): imported animations' bindings and the
+    /// Saves every pending change (D3, <see cref="PendingChanges.Save"/>): imported animations' bindings and the
     /// schedule edits into the mod inside one write session (installs and the install check wait for it), then the
-    /// text into the text layer, also when the mod write could not run. <paramref name="mod"/>: the mod the
+    /// text into the text layer, also when the mod write could not run (E3). <paramref name="mod"/>: the mod the
     /// schedule edits go into (null: none chosen; only text and bindings can be saved then).
     /// <paramref name="confirm"/>: asks about edits that warned (a message box when null). Returns the mod write's
     /// report (null when none ran).
@@ -1936,7 +1942,7 @@ public sealed partial class SchedulePanel : UserControl
     }
 
     /// Ctrl+Z (outside a text box, which keeps its own undo): the last change of the tab, whatever its kind and
-    /// whichever page it was made on; the status line names it.
+    /// whichever page it was made on (owner's decision, replacing E4's page rule); the status line names it.
     /// Returns what it did: "undone", "refused" (it couldn't be, and left the list) or "nothing".
     internal string UndoKey()
     {

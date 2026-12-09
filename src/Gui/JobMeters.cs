@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui;
 
+// OWNER: B
 /// The live progress under the Terminal's log: one row per running job that reports to the terminal (its title, a
 /// <see cref="MagicMeter"/>, the share and what it is working on). A finished row stays a moment in its end colour,
 /// then goes; the log itself only gets the one line saying how the job ended. Rows are a line and a half tall (L + S)

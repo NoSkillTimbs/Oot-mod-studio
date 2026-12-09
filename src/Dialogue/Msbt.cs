@@ -215,7 +215,7 @@ public sealed class MsbtFile
 
     /// The first section that holds one record per text (ATR1 attributes, TSY1 styles, ATO1), by name; null when the
     /// file has none. A file with one can have its texts changed, but lines can't be added to it or taken out of
-    /// it: the records are by text index and this writer keeps such sections as they are.
+    /// it: the records are by text index and this writer keeps such sections as they are (TXT-B5).
     public string? PerTextSection => _sections.FirstOrDefault(s => s.Raw != null && s.Magic is "ATR1" or "TSY1" or "ATO1")?.Magic;
 
     /// null when the name is usable as a new label, otherwise what is wrong with it.
@@ -260,7 +260,7 @@ public sealed class MsbtFile
     /// read back as the file's own.
     /// Like <see cref="Add"/>, refused (<see cref="NotSupportedException"/>, nothing changed) for a file with a
     /// section that holds one record per text when the text itself would go: the later records would shift onto
-    /// the wrong texts. A label whose text another label still points at can always go.
+    /// the wrong texts (TXT-B5). A label whose text another label still points at can always go.
     public bool Delete(string label)
     {
         if (!_byName.TryGetValue(label, out var l)) return false;

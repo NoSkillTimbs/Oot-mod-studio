@@ -4,6 +4,7 @@ using OotModStudio.Nup;
 
 namespace OotModStudio.Gui;
 
+// OWNER: A
 /// The seven header tabs (Mods · Characters · Items · Audio · Schedules · Files · Settings, Ctrl+1..7; Audio since
 /// 1.5.2, MainForm.AudioTab.cs) and the Files tab:
 /// SubTabs "Models | Workshop" over today's two pages, moved there whole in the constructor before any window handle
@@ -11,7 +12,7 @@ namespace OotModStudio.Gui;
 /// "Dump") are aliases for it. Also the Activity panel's open/closed rule (closed on every tab by default).
 public sealed partial class MainForm
 {
-    /// The header's tabs, in order.
+    /// The header's tabs, in order (decision 5).
     internal static readonly string[] TabNames = ["Mods", "Models", "Audio", "Schedules", "Files", "Settings"];
 
     /// The Files tab's sub-tabs, in order: today's Models and Workshop pages.
@@ -100,7 +101,7 @@ public sealed partial class MainForm
     /// The leaf page in view: the selected tab, or on Files the selected sub-tab's page.
     TabPage? CurrentPage => _tabs?.SelectedTab is { Text: "Files" } && _filesInner != null ? _filesInner.SelectedTab : _tabs?.SelectedTab;
 
-    /// Shows a tab, and on a tab with sub-tabs (Files, Characters' right panel) the sub-tab named.
+    /// Shows a tab, and on a tab with sub-tabs (Files, Characters' right panel) the sub-tab named. Part A.
     /// A sub-tab other than Files' goes to <see cref="ShowSubTab"/> (the tab's owner implements it).
     void ShowTab(string name, string? sub)
     {
@@ -113,7 +114,8 @@ public sealed partial class MainForm
         else ShowSubTab(tab, s);
     }
 
-    /// A sub-tab of a tab other than Files ("Characters", "Swap model"): the part that builds that tab implements it. Without an implementation the call is left out.
+    /// A sub-tab of a tab other than Files ("Characters", "Swap model"): the owner of that tab implements it (part E
+    /// for Characters' right panel). Without an implementation the call is left out.
     partial void ShowSubTab(string tab, string sub);
 
     // ------------------------------------------------------------------ the game-file browser's names (GameFileNames)
@@ -150,7 +152,7 @@ public sealed partial class MainForm
         return new GameFileNode(GameFileNames.File(rel, game), NupService.FormatBytes(size), $"{rel}\n{NupService.FormatBytes(size)}") { Tag = (pkg, false, index, rel) };
     }
 
-    /// Reads the game's name lines in the background, once per dump (it used to be once per session, and a
+    /// Reads the game's name lines in the background, once per dump (GUI-B7: it used to be once per session, and a
     /// failed read was never tried again), then names the files already listed with them: only their text changes,
     /// so nothing in the list moves. The names are kept on disk per dump (<see cref="Catalog.DumpCache"/>).
     void LoadGameNames()

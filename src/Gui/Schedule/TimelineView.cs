@@ -128,7 +128,7 @@ public sealed class TimelineView : Control
 
     IEnumerable<ScheduleTable> TablesOf(CharacterSchedule s) => s.Tables.Where(t => (_onlyTable == null || t.Key == _onlyTable) && (TableFilter?.Invoke(s, t) ?? true));
 
-    /// Which rows show (a location slot's tables only); null: every row.
+    /// Which rows show (a location slot's tables only, owner's request 2026-12-01); null: every row.
     public Func<CharacterSchedule, ScheduleTable, bool>? TableFilter
     {
         get => _tableFilter;

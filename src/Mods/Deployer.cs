@@ -190,14 +190,14 @@ public sealed class DeployPlan
     public string? LibraryRoot { get; set; }
     public HashSet<string> LibraryFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// What the plan was made from, as one key: the mods that are on in order, every file's size and time
+    /// What the plan was made from, as one key (INS-1): the mods that are on in order, every file's size and time
     /// from the plan's own walk, their swap-text records, the text layer, the library's folders and the game. Read
     /// before the work each part guards, so a change made while planning gives another key. Null for a plan built by
     /// hand. <see cref="Deployer.InputKeyNow"/> works out the same key from the disk as it is now: equal keys mean
     /// the plan is still the one the install would make.
     public string? InputKey { get; internal set; }
     internal string? ModInputKey { get; set; }
-    /// The sizes and times of the mods' romfs files from the plan's walk: an install that has just made or
+    /// The sizes and times of the mods' romfs files from the plan's walk (INS-2): an install that has just made or
     /// checked this plan compares with these instead of walking every mod again for each target.
     internal Deployer.FileStamps? SourceWalk { get; set; }
 }
@@ -314,7 +314,7 @@ public static partial class Deployer
 
     /// <see cref="DeployPlan.InputKey"/> for the library as it is on disk now: every mod that is on walked again (a
     /// fresh walk, never the watched snapshot), the records and the text layer read now. A plan whose key equals this
-    /// is the plan the install would make now.
+    /// is the plan the install would make now (INS-1).
     public static string InputKeyNow(IReadOnlyList<LibraryMod> enabled, ModLibrary lib, GameData? game, VanillaStore? vanilla)
     {
         var input = new XxHash64();
@@ -368,7 +368,7 @@ public static partial class Deployer
         var providers = new Dictionary<string, List<(LibraryMod Mod, string Full)>>(StringComparer.OrdinalIgnoreCase);
         // every file's size and time, from the same walk: what the caches below are keyed on (nothing is opened to learn them)
         var stamps = new Dictionary<string, (long Length, long Ticks)>(StringComparer.OrdinalIgnoreCase);
-        // what the plan is made from: the swap-text records are read before the walk they go with
+        // what the plan is made from (INS-1): the swap-text records are read before the walk they go with
         var input = new XxHash64();
         InputPart(input, $"game|{InstallCache.IdOf(game)}|{(vanilla != null ? DumpKey(vanilla) : "")}");
         var walk = new FileStamps();
@@ -378,7 +378,7 @@ public static partial class Deployer
             InputPart(input, ModInputLine(m));
             // one directory walk per mod (it used to be one per texture): LibraryMod.Files(), with the stamps kept.
             // A fresh walk, not the watched snapshot (ModFacts.Get): the watcher's events come in after the write, so
-            // a file saved from Explorer just before an install could be missed (see InstallWalkTests)
+            // a file saved from Explorer just before an install could be missed (INS-2; see InstallWalkTests)
             int gen = ModFacts.GenerationOf(m.Folder);
             var facts = ModFacts.Scan(m.Folder);
             ModFacts.Store(m.Folder, facts, gen);
@@ -537,7 +537,7 @@ public static partial class Deployer
         plan.Decisions.Add(InstallPlanChecks.SizeTable(plan.Enabled, game != null, plan.Files.Count(f => f.Data != null)));
         }
         // a file the game reads as it is (no .zs) is installed uncompressed even when the mod ships it zstd-compressed
-        // (Hookshot and Ocarina Reborn crash on a compressed Phive/Cloth/*.bphcl; Lichii copes). Without game data a
+        // (Hookshot, Longshot and Ocarina Reborn crash on a compressed Phive/Cloth/*.bphcl; Lichii copes). Without game data a
         // plain frame is still opened; one that names a dictionary needs the game's.
         using (InstallPhases.Time("plan: zstd checks"))
         {
@@ -1031,7 +1031,7 @@ public static partial class Deployer
         if (messages != null)
         {
             // each mod's swap record is read once per archive, and only when a message file is merged (it used to be
-            // read again for every message file: about 620 reads of a 150 KB JSON per language)
+            // read again for every message file: about 620 reads of a 150 KB JSON per language, TXT-B4)
             var swaps = new Dictionary<int, SwapTextRecord>();
             SwapTextRecord? Swap(int i) => modRoots == null || i >= modRoots.Count ? null : swaps.TryGetValue(i, out var r) ? r : swaps[i] = SwapTextRecord.Read(modRoots[i]);
             foreach (var (member, copies) in messages)
@@ -1081,7 +1081,7 @@ public static partial class Deployer
 
     /// The message archive as this file's own archive merge makes it from these mods' copies (priority order, winner
     /// first), unpacked. <paramref name="lineOverrides"/>: the lines one mod's copy overrides in another's.
-    /// The install takes a message archive from the game text module's kept merge instead
+    /// Since 2026-11-25 the install takes a message archive from the game text module's kept merge instead
     /// (<see cref="GameText.Merged(GameData, VanillaStore, string, IReadOnlyList{ValueTuple{string, string}})"/>, in
     /// <see cref="SolveClash"/>): this stays as the reference the tests compare that merge with, byte for byte
     /// (FinalIntegrationTextTests). Nothing in the app calls it.
@@ -1330,7 +1330,7 @@ public static partial class Deployer
     }
 
     /// The folder names a recomp target gets for this library's mods: a name starting with '_' or '-' (the recomps'
-    /// loader leaves such a folder out as "off") without them, "_MyMod" -> "MyMod".
+    /// loader leaves such a folder out as "off") without them, "_My Mod" -> "My Mod".
     /// Not when that name is another mod's, or two mods would get the same one: those keep their names (and the
     /// warning). Emulators load any name; their folders are never renamed.
     internal static Dictionary<string, string> RecompNames(DeployPlan plan)
@@ -1410,7 +1410,7 @@ public static partial class Deployer
         return sources;
     }
 
-    /// <see cref="Diff"/> for each enabled target, the mods' folders walked once for all of them (it was once
+    /// <see cref="Diff"/> for each enabled target, the mods' folders walked once for all of them (INS-2: it was once
     /// per target). A target that can't be compared has the exception instead.
     public static List<(DeployTarget Target, InstallDiff? Diff, Exception? Failed)> DiffAll(DeployPlan plan, IEnumerable<DeployTarget> targets, GameData? game = null, int version = 0)
     {
@@ -1446,7 +1446,7 @@ public static partial class Deployer
 
     /// <paramref name="planIsFresh"/>: the plan was made (or its <see cref="DeployPlan.InputKey"/> checked against a
     /// fresh walk) just now, inside this install: its walk's sizes and times are the mods' as they are, and every
-    /// target is compared with them. Otherwise the mods are walked once here for all targets.
+    /// target is compared with them (INS-2). Otherwise the mods are walked once here for all targets.
     internal static List<DeployReport> Deploy(DeployPlan plan, IEnumerable<DeployTarget> targets, GameData? game, int version, IProgress<string>? log, bool forceSizeTable, bool planIsFresh)
     {
         // a test run never writes a real emulator or recomp folder: checked for every target before anything is written

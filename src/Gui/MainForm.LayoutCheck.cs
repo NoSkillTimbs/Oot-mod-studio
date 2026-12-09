@@ -9,9 +9,9 @@ public sealed partial class MainForm
 {
     void InitLayoutCheck() => AddShortcut(Keys.Control | Keys.Shift | Keys.D, () => RunDpiAudit(said: true));
 
-    /// ProtoFlags.HoldTimedHides (pictures of the window): the "✓ Ready" pill's 4 s (its timer) wait while
+    /// ProtoFlags.HoldTimedHides (pictures of the window): the "✓ Ready" pill's 4 s (part C's timer) wait while
     /// held: when asked, or by default while this window is parked as a child (not top-level), as the screenshot
-    /// harness draws it. Done by stretching the timer's interval, so the pill's own rule for hiding is left exactly as
+    /// harness draws it. Done by stretching the timer's interval, so part C's own rule for hiding is left exactly as
     /// it is; let go, the interval is put back, which starts the 4 s over. Checked again when the window is parked
     /// or shown (the harness parks it after building it).
     void HoldTimedHidesWhenAsked()

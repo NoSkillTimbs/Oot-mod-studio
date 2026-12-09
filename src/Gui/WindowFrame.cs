@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace OotModStudio.Gui;
 
-// The main window draws its own frame: the banner (HeaderTabs) is the window's top edge,
+// OWNER: the frame (1.5.2). The main window draws its own frame: the banner (HeaderTabs) is the window's top edge,
 // with minimize, maximize/restore and close drawn in its top-right corner. The window keeps every style Windows'
 // own frame has (WS_CAPTION, WS_THICKFRAME, WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX), so Windows keeps everything
 // that comes with them: Aero Snap (Win+arrows, dragging to an edge, the snap-layout flyout over maximize), the

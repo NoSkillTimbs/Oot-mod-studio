@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace OotModStudio.Dialogue;
 
-/// What the player swap's text pass wrote into a mod (1.5.3): &lt;mod&gt;\.dialogue-swap.json, one entry per
+/// What the player swap's text pass wrote into a mod (1.5.3, DLG-C3/C4): &lt;mod&gt;\.dialogue-swap.json, one entry per
 /// line, by language, message file and label, with a hash of the bytes the pass left there (<see cref="PlayerText.Hash"/>).
 /// It sits beside .imports.json and .equipment-offsets.json, outside romfs, so it is never installed.
 ///

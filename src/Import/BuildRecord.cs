@@ -23,7 +23,7 @@ public sealed class BuildSettings
     /// An N64 play-as model built with its mod's own tunic colours (null/false: the game's green, red, blue).
     public bool? PlayAsColours { get; set; }
     /// An N64 play-as model: how far it was reshaped toward the game character's proportions when the reshape was asked
-    /// for (0..1); null = not asked (the default: the model keeps its own shape).
+    /// for (0..1); null = not asked (the default since 2026-11-26: the model keeps its own shape).
     public float? N64Proportions { get; set; }
     /// The fit the build had: "own shape" (the model's own joints, one uniform scale) or "onto the game's joints"
     /// (snapped, stretched; reshaped for an N64 model when <see cref="N64Proportions"/> says so). Null: older builds.
@@ -53,7 +53,7 @@ public sealed class BuildSettings
     /// fitted joint in the file's units, so a rebuild with another size or a changed file places them again.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointOffsets { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
-    /// the same swap again. Null: an import, or a swap recorded before this section (its choices are
+    /// the same swap again. Null: an import, or a swap recorded on 2026-11-26 before this section (its choices are
     /// in <see cref="FlatDetail"/> under "swap:" names, still read).
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SwapChoices? Swap { get; set; }
     /// A 3D file made into an item (<see cref="Item.ItemImport"/>: <see cref="Fit"/> is "item"): its placement and
@@ -100,7 +100,7 @@ public static class BuildRecords
     public static string PathFor(string modRomfs) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, ".imports.json");
 
-    /// The record as <see cref="Workspace.LibraryFile"/> reads it: Missing, Found, or
+    /// The record as <see cref="Workspace.LibraryFile"/> reads it (integration pass 2026-11-26): Missing, Found, or
     /// Unreadable (locked by a sync tool, or not valid JSON: a copy is kept beside it as .imports.json.unreadable).
     /// An Unreadable record is never taken for "no imports": <see cref="Replace"/> and <see cref="Save"/> refuse it.
     public static Workspace.LibraryRead<Dictionary<string, BuildEntry>> Read(string recordFile) =>

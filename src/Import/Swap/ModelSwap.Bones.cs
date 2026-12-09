@@ -87,7 +87,7 @@ public static partial class ModelSwap
     /// (<see cref="EquipmentOffsets"/>: auto-fitted and set by hand; a reset point keeps Link's placement). A bone the
     /// new model lacks, or one with skinned vertices (moving it would move the mesh), is left out with a note.
     ///
-    /// When the mod's offsets file is there but can't be read (locked, or not JSON), what the mod keeps is not
+    /// When the mod's offsets file is there but can't be read (EQ-N1: locked, or not JSON), what the mod keeps is not
     /// known: no point counts as "never set", so the equipment fit is skipped for this swap (it would fit over points
     /// the user set by hand or reset, and its save is refused anyway) and the plan warns with why. The file stays as
     /// it is; the new model has Link's placement until the file reads again and the swap or Auto-fit is run again.
@@ -103,7 +103,7 @@ public static partial class ModelSwap
         var offsets = options.AttachOffsets ?? EquipmentOffsets.Moves(plan.KeptAttach);
         var turns = options.AttachOffsets != null ? options.AttachTurns ?? new Dictionary<string, Vector3>(StringComparer.Ordinal) : EquipmentOffsets.Turns(plan.KeptAttach);
         // nothing given: the attach points the mod has never set are fitted when the model is made (EquipmentFit);
-        // the ones it keeps (fitted, set by hand or reset) stay as they are
+        // the ones it keeps (fitted, set by hand or reset) stay as they are (FIT-C1)
         // (young Link keeps the attach points the game gives him: they are placed for his body)
         plan.FitsEquipment = plan.IsPlayer && plan.SourceActor != "Player_Child" && options.FitEquipment && options.AttachOffsets == null && unreadable == null;
         if (unreadable != null && plan.IsPlayer)

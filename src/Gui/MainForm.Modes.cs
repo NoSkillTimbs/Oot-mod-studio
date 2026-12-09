@@ -11,7 +11,7 @@ namespace OotModStudio.Gui;
 // only exist for the Switch game say so and list what the game supports. Settings is one page, but its game cards
 // follow the game: each game has its own files and emulator/port/recomp (MainForm.GameSettings.cs).
 // Hook: MainForm's constructor calls InitGameSwitch(header, tabs) once the tabs and header exist.
-// Files' two pages (Models, Workshop) each get their own host, under Files' sub-tabs, so the
+// OWNER: A (prototype). Files' two pages (Models, Workshop) each get their own host, under Files' sub-tabs, so the
 // sub-tabs stay usable for another game; the game button is sized from its text and the header keeps room for it.
 public sealed partial class MainForm
 {
@@ -20,12 +20,12 @@ public sealed partial class MainForm
     ModesPanel? _modes;
     GameMode _game = GameModes.SwitchOot;
 
-    /// The page registry (Gui\Modes\GamePages.cs): what every page shows per game. A page added
+    /// The page registry (review 3, card 4; Gui\Modes\GamePages.cs): what every page shows per game. A page added
     /// after this was wired (Audio) gets its host too, and a page nobody registered shows "not for this game".
     GamePages _pages = null!;
 
-    /// Tests: the window reads and saves the game choice here instead of the user's modes.json (null: a throwaway
-    /// file per test run, so the Switch game is picked and nothing of the user's is written).
+    /// Tests: the window reads and saves the game choice here instead of the owner's modes.json (null: a throwaway
+    /// file per test run, so the Switch game is picked and nothing of the owner's is written).
     [ThreadStatic] internal static string? ModesFileForTests;
 
     static string? ModesFile => !OotModStudio.Workspace.StudioConfig.RunningUnderTests ? null
@@ -73,7 +73,7 @@ public sealed partial class MainForm
         _pages.Register("Models", GameView.Section("Characters"));    // the Models tab: this game's characters
         _pages.Register("Schedules", GameView.Section("Schedules"));
         // the Audio tab edits the Switch game's sound banks: it shows its own page for the other games, with nothing
-        // of the editor behind it (MainForm.AudioTab.cs, ShowAudioForGame)
+        // of the editor behind it (MainForm.AudioTab.cs, ShowAudioForGame; AUD-B6)
         _pages.Register("Audio", GameView.Own, follow: ShowAudioForGame);
         _pages.Register("Files", GameView.Own);                        // its two pages register their own
         _pages.Register("Model files", GameView.Section("Models"));

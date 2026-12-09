@@ -22,7 +22,7 @@ public enum FileKind
     GameTexture,
     /// A Havok animation or skeleton (Skyrim .hkx).
     HavokAnimation,
-    /// A model from another tool or game: FBX, glTF/GLB, OBJ, DAE, .blend/.blend1, N64 .zobj, ModLoader64 .pak; or a
+    /// A model from another tool or game: FBX, glTF/GLB, OBJ, DAE, MMD .pmx, .blend/.blend1, N64 .zobj, ModLoader64 .pak; or a
     /// folder / archive with no mod in it that holds one (<see cref="FileIdentity.InnerPath"/>).
     SourceModel,
     /// An FBX / glTF / GLB / DAE that holds animations and no meshes.
@@ -56,7 +56,7 @@ public static class FileIdentification
     // ------------------------------------------------------------------ the lists (lower case, with the dot)
 
     /// Model files the model importer reads (Blender's .blend1, .blend2 backups too: <see cref="IsBlend"/>).
-    public static readonly string[] ModelExtensions = [".fbx", ".gltf", ".glb", ".obj", ".dae", ".blend", ".zobj", ".o2r", ".otr", ".pak"];
+    public static readonly string[] ModelExtensions = [".fbx", ".gltf", ".glb", ".obj", ".dae", ".pmx", ".blend", ".zobj", ".o2r", ".otr", ".pak"];
     /// Image files made into textures, and found as a model's textures.
     public static readonly string[] ImageExtensions = [".png", ".tga", ".jpg", ".jpeg", ".bmp", ".gif", ".dds", ".tif", ".tiff", ".webp", ".psd"];
     /// Animation files the animation import reads (.blend backups too).
@@ -89,6 +89,13 @@ public static class FileIdentification
     public static bool IsGameModelName(string name) =>
         EndsWithAny(name, ".bfres", ".bfres.zs", ".bfres.mc", ".bfres.mc.zs");
     public static bool IsGameTextureName(string name) => EndsWithAny(name, ".bntx", ".bntx.zs");
+
+    /// An N64 model in any of the forms the importer takes: a .zobj or ModLoader64 play-as object, a ModLoader64 .pak,
+    /// or a Ship of Harkinian .o2r/.otr pack. The import screen shows the N64 reshape option only for these.
+    public static bool IsN64Model(string path) =>
+        EndsWithAny(path, ".o2r", ".otr")
+        || (Ext(path).Equals(".pak", StringComparison.OrdinalIgnoreCase) && File.Exists(path) && IsMl64Pak(path))
+        || (File.Exists(path) && IsZobj(path));
 
     /// An N64 object: a .zobj, or (any name) a ModLoader64 play-as object, "MODLOADER64" at 0x5000.
     public static bool IsZobj(string path)
@@ -185,7 +192,7 @@ public static class FileIdentification
 
     /// A romfs file named without ".zs" (the game reads it as it is) whose bytes are a zstd frame. The game ships every
     /// such file uncompressed. Lichii copes with a compressed one; Hookshot and Ocarina Reborn don't. A compressed
-    /// Phive/Cloth/*.bphcl leaves the player without cloth, and the first gameplay frame
+    /// Phive/Cloth/*.bphcl (a mod's) leaves the player without cloth, and the first gameplay frame
     /// crashes. Such a file is installed (and imported) decompressed.
     public static bool IsZstdUnderPlainName(string romfsPath, ReadOnlySpan<byte> head) =>
         !romfsPath.EndsWith(".zs", StringComparison.OrdinalIgnoreCase) && Containers.GameZstd.IsZstd(head);

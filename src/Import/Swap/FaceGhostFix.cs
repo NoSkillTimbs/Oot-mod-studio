@@ -8,7 +8,7 @@ using Syroot.NintenTools.NSW.Bfres;
 
 namespace OotModStudio.Import.Swap;
 
-/// The parts of the face ghosting fix. Each makes one group of the
+/// The parts of the face ghosting fix (Handoff/updates/face-ghosting/FINDINGS.md). Each makes one group of the
 /// player's head settings read the way a swapped NPC head (Zelda on Link) has them.
 [Flags]
 public enum FaceGhostParts

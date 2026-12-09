@@ -12,7 +12,7 @@ public sealed partial class MainForm
     TabPage BuildSchedulesTab()
     {
         var page = new TabPage("Schedules");
-        // text edits are kept between sessions (not in a test run: a window built there must not touch the user's drafts)
+        // text edits are kept between sessions (not in a test run: a window built there must not touch the owner's drafts)
         if (!Workspace.StudioConfig.RunningUnderTests) Dialogue.DialogueDrafts.Shared ??= new Dialogue.DialogueDrafts();
         _schedules = new SchedulePanel(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), ScheduleStoreForTests ?? (Workspace.StudioConfig.RunningUnderTests ? OotModStudio.Schedule.NodeStore.Throwaway() : null));   // integration: a throwaway box in the screenshot harness (null: the user's)
         // writing into a mod whose copy of an edited table differs: asked here, instead of refused with "make them again"
@@ -26,12 +26,12 @@ public sealed partial class MainForm
         Action<string> layerSaved = root => { if (!IsDisposed && Workspace.PathsEqual.Same(root, _cfg.ModLibrary)) UI(RefreshInstallState); };
         Dialogue.TextLayer.Saved += layerSaved;
         Disposed += (_, _) => Dialogue.TextLayer.Saved -= layerSaved;
-        // a write from the Schedules tab waits for a swap's write (both read and write the message archives),
+        // DLG-B3: a write from the Schedules tab waits for a swap's write (both read and write the message archives),
         // and holds installs while it writes (its own write session, WorkingModWrite.InSession)
         _schedules.WriteRefusal = () => _writes.Writing
             ? "A swap (or another write) is writing into a mod right now. Save again when it has finished: nothing was saved, and your edits are still here."
             : null;
-        // the Lines page reads its text again when a mod's message archive is written (a swap, a name plate)
+        // DLG-C2: the Lines page reads its text again when a mod's message archive is written (a swap, a name plate)
         // and when the mods that are on change (GameTextMaybeChanged, from the install check), once nothing is being written
         _schedules.DialoguePage.WritesUnderWay = () => _writes.Writing;
         Action<Mods.ModWrite> written = w =>
@@ -48,7 +48,7 @@ public sealed partial class MainForm
 
     /// Called with the install check's mods (the ones that are on, in load order): when what the game's text is made
     /// of changed since the last call (a mod switched, installed, moved, its message archives or swap record written),
-    /// the Lines page's "in the game" text is read again. Cheap: the mods' kept file facts, no file is read.
+    /// the Lines page's "in the game" text is read again (DLG-C2). Cheap: the mods' kept file facts, no file is read.
     void GameTextMaybeChanged(IReadOnlyList<Mods.LibraryMod> enabled)
     {
         var sb = new System.Text.StringBuilder();

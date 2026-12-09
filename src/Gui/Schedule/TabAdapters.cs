@@ -4,7 +4,7 @@ using OotModStudio.Schedule;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The app's adapters for the Schedules tab's pending changes (<see cref="PendingChanges"/>): the mod write runs in
+/// The app's adapters for the Schedules tab's pending changes (<see cref="PendingChanges"/>, D3): the mod write runs in
 /// the app's write session (installs and the install check wait for it; <see cref="WorkingModWrite.InSession{T}"/>), and
 /// the window says why one can't start now (a swap is writing).
 sealed class TabModWrite(Studio studio, Func<string?> refusal) : IModWriteSession

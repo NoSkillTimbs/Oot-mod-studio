@@ -90,7 +90,7 @@ internal sealed class SearchReplacePanel : UserControl
         _title.Font = Theme.TitleFont(13f);
         _mark.Font = Theme.TitleFont(13f);
         _noneTitle.Font = Theme.TitleFont(12f);
-        _whole.Checked = true;          // default: Whole word on, Match case off
+        _whole.Checked = true;          // owner-approved guess: Whole word on, Match case off
         Controls.AddRange([_mark, _title, _sub, _where, _undo, _redo, _pending, _save, _withLabel, _with, _case, _caseLabel, _whole, _wholeLabel, _replace, _replaceAll, _banner, _heads, _list, _foot, _none]);
         _banner.Controls.AddRange([_bannerText, _bannerUndo]);
         _none.Controls.AddRange([_noneTitle, _noneSub, _noneOff, _noneBack]);

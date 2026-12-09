@@ -13,7 +13,7 @@ namespace OotModStudio.Gui;
 /// The rules are <see cref="ClipSwap"/>'s (what is offered, when it is refused, the restore); the retarget and the
 /// write are <see cref="AnimImporter"/>'s, inside a write session, backed up as every import is. Only the motion
 /// changes: the clip keeps its name, its place in the set and its loop setting. Which set is written is
-/// <see cref="PlayedSets"/>' answer: the set the character plays, a swap's copy when a swap redirects it.
+/// <see cref="PlayedSets"/>' answer: the set the character plays, a swap's copy when a swap redirects it (B2).
 public sealed partial class MainForm
 {
     internal const string SwapAnimationText = "Swap animation…", RestoreAnimationText = "Restore the game's animation";
@@ -169,7 +169,7 @@ public sealed partial class MainForm
                     if (ClipSwap.WhyNotRetargeted(r, c.Clip, who.DisplayName) is { } no) return new ClipSwapDialog.Built(false, no);
                     return new ClipSwapDialog.Built(true, ClipSwap.NotesText(r), r);
                 };
-                // only the highlighted row's preview plays, and only while the chooser is open
+                // only the highlighted row's preview plays, and only while the chooser is open (B3)
                 d.Play = (c, built) =>
                 {
                     if (built is AnimImportResult r && v.Selected == who)
@@ -212,7 +212,7 @@ public sealed partial class MainForm
                     return;
                 }
             }
-            // the lists show the mod's set at once, with the mark (a clip the record doesn't name gets none)
+            // the lists show the mod's set at once, with the mark (a clip the record doesn't name gets none: B8)
             if (result.WrittenTo != null) Sets.RememberFile(clip.Archive, result.WrittenTo, result.Archive);
             if (unrecorded == null) Sets.MarkReplaced(clip.Archive, name, working.Name, ready.Plays);
             Winners.Invalidate();

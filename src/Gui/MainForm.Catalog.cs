@@ -9,6 +9,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
+// OWNER: E
 /// Characters and Items: browse the game catalog, preview with textures, play any animation on any character,
 /// and attach equipment at the bones the game uses. Playing clips is <see cref="ClipPlayer"/>'s job and listing
 /// them <see cref="ClipList"/>'s; the rules of the lists are in <see cref="CatalogRules"/>.
@@ -387,8 +388,8 @@ public sealed partial class MainForm
     /// panel's heading.
     internal static string SwapTitle(int tab, string animTitle, string swapHeading) => tab == 1 ? swapHeading : animTitle;
 
-    /// Characters' right panel at the sub-tab named ("Animations" / "Swap model"): for ShowTab("Characters", sub).
-    /// False when there is no such sub-tab.
+    /// Characters' right panel at the sub-tab named ("Animations" / "Swap model"): for ShowTab("Characters", sub),
+    /// part A. False when there is no such sub-tab.
     internal bool ShowCharactersSub(string sub)
     {
         if (_charsView?.RightTabs is not { } tabs || Array.IndexOf(ModelChips.CharacterTabs, sub) is not (>= 0 and var i)) return false;

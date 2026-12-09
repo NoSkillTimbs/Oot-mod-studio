@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui;
 
+// OWNER: Files tab names and folding
 /// A row of the <see cref="GameFileTree"/>: its plain name (<see cref="Plain"/>, "Young Malon – model") and, after
 /// it in the muted colour, a short note (<see cref="Note"/>: a folder's own name, a file's size). The game's path is
 /// the tooltip. <see cref="TreeNode.Text"/> holds both parts, so the row is as wide as what is drawn.

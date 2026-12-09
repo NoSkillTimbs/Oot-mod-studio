@@ -1,7 +1,7 @@
 namespace OotModStudio.Sound;
 
 /// Whose voice is being replaced: Link (Player_Child / Player_Adult bank, rows = his actions) or an NPC (its own
-/// NV_&lt;Type&gt; bank, rows = its voice categories).
+/// NV_&lt;Type&gt; bank, rows = its voice categories). See VOICE-EDITOR-DECISIONS.md and VOICE-EDITOR-RESEARCH.md.
 public enum VoiceTargetKind { Link, Npc }
 
 /// A clip that can play for a take: one cue of a voice bank ("NV_Dampe_Angry01" in NV_Dampe).

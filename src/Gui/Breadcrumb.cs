@@ -2,10 +2,11 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-// Where you are below the banner, for places
+// Review 3, card 7 (menu research pattern 3, after Windows 11 Settings): where you are below the banner, for places
 // with sub-tabs: "Characters › Swap model". Each part is clickable: the section goes to its first sub-tab; the
 // sub-tab opens a menu of its siblings. It sits in the bar under the banner, after the working-mod chip, and sizes
 // itself from its text. Keyboard: Tab reaches it, ← → move between the parts, Enter or Space clicks one.
+// OWNER: review 3 shell and nav.
 public sealed class Breadcrumb : Control
 {
     /// A part: its text, what a click does, or (for the last part) the siblings a click lists.

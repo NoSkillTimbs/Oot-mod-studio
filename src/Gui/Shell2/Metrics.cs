@@ -1,6 +1,7 @@
 namespace OotModStudio.Gui.Shell2;
 
-/// The one spacing rule: L is a line of text, S half of it.
+// OWNER: A
+/// The one spacing rule (UI-PROTOTYPE-SPEC.md section 0, Sizes): L is a line of text, S half of it.
 /// Gaps are 1S inside a group and 2S between groups; padding 2S; buttons and pills 1.75L; rows lines × L + 2S;
 /// pens Px(c, px96). New controls size themselves only in OnLayout, OnFontChanged and OnDpiChangedAfterParent (and
 /// after ScaleControl), so AutoScale's one pass can't scale them a second time.

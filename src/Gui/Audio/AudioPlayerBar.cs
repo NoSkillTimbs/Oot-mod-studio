@@ -60,7 +60,7 @@ public sealed class AudioPlayerBar : Control
     public bool Shuffle { get => _shuffle; set { if (_shuffle == value) return; _shuffle = value; Invalidate(); StateChanged(Part.Shuffle); } }
     public bool Repeat { get => _repeat; set { if (_repeat == value) return; _repeat = value; Invalidate(); StateChanged(Part.Repeat); RepeatChanged?.Invoke(value); } }
 
-    /// The keys, as the bar's description says them (only Space and the arrows worked).
+    /// The keys, as the bar's description says them (review AUD-UI2: only Space and the arrows worked).
     public const string KeysHelp = "Space: play or pause · ←/→: back or on 5 seconds · Home: to the start · P / Ctrl+←: previous sound · N / Ctrl+→: next sound · S: shuffle · R: repeat";
 
     /// A part's state changed: screen readers hear it (the parts are accessible objects of their own).

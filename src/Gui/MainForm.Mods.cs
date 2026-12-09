@@ -12,7 +12,7 @@ public sealed partial class MainForm
 
     readonly PreviewFrame _modPreview = new() { Title = "No mod selected", Description = "Pick a mod on the left to see what it changes.", Hints = "Drag: rotate   ·   Right-drag: pan   ·   Wheel: zoom   ·   F: frame" };
 
-    /// The Mods tab.
+    /// The Mods tab (UI-PROTOTYPE-SPEC.md section 3).
     TabPage BuildModsTab()
     {
         _keptClashes.Attach(_cfg);   // Keep both / Keep as is / Let “B” win, remembered across restarts
@@ -169,13 +169,13 @@ public sealed partial class MainForm
                         foreach (var m in all) { try { _ = m.Facts; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
                         key = PlanKey(enabled);
                         // just after an install every target took (no step failed): that plan, and nothing waiting, when
-                        // the library and the targets are what it installed (each target was compared again)
+                        // the library and the targets are what it installed (INS-1: each target was compared again)
                         bool installedNow = clean != null && clean.Key == key && clean.Targets == KeptStateKey("", targets);
                         plan = installedNow ? clean!.Plan : key == haveKey && havePlan != null ? havePlan : _studio.PlanDeploy(enabled);
                         var game = _studio.HasGame ? _studio.Game : null; int version = game != null ? _studio.Version : 0;
                         waiting = [];
                         var late = new List<string>();   // the targets with something waiting
-                        // the mods' folders are walked once for every target, not once per target
+                        // the mods' folders are walked once for every target (INS-2), not once per target
                         if (installedNow) Interlocked.Increment(ref ChecksFromInstall);
                         else
                             foreach (var (t, diff, failed) in Deployer.DiffAll(plan, targets, game, version))
@@ -427,7 +427,7 @@ public sealed partial class MainForm
                 break;
         }
         // a click on Install also rebuilds the size table when nothing else changed; the plan just checked is installed
-        // when nothing changed since (it was planned again inside the install)
+        // when nothing changed since (INS-1: it was planned again inside the install)
         await DeployNow(forceSizeTable: true, checkedPlan: plan);
     }
 
@@ -435,7 +435,7 @@ public sealed partial class MainForm
 
     /// Installs the mods that are on. One install at a time: while another job runs (or an install is already
     /// running) the request is queued and runs once when that ends, however many changes asked for it meanwhile.
-    /// The first-run card (docked Top above the preview) is taller than the Mods
+    /// Integration (merge): the first-run card (part C's, docked Top above the preview) is taller than the Mods
     /// centre at 1280×642 once every row offers [Use] / "Found:", which put its Done button off the bottom. While
     /// the card is up and does not fit, the centre scrolls; the preview under it keeps a few lines.
     static void KeepWelcomeInReach(Panel centre)
@@ -490,7 +490,7 @@ public sealed partial class MainForm
         bool deferred = false;
         var run = _jobs.Run(InstallJob, "Install mods", _ => Task.Run(() =>
         {
-            // the read side of the write gate for the length of the copy: a write that starts now waits
+            // the read side of the write gate for the length of the copy (WRITE-B1): a write that starts now waits
             // in ModWrites.Open until the copy has ended, whichever writer it is. It never waits itself: a write that
             // opened since this install was asked for (it may have been queued behind another job) defers it, as
             // above, and it runs when that write ends.
@@ -503,7 +503,7 @@ public sealed partial class MainForm
             var (plan, reports) = _studio.DeployAll(forceSizeTable, checkedPlan);
             _installedPlan = plan;   // the clashes the switched-on mods made are said from it (no second plan)
             // every target took every step: nothing is waiting for this plan, and the check after the install needn't
-            // compare each target again. Kept with the key the check finds the plan by and the targets it ran on
+            // compare each target again (INS-1). Kept with the key the check finds the plan by and the targets it ran on
             _cleanInstall = reports.Count > 0 && reports.All(r => r.Failed == 0) && reports.Count == targets.Count(t => t.Enabled)
                 ? new CleanInstall(plan, PlanKey(plan.Enabled.ToList()), KeptStateKey("", targets.Where(t => t.Enabled))) : null;
             foreach (var r in reports) foreach (var w in r.Warnings) _studio.Say(w.StartsWith(r.Target.Name + ":", StringComparison.Ordinal) ? w : $"{r.Target.Name}: {w}");
@@ -525,7 +525,7 @@ public sealed partial class MainForm
         RefreshMods();
         PushInstallStatus();
         // a failed install says so where the user is, with Retry and Details, and the install pill shows "Install
-        // failed · Retry" (NoteInstallOutcome; it replaces the job's own toast, so there is one Bad toast)
+        // failed · Retry" (part C's NoteInstallOutcome; it replaces the job's own toast, so there is one Bad toast)
         if (outcome is JobOutcome.Done or JobOutcome.Failed)
             NoteInstallOutcome(outcome, outcome == JobOutcome.Failed ? "the game may still have the old mods" : null);
         if (outcome == JobOutcome.Done && Interlocked.Exchange(ref _installedPlan, null) is { } installed) NoteSwitchClashes(installed);
@@ -871,7 +871,7 @@ public sealed partial class MainForm
     readonly AcceptedClashes _keptClashes = new();
 
     /// The clashes the user already answered (Keep both at switch-on, Keep as is or Let “B” win in the fold), by file
-    /// and the mods in it; only clashes that need the user count. Kept across restarts: <see cref="Attach"/>
+    /// and the mods in it; only clashes that need the user count. Kept across restarts (stage 3): <see cref="Attach"/>
     /// reads and writes StudioConfig.KeptClashes, one entry per set of mods with the count and a hash of the files
     /// they clash on. An entry read back counts once a plan shows those mods clashing on exactly those files; when
     /// the files differ (a mod was updated) the clash is asked about again. Entries whose mods are gone are dropped
@@ -1010,7 +1010,7 @@ public sealed partial class MainForm
         if (MessageBox.Show(this, $"Clear '{m.Name}'?\r\n\r\nEverything in its folder ({m.Files().Count} game file(s), backups and source copies) moves to the Recycle Bin. " +
                 "The mod keeps its name and details, so you can build into it again from a fresh start.", "Clear mod", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         int moved = 0;
-        // in a write session: it waits for an install that is copying the mods, and the install
+        // in a write session (WRITE-B2): it waits for an install that is copying the mods, and the install
         // countdown and installs wait until the folder is empty. Committed: the mod is emptied on purpose
         using (var writing = await OpenModWriteAsync(ModWrites.For(_studio, m.Folder), $"clearing {m.Name}"))
         {
@@ -1036,7 +1036,7 @@ public sealed partial class MainForm
     }
 
     /// Saves the mod list; when it can't be saved (another copy holds it, the file is unreadable, a disk error) a warning
-    /// toast says why instead of an error dialog (these callers used to let ModLibrary.Save's IO errors through).
+    /// toast says why instead of an error dialog (integration pass 3: these callers let ModLibrary.Save's IO errors through).
     bool SaveLibraryList()
     {
         if (_studio.Library.TrySave(out var why)) return true;
@@ -1047,7 +1047,7 @@ public sealed partial class MainForm
     void DeleteMod(LibraryMod m)
     {
         if (MessageBox.Show(this, $"Move '{m.Name}' to the Recycle Bin? It will also be removed from the emulator on the next install.", "Delete mod", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        // in a write session: the folder isn't taken away under an install that is copying it. This is
+        // in a write session (WRITE-B2): the folder isn't taken away under an install that is copying it. This is
         // the window's thread and not awaited (DeleteModInstant calls it), so while an install copies, the small
         // "Waiting for the install" dialog waits; "Don't write" there leaves the mod where it is
         ModWriteSession writing;
@@ -1101,7 +1101,7 @@ public sealed partial class MainForm
         _loadOrder.SetEntries(lines);
     }
 
-    /// The clash summary's line on the player's body: "The player's body: child: Dampé, adult: Link (the game's)".
+    /// The clash summary's line on the player's body: "The player's body: child: an import, adult: Link (the game's)".
     internal static string PlayerBodyLine(InstallDecisions decisions) => "The player's body: " + decisions.Bodies;
 
     /// The load order list's word for how a clash came out (it showed the enum's name, "[MergedClean]").
@@ -1130,7 +1130,7 @@ public sealed partial class MainForm
             sw.SetQuiet(target.Enabled);
             sw.CheckedChanged += (_, _) =>
             {
-                // the user's switch: the target is theirs now, the look no longer moves it
+                // the user's switch: the target is theirs now, the look no longer moves it (SCAN-B2)
                 target.SwitchByUser(sw.Checked); _cfg.Save(); Log($"Target {target.Name} {(target.Enabled ? "on" : "off")}"); RefreshMods();
                 // its row's "found on this PC" and "Move to …" follow, once this switch's own event is over
                 if (IsHandleCreated) BeginInvoke(new Action(() => { if (!IsDisposed) RefreshTargets(); }));
@@ -1144,7 +1144,7 @@ public sealed partial class MainForm
             // a target the startup look added and the user hasn't switched on says so (TargetAutoscan)
             string found1 = target.AutoAdded && !target.Enabled ? "   · found on this PC" : "";
             row.Controls.AddRange([sw, new Label { Text = $"{target.Name}  ({target.Layout})  {target.Path}{found1}", AutoSize = true, Padding = new Padding(6, 5, 0, 0), UseMnemonic = false }]);
-            // a recomp target the user switched off, with a newer build found: offered, never done by itself
+            // a recomp target the user switched off, with a newer build found: offered, never done by itself (SCAN-C2)
             if (TargetAutoscan.NewerBuildOffer(_cfg, target, recompBuilds) is { } newer)
             {
                 var move = new Button { Text = MoveToNewerText(newer), AutoSize = true };
@@ -1160,7 +1160,7 @@ public sealed partial class MainForm
         }
         if (_cfg.Targets.Count == 0) rows.Add(new Label { Text = "No targets yet. Add Lichii, Eden, Ryujinx, Ocarina Reborn, Hookshot, Longshot or a custom folder.", AutoSize = true, Tag = "muted" });
         else if (!_cfg.Targets.Any(t => t.Enabled)) rows.Add(new Label { Text = "Every target is switched off: switch on the ones you want mods installed into.", AutoSize = true, Tag = "muted" });
-        // No "Found X: [Add X]" rows any more: the startup look (TargetAutoscan) adds every
+        // No "Found X: [Add X]" rows any more (SCAN-C2, SCAN-UI3): the startup look (TargetAutoscan) adds every
         // emulator, port and recomp it finds as a switched-off target above, by one rule (TargetAutoscan.NotCovered),
         // so there is one way a found install becomes a target. Redrawn when the look has run (LookOnce).
         var detected = DeployTarget.Detect();
@@ -1229,11 +1229,11 @@ public sealed partial class MainForm
 
     /// Emulators found on this PC that aren't a target yet, for one-click adding: the look's own rule
     /// (TargetAutoscan.NotCovered): not a target's folder, and not a recomp that has a target already, whichever
-    /// build (a newer Longshot build was offered as a second, switched-on Longshot).
+    /// build (SCAN-C2: a newer Longshot build was offered as a second, switched-on Longshot).
     internal static List<DeployTarget> NotYetAdded(IEnumerable<DeployTarget> targets, IEnumerable<DeployTarget> detected) =>
         TargetAutoscan.NotCovered(targets, detected);
 
-    /// Settings › Mods' link that runs the whole look with the drive walk (it said "PC recomps").
+    /// Settings › Mods' link that runs the whole look with the drive walk (SCAN-UI2: it said "PC recomps").
     internal const string LookAgainText = "Look for emulators and PC ports again (walks the drives)";
 
     /// The Remove button's question.
@@ -1258,7 +1258,7 @@ public sealed partial class MainForm
         return false;
     }
 
-    // ================================================================== the prototype's Mods page
+    // ================================================================== the prototype's Mods page (UI-PROTOTYPE-SPEC.md section 3)
 
     ModListView? _modListView;        // null until the Mods page is built
     LoadOrderFold? _loadFold;
@@ -1340,13 +1340,13 @@ public sealed partial class MainForm
         left.Body.AutoScroll = false;
         FitFold();
 
-        // ---- centre: the welcome card (first run) above the preview
+        // ---- centre: the welcome card (first run, part C's) above the preview
         var centre = new Panel { Dock = DockStyle.Fill };
         _modPreview.Stage.Controls.Add(new Label { Text = "3D preview", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Tag = "muted" });
         _modPreview.Dock = DockStyle.Fill;
         WireModModelPicker();
         centre.Controls.Add(_modPreview);
-        // the card, with its checklist filled and Done wired (null once seen)
+        // integration: part C's card, with its checklist filled and Done wired (null once seen)
         _modsCentre = centre;
         if (BuildWelcomeCard() is { } welcome) { welcome.Dock = DockStyle.Top; centre.Controls.Add(welcome); }
         KeepWelcomeInReach(centre);
@@ -1389,7 +1389,7 @@ public sealed partial class MainForm
         page.FontChanged += (_, _) => { Space(); Fit(); };
         page.DpiChangedAfterParent += (_, _) => { Space(); Fit(); };
 
-        // a mod chosen in the chip or here: the tiles' "✓ Working" and the details follow
+        // a mod chosen in the chip (part C) or here: the tiles' "✓ Working" and the details follow
         WorkingModChanged += _ => { if (IsDisposed) return; UpdateWorkingMarks(); if (_selectedMod != null) ShowModDetails(_selectedMod); };
         // typed into the details and the window closed at once: kept
         SaveDetailsOnClose(this, SaveModInfoFields);

@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: A
 /// A switch for the screenshot harness (pictures of the window). The prototype's "--classic-<part>" switches that
 /// lived here were retired with the classic UI (v1.3.0).
 public static class ProtoFlags

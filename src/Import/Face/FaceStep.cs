@@ -19,7 +19,7 @@ public sealed record FaceResult(FaceAdvice Advice, FaceReport Report, int Joints
 ///  1. her face joints go to the target's own face layout (FaceFix.TargetLayoutJoints, merged into JointOverrides),
 ///     because the target's clips set every face bone's translation and would pull them there anyway;
 ///  2. the result is measured with the target's face clips (FaceCheck);
-///  3. eyes / mouth that still can't follow (Ruto's eyes) are kept still (FaceFreeze).
+///  3. eyes / mouth that still can't follow (Ruto's eyes) are kept still (FaceFreeze), as the user asked.
 public static class FaceStep
 {
     /// Face clips per target (Young Link's; other targets: none known yet, so nothing is frozen without evidence).
@@ -35,18 +35,40 @@ public static class FaceStep
     {
         if (plan.Target.Bone("Face_Root") < 0) return null;            // no face rig on the target
         var fix = FaceFix.TargetLayoutJoints(plan.Target, Check.SwapCheck.BuildJoints(plan));
+        // face joints the import's own face bones were mapped onto (Rig.FaceBoneMap) stay on its face: its clips are
+        // baked onto the model (the player's sets and cutscenes, a character's sets and cutscenes), and the bake moves
+        // each face bone from the model's own rest, so nothing pulls them to the target's layout (anime-style face rigs)
+        var own = OwnFace(plan);
         int moved = 0;
         foreach (var (bone, pos) in fix)
-            if (!plan.JointOverrides.ContainsKey(bone)) { plan.JointOverrides[bone] = pos; moved++; }
+            if (!own.Contains(bone) && !plan.JointOverrides.ContainsKey(bone)) { plan.JointOverrides[bone] = pos; moved++; }
         var clips = FaceClips(studio, plan.TargetName);
         var report = FaceCheck.Run(plan, clips);
         if (clips.Count == 0) report.Notes.Add($"no face clips known for {plan.TargetName}; her face follows its expressions unchecked");
         var advice = FaceFix.Advise(report);
-        var parts = freeze ?? (clips.Count > 0 ? advice.Freeze : FreezeParts.None);
+        // a mapped own face is driven by the baked clips; the check reads the game's unbaked ones, so it isn't frozen unasked
+        var parts = freeze ?? (clips.Count > 0 && own.Count == 0 ? advice.Freeze : FreezeParts.None);
         int frozen = parts != FreezeParts.None ? FaceFreeze.Apply(plan.Fitted, plan.Target, parts) : 0;
         var result = new FaceResult(advice, report, moved, frozen, parts);
         foreach (var l in result.Lines()) plan.Fitted.Notes.Add(l.Trim());
         return result;
+    }
+
+    /// The target's face bones (under Face_Root) that the import's own face bones were mapped onto, when the build bakes
+    /// the clips onto the model (own shape, not a game model); empty otherwise.
+    internal static HashSet<string> OwnFace(ImportPlan plan)
+    {
+        var res = new HashSet<string>(StringComparer.Ordinal);
+        if (!plan.OwnShape || Rig.RigFitter.IsGameModel(plan.Source)) return res;
+        foreach (int t in plan.Mapping.SourceToTarget)
+            if (t >= 0 && InFace(plan.Target, t)) res.Add(plan.Target.Bones[t].Name);
+        return res;
+    }
+
+    static bool InFace(Preview.PreviewModel m, int b)
+    {
+        for (int i = b; i >= 0; i = m.Bones[i].Parent) if (m.Bones[i].Name == "Face_Root") return true;
+        return false;
     }
 
     static List<SkeletalClip> FaceClips(Studio studio, string target)

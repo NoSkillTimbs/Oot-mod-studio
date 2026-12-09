@@ -2,7 +2,8 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui.Shell2;
 
-/// A finished job's card: gold frame, tone bar, title, summary, up
+// OWNER: B
+/// A finished job's card (UI-PROTOTYPE-SPEC.md section 2, ResultCard): gold frame, tone bar, title, summary, up
 /// to 3 problems then "+N more · Details", a wrapping footer of actions and ×. It docks where the job started and
 /// pushes the page down (never over a preview). It sizes itself from its text in OnLayout, OnFontChanged and
 /// OnDpiChangedAfterParent only.
@@ -194,7 +195,7 @@ public static class ResultHost
     }
 }
 
-/// The pure builders of result cards, and their words. ForSwap / ForSwapFailed are for a swap, ForImport for an import.
+/// The pure builders of result cards, and their words. Part E calls ForSwap / ForSwapFailed, part D ForImport.
 /// Card titles say what is true now ("Malon now shows Ruto's model ✓"); the summary says where it went and how much;
 /// the first button is the next step (Turn on & install when the mod is off; a mod that is on waits for the top bar's Install).
 public static class ResultCards

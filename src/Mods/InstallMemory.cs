@@ -7,7 +7,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Mods;
 
-/// The install check's memory that survives sessions. One
+/// The install check's memory that survives sessions (efficiency review 2026-11-26, candidate C3, INS-3/INS-4). One
 /// module answers "what did a file give the last time it was read, if it is still the same file": the first bytes of
 /// a mod's file (<see cref="InstallCache.FirstBytes"/>: is it zstd, with which dictionary) and what each installed
 /// file adds to the size table (<see cref="Restbl.RestblScan"/>). It used to die with the process, so the first check

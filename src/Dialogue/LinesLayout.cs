@@ -247,7 +247,7 @@ public static class LinesLayout
             listed.UnionWith(members);
             if (sfold) return;
             bool narrowed = words.Length > 0 || truthOnly || only;
-            // the steps in their groups: Story, Side quests, Minigames, each a sub-header in the
+            // the steps in their groups (owner, 2026-12-01): Story, Side quests, Minigames, each a sub-header in the
             // conversations' header style when the character has steps in it; steps no group knows (a table of its own
             // schedule, a conversation another character starts) come last, under "Other quest steps" when any group
             // header was shown. The steps are already in this order (QuestNames.SortKey ranks the groups).

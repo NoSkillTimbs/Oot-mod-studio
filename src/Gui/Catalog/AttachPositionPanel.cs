@@ -24,10 +24,10 @@ public sealed class AttachPositionPanel : Panel
     public readonly Button Save = new() { Text = "Save…", AutoSize = true, UseMnemonic = false, Tag = "primary" };
     public readonly WhyLine Why = new();
     readonly Label _empty = new() { Text = "Attach a sword, shield or mask above to move where it sits.", AutoSize = false, Tag = "muted", UseMnemonic = false };
-    /// What set the picked point's position ("Auto-fitted", "Set by hand", "Reset to Link's place"…).
+    /// What set the picked point's position ("Auto-fitted", "Set by hand", "Reset to Link's place"…): card 6.
     readonly Label _state = new() { AutoSize = false, Tag = "muted", UseMnemonic = false, AccessibleName = "How this attach point was set" };
     /// Which swap in which mod Save writes ("Editing Dampe_001 on Adult Link in “Player”"), the same from the
-    /// player's entry and the source character's.
+    /// player's entry and the source character's (1.5.4 test 4).
     readonly Label _swap = new() { AutoSize = false, Tag = "muted", UseMnemonic = false, AccessibleName = "Which swap this edits" };
     readonly List<string> _bones = [];
     bool _setting;

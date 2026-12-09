@@ -5,7 +5,7 @@ using OotModStudio.Preview.Render;
 
 namespace OotModStudio.Gui;
 
-/// The skeleton editor in the import preview: joints dragged here move the built skeleton's rest joints
+/// The skeleton editor in the import preview (2026-12-08): joints dragged here move the built skeleton's rest joints
 /// (ImportSession.MoveJoints: the model's shape never moves, the weights at each moved joint are worked out again),
 /// so they reach the built mod, stay over a re-fit, and undo with Ctrl+Z / the preview's right-click menu. Grabbing a
 /// joint pauses the test animation on its frame; Space plays it on. Every move here applies to all frames (the mod

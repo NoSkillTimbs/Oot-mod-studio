@@ -25,7 +25,7 @@ public static class BntxBuilder
     public const byte Zero = 0, One = 1, R = 2, G = 3, B = 4, A = 5;
 
     /// Encodes RGBA8 (top row first) with mipmaps and returns the plain .bntx bytes: an adapter onto
-    /// <see cref="ColourPipeline"/>, which builds the mips in linear light. The format says the
+    /// <see cref="ColourPipeline"/> (colour review 11-27), which builds the mips in linear light. The format says the
     /// use: sRGB formats are colour, BC7 UNORM data, BC4 a mask. alpha: what the image's alpha means; left out, it is
     /// kept as data (filtered on its own, colour never weighted by it) and the note says it wasn't known.
     /// <param name="threads">threads the encoder may use (0 = <see cref="EncodeThreads.Budget"/>); the bytes are the

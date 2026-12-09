@@ -4,9 +4,10 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
+// OWNER: B
 /// The one-line strip at the bottom of the window. Today's app: a chevron and "Terminal", the latest log line and the
 /// load-order summary; clicking it (or Space / Enter) opens the Terminal and Load-order status panes under it.
-/// In the prototype (<see cref="ActivityMode"/>): a chevron and "Activity",
+/// In the prototype (<see cref="ActivityMode"/>, UI-PROTOTYPE-SPEC.md section 2, Activity): a chevron and "Activity",
 /// the latest line, and while a job runs its Describe(), a MagicMeter and Cancel (when the job can be cancelled);
 /// badges "⚠ 2" and "✕ 1" for problems not seen yet. 1.7L tall. The load-order summary has moved to the Mods page,
 /// so <see cref="SetSummary"/> does nothing there.
@@ -200,7 +201,7 @@ public sealed class TerminalBar : Control
     }
 }
 
-/// The Activity log: every line with its tone, the last 5,000 kept, and the problems
+/// The Activity log (UI-PROTOTYPE-SPEC.md section 2): every line with its tone, the last 5,000 kept, and the problems
 /// (Warn and Bad) not seen yet counted for the bar's badges. Pure: the view (<see cref="ActivityView"/>) shows it.
 public sealed class ActivityLog
 {

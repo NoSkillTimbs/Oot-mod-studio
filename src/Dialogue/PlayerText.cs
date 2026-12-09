@@ -29,8 +29,8 @@ public sealed record PlayerLine(string File, string Label, uint Hash, PlayerEra 
 /// The text pass of a player swap: the game's lines about Link, re-worded for the character the player now is.
 ///
 /// Which words refer to Link is not guessed. It is the map in <see cref="PlayerTextMap"/>, learned from the
-/// reference mod (a hand-made edit of the game's English text for playing as Malon; see
-/// <see cref="Learn"/>): every word it changed from Link's form to Malon's is a word about Link, by its place in
+/// a hand-made mod (a hand-made edit of the game's English text for playing as Malon; see DIALOGUE-SWAP-NOTES.md
+/// and <see cref="Learn"/>): every word it changed from Link's form to Malon's is a word about Link, by its place in
 /// the line (the n-th "he" of that line); every word it left alone is not. So an NPC talking about someone else
 /// keeps "he", and a word the map doesn't hold is never changed. Each line also carries the hash of the game text it
 /// was learned from, so a line the game (or a game update) words differently is not touched.
@@ -112,7 +112,7 @@ public static partial class PlayerText
     public static string? Rewrite(string gameMarkup, PlayerLine line, PlayerPerson who) => Rewrite(gameMarkup, Pieces(gameMarkup), line, who);
 
     /// <see cref="Rewrite(string, PlayerLine, PlayerPerson)"/> with the markup's pieces already read (the pass asks
-    /// for several people's wording of one line: the pieces are read once).
+    /// for several people's wording of one line: the pieces are read once, DLG-P2).
     public static string? Rewrite(string gameMarkup, List<Piece> pieces, PlayerLine line, PlayerPerson who)
     {
         var swaps = new List<(int Start, int Length, string Text)>();

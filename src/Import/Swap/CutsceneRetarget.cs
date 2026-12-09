@@ -199,7 +199,7 @@ public static class CutsceneRetarget
                 // the swing is for limbs: the face turns with the head it sits on (a swing here put Dampé's face back
                 // where Link's face points, off his own head), and the neck and head keep their rest-relative motion
                 // (swung up like Link's, Dampé's hunched neck pitched his head and face 88° from where Link looks)
-                if (!InFace(to, b) && !NeckOrHead(to.Bones[b].Name) && CommonChild(from, to, s, b) is var (sc, tc))
+                if (!InFace(to, b) && !NeckOrHead(to.Bones[b].Name) && !Trunk(to.Bones[b].Name) && CommonChild(from, to, s, b) is var (sc, tc))
                 {
                     var dt = Vector3.Transform(Vector3.Normalize(to.Bones[tc].Translation), c);
                     var ds = Vector3.Normalize(from.Bones[sc].Translation);
@@ -212,6 +212,12 @@ public static class CutsceneRetarget
                 RestOffset[b] = to.Bones[b].Translation - from.Bones[s].Translation;
             }
         }
+
+        /// The trunk (Skl_Root, Waist, Spine_1, Spine_2): not limbs, never swung. Their first child is one branch of
+        /// several (the left hip, the left clavicle): an import whose hips sit level with its Waist had the pelvis rolled
+        /// about 45° toward the left hip, one foot 17 cm above the other in the idle; its spine was swung toward the
+        /// left clavicle (about 20°).
+        static bool Trunk(string name) => name is "Skl_Root" or "Waist" || name.StartsWith("Spine", StringComparison.Ordinal);
 
         /// The neck and head chain (Neck, Neck_1, Head, Head_2): not limbs, never swung.
         static bool NeckOrHead(string name) => name.StartsWith("Neck", StringComparison.Ordinal) || name.StartsWith("Head", StringComparison.Ordinal);

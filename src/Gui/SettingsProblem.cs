@@ -2,7 +2,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
-/// The app's settings file (config.json) couldn't be read at start-up: the user is told
+/// The app's settings file (config.json) couldn't be read at start-up (architecture review B10): the user is told
 /// what happened and where the copy of the damaged file is, and chooses. Program asks before the window is built;
 /// the decision is here, apart from any window, so it can be tested with a stand-in for the question.
 ///  * "Start with new settings": <see cref="StudioConfig.StartFresh"/>, so the new settings may be saved over the

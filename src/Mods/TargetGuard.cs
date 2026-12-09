@@ -3,10 +3,10 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Mods;
 
-/// Inside a test run, nothing is ever installed into a real emulator or recomp folder (a window test's
-/// install once wrote junk mods into real emulator folders, rewrote their records and removed their
+/// Inside a test run, nothing is ever installed into a real emulator or recomp folder (2026-11-18: a window test's
+/// install wrote junk mods into the owner's Lichii, Eden and Ryujinx folders, rewrote their records and removed their
 /// size tables). Every write to a target asks <see cref="Check(string, string)"/> first; outside tests it does nothing.
-/// The installers don't ask by hand: they write through <see cref="TargetWriter"/>, which asks (the other
+/// The installers don't ask by hand: they write through <see cref="TargetWriter"/>, which asks (GUARD-B1: the other
 /// games' install and the recomps' code-patch rebuild used to skip the guard).
 public static class TargetGuard
 {
@@ -16,7 +16,7 @@ public static class TargetGuard
     /// checking "nothing was written" never depends on the user's real folders, which another install may be changing.
     /// It follows the test's own flow of control (AsyncLocal): a job the test starts on a pool thread, a Task.Run or a
     /// window on a thread of its own is checked against the same stand-in, and tests running at the same time keep the
-    /// real check. It was [ThreadStatic]: an install through a job fell back to the real %APPDATA%, so a
+    /// real check. It was [ThreadStatic] (GUARD-B1): an install through a job fell back to the real %APPDATA%, so a
     /// test that set the stand-in and installed through a job didn't test what it meant to.
     internal static string? AppDataForTests
     {

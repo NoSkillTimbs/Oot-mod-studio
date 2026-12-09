@@ -489,7 +489,7 @@ public sealed class CharacterTree : FoldingTree
             var p = ParseOf(c);
             var regions = RegionsOf(c.Actor);
             string group = _regions == null ? Plural(p.Group) : regions.Count > 0 ? regions[0] : NotPlaced;
-            // the plain name first, the game's names under it
+            // the plain name first (day sheet change 4), the game's names under it
             string tip = OotModStudio.Schedule.PeopleNames.Name(c.Actor) + (c.Slot != null ? " — " + c.Slot : "") + (c.Step ? "  ·  " + OotModStudio.Schedule.QuestNames.Of(c.Name).Words : "")
                          + "\nGame name: " + c.Name + (c.Name != c.Actor ? $" (character {c.Actor})" : "") + (regions.Count > 1 ? $"\nAlso placed in: {string.Join(", ", regions.Skip(1))}" : "")
                          + (c.NoteTip != null ? "\n" + c.NoteTip : "");

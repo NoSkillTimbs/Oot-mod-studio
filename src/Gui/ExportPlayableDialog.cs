@@ -53,7 +53,7 @@ public sealed class ExportPlayableDialog : Form
     public ExportPlayableDialog(Studio studio, LibraryMod? mod = null)
     {
         _studio = studio;
-        // scaled by DPI: laid out at 96 dpi, scaled once on a bigger screen
+        // scaled by DPI (UI-PROTOTYPE-SPEC.md section 6): laid out at 96 dpi, scaled once on a bigger screen
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;

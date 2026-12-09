@@ -1,0 +1,276 @@
+﻿using System.Text;
+using OotModStudio.Catalog;
+using OotModStudio.Mods;
+using OotModStudio.Preview;
+
+namespace OotModStudio.Import.Swap;
+
+/// An import onto a game character other than the player (it replaces the character's own model file): the clips the
+/// character plays are fitted to the new model offline, as the player's import fits Link's (in-game tests 2026-12-08,
+/// an anime-style import on adult Zelda and Ganondorf):
+///  * the game plays animation-set clips and cutscene clips with their own bone translations, so the old character's
+///    clips pull every joint to the old skeleton's lengths (an import's neck twice as long in Ganondorf's organ
+///    scene). Each clip is baked onto the model (<see cref="CutsceneRetarget.Bake"/>: its bone lengths and rest);
+///  * a set the game retargets ships the model itself as its skeleton file, so the game's retarget is an identity
+///    (with the old skeleton the rest correction is applied twice);
+///  * a set another character also plays is left as it is (baking it would fit that character's clips to this model);
+///  * the cutscenes: every Model/*_&lt;name&gt;.anim archive for the model's project and for every actor that shows this
+///    model (Ganondorf's organ scene is made for the actor Dm_Npc_Gerudo_Ganondorf, not his model's name).
+public static class NpcAnimBake
+{
+    public sealed class Result
+    {
+        public List<(string RomfsPath, byte[] Plain)> Files { get; } = [];
+        public List<string> Notes { get; } = [];
+        public List<string> Warnings { get; } = [];
+        /// Actor packs (romfs path -> plain) whose animation entries now name the shared sets' copies.
+        public Dictionary<string, byte[]> Packs { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// The names a cutscene archive of this model can end with: the model's project and every actor showing the model
+    /// (and their model projects), from the actor index.
+    public static SortedSet<string> ArchiveNames(string modelRomfs, ActorIndex? index)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal) { ProjectOf(modelRomfs) };
+        if (index == null) return names;
+        foreach (var a in index.ActorsUsingModel(modelRomfs))
+        {
+            names.Add(a);
+            if (index.Actor(a)?.ModelProjectName is { Length: > 0 } mp) names.Add(mp);
+        }
+        return names;
+    }
+
+    /// Model/Npc_X.Npc_X.bfres.zs -> Npc_X.
+    public static string ProjectOf(string modelRomfs)
+    {
+        string f = modelRomfs.StartsWith("Model/", StringComparison.Ordinal) ? modelRomfs[6..] : modelRomfs;
+        int dot = f.IndexOf('.');
+        return dot > 0 ? f[..dot] : f;
+    }
+
+    /// The character's animation sets that only actors showing this model play (romfs project names, sorted), and the
+    /// ones shared with other characters (left as they are).
+    public static (List<string> Own, List<string> Shared) Sets(string modelRomfs, ActorIndex? index)
+    {
+        var own = new SortedSet<string>(StringComparer.Ordinal); var shared = new SortedSet<string>(StringComparer.Ordinal);
+        if (index == null) return ([], []);
+        var users = index.ActorsUsingModel(modelRomfs).ToHashSet(StringComparer.Ordinal);
+        var sets = users.SelectMany(a => index.Actor(a)?.AnimationResources ?? []).ToHashSet(StringComparer.Ordinal);
+        foreach (var s in sets)
+        {
+            bool others = index.Actors.Values.Any(a => !users.Contains(a.Name) && a.AnimationResources.Contains(s));
+            (others ? shared : own).Add(s);
+        }
+        return ([.. own], [.. shared]);
+    }
+
+    /// The cutscene doubles (Dm_ actors) of this character shown on its other age's model (Npc_X_Adult <-> Npc_X_Child).
+    public static List<string> Doubles(string modelRomfs, ActorIndex index)
+    {
+        string p = ProjectOf(modelRomfs);
+        string? other = p.EndsWith("_Adult", StringComparison.Ordinal) ? p[..^6] + "_Child" : p.EndsWith("_Child", StringComparison.Ordinal) ? p[..^6] + "_Adult" : null;
+        if (other == null) return [];
+        return index.Actors.Values.Where(a => a.Name.StartsWith("Dm_", StringComparison.Ordinal) && a.ModelProjectName == other).Select(a => a.Name).Order(StringComparer.Ordinal).ToList();
+    }
+
+    /// The archive's first clip stands at <paramref name="model"/>'s pelvis height (Skl_Root above Root, within 20%).
+    internal static bool StandsAt(byte[] archivePlain, PreviewModel model)
+    {
+        try
+        {
+            var arc = Preview.Animation.AnimationArchive.Load(archivePlain);
+            int b = model.Bone("Skl_Root");
+            if (b < 0 || arc.Skeletal.Count == 0) return false;
+            var clip = arc.Skeletal[0];
+            var pose = clip.SamplePose(0, Preview.Animation.ClipBinding.Same(clip, model));
+            float rest = model.Bones[b].Translation.Y, now = pose.Translation[b].Y;
+            return rest > 0.05f && now / rest is > 0.8f and < 1.25f;
+        }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return false; }
+    }
+
+    /// The cutscene archives for <paramref name="names"/> (Model/*_&lt;name&gt;.anim.bfres.zs) that aren't animation sets.
+    public static List<string> Cutscenes(IEnumerable<string> gamePaths, IEnumerable<string> names, IEnumerable<string> sets)
+    {
+        var setPaths = sets.Select(ResourcePaths.AnimArchive).ToHashSet(StringComparer.Ordinal);
+        var suffixes = names.Select(n => "_" + n + ".anim.bfres.zs").ToList();
+        return gamePaths.Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.EndsWith(".anim.bfres.zs", StringComparison.Ordinal)
+                                    && !setPaths.Contains(p) && suffixes.Any(s => p.EndsWith(s, StringComparison.Ordinal)))
+                        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+    }
+
+    /// The baked set archives, their skeleton files (the model itself) and the baked cutscene archives for the NPC's
+    /// new <paramref name="model"/> (plain, as it will be written) at <paramref name="modelRomfs"/>.
+    /// <param name="packOf">an actor pack as this build has it so far (null: the mod's, else the game's)</param>
+    public static Result Make(Studio studio, string modelRomfs, byte[] model, bool cutscenes = true, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, Func<string, byte[]?>? packOf = null)
+    {
+        var res = new Result();
+        if (studio.Vanilla == null) { res.Warnings.Add("animations: no game dump, the character's clips aren't fitted to the model"); return res; }
+        if (studio.Vanilla.Read(modelRomfs) is not { } gameZs) { res.Warnings.Add($"animations: {modelRomfs} isn't in the game; nothing to fit the clips from"); return res; }
+        var gamePlain = studio.Game.Decompress(gameZs, modelRomfs);
+        ActorIndex? index = null;
+        try { index = ActorIndex.For(studio); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or InvalidDataException) { res.Warnings.Add($"animations: the actor list couldn't be read ({e.Message}); only the model's own sets and cutscenes are fitted"); }
+        var (own, shared) = Sets(modelRomfs, index);
+        string project = ProjectOf(modelRomfs);
+        if (index == null) own = [project];   // without the index: the set named like the model (Ganondorf's)
+        var names = ArchiveNames(modelRomfs, index);
+        var allSets = own.Concat(shared).Concat(index?.Actors.Values.SelectMany(a => a.AnimationResources) ?? []).ToList();
+        var cuts = cutscenes ? Cutscenes(studio.Vanilla.Paths, names, allSets) : [];
+        if (cutscenes && index != null)
+        {
+            // the character's cutscene double on its other age's model (Dm_Npc_Gerudo_Ganondorf names young Ganondorf's
+            // model, yet his organ scene shows the grown-up one): its archives are this model's when their clips stand at
+            // this model's pelvis height (the grown-up's 1.49 m against the young one's)
+            var game = PreviewModelLoader.Load(gamePlain);
+            foreach (var dbl in Doubles(modelRomfs, index))
+                foreach (var arc in Cutscenes(studio.Vanilla.Paths, [dbl], allSets).Where(a => !cuts.Contains(a)))
+                    if (studio.Vanilla.Read(arc) is { } z && StandsAt(studio.Game.Decompress(z, arc), game)) { cuts.Add(arc); names.Add(dbl); }
+            cuts.Sort(StringComparer.Ordinal);
+        }
+
+        // (archive, skeleton it was made for: null = the game's model)
+        var jobs = new List<(string Archive, string? From, string? WriteSkeleton)>();
+        foreach (var s in own)
+        {
+            string arc = ResourcePaths.AnimArchive(s);
+            if (!studio.Vanilla.Exists(arc)) continue;
+            string sk = ResourcePaths.Skeleton(s);
+            bool hasSk = studio.Vanilla.Exists(sk);
+            jobs.Add((arc, hasSk ? sk : null, hasSk ? sk : null));
+        }
+        int nSets = jobs.Count;
+        jobs.AddRange(cuts.Select(c => (c, (string?)null, (string?)null)));
+
+        var baked = new (string, byte[]?)[jobs.Count];
+        var warn = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var readGate = new object();
+        int done = 0;
+        using var to = new ThreadLocal<PreviewModel>(() => PreviewModelLoader.Load(model));
+        using var fromGame = new ThreadLocal<PreviewModel>(() => PreviewModelLoader.Load(gamePlain));
+        var skeletons = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
+        foreach (var sk in jobs.Select(j => j.From).OfType<string>().Distinct())
+            skeletons[sk] = studio.Vanilla.Read(sk) is { } z ? studio.Game.Decompress(z, sk) : null;
+        Parallel.For(0, jobs.Count, Workspace.Throttle.CpuOptions(cancel), i =>
+        {
+            var (arc, from, _) = jobs[i];
+            byte[]? src;
+            lock (readGate) src = studio.Vanilla.Read(arc) is { } z ? studio.Game.Decompress(z, arc) : null;
+            if (src == null) { warn.Add($"{arc} not found: left as it is"); return; }
+            try
+            {
+                var f = from != null && skeletons[from] is { } skp ? PreviewModelLoader.Load(skp) : fromGame.Value;
+                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false));
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
+            lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
+        });
+        foreach (var (a, b) in baked) if (b != null) res.Files.Add((a, b));
+        foreach (var (_, _, sk) in jobs.Take(nSets))
+            if (sk != null) res.Files.Add((sk, BfresNames.Rename(model, sk["Model/".Length..^".bfres.zs".Length], "Skeleton")));
+        res.Warnings.AddRange(warn.Order(StringComparer.Ordinal));
+        int setsDone = res.Files.Count(f => jobs.Take(nSets).Any(j => j.Archive == f.RomfsPath));
+        res.Notes.Add($"animations: {setsDone} of the character's {nSets} own animation set(s) fitted to the model's bone lengths{(jobs.Take(nSets).Any(j => j.WriteSkeleton != null) ? ", with the model as their retarget skeleton" : "")}");
+        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel);
+        if (cutscenes) res.Notes.Add($"cutscenes: {res.Files.Count(f => cuts.Contains(f.RomfsPath))} of {cuts.Count} cutscene clip archive(s) fitted to the model (made for {string.Join(", ", names)})");
+        else res.Warnings.Add("cutscenes: left out (asked): the character's cutscene clips will pull the model to the old lengths");
+        return res;
+    }
+
+    /// The copy of a shared set for the model at <paramref name="modelRomfs"/>: Npc_Hylia_MF_Animation_As_Import_Npc_Hylia_MF_004.
+    public static string SharedCopyName(string set, string modelRomfs) => ModelSwap.AnimProjectFor(set, "Import_" + ProjectOf(modelRomfs));
+
+    /// Sets other characters also play, written as a swap writes them: a renamed copy baked onto the model with the model
+    /// as its skeleton, and every actor showing the model pointed at the copy (the other characters keep the game's set).
+    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel)
+    {
+        byte[]? Game(string p) => studio.Vanilla!.Read(p) is { } z ? studio.Game.Decompress(z, p) : null;
+        var copies = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var set in shared)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (Game(ResourcePaths.AnimArchive(set)) is not { } plain) continue;
+            try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
+            string copy = SharedCopyName(set, modelRomfs);
+            var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
+            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false))); }
+            catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
+            res.Files.Add((ResourcePaths.Skeleton(copy), BfresNames.Rename(model, copy + ".Skeleton", "Skeleton")));
+            if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));
+            copies[set] = copy;
+        }
+        if (copies.Count == 0) return;
+        int pointed = 0;
+        foreach (var actor in index.ActorsUsingModel(modelRomfs))
+        {
+            string packPath = ResourcePaths.ActorPack(actor);
+            if ((packOf?.Invoke(packPath) ?? Game(packPath)) is not { } current || Game(packPath) is not { } game) continue;
+            var pack = new PackEdit(packPath, current, Containers.GameSarc.Read(current), Containers.GameSarc.Read(game));
+            if (ActorPacks.Merged(pack.Files, ResourcePaths.ActorParamMember(actor))?.GetValueOrDefault("Components") is not Dictionary<string, object?> comps
+                || comps.GetValueOrDefault("AnimationRef") is not string apRef) continue;
+            string apKey = ResourcePaths.Member(apRef);
+            if (ActorPacks.Merged(pack.Files, apKey)?.GetValueOrDefault("AnimationResources") is not List<object?> entries) continue;
+            var doc = ActorPacks.Clone(ActorPacks.Doc(pack.Files, apKey) ?? new Dictionary<string, object?>(StringComparer.Ordinal));
+            var list = new List<object?>(); bool changed = false;
+            foreach (var e in entries)
+            {
+                if (e is Dictionary<string, object?> d && d.GetValueOrDefault("ModelProjectName") is string mp && copies.TryGetValue(mp, out var copy))
+                {
+                    var ne = ActorPacks.Clone(d); ne["ModelProjectName"] = copy; ne["IsRetarget"] = true; ne["RetargetModel"] = "Skeleton";
+                    list.Add(ne); changed = true;
+                }
+                else list.Add(e is Dictionary<string, object?> d2 ? ActorPacks.Clone(d2) : e);
+            }
+            if (!changed) continue;
+            doc["AnimationResources"] = list;
+            ActorPacks.Put(pack.Files, apKey, doc, pack.Before);
+            res.Packs[packPath] = pack.Write();
+            pointed++;
+        }
+        res.Notes.Add($"animations: {copies.Count} set(s) other characters also play copied onto the model ({string.Join(", ", copies.Values)}), each with the model as its skeleton; {pointed} actor(s) showing the model play the copies, the other characters keep the game's");
+    }
+
+    /// The model with its eyeball bones renamed (Eyeball_L/R -> Eyeball_Q/W) when its own eye meshes hang on them: the
+    /// game's eye-look controllers (Player: EyeBoneKinematicsController, LookIK_Eyelid) drive bones by those names and
+    /// turned an import's eyeballs out of sight (one import's eyes showed in game only once renamed). The names
+    /// keep their length, so the file is changed in place. Null when nothing is renamed.
+    public static byte[]? EyesOffLookControl(byte[] model)
+    {
+        PreviewModel m;
+        try { m = PreviewModelLoader.Load(model); } catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return null; }
+        var pairs = new[] { ("Eyeball_L", "Eyeball_Q"), ("Eyeball_R", "Eyeball_W") }.Where(p => EquipmentFit.Skinned(m, p.Item1)).ToList();
+        // the eyelid helpers the game turns with the eye look (the LookIK_Eyelid bone group and the helper-bone rules,
+        // gameplay only): an import's own lids hung under them (FaceBoneMap's Eyelid_Up_Mid_L ...) swung about Link's
+        // pivot, so in game her face sat offset and stretched on blinks while the pause menu was right (2026-12-08).
+        // Renamed, they stay where the lid bones above them put them (the blinks turn Eyelid_Up/Down_L/R)
+        foreach (var (from, to) in new[] { ("Ph_Eyelid_Up_L", "Ph_Eyelid_Up_Q"), ("Ph_Eyelid_Up_R", "Ph_Eyelid_Up_W"), ("Ph_Eyelid_Down_L", "Ph_Eyelid_Down_Q"), ("Ph_Eyelid_Down_R", "Ph_Eyelid_Down_W") })
+            if (m.Bone(from) is var h and >= 0 && SkinnedUnder(m, h)) pairs.Add((from, to));
+        if (pairs.Count == 0) return null;
+        var b = (byte[])model.Clone();
+        foreach (var (from, to) in pairs) ReplaceName(b, from, to);
+        return b;
+    }
+
+    /// Whether any bone below <paramref name="bone"/> carries skin.
+    internal static bool SkinnedUnder(PreviewModel m, int bone)
+    {
+        for (int i = 0; i < m.Bones.Count; i++)
+        {
+            if (i == bone || !EquipmentFit.Skinned(m, m.Bones[i].Name)) continue;
+            for (int p = m.Bones[i].Parent; p >= 0; p = m.Bones[p].Parent) if (p == bone) return true;
+        }
+        return false;
+    }
+
+    /// Replaces a whole string in the bfres string pool (u16 length, the bytes, a zero) by one of the same length.
+    internal static int ReplaceName(byte[] b, string from, string to)
+    {
+        if (from.Length != to.Length) throw new ArgumentException("the names must have the same length");
+        var x = Encoding.ASCII.GetBytes(from + "\0"); var y = Encoding.ASCII.GetBytes(to + "\0");
+        int n = 0;
+        for (int i = 2; i + x.Length <= b.Length; i++)
+            if (b[i - 2] == from.Length && b[i - 1] == 0 && b.AsSpan(i, x.Length).SequenceEqual(x)) { y.CopyTo(b, i); n++; }
+        return n;
+    }
+}

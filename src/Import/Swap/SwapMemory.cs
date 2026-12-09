@@ -5,7 +5,7 @@ using System.Text;
 
 namespace OotModStudio.Import.Swap;
 
-/// The built-swap memory: the swap's built pieces kept in memory for the session, each keyed by
+/// The built-swap memory (review candidate C2): the swap's built pieces kept in memory for the session, each keyed by
 /// everything it depends on, so a Position-panel Save redoes only what the moved points change and a swap made again
 /// as it was reuses what it made.
 ///  * The plan (<see cref="ModelSwap.Plan(Studio, string, string, string?, SwapOptions?)"/>): keyed by the app build,

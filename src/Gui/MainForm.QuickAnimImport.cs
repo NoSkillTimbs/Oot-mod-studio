@@ -8,11 +8,12 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
+// OWNER: E
 /// Characters and Models tabs: "Import animation…" adds the picked files straight to the selected character's
 /// animation list - one file picker, no import window. Each clip is retargeted onto the character, added to its
 /// animation set and written into a mod through <see cref="ModWrites"/>. The set is the one picked in the Models
 /// tab's set list when it is the character's own, else the character's biggest (the Characters tab lists every set
-/// and has no picker). The mod is the working mod, through WorkingModOrAsk: none yet makes
+/// and has no picker). The mod is the working mod, through WorkingModOrAsk (decision 2): none yet makes
 /// "&lt;character&gt; animations" (or, when a mod of that name is there already, the chip menu asks); when another
 /// mod already has the copy of the set the game loads, it says so and asks which mod gets the animations (QuickImportModFlow).
 /// A mod made for the import is switched on so the list uses it, said in one toast with Undo; how it went is a toast
@@ -364,7 +365,7 @@ public sealed partial class MainForm
 /// What to do when the animation set a quick import adds to is already in another mod than the working mod.
 internal enum QuickImportHolderAnswer { Cancel, UseHolder, UseWorking }
 
-/// Which mod a quick animation import writes into, apart from the window so it can be tested:
+/// Which mod a quick animation import writes into, apart from the window so it can be tested (decision 2):
 /// - the working mod, through WorkingModOrAsk (<paramref name="orAsk"/>: an imported working mod asks there once);
 /// - when another mod has the copy of the set the game loads (<c>holder</c>), it says so and asks
 ///   (<paramref name="askHolder"/>): that mod (the working mod stays as it is), the working mod anyway (or another mod

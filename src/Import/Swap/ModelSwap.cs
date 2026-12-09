@@ -169,7 +169,7 @@ public static partial class ModelSwap
         var targetMaterials = SwapMaterials.MaterialNames(tModelPlain);
         foreach (var (from, to) in SwapMaterials.HairRenames(sourceMaterials, targetMaterials)) plan.MaterialRenames[from] = to;
         // no hair material at all (adult Ruto): one of hers stands in for the player's Mt_Hairs, which the game's mask
-        // code looks up (a mask on a player model without it crashed the game)
+        // code looks up (a mask on a player model without it crashed the game, 2026-12-02)
         if (player && SwapMaterials.HairStandIn(sModelPlain, targetMaterials) is var (standIn, why))
         {
             plan.MaterialRenames[standIn] = SwapMaterials.PlayerHair;

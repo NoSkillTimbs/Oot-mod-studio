@@ -11,7 +11,7 @@ namespace OotModStudio.Import.Swap;
 /// The equipment's own offsets (its WeaponParam/ShieldParam Sheath and Draw offsets) are shared with Link, so a shield
 /// that floats above a taller character's head is fixed by moving the attach bone (Pod_A) in her model instead.
 ///
-/// Each attach point of a swap has a state: never set (the swap's own placement, Link's;
+/// Each attach point of a swap has a state (FIT-C1, review 3 card 6): never set (the swap's own placement, Link's;
 /// the swap's equipment fit may fill it), auto-fitted, set by hand, or reset by the user to Link's placement. Only a
 /// point never set is ever fitted by a swap: a re-swap keeps what was fitted, set or reset (<see cref="Kept"/>).
 ///
@@ -69,11 +69,11 @@ public static class EquipmentOffsets
     /// 1.5.2 file (<see cref="OldCopyName"/>).
     public sealed record Stored(Dictionary<string, Dictionary<string, Point>> Swaps, bool OldFormat)
     {
-        /// The equipment sizes per swap (GearSize): top-level "sizes" { swap: { "pieces": { actor: size }, "mode"? } }.
+        /// The equipment sizes per swap (GearSize, 2026-12-02): top-level "sizes" { swap: { "pieces": { actor: size }, "mode"? } }.
         public Dictionary<string, SizeSet> Sizes { get; init; } = new(StringComparer.Ordinal);
     }
 
-    /// Reads the mod's offsets file through <see cref="LibraryFile"/>: Found (its swaps), Missing (no swap
+    /// Reads the mod's offsets file through <see cref="LibraryFile"/> (EQ-N1): Found (its swaps), Missing (no swap
     /// has anything set) or Unreadable (locked, or not JSON: what it holds is not known, a copy of a broken file is
     /// kept as .equipment-offsets.json.unreadable, and <see cref="SavePoints(LibraryRead{Stored}, string, IReadOnlyDictionary{string, Point})"/>
     /// refuses). Pass the result to that SavePoints to save what was read. A null or blank mod reads as Missing.
@@ -181,7 +181,7 @@ public static class EquipmentOffsets
     /// Replaces the swap's attach points in the mod. A point left out (or <see cref="State.Default"/>) is never set
     /// again; a swap with none left is taken out, and the file when no swap is left. The first save over a 1.5.2
     /// file keeps a copy of it (<see cref="OldCopyName"/>).
-    /// Refused when the mod's file is there but can't be read (locked by a sync tool, or not JSON): the
+    /// Refused (EQ-N1) when the mod's file is there but can't be read (locked by a sync tool, or not JSON): the
     /// other swaps' states in it aren't known, so writing would drop them. Throws <see cref="LibraryFileUnreadableException"/>
     /// (an IOException with a plain sentence: "Couldn't read .equipment-offsets.json (…) … try again"), and
     /// nothing is written. <see cref="TrySavePoints"/> is the same without the throw.
@@ -279,7 +279,7 @@ public static class EquipmentOffsets
     }
 
     /// What a swap made again keeps and what it fits: the points the mod has for the swap stay as they are (fitted,
-    /// set by hand or reset), and only the attach points never set are filled by the fit's moves.
+    /// set by hand or reset), and only the attach points never set are filled by the fit's moves (FIT-C1).
     /// <paramref name="fitted"/>: the attach points the fit looked at, each with its move (zero: left where it was).
     /// <paramref name="fittedTurns"/>: the turns the fit gave (the mask's face point), by attach point.
     public static Dictionary<string, Point> Kept(IReadOnlyDictionary<string, Point> had, IReadOnlyDictionary<string, Vector3>? fitted, IReadOnlyDictionary<string, Vector3>? fittedTurns = null)
@@ -396,7 +396,7 @@ public static class EquipmentOffsets
     /// offsets the mod keeps: the swap's model made again as built without any, the equipment hung on it in Link's
     /// poses. Nothing is written (<see cref="Apply(Studio, ModTarget, string, IReadOnlyDictionary{string, Point})"/>
     /// writes <see cref="FitPoints"/>). A move of an attach bone with skinned vertices is left out with a note, as the
-    /// swap's own fit does (moving it would move the mesh, and the model would leave it out anyway).
+    /// swap's own fit does (moving it would move the mesh, and the model would leave it out anyway: FIT-B2).
     public static EquipmentFit.Result AutoFit(Studio studio, ModTarget target, string player, CancellationToken cancel = default)
     {
         var swap = FindPlayerSwap(studio, target.Root, player) ?? throw new InvalidOperationException($"“{target.Name}” has no swap onto {player}.");
@@ -430,7 +430,7 @@ public static class EquipmentOffsets
     /// <param name="policy">the operation's fit policy (<see cref="PlayerFinish"/>; null: the app's settings)</param>
     public static SwapResult Apply(Studio studio, ModTarget target, string player, IReadOnlyDictionary<string, Point> points, FitPolicy? policy)
     {
-        // before the model is written: with the offsets file unreadable the points couldn't be kept afterwards
+        // before the model is written: with the offsets file unreadable the points couldn't be kept afterwards (EQ-N1)
         if (Read(target.Root) is { Unreadable: true } unreadable) throw new LibraryFileUnreadableException(unreadable);
         var swap = FindPlayerSwap(studio, target.Root, player) ?? throw new InvalidOperationException($"“{target.Name}” has no swap onto {player}.");
         var source = SourceOf(studio, swap) ?? throw new InvalidOperationException($"No game character uses the {swap.ModelProject} model project, so the swap in “{target.Name}” can't be made again.");
@@ -449,14 +449,14 @@ public static class EquipmentOffsets
         SavePoints(target.Root, plan.Fmdb, points);   // the states as given (WriteModel kept the moves as set by hand)
         res.Notes.InsertRange(0, plan.Notes.Where(SwapFrames.IsAxesMessage));
         res.Warnings.InsertRange(0, plan.Warnings.Where(SwapFrames.IsAxesMessage));
-        // a move the model leaves out (the bone is missing or skinned) is a warning, not a note: it didn't happen
+        // a move the model leaves out (the bone is missing or skinned) is a warning, not a note: it didn't happen (FIT-B2)
         res.Warnings.AddRange(plan.Notes.Where(n => n.StartsWith("equipment offset for", StringComparison.Ordinal)));
         // a turn the game's animations put back (a point not in TurnHeld): said, so the toast's Details has it
         res.Warnings.AddRange(plan.Warnings.Where(w => w.StartsWith("equipment: ", StringComparison.Ordinal)));
         return res;
     }
 
-    // ------------------------------------------------------------------ sizes (GearSize)
+    // ------------------------------------------------------------------ sizes (GearSize, 2026-12-02)
 
     /// The sizes of one swap's pieces (actor -> size, 100 % left out) and how they reach the game.
     public sealed record SizeSet(Dictionary<string, float> Pieces, GearSize.Mode Mode)

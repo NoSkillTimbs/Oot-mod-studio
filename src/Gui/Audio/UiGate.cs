@@ -5,7 +5,7 @@ namespace OotModStudio.Gui.Audio;
 /// The audio glue's way back to the window's thread after work on a pool thread, and its "the window has closed".
 /// <c>await gate.Hop()</c> after <c>await Task.Run(…).ConfigureAwait(false)</c>: the rest of the method runs on the
 /// window's thread (posted through a context made there; at once when already there). Once the window is gone the
-/// rest of the method is dropped, never run on the pool thread (the old awaiter took a closed window
+/// rest of the method is dropped, never run on the pool thread (review GUI-B4: the old awaiter took a closed window
 /// for "already there" and ran on, playing sounds and touching disposed controls); <see cref="Closed"/> is cancelled
 /// then too, for work that can stop early. Made on the window's thread.
 internal sealed class UiGate
@@ -49,7 +49,7 @@ internal sealed class UiGate
     }
 }
 
-/// Which of the Audio tab's pending steps is still wanted. Picking a sound starts a selection (its
+/// Which of the Audio tab's pending steps is still wanted (review GUI-B1). Picking a sound starts a selection (its
 /// animations are read); Play starts a load (its sound decoded for the bar). They used to share one counter, so Next
 /// while playing (a selection, then a load) left the selection stale and the Animation box on "Looking for its
 /// animations…". A load makes only an older load stale; a new selection makes both stale.

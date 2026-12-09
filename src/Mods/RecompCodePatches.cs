@@ -104,7 +104,7 @@ public static class RecompCodePatches
     /// Bakes the patches into a copy of a clean, uncompressed main. Refused, with the reason, when a patch is for
     /// another build of the game (its file name; a game update changes it), when two patches write the same bytes, or
     /// when a record falls outside the module. A record past the end of text but inside text's last memory page (the
-    /// padding the console maps but the file doesn't store: a code cave) lengthens text up to it, never
+    /// padding the console maps but the file doesn't store, e.g. a code cave) lengthens text up to it, never
     /// into ro; ro and data move back in the file unchanged, and the sizes and SHA-256s in the header are updated.
     /// The build id is kept.
     public static byte[] Bake(byte[] cleanMain, IReadOnlyList<CodePatch> patches)
@@ -353,7 +353,7 @@ public static class RecompCodePatches
     }
 
     /// Where the baked exefs folders are made: %LOCALAPPDATA%\OotModStudio\recomp-exefs. Inside a test run a folder
-    /// in temp instead (a test's Prepare used to bake into the real profile folder).
+    /// in temp instead (GUARD-B1: a test's Prepare used to bake into the owner's real profile folder).
     internal static string ExefsRoot => Workspace.StudioConfig.RunningUnderTests
         ? Path.Combine(Workspace.AppPaths.Temp, "tests", "recomp-exefs")
         : Path.Combine(Workspace.AppPaths.Local, "recomp-exefs");
@@ -453,7 +453,7 @@ public static class RecompCodePatches
 
     /// The writers for the folders a rebuild writes: the exefs folder the patches are baked into, and the new build
     /// folder its builder makes (with the builder's log beside it). All are asked for before anything is written
-    /// (<see cref="TargetWriter"/>): inside a test run a real folder is refused here.
+    /// (<see cref="TargetWriter"/>, GUARD-B1): inside a test run a real folder is refused here.
     static (TargetWriter Exefs, TargetWriter Build) Writers(Plan plan)
     {
         var exefs = TargetWriter.For(plan.Exefs, $"{plan.Recomp}'s code patches");

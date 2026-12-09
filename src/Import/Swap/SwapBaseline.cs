@@ -78,7 +78,7 @@ public sealed record PackEdit(string RomfsPath, byte[] Plain, Dictionary<string,
 /// The game dump and a mod folder (the app and the command line), read through the one read module
 /// (<see cref="SwapReads"/>): each (file, stamp) read and unpacked once and shared, a changed mod file read again.
 /// <see cref="Mod"/> asks only the mod's copy (its stamp first), never the game's: it used to read and unpack the
-/// game's copy and throw it away whenever the mod had none, so <see cref="SwapBaseline.Current"/> read the
+/// game's copy and throw it away whenever the mod had none (SWP-1), so <see cref="SwapBaseline.Current"/> read the
 /// game file twice and <see cref="SwapBaseline.Exists"/> up to three times.
 public sealed class StudioSwapFiles : ISwapFiles
 {

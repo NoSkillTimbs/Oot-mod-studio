@@ -195,7 +195,7 @@ public sealed class DialoguePanel : UserControl
     {
         bool changed = !string.Equals(character, _character, StringComparison.Ordinal);
         // another character: the typing runs end (a place line typed for the one before is in the session already,
-        // keystroke by keystroke)
+        // keystroke by keystroke: E1)
         if (changed) { _pending?.Seal(); _picked = false; FoldSections(); }
         _character = character;
         _events = eventNames ?? [];
@@ -241,7 +241,7 @@ public sealed class DialoguePanel : UserControl
         return term.Trim().Length >= QuotedSearchMin;
     }
 
-    /// The fewest letters a quoted search starts at (a guess: 3).
+    /// The fewest letters a quoted search starts at (owner-approved guess: 3).
     public const int QuotedSearchMin = 3;
 
     /// Text that starts a quoted search but isn't one yet (one quote typed, or under 3 letters).
@@ -286,7 +286,7 @@ public sealed class DialoguePanel : UserControl
     /// The Write buttons follow the section's own unsaved edits too (the section calls this when they change).
     internal void OthersChanged() => UpdateDirty();
 
-    // ---- the line sources and the tab's pending changes
+    // ---- the line sources (D4) and the tab's pending changes (D3)
     /// The ordinary dialogue: every edit is recorded as a pending change.
     readonly TextLineSource _text;
     /// The lines said at places (set by the Schedules section; null: the panel stands alone and lists none).
@@ -330,8 +330,8 @@ public sealed class DialoguePanel : UserControl
     internal Action<string>? SaveIntoRequested;
 
     /// Set by the Schedules section: the Talk row's Save shows the toolbar's Save (its words, whether it can be
-    /// pressed, its tooltip) and pressing it presses that one (<see cref="SaveRequested"/>), so the tab has one Save.
-    /// Null: the panel stands alone and saves by itself.
+    /// pressed, its tooltip) and pressing it presses that one (<see cref="SaveRequested"/>), so the tab has one Save
+    /// (review S0). Null: the panel stands alone and saves by itself.
     internal Func<(string Text, bool Enabled, string Tip)>? SaveMirror;
     /// What the mirrored Save does: the Schedules section's own Save (the same as its toolbar button and Ctrl+S).
     internal Action? SaveRequested;
@@ -432,7 +432,7 @@ public sealed class DialoguePanel : UserControl
     }
 
     bool _editorOnly;
-    /// The day sheet's line editor: only the editor side shows (the line, the game's text box, Fit, Revert line,
+    /// The day sheet's line editor (R5): only the editor side shows (the line, the game's text box, Fit, Revert line,
     /// Reaction, "Text from ▾"); the list is the Lines view's. The same editor, the same pending entries and undo.
     internal bool EditorOnly { get => _editorOnly; set { if (_editorOnly == value) return; _editorOnly = value; MinimumSize = value ? new Size(240, 140) : new Size(420, 170); LayoutAll(); Invalidate(); } }
 
@@ -579,7 +579,7 @@ public sealed class DialoguePanel : UserControl
     bool _outsideHooked;
     (string File, string Label)? _reselect;
 
-    /// The text the tab shows may have changed outside it: a mod's message archive was written (a swap, a
+    /// The text the tab shows may have changed outside it (DLG-C2): a mod's message archive was written (a swap, a
     /// name plate, the Schedules tab: <paramref name="modRoot"/> and <paramref name="romfsPath"/>), or the mods that
     /// are on changed (switched, installed, moved in the load order: both null). The tab reads its text again (soon
     /// after, once nothing is being written) when it is the text shown: the mod's own, or "in the game". Edits not
@@ -659,7 +659,7 @@ public sealed class DialoguePanel : UserControl
         _loading = true; _loadError = null; _progress = null;
         HideAsk(null);
         _draftTimer.Stop();
-        // a place line typed is in the schedule session already, keystroke by keystroke: a reload drops nothing
+        // a place line typed is in the schedule session already, keystroke by keystroke: a reload drops nothing (TXT-B8)
         _pending?.Seal();
         _reloadWhenShown = false;
         _session.Close();               // its edits are kept first
@@ -671,7 +671,7 @@ public sealed class DialoguePanel : UserControl
             var text = await Task.Run(() => _session.Read(plan));
             if (gen != _loadGen || IsDisposed) return;
             foreach (var note in _session.Open(text)) _log(note);
-            // a layer that couldn't be read: said in the status line, where Save's refusal will be too
+            // a layer that couldn't be read: said in the status line, where Save's refusal will be too (TXT-B1)
             if (text.LayerProblem is { } unread) _afterLoad = DialogueSession.LayerUnreadNote(unread);
             _retries = 0;
             _from.Text = "Text from: " + NameOf(text.Mod) + " ▾";
@@ -787,7 +787,7 @@ public sealed class DialoguePanel : UserControl
     /// The lines and conversations were read (the day sheet's inspector lists a row's lines from them).
     public event Action? ConversationsReady;
 
-    /// The lines a row (schedule table) of a character's day says (the day sheet's inspector): the conversations
+    /// The lines a row (schedule table) of a character's day says (the day sheet's inspector, R4): the conversations
     /// that table's events start, in order, each line once: (conversation name, message file, label, text). Empty
     /// while the conversations are not read yet.
     internal IReadOnlyList<(string Conversation, string File, string Label, string Text)> LinesOfRow(string character, string schedule, int table)
@@ -812,7 +812,7 @@ public sealed class DialoguePanel : UserControl
     public SlotLines? Slot { get => _slot; set { _slot = value; if (_character != null) ApplyFilter(); } }
     readonly HashSet<string> _folded = new(StringComparer.Ordinal);
 
-    /// The Lines page: every section with lines starts open (they all started folded before), and
+    /// The Lines page: every section with lines starts open (owner-approved; they all started folded before), and
     /// every quest step starts folded. Kept for the tests that set it: off clears what the user folded.
     internal bool FoldByDefault { get => _foldByDefault; set { _foldByDefault = value; if (!value) _folded.Clear(); } }
     bool _foldByDefault = true;
@@ -824,7 +824,7 @@ public sealed class DialoguePanel : UserControl
     /// session's already, so listing again never undoes typing.
     public void RefreshPlaces() { if (!AllScope && _character != null && Store != null) ApplyFilter(); }
 
-    // ---- lines said at places: the place line source's sections; the list keeps only which place sections the
+    // ---- lines said at places: the place line source's sections (D4); the list keeps only which place sections the
     // user has seen (a new one starts folded)
     readonly HashSet<string> _seenPlaces = new(StringComparer.Ordinal);
     string? _showPlace;
@@ -912,7 +912,7 @@ public sealed class DialoguePanel : UserControl
         var words = quoted ? [] : typed.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         _conversations = !AllScope && _index != null && _character != null ? _index.ConversationsFor(_character) : [];
         var shown = _base;
-        // a location slot: only the conversations its tables start, a shared one marked
+        // a location slot (owner's request 2026-12-01): only the conversations its tables start, a shared one marked
         // "shared with …"; lines only other slots' conversations say are left out; lines no conversation says stay
         // only in the Everywhere slot (the data can't tell where they are said)
         if (!AllScope && Slot is { } slot && _conversations.Count > 0)
@@ -1085,7 +1085,7 @@ public sealed class DialoguePanel : UserControl
         ShowReaction();
         if (_places is { } places && places.Where(_current) is { } at)
         {
-            // a line said at a place: into the schedule session at once, the run's keystrokes one undo step
+            // a line said at a place (D4): into the schedule session at once, the run's keystrokes one undo step
             string? refused = places.Edit(_current, _editor.Text.Replace("\r\n", "\n"));
             ShowHint(refused != null ? "Not saved yet: " + refused : $"Said at {at.Title} · kept with the schedule edits, saved with them (Save to the mod)");
             ShowPreview(restart: false);
@@ -1271,7 +1271,7 @@ public sealed class DialoguePanel : UserControl
         Report(InSession(modRoot, () => _session.Write(modRoot)));
     }
 
-    /// A write of the edited lines into a mod runs in a write session (installs and the install
+    /// A write of the edited lines into a mod runs in a write session (review 3, DLG-B3: installs and the install
     /// check wait for it, as for a swap), failed when the write was refused. The text layer's save is not a mod
     /// write and runs as it is; so does a write that only asks (NeedsAnswer: nothing written, the session commits).
     DialogueWriteResult InSession(string? modRoot, Func<DialogueWriteResult> write)
@@ -1520,7 +1520,8 @@ public sealed class DialoguePanel : UserControl
         _list.Focus();
     }
 
-    /// Takes a saved line out of the text layer at once (the mod's or the game's text shows again from the next install).
+    /// Takes a saved line out of the text layer as a pending change like any edit (one Ctrl+Z takes it back; Save
+    /// text does it: the mod's or the game's text shows again from the next install).
     void RemoveFromLayer(DialogueLine line)
     {
         string label = line.Label;
@@ -1536,10 +1537,10 @@ public sealed class DialoguePanel : UserControl
     }
 
     /// Migration (1.5.3): the lines a mod's message archives change from the game's are put into the text layer:
-    /// the mod's own edits only, never the lines its player swap wrote or its name plates. The mod is never
+    /// the mod's own edits only, never the lines its player swap wrote or its name plates (TXT-B3). The mod is never
     /// changed. The mod's text is read off the UI thread (it unpacks the mod's archives); then it asks, saying what
     /// was found. Returns what it came to (null: nothing asked, or the answer was no). Refused while the layer's
-    /// file can't be read.
+    /// file can't be read (TXT-B1).
     async Task<string?> ImportFromMod(string modRoot)
     {
         if (_session.Layer is not { } layer) { SetStatus("There is no text layer (the game dump is needed: Settings).", warn: true); return null; }
@@ -1628,7 +1629,7 @@ public sealed class DialoguePanel : UserControl
     /// Saves with the Schedules section's own Save, so an edit cannot go to different mods by which button wrote it.
     void WriteClicked()
     {
-        // one Save for the tab: the Schedules section's
+        // one Save for the tab (S0, D3): the Schedules section's
         if (SaveRequested != null) { SaveRequested(); UpdateDirty(); return; }
         // alone: the text into the text layer, no mod needed
         if (Dirty) AskThenSave();
@@ -1740,7 +1741,7 @@ public sealed class DialoguePanel : UserControl
         int footH = lineH + 4;
         if (only)
         {
-            // the day sheet's line editor: the editor side alone, the status line across the bottom
+            // the day sheet's line editor (R5): the editor side alone, the status line across the bottom
             _search.Visible = _more.Visible = _list.Visible = _chips.Visible = _heads.Visible = _byTalk.Visible = _byTalkLabel.Visible = false;
             _status.Visible = !_askShown;
             _status.SetBounds(0, h - footH, w, footH);

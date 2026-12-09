@@ -9,7 +9,7 @@ public enum N64Game { OcarinaOfTime, MajorasMask }
 public enum N64CharacterId { OotAdultLink, OotChildLink, MmHumanLink }
 
 /// A playable N64 character the exporter can build: Link's 21-limb skeleton for one game and age, its vanilla joint
-/// offsets, which limbs carry display lists, the playas layout, and the resource names Ship of Harkinian / 2 Ship 2
+/// offsets, which limbs carry display lists, and the resource names Ship of Harkinian / 2 Ship 2
 /// Harkinian use for it.
 public sealed class N64Character
 {

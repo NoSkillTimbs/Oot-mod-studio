@@ -3,7 +3,7 @@ using OotModStudio.Mods;
 namespace OotModStudio.Import.Swap;
 
 /// export-playable &lt;mod name | mod folder | character actor&gt; &lt;out folder | .zip&gt; [--layout eden|ryujinx|zip]
-///   [--name "Playable Example"] [--version 111] [--author A] [--mod-version 1.0] [--library folder]
+///   [--name "Playable Dampe"] [--version 111] [--author A] [--mod-version 1.0] [--library folder]
 ///   [--child|--adult] [--no-cutscenes] [--keep-axes] [--npc-dress] [--npc-shows-link] [--all-files] [--no-npc-swaps] [--no-check] [--no-hair-over-equip | --hair-over-equip] [--arm-covers]
 /// Exports a player swap as a standalone mod with its own RESTBL (<see cref="StandaloneExport"/>). Given a character
 /// actor instead of a mod, the swap is built first into a temp folder (never into the library).
@@ -11,7 +11,7 @@ public static class StandaloneExportCli
 {
     public const string Usage = """
           export-playable <mod name | mod folder | character actor> <out folder | file.zip> [--layout eden|ryujinx|zip]
-                 [--name "Playable Example"] [--version 111] [--author A] [--mod-version 1.0] [--library <folder>]
+                 [--name "Playable Dampe"] [--version 111] [--author A] [--mod-version 1.0] [--library <folder>]
                  [--child|--adult] [--no-cutscenes] [--keep-axes] [--npc-dress] [--npc-shows-link] [--all-files] [--no-npc-swaps] [--no-check] [--no-hair-over-equip | --hair-over-equip] [--arm-covers]
                                                            export one playable character as a standalone mod with its own
                                                            RESTBL (Eden/Lichii/yuzu: <out>/<Name>/romfs; Ryujinx:
@@ -34,7 +34,7 @@ public static class StandaloneExportCli
         string? layoutText = Opt("--layout"), name = Opt("--name"), versionText = Opt("--version"), author = Opt("--author"), modVersion = Opt("--mod-version"), library = Opt("--library");
         bool adult = Flag("--adult"), child = Flag("--child"), noCuts = Flag("--no-cutscenes"), keepAxes = Flag("--keep-axes"), npcDress = Flag("--npc-dress"), npcShowsLink = Flag("--npc-shows-link"),
              allFiles = Flag("--all-files"), noNpc = Flag("--no-npc-swaps"), noCheck = Flag("--no-check");
-        // the fit policy of a swap built here: Settings › Mods' switch, then --no-hair-over-equip / --hair-over-equip / --arm-covers
+        // the fit policy of a swap built here: Settings › Mods' switch, then --no-hair-over-equip / --hair-over-equip / --arm-covers (B11)
         var policy = FitPolicy.From(studio.Config, args);
         if (args.Count < 2) { Console.Error.WriteLine(Usage); return 1; }
         string source = args[0], dest = args[1];

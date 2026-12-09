@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: D (mod library grid, 1.5.1)
 /// The wait before switching mods on and off installs them: about 7 s after the LAST switch, so several mods can be
 /// switched in a row and installed once. Every switch starts the wait again. While <see cref="Hold"/> says so (a mod
 /// is being written, an install is running) the wait stands still and goes on afterwards. InstallNow ends it at

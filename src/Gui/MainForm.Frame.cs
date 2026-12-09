@@ -27,7 +27,7 @@ public sealed partial class MainForm
     {
         header.CaptionButtons = !_cfg.WindowsTitleBar;
         header.FrameHit = FrameHitAt;
-        // a screen reader's or UI Automation's press on a caption button: what a click does
+        // a screen reader's or UI Automation's press on a caption button: what a click does (GUI-UI3)
         header.CaptionAction = part =>
         {
             if (!IsHandleCreated) return;

@@ -62,7 +62,7 @@ public static class ModelImporter
             var steps = A.PostProcessSteps.Triangulate | A.PostProcessSteps.JoinIdenticalVertices | A.PostProcessSteps.SortByPrimitiveType
                       | A.PostProcessSteps.GenerateSmoothNormals | A.PostProcessSteps.CalculateTangentSpace | A.PostProcessSteps.FlipUVs
                       | A.PostProcessSteps.FindInvalidData | A.PostProcessSteps.ValidateDataStructure;
-            try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(file, steps); }
+            try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(AsciiReadable(file), steps); }
             catch (A.AssimpException e) { throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)}: {e.Message}", e); }
         }
         if (scene == null || scene.RootNode == null) throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)} (no scene).");
@@ -210,7 +210,7 @@ public static class ModelImporter
                 sm.AlbedoFile = guess.Path;
                 model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
             }
-            // glow: read so the material resolver can carry it or say it can't; black is no glow
+            // glow (IMP-EMISSIVE): read so the material resolver can carry it or say it can't; black is no glow
             if (m.HasColorEmissive && (m.ColorEmissive.R > 0.004f || m.ColorEmissive.G > 0.004f || m.ColorEmissive.B > 0.004f))
                 sm.EmissiveColor = new Vector3(m.ColorEmissive.R, m.ColorEmissive.G, m.ColorEmissive.B);
             if (TexPath(m, A.TextureType.Emissive) is { } emi)
@@ -375,7 +375,7 @@ public static class ModelImporter
     /// Parts whose vertices follow no bone: no weights at all, or only Blender's neutral_bone (its glTF exporter adds
     /// that bone for vertices in no vertex group). They don't move with the body, and the fit guesses a bone for them
     /// (test4.blend: Malon's whole body, so her legs stayed behind while the boots walked). One line per part of the
-    /// file: a part split by material comes in as several meshes (Body, Body_1, …) of one object.
+    /// file: a part split by material comes in as several meshes (Body, Body_1, …) of one object (IMP-B1).
     internal static void AddUnweightedWarnings(SourceModel model)
     {
         int neutral = model.Bones.FindIndex(b => b.Name == NeutralBone);
@@ -426,6 +426,29 @@ public static class ModelImporter
     }
 
     /// Axis conversion (3x3, row vectors) and unit factor to metres for the scene, with a description.
+    /// The path the model reader is handed. Its native library gets the path in the ANSI code page, where a name
+    /// outside it ("刻晴/刻晴.pmx", an MMD download) becomes "??" and can't be opened. Such a file is read from a copy
+    /// under an ASCII path, with the files it opens itself beside it (an OBJ's .mtl, a glTF's .bin, by their own names);
+    /// textures are still found from the original folder (<see cref="TextureFinder"/> is given the real path).
+    internal static string AsciiReadable(string file)
+    {
+        static bool Ascii(string s) => s.All(c => c < 128);
+        if (Ascii(file)) return file;
+        string root = Path.Combine(AppPaths.Local, "unicode_read");
+        if (!Ascii(root)) root = Path.Combine(Path.GetTempPath(), "OotModStudio_unicode_read");
+        if (!Ascii(root)) return file;   // nowhere ASCII to copy to: the reader says it can't open it
+        string key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16];
+        string dir = Path.Combine(root, key);
+        Directory.CreateDirectory(dir);
+        string ext = Path.GetExtension(file);
+        string copy = Path.Combine(dir, "model" + (Ascii(ext) ? ext : ""));
+        File.Copy(file, copy, overwrite: true);
+        foreach (var side in Directory.EnumerateFiles(Path.GetDirectoryName(file)!))
+            if (Path.GetExtension(side).ToLowerInvariant() is ".mtl" or ".bin" && !side.Equals(file, StringComparison.OrdinalIgnoreCase))
+                File.Copy(side, Path.Combine(dir, Path.GetFileName(side)), overwrite: true);
+        return copy;
+    }
+
     static (Matrix4x4 Axes, float Unit, bool UnitKnown, string How) SceneSpace(A.Scene scene, string ext)
     {
         var axes = Matrix4x4.Identity;
@@ -453,6 +476,8 @@ public static class ModelImporter
         }
         else if (ext is ".gltf" or ".glb") { known = true; how.Add("glTF (metres, Y up)"); }
         else if (ext == ".dae") { known = true; how.Add("Collada (unit and up axis applied by the reader)"); }
+        // MikuMikuDance: 1 unit is 8 cm by its own convention (a 20-unit character is 1.6 m), Y up
+        else if (ext == ".pmx") { unit = 0.08f; known = true; how.Add("MMD .pmx (1 unit = 8 cm, Y up)"); }
         else how.Add($"{ext.TrimStart('.').ToUpperInvariant()} (no unit information)");
         return (axes, unit, known, string.Join(", ", how));
     }

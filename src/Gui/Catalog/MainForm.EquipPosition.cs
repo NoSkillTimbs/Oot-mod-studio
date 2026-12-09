@@ -7,17 +7,18 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Gui;
 
+// OWNER: E
 /// Characters › Equipment › Position: moving where the equipment sits on a swapped player. The shield on her back
 /// and the sword in her hand follow attach bones (Pod_A, Weapon_L/Weapon_R) the swap gives Link's placement; on a
 /// bigger or smaller character they sit wrong, and the equipment's own offsets are shared with Link. So the attach
 /// bone moves in her model (<see cref="EquipmentOffsets"/>): the sliders move the preview at once, Save writes only
 /// the model files of the working mod's swap (a few seconds) and keeps the offsets in the mod for the next swap.
 /// Each point keeps what set it (auto-fitted, set by hand, reset): a swap made again never fits over a point set by
-/// hand or reset. Save, Auto-fit and Undo write inside a write session: an install waits for them.
+/// hand or reset (FIT-C1). Save, Auto-fit and Undo write inside a write session (FIT-B1): an install waits for them.
 /// 1.5.4: a mask is a point too (Head_2, the face: hung by its own inverse bind as the game does, not on Head), every
 /// point turns as well as moves (<see cref="EquipmentOffsets.Point.Turn"/>), and the player the equipment is for is
 /// the one the working mod swaps the shown character onto (<see cref="SwappedOnto"/>: Save was off for Dampé).
-/// The swap is edited from either side (<see cref="EquipSwapChoice"/>): the player's own entry showing
+/// 1.5.4 test 4: the swap is edited from either side (<see cref="EquipSwapChoice"/>): the player's own entry showing
 /// a mod's body (Link › Adult with Dampé on him) edits that swap and saves it into the mod that holds it, as Dampé's
 /// entry does; Save was off there with "pick Dampe_001 in the list to move Dampe_001's equipment".
 public sealed partial class MainForm
@@ -73,7 +74,7 @@ public sealed partial class MainForm
     static string PlayerWords(string player) => EquipSwapChoice.PlayerWords(player);
 
     /// The selected entry is the player himself (Link › Adult), not played on another body: with the mods' models
-    /// shown it draws the body a mod swaps onto him, and the section edits that swap.
+    /// shown it draws the body a mod swaps onto him, and the section edits that swap (1.5.4 test 4).
     static bool OnTargetEntry(CatalogView v, string player) =>
         v.PlayOnId.Length == 0 && v.Selected is { } s && (s.Id == player || s.Actors.Contains(player));
 
@@ -150,7 +151,7 @@ public sealed partial class MainForm
         };
         Gate.Bind(panel.Save, panel.Why, () => EquipSaveGate(v));
         Gate.Bind(panel.AutoFit, null, () => EquipAutoFitGate(v));
-        // the Gauntlets and Boots rows under Mask, and the Size section above this one: saved with the same Save
+        // the Gauntlets and Boots rows under Mask, and the Size section above this one (2026-12-02): saved with the same Save
         if (v.Mask.Parent is TableLayoutPanel grid) { AddGearRows(grid, EquipGearRows(v)); AddLinkCapRow(grid, v); }
         return new EquipSections(BuildGearSize(v), panel) { Dock = DockStyle.Top };
     }
@@ -173,7 +174,7 @@ public sealed partial class MainForm
 
     internal static string EquipStateText(EquipPositionState p, string bone)
     {
-        // the mod's offsets file couldn't be read: "Where the swap puts it" would be a guess
+        // the mod's offsets file couldn't be read: "Where the swap puts it" would be a guess (EQ-N1)
         if (p.ReadProblem is { } problem) return problem;
         var state = p.SavedPoints.TryGetValue(bone, out var pt) ? pt.State : EquipmentOffsets.State.Default;
         bool changed = Vector3.Distance(p.Edit.GetValueOrDefault(bone), p.Saved.GetValueOrDefault(bone)) >= 0.0001f ||
@@ -313,7 +314,7 @@ public sealed partial class MainForm
 
     /// Fits the equipment of the working mod's swap to the character's body (<see cref="EquipmentOffsets.AutoFit"/>),
     /// as a job, then saves it like Save does (only the model files; Undo puts the previous positions back) and shows it.
-    /// The fit and the write are one write session: the install countdown stands still for the whole ~9 s.
+    /// The fit and the write are one write session (FIT-B1): the install countdown stands still for the whole ~9 s.
     async Task AutoFitEquipment(CatalogView v)
     {
         var p = Pos(v);
@@ -322,7 +323,7 @@ public sealed partial class MainForm
         var mod = holder.Mod; var swap = holder.Swap;
         string player = p.User;
         bool done = false;   // the fit ran and its result was said (written, or why not)
-        // "Saving…" from here, off however this ends: the session opens inside, so one that can't open (the
+        // "Saving…" from here, off however this ends (B16): the session opens inside, so one that can't open (the
         // window closing, an install wait given up) is said instead of leaving the buttons on "Saving…"
         await WhileSaving(p, Gate.RefreshAll, async () =>
         {
@@ -553,13 +554,13 @@ public sealed partial class MainForm
         bool sizes = !SameSizes(g), points = !SameEdit(p);
         if (points || !sizes)
             if (!await WriteEquipOffsets(v, holder.Mod, holder.Swap, p.User, prev: new(p.SavedPoints, StringComparer.Ordinal), next: EquipmentOffsets.HandSet(p.SavedPoints, p.Edit, p.EditTurns), undo: false)) return;
-        // the sizes: their copies and packs, kept beside the positions
+        // the sizes (2026-12-02): their copies and packs, kept beside the positions
         if (sizes && p.User == "Player_Adult")
             await WriteGearSizes(v, holder.Mod, holder.Swap, new(g.Saved, StringComparer.Ordinal), new(g.Edit, StringComparer.Ordinal), g.SavedMode, undo: false);
     }
 
     /// Writes <paramref name="next"/> into the mod's swap (its model files and the points with their states) in a
-    /// write session, then a toast with Undo, which puts <paramref name="prev"/> back (a point the undone
+    /// write session (FIT-B1), then a toast with Undo, which puts <paramref name="prev"/> back (a point the undone
     /// change set that had never been set is reset: <see cref="EquipmentOffsets.UndoTo"/>). False when nothing was saved.
     async Task<bool> WriteEquipOffsets(CatalogView v, ModTarget mod, SwappedPlayer swap, string player, Dictionary<string, EquipmentOffsets.Point> prev, Dictionary<string, EquipmentOffsets.Point> next, bool undo)
     {
@@ -601,14 +602,14 @@ public sealed partial class MainForm
         await AfterWrite(() => { ModFilesChanged(); return Task.CompletedTask; }, "refreshing the lists", Log);
         Gate.RefreshAll();
         string where = $"saved in “{mod.Name}”. Install (Ctrl+I) to see it in game.";
-        // a move the model leaves out (a skinned or missing attach bone) is said, not announced as made
+        // a move the model leaves out (a skinned or missing attach bone, FIT-B2) is said, not announced as made
         var leftOut = res.Warnings.Where(w => w.StartsWith("equipment offset for", StringComparison.Ordinal)).ToList();
         string text = undo ? $"Put the equipment on {swap.Name} back where it was: {where}"
                            : $"{EquipMoveText(p, swap.Name, EquipmentOffsets.Moves(prev), moves, EquipmentOffsets.Turns(prev), turns)}: {where}";
         if (leftOut.Count > 0) text += $" ({leftOut.Count} move{(leftOut.Count == 1 ? "" : "s")} left out: see Details)";
         ToastAction undoFit = new("Undo", () =>
         {
-            // an older toast's Undo: only while the mod still holds what this save wrote
+            // an older toast's Undo (B12): only while the mod still holds what this save wrote
             if (!UndoStillApplies(mod.Root, swap.Fmdb, next, out string? stale)) { Toast(Tone.Warn, stale!); return; }
             _ = WriteEquipOffsets(v, mod, swap, player, prev: next, next: EquipmentOffsets.UndoTo(prev, next), undo: true);
         });
@@ -617,7 +618,7 @@ public sealed partial class MainForm
         return true;
     }
 
-    /// Whether a save's Undo still applies: the mod's offsets file holds, for <paramref name="swap"/>, the
+    /// Whether a save's Undo still applies (B12): the mod's offsets file holds, for <paramref name="swap"/>, the
     /// points that save wrote (<paramref name="next"/>). A save's toast keeps its Undo for the whole session (a newer
     /// toast doesn't take an older one away, and Activity › Recent runs it too), so after a later save, Auto-fit or
     /// re-swap the older Undo would write over that change. False, with why in <paramref name="problem"/>, when the
@@ -652,7 +653,7 @@ public sealed partial class MainForm
     }
 
     /// Runs <paramref name="work"/> (Auto-fit: opening its write session, the fit, the save) with the section's
-    /// "Saving…" on; it goes off however the work ends (it was set before the session opened, outside the try,
+    /// "Saving…" on; it goes off however the work ends (B16: it was set before the session opened, outside the try,
     /// so a session that couldn't open left Save and Auto-fit on "Saving…"). A stop that isn't a fault (the window
     /// closing, a cancelled wait: <paramref name="stopped"/> gets null) or a write that was refused (an install wait
     /// given up: its sentence) returns false instead of throwing out of the click.

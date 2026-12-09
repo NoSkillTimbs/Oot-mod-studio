@@ -39,12 +39,12 @@ namespace OotModStudio.Import.Swap;
 /// Only the face point is turned (<see cref="Result.Turns"/>): the other attach bones keep Link's turn (a turn wasn't
 /// needed for any character tried, and Link's clips turn those bones themselves, see EquipmentOffsets.TurnHeld).
 ///
-/// Order: the fit measures the model as the swap makes it, before the player fit (<see cref="PlayerFit"/>)
+/// Order (FIT-C2): the fit measures the model as the swap makes it, before the player fit (<see cref="PlayerFit"/>)
 /// pushes the seat out (6-8 mm) and re-weights legwear. That is under the 1 cm dead zone, so it doesn't change a move;
 /// a bigger PlayerFit change to the hips would have to move the fit after it. That order is held in one place,
-/// <see cref="PlayerFinish"/> (step 1, before the body fit), for the import too.
+/// <see cref="PlayerFinish"/> (step 1, before the body fit), for the import too (IMP-ATTACH, 2026-11-26).
 ///
-/// Threads: every parallel loop runs inside <see cref="Throttle.Cpu"/> (2 on a 2-core or low-RAM PC) and
+/// Threads (FIT-P1): every parallel loop runs inside <see cref="Throttle.Cpu"/> (2 on a 2-core or low-RAM PC) and
 /// stops at the caller's cancel.
 public static class EquipmentFit
 {
@@ -216,10 +216,10 @@ public static class EquipmentFit
     public const string FaceBone = "Head_2";
 
     /// The masks the face fit hangs: the Keaton Mask (a face mask the shape most masks have) and the first amiibo
-    /// mask.
+    /// mask (the one the user saw on the side of Dampé's face).
     static readonly (string Actor, string Words)[] MaskItems = [("Armor_Child_Mask_Keaton", "Keaton Mask"), ("Armor_Child_Mask_Amiibo0", "amiibo Mask 1")];
 
-    /// Link's parsed clip archives, kept between fits: keyed on their contents (a hash, not only the length,
+    /// Link's parsed clip archives, kept between fits (FIT-P2): keyed on their contents (a hash, not only the length,
     /// so another dump's archive is never taken for this one's), and only the last <see cref="ArchivesKept"/> are
     /// kept (one player's four and the other age's four).
     static readonly ConcurrentDictionary<string, (AnimationArchive Archive, long Used)> Archives = new(StringComparer.Ordinal);
@@ -523,7 +523,7 @@ public static class EquipmentFit
         var p = Preview.Pose.Bind(m);
         if (pose.Clip != null)
         {
-            var b = ClipBinding.Engine(pose.Clip, m, null, leftOut);
+            var b = GamePlayback.Bind(pose.Clip, m, BuildPlayback.Swapped, null, leftOut);
             b.ResetUnbound(p);
             pose.Clip.Sample(pose.Frame, p, b);
         }

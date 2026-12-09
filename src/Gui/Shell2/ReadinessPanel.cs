@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// The checklist's rows (icon | text | actions), in the setup drop-down, the welcome card and the Settings "Setup"
 /// card. Three columns: the state mark, the text (100%) and the buttons (AutoSize). Below 30 lines of width the
 /// buttons go under the text instead of beside it. Sizes come from L and S (Metrics), worked out in OnLayout.

@@ -13,13 +13,14 @@ public enum EyeLayer
 }
 
 /// The game's eyes are three layers its shader composes (iris, clear cornea shell, lid-shadow mask). Drawn as plain
-/// colours they cover the iris with a red sheet (the mask) or a flat cap (the shell). The rule is keyed on the eye-layer names AND what the material is:
+/// colours they cover the iris with a red sheet (the mask) or a flat cap (the shell). The rule is the VideoMocap
+/// project's blender_charlib.fix_eye_materials (2026-11-26), keyed on the eye-layer names AND what the material is:
 /// the shadow needs an albedo whose green and blue are (near) zero across the image; the cornea needs no albedo.
 public static class EyeLayers
 {
-    /// Opacity of the shadow where its mask is full.
+    /// Opacity of the shadow where its mask is full (VideoMocap's strength).
     public const float ShadowStrength = 0.6f;
-    /// The shadow's colour (linear RGB).
+    /// The shadow's colour (linear RGB; VideoMocap's diffuse 0.02, 0.02, 0.03).
     public static readonly System.Numerics.Vector3 ShadowColour = new(0.02f, 0.02f, 0.03f);
 
     /// Lower-case name without underscores ("Mt_Eye_Shadow" -> "mteyeshadow").
@@ -42,7 +43,7 @@ public static class EyeLayers
         return (r / s, g / s, b / s, a / s);
     }
 
-    /// A red-channel mask: some red, and green + blue together under a tenth of it across the image.
+    /// A red-channel mask: some red, and green + blue together under a tenth of it across the image (VideoMocap's _is_mask).
     public static bool IsRedMask(DecodedTexture? t)
     {
         if (t == null) return false;

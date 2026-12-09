@@ -116,7 +116,7 @@ public static class N64ModelBuilder
             model.PartObject[meshName] = limbName;
         }
         // N64 shade colours (unlit vertex colour, the combiner's SHADE input) that aren't white: said once, so a lost
-        // colour is never silent. They travel on the mesh as _c0; the import's vertex-colour switch decides.
+        // colour is never silent (COL-N64SHADE). They travel on the mesh as _c0; the import's vertex-colour switch decides.
         var shaded = model.Meshes.Where(x => x.Origins.TryGetValue("_c0", out var o) && o == AttributeOrigin.Source && Write.VertexColourCheck.NotWhite(x.Colors)).Select(x => x.Name).ToList();
         if (shaded.Count > 0)
             model.Warnings.Add($"{shaded.Count} part(s) are coloured by N64 vertex (shade) colours ({string.Join(", ", shaded.Take(4))}{(shaded.Count > 4 ? "…" : "")}): " +

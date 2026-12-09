@@ -4,10 +4,11 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
+// OWNER: E
 /// Characters › Equipment › Position: which swap the section edits and saves, and whether Save can run.
 ///
 /// One swap puts one source character's body on one player, and the offsets are kept per swap in the mod that holds
-/// it (<see cref="EquipmentOffsets"/>, keyed by the swap's model). Before 1.5.4 the section only edited the
+/// it (<see cref="EquipmentOffsets"/>, keyed by the swap's model). Before 1.5.4 test 4 the section only edited the
 /// working mod's swap from the SOURCE character's entry (Dampé): on the player's own entry (Link › Adult showing the
 /// mod's Dampé body, the body the user looks at) Save stayed off with "pick Dampe_001 in the list to move Dampe_001's
 /// equipment". Now both entries edit the same swap: the player's entry the swap of the mod whose body it shows (the

@@ -106,7 +106,7 @@ public sealed partial class MainForm
     /// The mod a file of the Workshop's list is in (null: none found; the session then covers every mod).
     ModTarget? ModOfFile(string file) => ModWrites.TargetOf(_studio, file);
 
-    /// In a write session: the restore waits for an install that is copying, holds the install countdown
+    /// In a write session (WRITE-B2): the restore waits for an install that is copying, holds the install countdown
     /// while it writes, and is announced (ModWrites.Changed) like every other write.
     /// (async void: it is started from a menu or a toast link, like an event handler.)
     async void RestoreBackup(string file, BackupVersion v)
@@ -130,7 +130,7 @@ public sealed partial class MainForm
 
     /// Restores <paramref name="v"/> over <paramref name="file"/>. Returns why it couldn't (null: done) and the backup
     /// of the version it replaced (for Undo; null when there was no file to replace). Written through
-    /// <paramref name="session"/>; with none, in a session of its own for the file's mod.
+    /// <paramref name="session"/> (WRITE-B2); with none, in a session of its own for the file's mod.
     internal static (string? Failure, BackupVersion? Replaced) RestoreBackupFile(string file, BackupVersion v, ModWriteSession? session = null)
     {
         if (!File.Exists(v.File)) return ($"the backup of {v.When:g} isn't there any more", null);
@@ -208,7 +208,7 @@ public sealed partial class MainForm
         }
         if (Confirm.Ask(this, "Revert to original", $"Replace the mod's {name} with the game's original? The current version is kept as a backup.", "Revert to original") == null) return;
         // through ModWrites: backed up first, written whole or not at all, and the install pill hears of it. It
-        // waits for an install that is copying the mods
+        // waits for an install that is copying the mods (WRITE-B1)
         string? mine;
         using (var writing = await OpenModWriteAsync(ModWrites.For(_studio, mod.Root), $"the revert of {name}"))
         {
@@ -226,7 +226,7 @@ public sealed partial class MainForm
     }
 
     /// Moves a mod file to the Recycle Bin after asking (a backup is kept first, so Undo can put it back).
-    /// In a write session: the removal waits for an install that is copying, holds the install countdown,
+    /// In a write session (WRITE-B2): the removal waits for an install that is copying, holds the install countdown,
     /// and is announced (ModWrites.Changed). One file is removed or not: the session is committed either way.
     async void RemoveFromMod(string file)
     {

@@ -1,6 +1,6 @@
 ﻿namespace OotModStudio.Gui.Schedule;
 
-/// Facts one per line, each with a small dim label on the left ("Row  Default", "Lasts  6 h",
+/// Facts one per line, each with a small dim label on the left (day sheet change 3: "Row  Default", "Lasts  6 h",
 /// "Place  Hyrule Field", "Spot  the Action1 spot", "Waits here  Ingo waits for …"). As tall as its lines; a value too
 /// long for the width ends in "…" and is whole in the tooltip. <see cref="Control.Text"/> is the facts as text, one
 /// "Label: value" per line (tests, screen readers, the clipboard).

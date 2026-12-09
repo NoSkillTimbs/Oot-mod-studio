@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace OotModStudio.Mods;
 
-/// The one place where writes into an install folder happen: copy,
+/// The one place where writes into an install folder happen (review of 2026-11-25, candidate 4; GUARD-B1): copy,
 /// write, backup (.bak), delete and the install record, for the Switch install (<see cref="Deployer"/>), the other
 /// games' install (Games.ModeLibrary.Install) and the recomps' code-patch rebuild (<see cref="RecompCodePatches"/>).
 ///

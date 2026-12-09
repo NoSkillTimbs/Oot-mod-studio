@@ -3,6 +3,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
+// OWNER: B
 /// Long work in the main window: everything goes through <see cref="_jobs"/> (Gui/Jobs.cs). This file is how the
 /// window shows it: the status strip (text, a <see cref="MagicMeter"/>, Cancel) and, under the Terminal's log, a meter
 /// per running job (<see cref="JobMeters"/>). The log gets plain lines only (how each job ended), never a text bar.
@@ -30,8 +31,8 @@ public sealed partial class MainForm : IJobView
     {
         _jobTimer.Tick += (_, _) => { ShowJobs(); if (_jobs.Running.Count == 0 && !_meters.Busy) _jobTimer.Stop(); };
         _cancel.Click += (_, _) => CancelShownJob();
-        _ = _writes;   // the write gate knows the window's thread from the start (it never blocks for an install)
-        InitFeedback();   // Activity, toasts, result cards (MainForm.Feedback.cs)
+        _ = _writes;   // the write gate knows the window's thread from the start (WRITE-B1: it never blocks for an install)
+        InitFeedback();   // part B: Activity, toasts, result cards (MainForm.Feedback.cs)
     }
 
     /// Cancel on the strip or the Activity bar: the job shown, when it can be stopped; else whatever can.
@@ -239,7 +240,7 @@ public sealed partial class MainForm : IJobView
         return name.StartsWith("the ", StringComparison.Ordinal) && name.Length <= 32 ? $"Stop {name} and close" : "Stop the write and close";
     }
 
-    /// The question a second close request asks, built but not shown: [Stop … and close] [Keep waiting].
+    /// The question a second close request asks (CLOSE-UI1), built but not shown: [Stop … and close] [Keep waiting].
     /// Keep waiting is the default (Enter, Esc and the dialog's own X).
     internal static FooterDialog StopQuestion(string what, out Button stop, out Button keep)
     {
@@ -300,18 +301,18 @@ public sealed partial class MainForm : IJobView
         _writes.Writing ? _writes.Under.FirstOrDefault() ?? "the mod being written"
         : HoldsSoundBanks ? "the sounds being written into the mod" : null;
 
-    /// The one place closing is decided (the audio editor's own override is merged here). While ANY write
+    /// The one place closing is decided (review 3; the audio editor's own override is merged here). While ANY write
     /// into a mod is open (every write session of this studio: a swap, an Apply, a Talk line, a rebuild; and the
-    /// sound banks the audio editor holds), closing waits for it to end, says "Closing when … is done…" in the
+    /// sound banks the audio editor holds, AUD-B2), closing waits for it to end, says "Closing when … is done…" in the
     /// strip, then closes. Windows shutting down (or the task manager, or Application.Exit) isn't held: the sound
     /// records are written before the banks and the next Apply finishes the job; a swap made again finishes a swap.
     /// The FormClosing handlers (unsaved Schedules edits, a running install: MainForm.cs) run once nothing is written.
-    /// The wait has a way out: its toast offers "Close now", and a second close request asks "Stop … and
+    /// The wait has a way out (CLOSE-UI1): its toast offers "Close now", and a second close request asks "Stop … and
     /// close / Keep waiting" (<see cref="AskToStopAndClose"/>). Stop cancels the running jobs' tokens and closes when
     /// the write has stopped, or after <see cref="StopGraceMs"/> when it doesn't (a session stuck waiting).
-    /// The decision itself is WindowLifetime's: this window tells it what is true
+    /// Since the architecture review (D5) the decision itself is WindowLifetime's: this window tells it what is true
     /// (SyncLife) and carries out the one action it returns. The intent it holds is why a close carried out after a
-    /// wait is never hidden to the tray.
+    /// wait is never hidden to the tray (B1).
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (IsDisposed) { base.OnFormClosing(e); return; }

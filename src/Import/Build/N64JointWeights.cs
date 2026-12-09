@@ -18,7 +18,7 @@ namespace OotModStudio.Import.Build;
 ///    the clavicles; weights of the game's cloth chains (skirt, belt, sleeves) count as the body bone they hang from;
 ///  * the head and hands stay rigid (the face rig and fingers would bend a face and fists drawn on one piece): the band
 ///    at the neck and wrists lies wholly on the trunk / forearm side.
-/// An earlier version copied the game's weights to the limbs as well: an N64 thigh took Link's tunic skirt weights (folded onto
+/// Round 2 copied the game's weights to the limbs as well: an N64 thigh took Link's tunic skirt weights (folded onto
 /// Waist) on half its vertices, so walking the thigh flattened into a sheet. No limb vertex takes a weight from a game
 /// vertex here, so no cloth, helper or other-side weight can reach it.
 internal static class N64JointWeights
@@ -179,8 +179,8 @@ internal static class N64JointWeights
             var (cx, cy, cz) = Key(p);
             Dictionary<int, float>? res = null;
             // the nearest game vertex within 6 cm; a body broader than Link's looks further out (12, then 24 cm) instead
-            // of putting the point on one bone (one model had 56 of 63 trunk points, another 190 of 316,
-            // with none within 6 cm, and the skin tore 10-13 cm at the neck and shoulders in a walk)
+            // of putting the point on one bone (integration pass 3: Goku 56 of 63 trunk points, Master Chief 190 of 316
+            // had none within 6 cm, and the skin tore 10-13 cm at the neck and shoulders in a walk)
             for (float reach = Reach; res == null && reach <= MaxReach + 1e-4f; reach *= 2)
             {
                 int r = (int)MathF.Ceiling(reach / Cell);
@@ -247,7 +247,7 @@ internal static class N64JointWeights
             if (!inBand) return own;
             // one joint with a helper bone: the middle of the band follows the helper (parent -> helper -> child), so the
             // seam ring turns with the helper's half-way turn instead of shrinking between the two bones (a linear blend
-            // of a ring between two bones bent 90 degrees pinches it: an N64 Link's thighs went to a third of their depth)
+            // of a ring between two bones bent 90 degrees pinches it: an N64 import's thighs went to a third of their depth)
             if (shares.Count == 1 && shares[0].J.Helper >= 0)
             {
                 var (hj, f1) = shares[0]; f1 = Math.Clamp(f1, 0, 1);
@@ -263,7 +263,7 @@ internal static class N64JointWeights
         }
 
         // the seams: the two copies of a seam vertex (one per limb) are weighted at ONE point, the middle of the copies
-        // within 1 cm of each other across the joint. An N64 limb's copies don't coincide (one model's lie 5-7 mm apart),
+        // within 1 cm of each other across the joint. An N64 limb's copies don't coincide (one import's lie 5-7 mm apart),
         // and the band's weights change steeply across them (a band 2 x Half wide, the helper's share twice as fast): at
         // the right elbow the two copies took 58 % and 90 % of Ph_Elbow_R, and the seam opened 1.9 cm running, 2.4 cm in
         // the ocarina clip, once the own-shape forearm moved at its own length. Weighted at one point they can't part.

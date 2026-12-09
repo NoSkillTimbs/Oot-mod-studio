@@ -2,12 +2,12 @@
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The day sheet : one sheet with a "Day | Lines" switch.
-///   Day: the inspector shows what is selected — a step (its facts one per line, what it plays, the lines its row
+/// The day sheet (design 04-day-sheet, option A, owner's answers 2026-12-01): one sheet with a "Day | Lines" switch.
+///   Day: the inspector (R4) shows what is selected — a step (its facts one per line, what it plays, the lines its row
 ///   says), a place (its name, the detail under it, who else is placed there, the lines said there), a row (its
 ///   condition in plain words, "Always use it", the places that show with it, its steps, its lines) or nothing — with
-///   the line editor (the Lines page's own editor) beside it: a line picked in the inspector is edited there.
-///   The Move drawer slides over both: "This step" (to another time or row, storage) and
+///   the line editor (R5, the Lines page's own editor) beside it: a line picked in the inspector is edited there.
+///   The Move drawer (R7) slides over both: "This step" (to another time or row, storage) and
 ///   "<Character> · New Location" (today's "Pick a new place", unchanged inside).
 ///   Lines: the Lines page as built, in place of the inspector, the editor and the timeline.
 /// The header, the toolbar, Save, the Changes list and the timeline stay put across both views.
@@ -18,7 +18,7 @@ public sealed partial class SchedulePanel
 
     // ---- the Day view's parts
     readonly Panel _inspector = new() { Dock = DockStyle.Fill };
-    /// The line editor's place on the Day view: the Lines page's editor, moved here while Day shows.
+    /// The line editor's place on the Day view (R5): the Lines page's editor, moved here while Day shows.
     readonly Panel _editorHost = new() { Dock = DockStyle.Right, Width = 460, Padding = new Padding(12, 4, 2, 2) };
     readonly Label _viewNote = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Tag = "muted", UseMnemonic = false };
     Panel _dialoguePage = null!, _placePage = null!, _rowPage = null!;
@@ -37,7 +37,7 @@ public sealed partial class SchedulePanel
     string? _placeKey;
     readonly Label _placeKicker = Kicker("PLACE");
     readonly Label _placeName = new() { Dock = DockStyle.Top, Height = 26, Font = Theme.TitleFont(12f), Tag = "gold", AutoEllipsis = true, UseMnemonic = false };
-    /// The detail under the place's name, dimmer.
+    /// The detail under the place's name, dimmer (owner: "place text … under the location name instead of next to it").
     readonly Label _placeDetail = new() { Dock = DockStyle.Top, Height = 20, Tag = "muted", AutoEllipsis = true, UseMnemonic = false };
     readonly FactsView _placeFacts = new() { Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
     readonly Label _placeLinesTitle = Kicker("LINES AT THIS PLACE · EXPERIMENTAL");
@@ -137,12 +137,12 @@ public sealed partial class SchedulePanel
         _inspector.Controls.Add(_rowPage);
         _inspector.Controls.Add(textPage);
 
-        // ---- the line editor beside the inspector; on Lines the same editor is the Lines page's
+        // ---- the line editor beside the inspector (R5); on Lines the same editor is the Lines page's
         _editorHost.Controls.Add(_dialogue);
         _dialogue.EditorOnly = true;
         _editorHost.Paint += (_, e) => { using var p = new Pen(Theme.Mix(Theme.Back, Theme.Gold, .3f)); e.Graphics.DrawLine(p, 4, 4, 4, _editorHost.Height - 4); };
 
-        // ---- the Move drawer
+        // ---- the Move drawer (R7)
         BuildDrawer();
 
         _dialoguePage = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
@@ -663,7 +663,7 @@ public sealed partial class SchedulePanel
     internal IReadOnlyList<string> RowViewSteps => _rowSteps.Items.Cast<ListViewItem>().Select(i => i.SubItems[0].Text + " " + i.SubItems[1].Text).ToList();
     internal IReadOnlyList<string> RowViewLines => _rowSays.Items.Cast<ListViewItem>().Select(i => i.SubItems[1].Text).ToList();
 
-    // ------------------------------------------------------------------ the Move drawer
+    // ------------------------------------------------------------------ the Move drawer (R7)
 
     internal bool DrawerOpen => _drawerOpen;
     internal MoveSide DrawerSide => _drawerSide;

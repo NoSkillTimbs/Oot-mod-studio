@@ -4,7 +4,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// Model builds made by an older importer are flagged on their mod's row with a one-click Rebuild, which
+/// Q13: model builds made by an older importer are flagged on their mod's row with a one-click Rebuild, which
 /// rebuilds from the saved source copy with the saved Made-from choice. Never automatic.
 public sealed partial class MainForm
 {

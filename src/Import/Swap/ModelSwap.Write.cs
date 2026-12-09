@@ -24,7 +24,7 @@ public static partial class ModelSwap
         var maker = new Maker(studio, B, plan, res, cancel);
         var fitted = FitForPlayer(plan, B, maker, plan.Files, res);
         // the meter: the files fill it up to where the text pass starts (a player swap with the dialogue switch on),
-        // and the text pass fills the rest, so it never runs backwards
+        // and the text pass fills the rest, so it never runs backwards (TXT-B6)
         bool textFollows = plan.IsPlayer && plan.Options.Dialogue;
         double filesShare = textFollows ? SwapText.TextShareFrom : 1.0;
         for (int i = 0; i < plan.Files.Count; i++)
@@ -59,7 +59,7 @@ public static partial class ModelSwap
         // rebuild makes this swap again (SwapBuild)
         SwapBuild.Record(target, plan, B.Current(plan.SourceModel), res);
         progress?.Report((filesShare, ""));
-        // the name plates and the text pass each read the mod's message archives: unpacked once for both
+        // the name plates and the text pass each read the mod's message archives: unpacked once for both (DLG-P1)
         using var keptText = Dialogue.DialogueStore.KeepModArchives();
         // the swapped character's text boxes say the name of the character it now shows (a no-op when they already do)
         try
@@ -72,7 +72,7 @@ public static partial class ModelSwap
         catch (Exception e) { res.Warnings.Add("The name on the text boxes couldn't be changed: " + e.Message); }
         // the player's lines about Link take the new character's name and pronouns (SwapText), the meter showing the
         // text archives as they are written; with the switch off the text is left alone, and the result says when an
-        // earlier swap's text is still there
+        // earlier swap's text is still there (DLG-C4)
         if (textFollows) SwapText.Write(studio, plan, target, res, SwapText.SubRange(progress, filesShare, 1.0));
         else if (plan.IsPlayer) SwapText.NoteWhenOff(plan, target, res);
         progress?.Report((1, ""));
@@ -199,7 +199,7 @@ public static partial class ModelSwap
     /// the plan's files in (made once here, reused by the write; the files this write doesn't make, from the mod),
     /// every file a step put out kept for the write, which compares each with the mod's copy. The policy is the plan's
     /// (<see cref="SwapOptions.Fit"/>). The equipment placement is already in the model (Maker.Model fits it while
-    /// making it, before the body fit), so PlayerFinish's placement step has nothing to do here.
+    /// making it, before the body fit: FIT-C2), so PlayerFinish's placement step has nothing to do here.
     static PlayerFitted FitForPlayer(SwapPlan plan, SwapBaseline B, Maker maker, IEnumerable<PlannedFile> making, SwapResult res)
     {
         var r = new PlayerFitted();
@@ -233,7 +233,7 @@ public static partial class ModelSwap
                 // a planned file (the player's packs the clip fix adds its hide groups to) as this write makes it
                 Planned = p => mine.TryGetValue(p, out var pf2) && pf2.Source != null ? (madeOnce.TryGetValue(p, out var mo) ? mo : madeOnce[p] = Made(p)) : null,
                 // the clip fix and the gear fit only when the gear fit is asked for (--clip-shrink; off by default since
-                // an in-game test failed): else check-only, as before the gear fit
+                // the in-game test of 2026-12-02 failed): else check-only, as before the gear fit
                 FixClips = plan.Options.Fit.ClipShrink ? true : null, Adjust = OotModStudio.Import.Fit.ImportAdjust.For(plan.ModRoot, plan.NewModel),
             });
             r.ClipSteps = plan.Options.Fit.ClipShrink ? done.Clips?.Steps.ToList() : null;   // kept only when the fit ran
@@ -259,7 +259,7 @@ public static partial class ModelSwap
 
     /// A renamed animation set copy made again (a re-swap, the Position panel's re-copy of the swap's sets) keeps the
     /// clip swaps recorded for it (Anim.ClipSwap's .animation-swaps.json): the recorded clips the mod's previous copy
-    /// has are carried into the new copy (<see cref="Anim.PlayedSets.CarryOver"/>), before the "unchanged" compare.
+    /// has are carried into the new copy (<see cref="Anim.PlayedSets.CarryOver"/>, B2), before the "unchanged" compare.
     static byte[] CarryClipSwaps(PlannedFile f, byte[] plain, SwapBaseline B, string modRoot, SwapResult res)
     {
         if (f.Source is not SwapSource.Renamed || !f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) return plain;
@@ -314,8 +314,8 @@ public static partial class ModelSwap
             {
                 // the equipment fit: the model made with Link's placement, the equipment hung on it in Link's poses,
                 // then the model made again with the attach bones moved (EquipmentFit). Only the attach points the mod
-                // has never set are fitted: what it keeps (fitted before, set by hand, reset) stays. It
-                // measures the model before the player fit (PlayerFit); see EquipmentFit.
+                // has never set are fitted: what it keeps (fitted before, set by hand, reset) stays (FIT-C1). It
+                // measures the model before the player fit (PlayerFit); see EquipmentFit (FIT-C2).
                 var kept = new Dictionary<string, System.Numerics.Vector3>(plan.AttachOffsets, StringComparer.Ordinal);   // the kept moves, as planned (bones the model has)
                 var keptTurns = new Dictionary<string, System.Numerics.Vector3>(plan.AttachTurns, StringComparer.Ordinal);
                 byte[]? plain = null;

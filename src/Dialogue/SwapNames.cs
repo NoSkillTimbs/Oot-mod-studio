@@ -72,8 +72,8 @@ public static class SwapNames
         if (swaps.Count == 0) return written;
         foreach (var (lang, path) in DialogueStore.Archives(studio))
         {
-            // one writer of the mod's copy at a time; the game's copy is read once per dump, and the mod's
-            // once per swap (the copy Changes unpacked, kept by DialogueStore.KeepModArchives while the swap writes)
+            // one writer of the mod's copy at a time (DLG-B3); the game's copy is read once per dump, and the mod's
+            // once per swap (DLG-P1: the copy Changes unpacked, kept by DialogueStore.KeepModArchives while the swap writes)
             using var held = GameText.Hold(mod.Root, path);
             var (gamePlain, gameMembers) = DialogueStore.GameArchive(studio, path);
             var theirs = DialogueStore.ModArchive(studio.Game, mod.Root, path) ?? gamePlain;

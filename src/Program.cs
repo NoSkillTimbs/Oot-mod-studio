@@ -30,7 +30,7 @@ static class Program
         Application.ThreadException += (_, e) => Report(e.Exception, fatal: false);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Report(e.ExceptionObject as Exception, fatal: true);
         TaskScheduler.UnobservedTaskException += (_, e) => { Report(e.Exception, fatal: false, quiet: true); e.SetObserved(); };
-        // one window per copy, whatever the close-to-tray switch says: a second start brings
+        // one window per copy, whatever the close-to-tray switch says (architecture review B5): a second start brings
         // the running window forward, hidden or not, and ends (two windows would each write library.json); "Open with"
         // hands the file to it. The claim and the listener come first, before the slow window is built: a second
         // start during it is queued (StartRequests) and honoured once the window is on screen.
@@ -42,7 +42,7 @@ static class Program
         var cfg = StudioConfig.Load();
         // the look first: the window's fields are built for the design that is on
         Gui.MainForm.ApplyLook(cfg);
-        // settings that couldn't be read: the user is told and chooses, before anything can be saved
+        // settings that couldn't be read (B10): the user is told and chooses, before anything can be saved
         if (Gui.SettingsProblem.Settle(cfg, StudioConfig.Load, Path.GetDirectoryName(StudioConfig.FilePath) ?? AppPaths.Roaming,
                 Gui.SettingsProblem.AskOnScreen) is not { } settled) return 0;
         if (!ReferenceEquals(settled, cfg)) Gui.MainForm.ApplyLook(cfg = settled);   // read again (Try again): its own look
@@ -87,7 +87,7 @@ static class Program
     internal static Import.FileIdentity? OpenWith(string arg)
     {
         // a full path only: Explorer's Open with and a drop onto the exe always give one. A bare word is a command,
-        // even where a folder of that name exists ("mods" run from the folder holding "Mods" opened a
+        // even where a folder of that name exists (2026-11-25: "mods" run from the folder holding "Mods" opened a
         // window and imported the mod library as a mod)
         if (!Path.IsPathFullyQualified(arg)) return null;
         if (!File.Exists(arg) && !Directory.Exists(arg)) return null;

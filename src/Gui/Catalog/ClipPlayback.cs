@@ -46,33 +46,18 @@ public sealed class ClipPlayback
     public static ClipPlayback OtherBody(PreviewModel madeFor, PreviewModel body, bool player) =>
         new(Kind.OtherBody, madeFor, LeftOutBy(madeFor, body, player));
 
-    /// The tracks a swap of <paramref name="model"/> onto the character of <paramref name="skeleton"/> leaves out of
-    /// its set copies, by the swap's own rules (ModelSwap.Plan: SwapTracks.Turned, the target's short-skirt tracks on a
-    /// long garment (SwapTracks.Garment, with the swap's default TuneDresses), plus the face rig for the player, and
-    /// for the player the unskinned attach points a turn holds on (EquipmentOffsets.TurnHeld: Head_2, Pod_B; 1.5.4)).
-    public static List<string> LeftOutBy(PreviewModel skeleton, PreviewModel model, bool player)
-    {
-        var res = SwapTracks.Turned(skeleton, model);
-        res.AddRange(SwapTracks.Garment(skeleton, model));
-        if (player)
-        {
-            var face = ClipBinding.FaceBoneNames(skeleton);
-            res.AddRange(skeleton.Bones.Select(b => b.Name).Where(n => face.Contains(n) && model.Bone(n) >= 0));
-            res.AddRange(EquipmentOffsets.TurnHeld.Where(n => model.Bone(n) >= 0 && !EquipmentFit.Skinned(model, n)).Order(StringComparer.Ordinal));
-        }
-        return res.Distinct(StringComparer.Ordinal).ToList();
-    }
+    /// The tracks a swap of <paramref name="model"/> onto the character of <paramref name="skeleton"/> leaves out (<see cref="GamePlayback.LeftOutBy"/>).
+    public static List<string> LeftOutBy(PreviewModel skeleton, PreviewModel model, bool player) => GamePlayback.LeftOutBy(skeleton, model, player);
 
     /// The binding a clip of <paramref name="set"/> plays with on <paramref name="model"/>.
     public ClipBinding Bind(SkeletalClip clip, PreviewModel model, AnimArchive? set) => Bind(clip, model, set?.Cutscene != null);
 
-    public ClipBinding Bind(SkeletalClip clip, PreviewModel model, bool cutscene) => Mode switch
+    public ClipBinding Bind(SkeletalClip clip, PreviewModel model, bool cutscene) => GamePlayback.Bind(clip, model, Mode switch
     {
-        Kind.Swapped when !cutscene => ClipBinding.Engine(clip, model, Skeleton, LeftOut),
-        Kind.OtherBody when !cutscene => ClipBinding.Engine(clip, model, Skeleton, LeftOut),
-        Kind.OtherBody => ClipBinding.Retarget(clip, model, Skeleton),
-        _ => ClipBinding.Same(clip, model),
-    };
+        Kind.Swapped => BuildPlayback.Swapped,
+        Kind.OtherBody => BuildPlayback.OtherBody,
+        _ => BuildPlayback.Own,
+    }, Skeleton, LeftOut, cutscene);
 
     /// Part of the clip-health key: stretch numbers measured with one rule are not reused for another.
     public string? HealthTag => Mode == Kind.Own ? null : "game";

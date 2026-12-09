@@ -7,14 +7,14 @@ namespace OotModStudio.Schedule;
 /// lines, its text (markup).
 public sealed record PlaceLineAt(string Actor, string Key, string Where, string File, string Label, int Index, string Markup);
 
-/// The session's side of the tab's one list of pending changes (<see cref="PendingChanges"/>) and of place lines
+/// The session's side of the tab's one list of pending changes (<see cref="PendingChanges"/>, D3) and of place lines
 /// as a line source (<see cref="PlaceLineSource"/>, D4): the seam the list drives the history through, and the place
 /// lines found by the key the Talk list knows them by.
 public sealed partial class ScheduleSession
 {
     PendingChanges? _pending;
 
-    /// Every unsaved change of the Schedules tab as an entry, with one Save and one undo over all of them.
+    /// Every unsaved change of the Schedules tab as an entry, with one Save and one undo over all of them (D3).
     public PendingChanges Pending => _pending ??= new PendingChanges(this);
 
     // ------------------------------------------------------------------ the seam PendingChanges drives
@@ -35,7 +35,7 @@ public sealed partial class ScheduleSession
     // ------------------------------------------------------------------ place lines by the Talk list's key
 
     /// The placement a Talk list key ("~place:scene#hash") names among everyone's placements as this session has
-    /// them, and the schedule its lines go on: the character's own (never a quest-step one), whoever is shown now.
+    /// them, and the schedule its lines go on: the character's own (never a quest-step one), whoever is shown now (E1).
     (CharacterSchedule Schedule, NpcPlaces.Placed Placement)? PlaceOfKey(string key, out string why)
     {
         why = "";
@@ -97,9 +97,9 @@ public sealed partial class ScheduleSession
         return res;
     }
 
-    /// One more keystroke in a line said at a place: its text goes into the staged lines at once, as one step
+    /// One more keystroke in a line said at a place (D4): its text goes into the staged lines at once, as one step
     /// per typing run (the run's keystrokes amend the step it started, so one undo takes the run back, and nothing
-    /// waits on a timer: a character change or a save right after the keystroke has it). A line that is not
+    /// waits on a timer: a character change or a save right after the keystroke has it, E1/E2). A line that is not
     /// there yet, or typing that empties it, goes through <see cref="SetPlaceLinesAtKey"/> (labels and hooks change).
     /// Refused while the markup isn't valid yet (nothing changed then).
     public EditOutcome TypePlaceLine(string key, int index, string markup)

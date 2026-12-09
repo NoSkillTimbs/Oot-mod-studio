@@ -118,7 +118,7 @@ public sealed partial class ScheduleSession
         Places = new Scene.PlacementIndex(places ?? new Scene.NpcPlacesSource(studio), () => ModRoot, () => StagedScenes);
     }
 
-    /// Where everyone is placed, as this session has the scenes: the one answer every view and every placement
+    /// Where everyone is placed, as this session has the scenes (D2): the one answer every view and every placement
     /// edit reads. Kept up to date by the session's own changes (<see cref="Announce(SessionChange)"/>).
     public Scene.PlacementIndex Places { get; }
 

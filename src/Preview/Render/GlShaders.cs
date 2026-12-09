@@ -97,7 +97,7 @@ internal static class GlShaders
                 vec3 V = normalize(uEye - vWorld);
                 if (dot(N, V) < 0.0) N = -N;
                 float ndv = max(dot(N, V), 0.0);
-                float F = 0.0255 + 0.9745 * pow(1.0 - ndv, 5.0);   // Schlick, IOR 1.38
+                float F = 0.0255 + 0.9745 * pow(1.0 - ndv, 5.0);   // Schlick, IOR 1.38 (VideoMocap's cornea)
                 vec3 H = normalize(uLightDir + V);
                 float spec = pow(max(dot(N, H), 0.0), 160.0);
                 float a = clamp(F * 0.5 + spec * 0.7, 0.0, 0.8);
@@ -129,7 +129,7 @@ internal static class GlShaders
             }
             if (vHighlight > 0.0) c = mix(c, vec3(0.95, 0.04, 0.03) * (0.55 + 0.45 * max(dot(N, uLightDir), 0.0)), clamp(vHighlight, 0.0, 1.0) * 0.8);
             // linear -> display with the sRGB curve (the default framebuffer is not sRGB); the old curve was pow(1/2.2),
-            // which lifted the shadows
+            // which lifted the shadows (PREV-GAMMA)
             c = clamp(c, 0.0, 1.0);
             if (uLegacyCurve != 0) c = pow(c, vec3(1.0 / 2.2));
             else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));

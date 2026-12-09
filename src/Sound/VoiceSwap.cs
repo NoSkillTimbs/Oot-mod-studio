@@ -117,7 +117,7 @@ public static class VoiceSwap
     };
 
     /// Whose voice a bank is, in the app's house names (Text/NameRules, through VoiceNames): "NV_Malon_Child" ->
-    /// "Young Malon", "Player_Adult" -> "Adult Link". One rule for every tab.
+    /// "Young Malon", "Player_Adult" -> "Adult Link". One rule for every tab (review GUI-C2/C5).
     public static string VoiceName(string bankName) => VoiceNames.Voice(bankName);
 
     /// "Model/Npc_X.Npc_X.bfres.zs" -> "Npc_X"; ids pass through.

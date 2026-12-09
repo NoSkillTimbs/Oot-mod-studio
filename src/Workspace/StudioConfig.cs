@@ -35,7 +35,7 @@ public sealed class StudioConfig
     public bool CloseToTray { get; set; } = true;
     /// The one-time note "still running in the system tray" has been shown.
     public bool TrayNoteSeen { get; set; }
-    /// The builds whose first start already asked about a desktop shortcut (NewBuildShortcut): each
+    /// The builds whose first start already asked about a desktop shortcut (2026-11-26, NewBuildShortcut): each
     /// "&lt;exe folder&gt;|&lt;version&gt;", so a new folder or a new version is asked once, whatever the answer was.
     public List<string> ShortcutAskedBuilds { get; set; } = [];
     public bool PreviewTextured { get; set; } = true;
@@ -46,7 +46,7 @@ public sealed class StudioConfig
     /// recomp): the startup look for emulators and recomps (TargetAutoscan) doesn't add them again, until "Look again".
     public List<string> DismissedTargets { get; set; } = [];
 
-    // ---- the shell
+    // ---- the new shell (UI prototype, stage 2)
     public bool WelcomeSeen { get; set; }            // the first-run welcome card was closed with Done
     /// The guide (Gui\Guide): the tabs whose first visit already offered their lessons, the tabs a lesson was run on,
     /// and the tabs whose Guide pill goes straight to the lesson ("Do not show again").
@@ -69,7 +69,7 @@ public sealed class StudioConfig
     public bool HairOverEquipment { get; set; } = true;
     /// Arm covers (gauntlets, sleeves, suits) take the arm skin's weights wherever a player model is finished
     /// (Import.Swap.FitPolicy.ArmCovers). OFF by default and no switch in the window yet: the user hasn't confirmed
-    /// the rule in game. The command line's --arm-covers / --no-arm-covers win over it for one run.
+    /// the rule in game (2026-11-26). The command line's --arm-covers / --no-arm-covers win over it for one run.
     public bool ArmCovers { get; set; }
     public Dictionary<string, bool> UiFolds { get; set; } = [];   // Fold key -> open
     /// The widths side panels were dragged to (1.5.4), each a share of its page's width (0..1), by panel
@@ -77,15 +77,15 @@ public sealed class StudioConfig
     public Dictionary<string, float> PanelWidths { get; set; } = [];
     public string? AnimExportFolder { get; set; }    // where Export animation… last wrote
     public SavedWindow? WindowBounds { get; set; }   // the main window's last place and size
-    public List<KeptClash> KeptClashes { get; set; } = [];   // clashes answered with Keep both / Keep as is / Let B win
+    public List<KeptClash> KeptClashes { get; set; } = [];   // clashes answered with Keep both / Keep as is / Let B win (stage 3)
 
-    /// For the screenshot harness: a config that is never written back, so a window built in a test reads the
+    /// Integration (screenshot harness): a config that is never written back, so a window built in a test reads the
     /// prototype profile's settings without ever saving over them.
     [System.Text.Json.Serialization.JsonIgnore] internal bool NoSave { get; set; }
 
     internal static string FilePath => Path.Combine(AppPaths.Roaming, "config.json");
 
-    /// The user's settings file (tests read it as it is, with <see cref="Load(string)"/>, to compare).
+    /// The owner's settings file (tests read it as it is, with <see cref="Load(string)"/>, to compare).
     internal static string UsersFile => FilePath;
 
     /// Running inside a test run (xUnit loaded into this process).
@@ -93,8 +93,8 @@ public sealed class StudioConfig
         AppDomain.CurrentDomain.GetAssemblies().Any(a => (a.GetName().Name ?? "").StartsWith("xunit", StringComparison.OrdinalIgnoreCase));
 
     /// The app's settings. Inside a test run they keep the game dump and tool paths (tests read the game) but never
-    /// point at the user's mod library, working mod or emulator folders, and are never saved: the window tests build
-    /// the whole main window from these, and with the real settings that window opened the user's real library.
+    /// point at the owner's mod library, working mod or emulator folders, and are never saved: the window tests build
+    /// the whole main window from these, and with the real settings that window opened the owner's real library.
     public static StudioConfig Load()
     {
         var cfg = Load(FilePath);
@@ -106,12 +106,12 @@ public sealed class StudioConfig
             cfg.Targets = [];
             cfg.DismissedTargets = [];
             cfg.KeptClashes = [];
-            cfg.PanelWidths = [];   // the user's dragged widths never move the tests' panels
+            cfg.PanelWidths = [];   // the owner's dragged widths never move the tests' panels
         }
         return cfg;
     }
 
-    /// The settings in <paramref name="file"/>, read through <see cref="LibraryFile"/>.
+    /// The settings in <paramref name="file"/>, read through <see cref="LibraryFile"/> (review 2026-11-26, D1 / B10).
     /// Not there: a new profile's, and saving makes the file. There but unreadable (cut short by a crash, bad JSON,
     /// locked): a new profile's in memory, with <see cref="LoadProblem"/> saying so; the damaged file is copied aside
     /// (config.json.unreadable) when its bytes could be read, and <see cref="Save"/> won't write over it until
@@ -168,7 +168,7 @@ public sealed class StudioConfig
 
     /// <see cref="Save"/>, with false and <paramref name="problem"/> (a sentence for the user) when nothing was written.
     ///
-    /// Never a stale copy: the window and the command line
+    /// Never a stale copy (integration pass 3, the rule library.json got in card 18): the window and the command line
     /// each hold a copy of the settings, and a whole-file write by one used to undo what the other had saved meanwhile
     /// (a target the command line added, the theme the window changed). Under a lock shared by every process
     /// (<see cref="LibraryList.Hold"/> keyed by the file's path) the file is read again and only the fields THIS copy

@@ -14,8 +14,9 @@ namespace OotModStudio.Schedule;
 ///   the rest is the step: "StepNN[_MM]" → "step N[.M]" (anything after it in brackets), else the words of the rest
 ///   ("After Won Gamble Race", "Ready");
 ///   words: underscores and CamelCase become spaces, of/the/from/a/to are lower-cased inside a phrase; a side quest ("SubEvent_*") or minigame ("MiniGame_*" / "Minigame_*") is named without that prefix ("Find Richard", "Fishing"): <see cref="Category"/> groups them.
-/// A name without a quest part (no "Npc"/"Animal" after the first part, or nothing before it) can't be read: its file
-/// name is shown as it is — never just "quest step".
+/// A name that is a character's own name ("Npc_Goron_005_Child": the character's own schedule, kept in the pack) is
+/// <see cref="OwnSchedule"/>. Any other name without a quest part (no "Npc"/"Animal" after the first part, or nothing
+/// before it) can't be read: its file name is shown as it is — never just "quest step".
 public static partial class QuestNames
 {
     /// <paramref name="Quest"/>: the quest's key ("Get_StoneOfWater"; null when the name couldn't be read);
@@ -34,14 +35,14 @@ public static partial class QuestNames
         "Get_StoneOfFire",                     // child: Goron's Ruby (Dodongo's Cavern)
         "Get_StoneOfWater",                    // child: Zora's Sapphire (Jabu-Jabu)
         "DoorOfTime",                          // the Door of Time, the Master Sword
-        "Get_Epona",                           // adult: Epona from Lon Lon Ranch (after the Door of Time)
+        "Get_Epona",                           // adult: Epona from Lon Lon Ranch (owner, 2026-12-01: after the Door of Time)
         "SageOfFire",                          // adult: Fire Temple, Darunia
         "SageOfWater",                         // adult: Water Temple, Ruto
         "SageOfSpirit",                        // adult: Gerudo Fortress, Spirit Temple, Nabooru
         "EscapeFromCrumblingGanonCastle",      // the end: out of Ganon's castle
     ];
 
-    /// The groups quest steps are listed in: the story quests in story order, then the side quests
+    /// The groups quest steps are listed in (owner, 2026-12-01): the story quests in story order, then the side quests
     /// ("SubEvent_*") A–Z, then the minigames ("MiniGame_*" / "Minigame_*") A–Z, then anything not recognised.
     public enum Category { Story, SideQuest, Minigame, Other }
 

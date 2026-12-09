@@ -4,10 +4,10 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Sound;
 
-/// The sound-bank module: one owner for the Sound/Resource/*.bars.zs banks of a mod.
+/// The sound-bank module (architecture review 3, card 2): one owner for the Sound/Resource/*.bars.zs banks of a mod.
 /// Three places change them: the voice swap (Characters › Swap model › Voices, and the swap's voice step), Characters
 /// › Audio and the Audio tab. Each used to rebuild the banks from its own view of the mod, with the overlap question
-/// bolted on at its own Apply. Now each only hands this module its choices:
+/// bolted on at its own Apply (review AUD-C1, AUD-C4/GUI-C1, AUD-B1). Now each only hands this module its choices:
 ///  * what each bank holds and who set each sound: the voice swap (.voice-applied.json, and banks an older voice swap
 ///    wrote whole), Characters or the Audio tab (.audio-choices.json "appliedFrom"), the mod's own files (a sound the
 ///    mod's bank changes that no record claims), or an earlier version (applied, origin not kept);
@@ -18,16 +18,16 @@ namespace OotModStudio.Sound;
 ///    first (so a write stopped part way still knows what may be in the banks), then the banks, then the records final.
 /// One writer per mod at a time: a <see cref="SoundBankLease"/> holds the mod's lock from the scan to the end of the
 /// rebuild, so the voice swap and an Audio Apply never rebuild the same bank at once or decide from stale records.
-/// The window's places open their write session (ModWrites: installs wait) before the scan and keep
+/// The window's places open their write session (ModWrites, review 3 card 1: installs wait) before the scan and keep
 /// it until the rebuild is done; the static entry points (AudioWriter.Apply, VoiceSwap.Apply/Revert, the CLI, the
 /// import screen) take the lease for the length of their call. Every rebuild writes inside a write session of its
 /// own (<see cref="SoundBankChange.Commit"/>), committed when the banks are whole and failed when it throws, so no
 /// bank is written outside one whoever calls (inside the window's session it nests).
-/// A lease keeps the banks it read
+/// Since the retest of 2026-11-25 (candidate 6 and the speed notes): a lease keeps the banks it read
 /// (<see cref="BankReads"/>), so the game's copy of a bank is unpacked and parsed once for the scan, the rebuild and
 /// the check (<see cref="SoundBankLease.CheckAudio"/>); an audio Apply builds only the banks holding a sound it
 /// changes (every bank again after a write that stopped part way); and a voice rebuild that throws after a file of
-/// the mod moved keeps its records, marked unfinished, instead of putting the old ones back over the new bank.
+/// the mod moved keeps its records, marked unfinished, instead of putting the old ones back over the new bank (AUD-N2).
 public static class ModSoundBanks
 {
     static readonly Dictionary<string, SemaphoreSlim> Locks = new(StringComparer.OrdinalIgnoreCase);
@@ -104,13 +104,13 @@ public sealed class SoundBankLease : IDisposable
         if (Volatile.Read(ref _ended) != 0) throw new ObjectDisposedException(nameof(SoundBankLease), "The sound banks were let go: open them again.");
     }
 
-    /// A change made under this lease is about to write: refused once the lease has ended.
+    /// A change made under this lease is about to write: refused once the lease has ended (AUD-N4).
     internal void ThrowIfEnded() => Alive();
 
     BankReads? _reads;
     readonly object _readsGate = new();
 
-    /// The banks read while this lease is held: the scan, the rebuild and the check after it share
+    /// The banks read while this lease is held (candidate 6): the scan, the rebuild and the check after it share
     /// them, so the game's copy of a bank is unpacked and parsed once per change, not three or four times.
     internal BankReads Reads(Studio studio)
     {
@@ -128,7 +128,7 @@ public sealed class SoundBankLease : IDisposable
     }
 
     /// An audio editor Apply from <paramref name="origin"/>'s place (AudioOrigin.Characters or AudioTab): only that
-    /// place's pending edits are written; the other place's stay pending. Null: every pending edit
+    /// place's pending edits are written; the other place's stay pending (review AUD-C1). Null: every pending edit
     /// (the CLI and tests, which ask nothing). The model's records are read again first (another writer may have
     /// changed them), then the sounds it would alter that someone else set are found. Reads the mod: off the UI thread.
     public SoundBankChange Audio(Studio studio, AudioEditorModel model, string? origin, ISoundsInMod? inMod = null)
@@ -192,7 +192,7 @@ public sealed class SoundBankLease : IDisposable
     }
 }
 
-/// What an audio editor Apply writes: only the sounds the applying place changed; every other sound
+/// What an audio editor Apply writes (review AUD-C1): only the sounds the applying place changed; every other sound
 /// stays as the last Apply wrote it.
 public sealed class AudioApplyPlan
 {
@@ -279,13 +279,13 @@ public sealed class SoundBankChange
 
     /// The one rebuild: every bank the change touches built once, with the records. Reads and writes the mod: off the
     /// UI thread, while the lease is held. Refuses (ObjectDisposedException, nothing written) when the lease was let
-    /// go since the scan (the window closed, Windows shutting down: it went on writing without the lock).
+    /// go since the scan (the window closed, Windows shutting down: AUD-N4, it went on writing without the lock).
     public SoundBankResult Commit()
     {
         _lease.ThrowIfEnded();
         if (_answer == OverlapAnswer.Cancel) throw new InvalidOperationException("The change was cancelled: nothing is written.");
         if (_done) throw new InvalidOperationException("This change was written already.");
-        // letting go of a sound means rebuilding every bank it is in, and only the game's sound list says
+        // AUD-N6: letting go of a sound means rebuilding every bank it is in, and only the game's sound list says
         // which those are. Without it only the voice's bank would be built, and the sound would stay in another bank
         // with no record: refused before anything is written
         if (_kind == Kind.Voice && Catalog == null && Released().Count > 0)
@@ -335,7 +335,7 @@ public sealed class SoundBankResult
 }
 
 /// The rebuilds themselves (called by <see cref="SoundBankChange.Commit"/> with the lease held; never lock here).
-/// Each works through the change's <see cref="BankReads"/>: the game's copy of a bank is unpacked once
+/// Each works through the change's <see cref="BankReads"/> (candidate 6): the game's copy of a bank is unpacked once
 /// for the scan, the layers, the build and the check.
 internal static class SoundBankWrite
 {
@@ -361,14 +361,14 @@ internal static class SoundBankWrite
         var owned = layer.Concat(restore).Select(e => e.Cue).ToHashSet(StringComparer.Ordinal);
         // a write that stopped part way (this editor's, or the voice swap's): every bank is built again from the picks,
         // as every Apply used to. Otherwise only the banks of the sounds this Apply changes are, and in them a sound
-        // it doesn't change stays as the mod's bank has it (one changed sound rebuilt every
+        // it doesn't change stays as the mod's bank has it (speed note 2026-11-25: one changed sound rebuilt every
         // bank and made every imported file into the game's format again)
         bool whole = model.Unfinished || VoiceApplied.Unfinished(model.ModRoot) != null;
         var touched = whole ? owned : Touched(model, plan, layer);
         var reps = new Dictionary<string, AudioWriter.Replacement>(StringComparer.Ordinal);
         foreach (var e in layer.Where(e => touched.Contains(e.Cue))) reps[e.Cue] = AudioWriter.Materialize(studio, cat, e, plan.Layer[e.Cue], model.ModRoot, reads);
 
-        // the records first: stopped part way, the next Apply knows every sound that may be in the banks
+        // the records first: stopped part way, the next Apply knows every sound that may be in the banks (AUD-B2)
         model.SaveJournal(plan);
         try { return AudioBanks(reads, model, plan, mod, result, layer, reps, restore, owned, touched, whole); }
         catch
@@ -477,7 +477,7 @@ internal static class SoundBankWrite
                 voice[ch.Cue] = VoiceSwap.Take(studio, target, plan.SourceEntry(studio, ch.Source!), ch.Source!.BankPath ?? plan.Bank.BankPath);
 
         // what the records hold now, read before anything is written: a file that is there but can't be read stops
-        // the swap (it was read as "no voice swap" and saved over)
+        // the swap (candidate 2: it was read as "no voice swap" and saved over)
         var voiceBefore = VoiceApplied.ForWrite(modRoot).GetValueOrDefault(plan.Target);
         var released = release.Distinct(StringComparer.Ordinal).ToList();
         AudioChoiceSet? audioBefore = null, audioAfter = null;
@@ -498,7 +498,7 @@ internal static class SoundBankWrite
         // less the mod's own sounds kept
         var owned = plan.Cues.Select(c => c.Cue).Concat(voiceBefore?.Takes.Keys ?? []).Where(c => !keep.Contains(c)).ToHashSet(StringComparer.Ordinal);
 
-        // the records first, with the "unfinished" mark: the takes being written, and the last swap's takes
+        // the records first, with the "unfinished" mark (AUD-N2): the takes being written, and the last swap's takes
         // this one drops (they are in the bank until it is built), so the records name every sound that may be the
         // voice's whatever happens next. The audio editor's records keep the sounds it lets go of, marked unfinished,
         // until the banks are built.
@@ -525,7 +525,7 @@ internal static class SoundBankWrite
         {
             // nothing in the mod moved: the records go back as they were. Otherwise they stay as written above, with
             // the mark: the bank may already play the new takes, and putting the old records back over it made the
-            // next scan call them "the mod's own sound". The next voice swap or Apply finishes it.
+            // next scan call them "the mod's own sound" (AUD-N2). The next voice swap or Apply finishes it.
             if (reads.FilesChanged == start)
             {
                 try
@@ -637,7 +637,7 @@ internal static class SoundBankWrite
         catch
         {
             // the takes go back on the record either way: they name every sound that may still be the voice's in the
-            // bank. When files of the mod moved, the mark stays too: taking the voice out again finishes it.
+            // bank. When files of the mod moved, the mark stays too (AUD-N2): taking the voice out again finishes it.
             try
             {
                 if (stored != null) VoiceApplied.Save(modRoot, tb, stored.Bank, stored.Takes);
@@ -663,9 +663,9 @@ public interface ISoundsInMod
     bool DiffersFromGame(string bankPath, string cue);
 }
 
-/// <see cref="ISoundsInMod"/> read from a mod: each bank is read and parsed once (once per cue).
+/// <see cref="ISoundsInMod"/> read from a mod: each bank is read and parsed once (review AUD-P2: once per cue).
 /// Made by a <see cref="SoundBankLease"/> it reads through the change's banks (<see cref="BankReads"/>), so the
-/// bank the scan parsed is the one the rebuild starts from.
+/// bank the scan parsed is the one the rebuild starts from (candidate 6).
 public sealed class SoundsInMod : ISoundsInMod
 {
     readonly BankReads _reads;

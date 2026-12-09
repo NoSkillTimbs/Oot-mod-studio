@@ -7,10 +7,11 @@ using OotModStudio.Workspace;
 namespace OotModStudio.Mods;
 
 /// The look for every emulator, PC port and recompilation the studio can install mods into, run at every launch
-/// once the window is idle (1.5.3). What it finds is added to the
-/// settings switched OFF: they switch on the ones they want installs to go to.
+/// once the window is idle (1.5.3; the user asked: "autoscan for all emulation or recomps related to the games it was
+/// made for, and add their paths to settings whenever the application is opened"). What it finds is added to the
+/// settings switched OFF (the user's choice): they switch on the ones they want installs to go to.
 ///
-/// It is the studio's one target scanner: one drive walk (<see cref="TargetWalk"/>), one
+/// It is the studio's one target scanner (1.5.3 review 3, card 5): one drive walk (<see cref="TargetWalk"/>), one
 /// cache (installs-found.json, which took over targets-scan.json and recomps.json), one look per session shared by
 /// the whole window (<see cref="ScanInBackground"/>; <see cref="RecompTargets.ScanAsync"/> and
 /// <see cref="RecompTargets.Cached"/> read the same look). Before, the recomps had a walk and a cache of their own,
@@ -35,7 +36,7 @@ namespace OotModStudio.Mods;
 /// at most 8 s) runs at most once a day, or when a folder the last walk found has gone (a folder on a drive that isn't
 /// plugged in now hasn't gone: it is kept, and doesn't make the look walk); "Look again" forces it. A walk the budget
 /// cuts doesn't count as that day's walk: where it stopped is kept, and the next launch (or "Look again") goes on
-/// from there, so a slow PC with several drives is walked whole over a few launches.
+/// from there, so a slow PC with several drives is walked whole over a few launches (SCAN-N1).
 public static class TargetAutoscan
 {
     /// An install target of a game other than the Switch one. <paramref name="Program"/>: the emulator or port
@@ -52,7 +53,7 @@ public static class TargetAutoscan
         public List<DeployTarget> RecompBuilds { get; init; } = [];
         /// The walk's folder reads (0 when it didn't walk).
         public int Listed { get; init; }
-        /// The walk went on from where an earlier one stopped instead of starting at the first drive.
+        /// The walk went on from where an earlier one stopped (SCAN-N1) instead of starting at the first drive.
         public bool WalkResumed { get; init; }
         /// The folders the walk had not looked at when its time ran out (0: it reached the end, or didn't walk). They
         /// are kept, and the next walk goes on from them.
@@ -76,7 +77,7 @@ public static class TargetAutoscan
     public sealed record Added(List<DeployTarget> Switch, List<ModeFound> Modes, List<DeployTarget> Moved)
     {
         /// The other games' targets the look had added that the user never ticked and whose install has gone (a
-        /// portable Azahar moved elsewhere): taken out of their list.
+        /// portable Azahar moved elsewhere): taken out of their list (SCAN-B2).
         public List<ModesConfig.SavedTarget> Pruned { get; init; } = [];
 
         public bool Any => Switch.Count + Modes.Count + Moved.Count + Pruned.Count > 0;
@@ -168,7 +169,7 @@ public static class TargetAutoscan
         var quick = clock.Elapsed;
 
         // the drive walk, at most once a day (or when a kept folder has gone, or forced): one walk for every kind.
-        // A walk the budget cut goes on from where it stopped: the folders it had not looked at are kept,
+        // A walk the budget cut goes on from where it stopped (SCAN-N1): the folders it had not looked at are kept,
         // and the next walk that is due, or "Look again", walks those instead of starting at the first drive again.
         TargetWalk.Outcome? walked = null;
         bool resumed = false, whole = false, partial = false;
@@ -354,7 +355,7 @@ public static class TargetAutoscan
         public int Version { get; set; } = 1;
         public DateTime WalkedUtc { get; set; }
         public List<string> Folders { get; set; } = [];
-        /// Where a walk cut by its budget stopped: the folders it had not looked at, each as
+        /// Where a walk cut by its budget stopped (SCAN-N1): the folders it had not looked at, each as
         /// "&lt;levels left&gt;|&lt;folder&gt;" (<see cref="TargetWalk.Pending"/>), in the order the walk goes on. Empty
         /// when the last walk reached the end.
         public List<string> Pending { get; set; } = [];
@@ -444,7 +445,7 @@ public static class TargetAutoscan
     /// The found installs the settings don't have yet: not the folder of a target, and (a recomp) not a recomp that
     /// has a target already, whichever build it is (its newer builds are followed by the install check, or offered
     /// as "Move to the newer build" in Settings: <see cref="NewerBuildOffer"/>). The one rule the look, Settings and
-    /// the checklist's "Use X" go by.
+    /// the checklist's "Use X" go by (SCAN-C2).
     public static List<DeployTarget> NotCovered(IEnumerable<DeployTarget> targets, IEnumerable<DeployTarget> found)
     {
         var have = targets.Where(t => !string.IsNullOrWhiteSpace(t.Path)).ToList();
@@ -455,7 +456,7 @@ public static class TargetAutoscan
     }
 
     /// The one way a Switch install target gets into the settings, and the one rule for whether it starts switched
-    /// on (the look added an emulator switched off while the checklist's and Settings' adds, in code of
+    /// on (SCAN-UI3: the look added an emulator switched off while the checklist's and Settings' adds, in code of
     /// their own, added the same emulator switched on):
     ///   - a folder the studio found (<paramref name="pickedByUser"/> false: the startup look, "Look again", the
     ///     first run) is added switched OFF and marked found (<see cref="DeployTarget.AutoAdded"/>): its row says
@@ -570,7 +571,7 @@ public static class TargetAutoscan
         return added;
     }
 
-    /// The other games' Settings card › Remove (these targets had no Remove; an install the look found
+    /// The other games' Settings card › Remove (SCAN-B2: these targets had no Remove; an install the look found
     /// stayed in the game's list for good). Takes a kept target (found by the look, or added by hand) out of its
     /// game's list in <paramref name="modes"/>, unticks its folder when nothing else of that game gives it, and
     /// puts the folder on the removed list in <paramref name="cfg"/>, so the look doesn't add it again ("Look

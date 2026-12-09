@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui;
 
+// OWNER: B
 /// A progress meter in the style of an action game's magic meter: a dark rounded track inside a light rim, filled
 /// from the left with a glossy green bar that eases up to its value (it never jumps). Drawn here from scratch.
 ///  * <see cref="Value"/> 0..1; null shows a green glint sweeping the empty track (work with no share to report).

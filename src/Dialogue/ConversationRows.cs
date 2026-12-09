@@ -162,7 +162,7 @@ public static class ConversationRows
             bool fold = folded.Contains(g.Key);
             rows.Add(new ListRow(g.Title, null, g.Lines.Count, Key: g.Key, Folded: fold, Members: g.Lines, Section: true, Highlight: true, Tip: g.Tip));
             if (fold) continue;
-            // the detail on its own row under the place's name, dimmer
+            // the detail on its own row under the place's name, dimmer (day sheet change 2)
             if (g.Detail is { Length: > 0 } detail) rows.Add(new ListRow(null, null, 0, Note: detail, Depth: 1, Key: g.Key, Leaf: true));
             if (g.Lines.Count == 0)
             {

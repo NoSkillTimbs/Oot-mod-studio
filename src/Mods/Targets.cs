@@ -23,7 +23,7 @@ public sealed class DeployTarget
     /// Added by the startup look for emulators and recomps (TargetAutoscan), switched off, and not switched by the
     /// user since: the user switches on the ones they want. An auto-added recomp target follows its recomp's newer
     /// build. Cleared when the user flips its switch (<see cref="SwitchByUser"/>): it is then the user's target, which
-    /// the look never moves (one switched on and off again used to be moved).
+    /// the look never moves (SCAN-B2: one switched on and off again used to be moved).
     public bool AutoAdded { get; set; }
 
     /// The user switched this target on or off: it is theirs from now on (<see cref="AutoAdded"/> cleared).

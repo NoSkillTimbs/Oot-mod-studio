@@ -578,7 +578,7 @@ internal sealed class LineList : Control
             bool muted = again || (IsMuted?.Invoke(l) ?? false);
             // a line that reads differently than in the game is gold, like a modded model in the Characters list
             bool altered = l.Altered;
-            // a line the player swap wrote (not edited since) is a paler gold: the user's own changes stand out
+            // a line the player swap wrote (not edited since) is a paler gold: the user's own changes stand out (DLG-UI2)
             Color gold = !l.Edited && l.Origin is { Kind: TextContributor.DialogueSwap } ? Theme.Mix(Theme.Gold, Theme.Muted, 0.55f) : Theme.Gold;
             Color text = altered ? gold : muted && !sel ? Theme.Muted : Theme.Text;
             int x = r.X + 6;

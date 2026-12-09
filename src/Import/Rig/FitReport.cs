@@ -3,7 +3,8 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Rig;
 
-/// What an own-shape fit did to the game's skeleton, joint by joint, and where the fit is doubtful. The import puts its lines in the fit's notes and warnings (the channel
+/// What an own-shape fit did to the game's skeleton, joint by joint, and where the fit is doubtful (design A, step 9's
+/// first part; stage 1 of the import-fit plan). The import puts its lines in the fit's notes and warnings (the channel
 /// the import screen and the command line print), and keeps the rows on the plan (ImportPlan.FitReport) for the later
 /// stages' editors (the joint drag editor reads which joints are marked).
 /// Each row: how far the game's joint moved from Link's place to the model's own (cm), and the doubts found for it:

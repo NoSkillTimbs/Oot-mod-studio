@@ -28,6 +28,23 @@ public static class ClipStep
             o.Notes.AddRange(res.Notes);
             var fits = res.Fits.Where(f => f.Vertices > 0).ToList();
             var notes = new List<string>();
+            // the gauntlets and boots refitted to the model's own forearm, wrist, finger and leg bones (ArmourRebind):
+            // bound by bone name to bones that rest elsewhere than Link's they stretch between joints
+            var gameDocs = new PackActorDocs(i.Game);
+            var rebound = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            if (fix)
+            {
+                var wearer = PreviewModelLoader.Load(model);
+                foreach (var actor in ClipShrink.Actors)
+                    try
+                    {
+                        if (GameDrawModel.ModelOf(gameDocs, actor) is not { } ap || i.Game(ap) is not { } armour) continue;
+                        if (ArmourRebind.Fit(armour, wearer, notes, out float cm) is { } fitted)
+                        { rebound[actor] = fitted; notes.Add($"gear rebind: {actor} fitted to the model's own bones (vertices between joints moved up to {cm:0.#} cm so they don't stretch)"); }
+                    }
+                    catch (Exception e) when (e is ArgumentException or InvalidDataException or IndexOutOfRangeException or NotSupportedException)
+                    { o.Warnings.Add($"gear rebind: {actor} couldn't be fitted ({e.Message}); it may stretch on the model's joints"); }
+            }
             if (fix && (res.Plan is { Any: true } || fits.Count > 0))
             {
                 var plan = res.Plan ?? new ClipFix.Plan();
@@ -43,13 +60,13 @@ public static class ClipStep
                 string project = Path.GetFileName(ch.Model).Split('.')[0];
                 foreach (var (p, b) in ClipFix.Groups(added, read, project, notes)) o.Set(p, b);
                 // the gear fit: each piece's own model with the body's slimmer copy, named in its armour actor
-                var gameDocs = new PackActorDocs(i.Game);
                 var poseWorlds = res.Poses.Select(p => res.Report.Body.World(p.Pose)).ToList();
                 foreach (var f in fits)
                     try
                     {
                         var name = ClipShrink.CopyName(ch.Model, f.Actor);
-                        if (GameDrawModel.ModelOf(gameDocs, f.Actor) is not { } armourPath || i.Game(armourPath) is not { } armour) { notes.Add($"gear fit: {f.Piece.Name}: the game's model couldn't be read; not fitted"); continue; }
+                        if (GameDrawModel.ModelOf(gameDocs, f.Actor) is not { } armourPath || i.Game(armourPath) is not { } armour0) { notes.Add($"gear fit: {f.Piece.Name}: the game's model couldn't be read; not fitted"); continue; }
+                        var armour = rebound.GetValueOrDefault(f.Actor) ?? armour0;
                         var faces = ClipShrink.CopyFaces(model, res.Report.Body, replaced.GetValueOrDefault(f.Group) ?? []);
                         if (ClipShrink.WriteCopy(armour, name, model, res.Report.Body, f, faces, notes, poseWorlds) is not { } copy) continue;
                         o.Set(name.Path, copy);
@@ -65,7 +82,14 @@ public static class ClipStep
             // a piece with nothing to fit any more: its armour actor names the game's model again
             if (fix)
                 foreach (var actor in ClipShrink.Actors.Where(a => !fits.Any(f => f.Actor == a)))
-                    if (ClipShrink.Repoint(actor, null, read, i.Game) is { } back) { o.Set(ResourcePaths.ActorPack(actor), back); notes.Add($"gear fit: {actor} draws the game's model again"); }
+                    if (rebound.TryGetValue(actor, out var fitted))
+                    {
+                        // nothing to slim: the refitted piece alone, under the gear fit's copy name
+                        var name = ClipShrink.CopyName(ch.Model, actor);
+                        o.Set(name.Path, Swap.BfresNames.Rename(fitted, $"{name.Project}.{name.Fmdb}", name.Fmdb));
+                        if (ClipShrink.Repoint(actor, name, read, i.Game) is { } pack) o.Set(ResourcePaths.ActorPack(actor), pack);
+                    }
+                    else if (ClipShrink.Repoint(actor, null, read, i.Game) is { } back) { o.Set(ResourcePaths.ActorPack(actor), back); notes.Add($"gear fit: {actor} draws the game's model again"); }
             o.Notes.AddRange(notes);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException or InvalidOperationException or NullReferenceException or KeyNotFoundException)

@@ -132,9 +132,9 @@ public static class AudioWriter
     /// The same check inside one change (<see cref="BankReads"/>; SoundBankLease.CheckAudio, while the banks are
     /// still held). Only the applied sounds are checked, each against what the last Apply wrote for it
     /// (<see cref="AudioEditorModel.AppliedPickOf"/>): a pick still waiting for its own place's Apply isn't in the
-    /// banks yet, and checking it reported "its audio isn't X's" after a good write. The sounds are taken
+    /// banks yet, and checking it reported "its audio isn't X's" after a good write (AUD-N1). The sounds are taken
     /// bank by bank: the mod's bank and the game's are each read once per bank (it was once per sound, about 200
-    /// unpackings of Player_Child for 100 of Link's voice picks).
+    /// unpackings of Player_Child for 100 of Link's voice picks, AUD-P2).
     internal static List<string> Check(BankReads reads, AudioEditorModel model)
     {
         var studio = reads.Studio;

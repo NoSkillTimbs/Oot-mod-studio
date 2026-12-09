@@ -86,7 +86,7 @@ public sealed class BfresBuilder
 
             // material: the borrowed game material as it is, or its copy with the resolved textures and parameters
             int mat = plan != null ? MaterialFor(resolved, tplMat) : tplMat;
-            // the file's own vertex colours (kept by the import's switch): say when they can't show
+            // the file's own vertex colours (kept by the import's switch): say when they can't show (COL-N64SHADE)
             if (lm.Mesh.Origins.TryGetValue("_c0", out var co) && co == AttributeOrigin.Source && VertexColourCheck.NotWhite(lm.Mesh.Colors)
                 && VertexColourCheck.ForPart(lm.Mesh.Name, tpl.MaterialNames[tplMat], ReadsVertexColour(tpl.Res.Models[0].Materials[tplMat]), layoutSrc.Attrs.Any(a => a.Name == "_c0")) is { } vc)
                 warnings.Add(vc);

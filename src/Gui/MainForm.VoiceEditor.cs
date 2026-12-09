@@ -6,14 +6,14 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// Characters › Swap model › Voices: the glue between the Swap panel's
+/// Characters › Swap model › Voices (VOICE-EDITOR-DECISIONS.md): the glue between the Swap panel's
 /// <see cref="VoiceEditorPanel"/> and the voice core. It builds the editor's model for the source and target picked
 /// (VoiceEditorModel.For, with the working mod's stored choices), plays clips (VoicePreview, off the UI thread),
 /// saves the choices, applies them into the working mod (WorkingModOrAsk, as the swap does), and after a panel
 /// swap (RunPanelSwap) saves and applies them, or with the switch off takes an earlier voice swap out. A voice step
 /// that fails is a warning on the swap's card, never a failed swap. The bank is written by the sound-bank module
-/// (<see cref="ModSoundBanks"/>): it holds the mod's banks from the scan to the end of the rebuild
-/// (an Audio Apply of the same mod waits), finds the sounds the Audio tab (or the mod's own files) set,
+/// (<see cref="ModSoundBanks"/>, review 3 card 2): it holds the mod's banks from the scan to the end of the rebuild
+/// (an Audio Apply of the same mod waits, AUD-C4), finds the sounds the Audio tab (or the mod's own files) set,
 /// takes the one answer, and writes the voice and lets the audio editor go of the replaced sounds in one rebuild.
 public sealed partial class MainForm
 {
@@ -176,8 +176,8 @@ public sealed partial class MainForm
         VoiceOutcome done;
         var into = await WorkingModOrAsk($"{shown.TargetName} with {shown.SourceName}'s voice");
         if (into == null) return;
-        // the write session first (after an install already running), before the scan and the question: an
-        // install asked for meanwhile waits for the voice, and isn't run when the write failed
+        // the write session first (after an install already running), before the scan and the question (review
+        // AUD-B1): an install asked for meanwhile waits for the voice, and isn't run when the write failed
         using (var writing = await OpenModWriteAsync(into, $"{shown.TargetName}'s voice"))
         {
             try { done = await ApplyVoices(v, into, panel.Voices.VoiceOn); }
@@ -253,7 +253,7 @@ public sealed partial class MainForm
 
     /// <see cref="ApplyVoices"/> with the editor in hand, through the sound-bank module: the mod's banks held, the
     /// sounds someone else set asked about once (Replace / Keep / Cancel), the voice written and the replaced sounds
-    /// let go of in one rebuild, then checked apart (a check that throws is a problem, not "Voice not
+    /// let go of in one rebuild, then checked apart (review AUD-B3: a check that throws is a problem, not "Voice not
     /// changed"). The caller holds the write session (the swap's, or the Voices section's save's); the module's rebuild, the
     /// voice taken out included, writes inside a session of its own nested in it.
     async Task<VoiceOutcome> ApplyVoiceModel(CatalogView v, VoiceEditorModel model, ModTarget into, bool on)
@@ -264,7 +264,7 @@ public sealed partial class MainForm
         try
         {
             // the game's sound list (which banks a sound is in), for a mod that already has sounds: the one the window
-            // reads for the Audio tab, asked for before the banks are held (a full read of it
+            // reads for the Audio tab, asked for before the banks are held (speed note 2026-11-25: a full read of it
             // ran here with the lease and the write session held, so an install and the Audio tab's Apply waited too)
             var audioCat = on ? await VoiceScanCatalog(into, model.TargetBank) : null;
             banks = await OpenSoundBanks(into.Root);   // the caller's write session is open (the swap's, or the Voices section's save)
@@ -273,7 +273,7 @@ public sealed partial class MainForm
             if (!on)
             {
                 var off = await Task.Run(change.Commit);
-                AudioFollowsVoice(into.Root);   // an open Audio tab: the takes are the sounds' own again
+                AudioFollowsVoice(into.Root);   // an open Audio tab: the takes are the sounds' own again (AUD-C2)
                 string line = $"Voice: {model.TargetName} keeps their own voice (the earlier voice swap was taken out: {Plural(off.VoiceRemoved.Count, "file")})";
                 Log(line);
                 return new(line, null, true);
@@ -300,7 +300,7 @@ public sealed partial class MainForm
                 try { done = await Task.Run(() => { model.Save(); return change.Commit(); }); }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
-                    // part of it may be in the mod (the records then say so): said, with the way to finish it
+                    // part of it may be in the mod (the records then say so, AUD-N2): said, with the way to finish it
                     string again = VoiceApplied.Unfinished(into.Root) != null ? " Part of it may be in the mod: apply the voice again to finish it." : "";
                     Log($"Voice not changed: {e.Message}{again}");
                     AudioFollowsVoice(into.Root);
@@ -309,7 +309,7 @@ public sealed partial class MainForm
                 // the voice is written: what follows reports, and nothing in it may say it wasn't
                 var problems = await Task.Run(() => AfterSoundWrite(model.Check));
                 var res = done.Voice!;
-                // an open Audio tab follows every voice write, not only one that let go of sounds
+                // an open Audio tab follows every voice write, not only one that let go of sounds (AUD-C2)
                 AudioFollowsVoice(into.Root, done.Released, done.ReleaseRemoved.Count);
                 string them = clashes.Count == 0 ? "" : AudioOverlap.OwnersText(clashes);
                 string line = $"Voice: {model.TargetName} now uses {model.SourceName}'s voice ({Plural(res.Replaced, "take")})"
@@ -332,7 +332,7 @@ public sealed partial class MainForm
         }
         catch (Exception e)
         {
-            // Wrote = false: the caller fails its write session (it said nothing, the session was committed
+            // Wrote = false: the caller fails its write session (AUD-N3: it said nothing, the session was committed
             // and an install waiting for it ran, though the voice taken out or the scan had thrown)
             Log($"Voice not changed: {e.Message}");
             return new(null, $"Voice not changed: {e.Message}", false);

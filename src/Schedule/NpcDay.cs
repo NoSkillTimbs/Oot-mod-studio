@@ -25,7 +25,7 @@ public sealed record DayRow(ScheduleTable Table, IReadOnlyList<DayPlace> Places,
 /// One row of the Places page: a layer and a place that goes with it (either may be missing), with the place's lines.
 public sealed record DayPlaceRow(ScheduleTable? Table, NpcPlaces.Placed? Placement, PlaceLinesSpot? Lines);
 
-/// A character's day as one read model: who it is, where it is placed now and in the game, its layers in plain
+/// A character's day as one read model (D1): who it is, where it is placed now and in the game, its layers in plain
 /// words with their places and events, the lines it says at places, and what is changed (unsaved, moved, read from a
 /// mod, lines in the text layer). Every view of the Schedules tab (the header, the Day page's step line, the Talk
 /// list's place sections, the timeline's area rows, the Places page's rows, the character list's badges) reads its
@@ -112,7 +112,7 @@ public sealed class NpcDay
 
     // ------------------------------------------------------------------ the sentences the views show
 
-    /// The header's second line: where it is placed now, "Lon Lon Ranch (always), Market" (no file
+    /// The header's second line: where it is placed now, "Lon Lon Ranch (always), Market" (day sheet change 4: no file
     /// name; the name is the line above it); "Reading where it is placed…" while the scenes are not read.
     public string WhereNow => !PlacesKnown ? "Reading where it is placed…"
         : Places.Count == 0 ? "Not placed in any scene"
@@ -140,7 +140,7 @@ public sealed class NpcDay
         return at == null ? ScheduleEntry.Clock(minute) : $"At {ScheduleEntry.Clock(minute)}: {at.Entry.Animation} at {at.Entry.Action}";
     }
 
-    /// The facts of a step, one per line, each with its label: the row (layer), how long, where
+    /// The facts of a step, one per line (day sheet change 3), each with its label: the row (layer), how long, where
     /// it stands (the place, then the spot), how it walks there, its mood, what it plays, and who waits for it there.
     /// <paramref name="plays"/>: what the step's sequence plays (the character's animation facts); <paramref name="waiters"/>:
     /// the plain names of characters timed on this step's place.
@@ -167,7 +167,7 @@ public sealed class NpcDay
     public string StepLine(Segment seg, string length, string plays, IReadOnlyList<string> waiters) =>
         string.Join("\r\n", StepFacts(seg, length, plays, waiters).Select(f => f.Label + ": " + f.Value));
 
-    /// A place heading's second line (the location name on its own line, this under it, dimmer):
+    /// A place heading's second line (day sheet change 2: the location name on its own line, this under it, dimmer):
     /// whose spot it is and when it shows, in words; no file names.
     public static string PlaceDetail(DayPlace p) =>
         (p.InGame ? "its own spot in the game" : "a spot it was put at") + " · " + p.When + (p.Unsaved ? " · not written yet" : "");
@@ -195,7 +195,7 @@ public sealed class NpcDay
             // the usual lines a move copied there are not listed: the section offers a line to type, which replaces them
             bool usual = sp is { Usual: true };
             if (usual) sp = null;
-            // the place's name heads the section; the detail is the dimmer row under it
+            // day sheet change 2: the place's name heads the section; the detail is the dimmer row under it
             res.Add(new Dialogue.PlaceText(p.Key, p.Where, file, sp?.LabelList ?? [], sp?.Lines ?? [], LinesUnsaved,
                 "Experimental: not tested in the game yet. " +
                 $"What {Name} says when talked to at {p.Where} ({p.Placement.Scene}, instance {p.Placement.Hash}). Everywhere else it says its usual talk. " +

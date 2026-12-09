@@ -27,7 +27,7 @@ public static class DialogueCli
                                                            add a new line to a file in the mod
           dialogue player-map <reference mod> [--name Malon] [--write <PlayerTextMap.cs>] [--diff <file>]
                                                            learn which words of the text refer to Link from a mod that
-                                                           rewrote them for another character: counts
+                                                           rewrote them for another character (a player swap): counts
                                                            by kind, and the map the player swap's text pass uses
           dialogue roundtrip                               every message file of every language written back
                                                            (byte-identical check) and every text through the markup

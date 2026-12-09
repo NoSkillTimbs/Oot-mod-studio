@@ -2,7 +2,7 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Materials;
 
-/// Where a part's base colour texture came from.
+/// Where a part's base colour texture came from (Q2/Q5 order).
 public enum BaseColourSource
 {
     /// The file's own image (tinted when the file also sets a Base Color).

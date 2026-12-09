@@ -4,7 +4,8 @@ using OotModStudio.Mods;
 namespace OotModStudio.Import.Swap;
 
 /// FINISH THE PLAYER MODEL: the one module every path that makes or changes a playable character's files goes
-/// through. Its interface is one call, <see cref="Run"/>: the player's files (main model, tunic variants, cloth, pack),
+/// through (architecture review 2026-11-26: imports candidate 1 "one readiness module for the player", bugs review
+/// D2). Its interface is one call, <see cref="Run"/>: the player's files (main model, tunic variants, cloth, pack),
 /// the equipment placement, the kept side-file record (the hair cloth's own ranges) and one <see cref="FitPolicy"/>
 /// in; the files to write and what to keep out. The callers are adapters that differ only in where the bytes come
 /// from and where they go:
@@ -15,13 +16,13 @@ namespace OotModStudio.Import.Swap;
 ///    and the command line's hair-fit: the mod's files, written in place).
 ///
 /// THE ORDER (fixed; each step starts from the previous step's output, so a later step never throws away an
-/// earlier one's change):
+/// earlier one's change, bug B13):
 ///  0. (before this module, in the build) detail levels and skin weights are made with the model: the import's
 ///     reducer and BuiltModel, a swap's source model as it is;
 ///  1. equipment placement: an import's attach points fitted to the model (<see cref="EquipmentFit"/>, the bones
-///     moved with <see cref="PlayerModel.MoveBones"/>). A swap's model arrives with its placement made
-///     (the swap fits while making the model, measured before the body fit), so for a swap this is a no-op;
-///  2. tunic variants and hide groups: an import's Goron / Zora tunics (<see cref="ImportTunics"/>),
+///     moved with <see cref="PlayerModel.MoveBones"/>: IMP-ATTACH). A swap's model arrives with its placement made
+///     (the swap fits while making the model, measured before the body fit: FIT-C2), so for a swap this is a no-op;
+///  2. tunic variants and hide groups: an import's Goron / Zora tunics (<see cref="ImportTunics"/>: IMP-TUNIC),
 ///     made from the placed model and given the same placement; a swap's come with the plan;
 ///  2b. the clip check (<see cref="Fit.ClipStep"/>): the body against the worn gauntlets, boots, tunics, head gear,
 ///     back items and its own covers in seven poses; on an import the safe fixes (faces wholly under the gauntlets /
@@ -80,13 +81,14 @@ public static class PlayerFinish
         public PlayerFit.Settings? BodySettings { get; init; }
         /// Step 3 runs (the body fit). False: the library mod's "Fit long hair over equipment" (<see
         /// cref="HairOverEquipment.ApplyToMod"/>), which changes the hair only (its cloth, the pack's cloth list and the
-        /// side-file), never the mod's models: the hair is fitted on the mod's model as the mod has it (as before), and a body with no long hair is left byte for byte.
+        /// side-file), never the mod's models: the hair is fitted on the mod's model as the mod has it (as before
+        /// 2026-11-26), and a body with no long hair is left byte for byte.
         public bool BodyFit { get; init; } = true;
         /// The mod's kept adjustments for this model (<see cref="Fit.ImportAdjust"/>: steps the user removed, fixes
         /// approved, clips ignored), or null: none.
         public Fit.ImportAdjust.Record? Adjust { get; init; }
         /// The clip step fixes (hide, gear fit) as well as checks: true for a player swap of a game character (the
-        /// swap's write); null: an import fixes (it fits its equipment here), a mod package is checked only.
+        /// swap's write, 2026-12-02); null: an import fixes (it fits its equipment here), a mod package is checked only.
         public bool? FixClips { get; init; }
         /// A file this operation itself makes (a swap's planned packs), before <see cref="Current"/>: the clip fix
         /// adds its hide groups to the pack the swap writes, not to the mod's older copy. Null: none.
@@ -119,7 +121,7 @@ public static class PlayerFinish
         public List<string> Warnings { get; } = [];
         /// The hair fit (null: not run: switched off, no hair cloth, or it failed with a warning).
         public HairOverEquipment.Result? HairFit { get; internal set; }
-        /// The cloth the hair fit started from (after the body fit).
+        /// The cloth the hair fit started from (after the body fit: B13).
         public byte[]? HairStart { get; internal set; }
         /// What to keep beside the mod once the cloth is written (<see cref="Keep"/>), or null.
         public HairOverEquipment.Kept? Kept { get; internal set; }
@@ -171,7 +173,8 @@ public static class PlayerFinish
         }
 
         // 2b) the clip check against everything the game draws over the body (Fit.ClipStep): an import's model (its
-        // attach points placed, its tunic copies made) gets the safe fixes; a swap or a mod package is only checked.
+        // attach points placed, its tunic copies made) and a player swap of a game character (FixClips) get the safe
+        // fixes and the gear fit; a mod package is only checked.
         // Skipped for the library's hair-only fix (BodyFit off: it never changes the mod's models)
         if (i.BodyFit) Fit.ClipStep.Run(i, o, tunics, fix: i.FixClips ?? i.Placement.FitEquipment);
 
@@ -183,7 +186,7 @@ public static class PlayerFinish
         foreach (var (p, plain) in fit.Files) o.Set(p, plain);
         o.BodyChanges.AddRange(fit.Changes);
 
-        // 4) long hair over the equipment, from the cloth as it is now and the fitted model; 5) the pack's list
+        // 4) long hair over the equipment, from the cloth as it is now (B13) and the fitted model; 5) the pack's list
         if (i.Policy.HairOverEquipment && i.Hair is { } h && o.Final(h.Path) is { } cloth)
         {
             var step = HairOverEquipment.Step(i.Player, cloth, h.Path, o.Final(ch.Model)!, o.Final(i.PackPath), i.Current, i.Game, h.Own, i.HairSettings, i.Placement.BackTurn, o);
@@ -208,9 +211,12 @@ public static class PlayerFinish
         return o;
     }
 
+    /// The hand attach points an import keeps at Link's own place (see <see cref="PlaceEquipment"/>).
+    internal static bool IsHandGrip(string bone) => bone is "Weapon_L" or "Weapon_R";
+
     /// Step 1 for a model that still has Link's placement (an import): the attach points the mod doesn't keep are
     /// fitted (EquipmentFit, Link's own clips: the import keeps Link's animation sets, so no track is left out), the
-    /// kept ones applied, and the bones moved (unskinned ones only, as the swap's fit).
+    /// kept ones applied, and the bones moved (unskinned ones only, as the swap's fit: FIT-B2).
     static void PlaceEquipment(Inputs i, Outcome o)
     {
         var model = o.Final(i.Character.Model)!;
@@ -219,7 +225,12 @@ public static class PlayerFinish
         {
             var gear = EquipmentFit.Load(i.Player, i.Current, i.Game) ?? throw new FileNotFoundException("the game's equipment or Link's model");
             var pm = Preview.PreviewModelLoader.Load(model);
-            var open = EquipmentFit.Points(gear).Where(b => !kept.ContainsKey(b)).ToList();
+            // the hand grips (Weapon_L/R) keep Link's own place under the import's wrist: in game the sword sat off the
+            // hand whenever the fit moved them (one import: 8 cm by the forearm rule on a wide coat sleeve; another: 3 cm by
+            // the palm rule), and at Link's offset it sat in the hand (in game). A point the mod keeps is still kept.
+            var open = EquipmentFit.Points(gear).Where(b => !kept.ContainsKey(b) && !IsHandGrip(b)).ToList();
+            var gripsKept = EquipmentFit.Points(gear).Where(IsHandGrip).Where(b => !kept.ContainsKey(b)).ToList();
+            if (gripsKept.Count > 0) o.Notes.Add($"equipment fit: {string.Join(", ", gripsKept)} kept at Link's place on the wrist (the grip the game's clips hold)");
             foreach (var (bone, d) in EquipmentOffsets.Moves(kept)) o.Moves[bone] = d;
             foreach (var (bone, r) in EquipmentOffsets.Turns(kept)) o.Turns[bone] = r;
             if (open.Count > 0)

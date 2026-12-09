@@ -9,9 +9,10 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// 1.5.2: audio swapping in Characters only reflects the characters involved in the mod (Dampé replaces Link: only
-/// Dampé and Link by default), like a filter that shows all the audio files when it is off. An Audio tab holds the overall
-/// changes, and a change made in Characters that alters something in the Audio tab is warned about and confirmed.
+/// 1.5.2, the user's request: "audio swapping in Characters should only reflect the characters involved in the mod
+/// (Dampé replaces Link: only Dampé and Link by default), like a filter that shows all the audio files when it is off.
+/// Make an Audio tab for overall changes, and if a change made in Characters alters something that is in the Audio
+/// tab, warn about it and confirm."
 ///  * Characters › Audio: "Only the characters in this swap" (on by default, remembered): the sounds of the selected
 ///    character and of the characters the working mod swaps it with (<see cref="AudioInvolved"/>).
 ///  * the Audio tab (after Items): the same editor over every sound, no preview. Built when it is first shown; the
@@ -20,7 +21,7 @@ namespace OotModStudio.Gui;
 ///    asks first: Replace them / Keep the other's / Cancel (<see cref="AudioOverlap"/>), decided by the sound-bank
 ///    module (<see cref="ModSoundBanks"/>).
 ///  * another game chosen with the game button: the Audio tab says audio editing is for the Switch 2 game
-///    (<see cref="ShowAudioForGame"/>, which the page registry calls).
+///    (<see cref="ShowAudioForGame"/>, which the page registry calls; review AUD-B6).
 public sealed partial class MainForm
 {
     // ------------------------------------------------------------------ the Audio tab
@@ -32,8 +33,8 @@ public sealed partial class MainForm
     GameMode? _audioGame;
 
     /// The Audio tab for <paramref name="game"/> (the game button): the editor for the Switch 2 game; for any other
-    /// game a plain page saying audio editing is for the Switch 2 game, with nothing of the editor behind it (
-    /// N64 and 3DS showed the Switch editor and "Set the game dump in Settings", which that game's
+    /// game a plain page saying audio editing is for the Switch 2 game, with nothing of the editor behind it (review
+    /// AUD-B6: N64 and 3DS showed the Switch editor and "Set the game dump in Settings", which that game's
     /// Settings doesn't have). The page registry calls it for every game change; the tab calls it when it shows.
     /// Idempotent for the same game: the editor is read here only when the game changed to the Switch one while the
     /// tab shows (the registry's follow); the tab's own show reads it once itself (<see cref="AudioTabShown"/>), so
@@ -94,7 +95,7 @@ public sealed partial class MainForm
         header.SetItems(tabs.TabPages.Cast<TabPage>().Select(t => t.Text));
         header.Selected = tabs.SelectedIndex;
         tabs.SelectedIndexChanged += (_, _) => AudioTabShown(tabs.SelectedTab == page);
-        // Characters left for another tab: its audio deck stops (it stayed "shown", its tick and
+        // Characters left for another tab: its audio deck stops (review AUD-P1: it stayed "shown", its tick and
         // player running, and its edits' origin set to Characters while the Audio tab was open); back, it resumes
         tabs.SelectedIndexChanged += (_, _) => CharactersAudioOnScreen(tabs.SelectedTab?.Text == "Models");
     }
@@ -168,7 +169,7 @@ public sealed partial class MainForm
         frame.Controls.Add(bar);
         page.Controls.Add(frame);
         page.Controls.Add(left);
-        // Tab reaches the list first, then the player; the docking order stays (the frame fills)
+        // Tab reaches the list first, then the player (review AUD-UI2); the docking order stays (the frame fills)
         left.TabIndex = 0;
         frame.TabIndex = 1;
         page.ResumeLayout(true);
@@ -180,7 +181,7 @@ public sealed partial class MainForm
     const string AudioTabHint = "Pick a sound on the left to hear it and change it.\r\nSave to… keeps the changes in the mod under Into: at the top; Install puts them in the game.\r\nOn Models, ♪ Open in Audio brings a character's sounds here.";
 
     /// The Audio tab's centre for the selected sound: its name, what it is, what it will play and what the mod plays
-    /// now. Called again on every change of the model and after an Apply.
+    /// now. Called again on every change of the model and after an Apply (review AUD-B5).
     void AudioTabSelected(AudioEntry? e)
     {
         if (_audioTabFrame is not { } f) return;
@@ -190,7 +191,7 @@ public sealed partial class MainForm
         if (_audioTabNote != null && AudioModel is { } m) _audioTabNote.Text = AudioTabNoteFor(m, e, _tabAudio!.Panel.List.PickText) + "\r\n\r\nPress Play below to hear it.";
     }
 
-    /// "Plays: …" and "In the mod now: …" for a sound (a voice swap's take showed as "its own sound").
+    /// "Plays: …" and "In the mod now: …" for a sound (review AUD-C2: a voice swap's take showed as "its own sound").
     ///  * a pick: "Plays: <pick>"; Original over a voice swap's take: "Plays: Dampé's voice (NV_Dampe_Angry01), from the voice swap";
     ///  * what the mod has now when it isn't that: the audio editor's applied sound and who set it, or the voice swap's take.
     internal static string AudioTabNoteFor(AudioEditorModel m, AudioEntry e, Func<AudioPick, string> pickText)
@@ -225,7 +226,7 @@ public sealed partial class MainForm
         d.Panel.SetOnlyInvolved(_cfg.AudioOnlyInvolved);
         var saveSoon = Ui.Debounce(this, 2000, _cfg.Save);
         d.Panel.OnlyInvolvedChanged += on => { if (_cfg.AudioOnlyInvolved == on) return; _cfg.AudioOnlyInvolved = on; saveSoon(); };
-        // only the working mod's own writes and folder changes count (every write to any mod rescanned)
+        // only the working mod's own writes and folder changes count (review AUD-P1: every write to any mod rescanned)
         Action<ModWrite> write = w => { if (IsWorkingModFolder(w.Mod.Root)) ScopeChanged(); };
         Action<string> folder = f => { if (IsWorkingModFolder(f)) ScopeChanged(); };
         ModWrites.Changed += write;
@@ -236,7 +237,7 @@ public sealed partial class MainForm
     long _audioScopeQuietAt;
 
     /// A change to the working mod's files: the scope is worked out again once they have been quiet for 500 ms (a
-    /// swap writes hundreds of files).
+    /// swap writes hundreds of files; review AUD-P1).
     void ScopeChanged()
     {
         Interlocked.Increment(ref _audioScopeChanges);
@@ -319,7 +320,7 @@ public sealed partial class MainForm
 
     /// Asks about sounds a change from <paramref name="origin"/> would alter that someone else set: "Replace them",
     /// "Keep the Audio tab's sounds" (Characters' sounds, the voice swap's takes, the mod's own sounds; mixed: "Keep
-    /// what's there"), or Cancel (one owner was named for mixed owners, and the labels didn't match).
+    /// what's there"), or Cancel (review AUD-UI1: one owner was named for mixed owners, and the labels didn't match).
     /// A themed question (Confirm, the app's FooterDialog), asked before anything is written.
     OverlapAnswer AskAudioOverlap(IReadOnlyList<AudioClash> clashes, string origin, string modName)
     {
@@ -336,7 +337,7 @@ public sealed partial class MainForm
     /// After any voice write into <paramref name="modRoot"/> (a swap, with or without sounds let go of, or the voice
     /// taken out): the audio editor shown follows the mod. Its records and the voice swap's takes are read again (the
     /// user's edits not yet applied stay), so a sound left Original says and plays the voice's take, or its own sound
-    /// again (this ran only when sounds were let go of, so after a swap with no clash, or the voice taken
+    /// again (AUD-C2: this ran only when sounds were let go of, so after a swap with no clash, or the voice taken
     /// out, an open Audio tab still said "Plays: its own sound"). <paramref name="released"/>: the audio editor's
     /// sounds a swap answered "Replace them" let go of.
     void AudioFollowsVoice(string modRoot, IReadOnlyCollection<string>? released = null, int removed = 0)

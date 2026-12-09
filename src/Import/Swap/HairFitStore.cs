@@ -14,7 +14,7 @@ namespace OotModStudio.Import.Swap;
 /// exactly. "fromSwap" (left out when empty) names the cloth files that are a swap's own copy of the character's
 /// cloth (<see cref="FromSwap(string?, string)"/>).
 ///
-/// Read and written through <see cref="LibraryFile"/>: this store keeps only the schema.
+/// Read and written through <see cref="LibraryFile"/> (review 2026-11-26, D1 / B4): this store keeps only the schema.
 /// A file that is there but can't be read (locked, bad JSON) is Unreadable, never "nothing kept": <see cref="Check"/>
 /// and the <c>out problem</c> forms say so, and <see cref="Save"/> / <see cref="Forget"/> are refused
 /// (<see cref="LibraryFileUnreadableException"/>, an IOException; nothing written, a set-aside copy

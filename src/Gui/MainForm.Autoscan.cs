@@ -59,7 +59,7 @@ public sealed partial class MainForm
     /// What a look did: what it found and what it added, or why it couldn't look.
     internal sealed record Looked(TargetAutoscan.Result? Found, TargetAutoscan.Added? Added, Exception? Error);
 
-    /// The look and its adding, with every failure caught (only IO errors were, so anything else ended in a
+    /// The look and its adding, with every failure caught (SCAN-B1: only IO errors were, so anything else ended in a
     /// quiet report and "Look again" just stopped). Never throws, except when out of memory.
     internal static async Task<Looked> LookSafely(bool lookAgain, StudioConfig cfg, ModesConfig? modes)
     {
@@ -88,7 +88,7 @@ public sealed partial class MainForm
         }
         Log($"Looked for emulators and recomps ({(lookAgain ? "Look again" : "startup")}): {found.Timing}. " +
             $"Found {found.Switch.Count} Switch install folder(s) and {found.Modes.Count} for the other games; {added.Switch.Count + added.Modes.Count} new.", Tone.Info);
-        // a walk its time budget cut: said, with what happens next; "Look again" says it in a toast too,
+        // a walk its time budget cut (SCAN-N1): said, with what happens next; "Look again" says it in a toast too,
         // since the user is waiting for that look and it didn't get everywhere
         if (WalkStoppedLine(found) is { } stopped)
         {
@@ -125,7 +125,7 @@ public sealed partial class MainForm
             ? $"{char.ToUpperInvariant(s[0])}{s[1..]}. It goes on from there the next time the studio opens, or when you look again (\"{LookAgainText}\")."
             : null;
 
-    /// The toast's [Show]: the card that lists what was added. The chosen game's own card when the look
+    /// The toast's [Show] (SCAN-UI1): the card that lists what was added. The chosen game's own card when the look
     /// added something for it (ShowTargetsCardForCurrentGame); else Settings › Mods for a Switch find (the game button
     /// goes to the Switch game: that card is the Switch game's), else the card of the game it was added for.
     internal void ShowAutoscanFinds(TargetAutoscan.Added added)
@@ -154,7 +154,7 @@ public sealed partial class MainForm
     /// Settings › Mods (switched off). Switch on the ones you want mods installed into." Worded for the game chosen
     /// (<paramref name="chosen"/>; null: the Switch game): Settings › Mods is the Switch game's card, so with another
     /// game chosen a Switch find names the game it was added for, and a find for the chosen game names its own card
-    ///.
+    /// (SCAN-UI1).
     internal static string? AutoscanMessage(TargetAutoscan.Added added, GameMode? chosen = null)
     {
         chosen ??= GameModes.SwitchOot;

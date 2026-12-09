@@ -34,7 +34,7 @@ internal sealed class ModBank(string? file, AudioBars? bars, Exception? error)
     }
 }
 
-/// The banks one change to a mod's sounds reads ("parse once"): the game's copy of a
+/// The banks one change to a mod's sounds reads (review 2026-11-25, candidate 6: "parse once"): the game's copy of a
 /// bank is unpacked and parsed once for the scan, the rebuild and the check after it (it was unpacked 3–4 times per
 /// bank, and twice per sound by the check), and the mod's copy once before the rebuild and once after. A
 /// <see cref="SoundBankLease"/> keeps one for as long as it is held; the static entry points make one per call.
@@ -53,7 +53,7 @@ internal sealed class BankReads(Studio studio)
     long _bytes;
     int _changed;
 
-    /// Files written into or removed from the mod through this change so far (a rebuild that throws puts the
+    /// Files written into or removed from the mod through this change so far (AUD-N2: a rebuild that throws puts the
     /// records back only when this hasn't moved).
     public int FilesChanged => Volatile.Read(ref _changed);
     internal void FileChanged() => Interlocked.Increment(ref _changed);
@@ -123,7 +123,7 @@ internal sealed class BankReads(Studio studio)
 
 /// The game's banks, read for the sound-bank code: the one place that unpacks and parses one (counted), and the
 /// source banks kept between changes (a sound is often picked from the same few banks). The kept banks were a fixed
-/// six, whatever their size, which thrashed when picks came from more banks: now as many as
+/// six, whatever their size, which thrashed when picks came from more banks (speed note, 2026-11-25): now as many as
 /// fit a share of the RAM (48 to 256 MB), least recently used out first, always at least the last one.
 internal static class GameBanks
 {
@@ -198,7 +198,7 @@ internal static class GameBanks
 }
 
 /// Counts what the sound-bank code reads and builds, for the tests that hold it to "one read of a bank per change"
-/// and "only the banks that changed". Off unless a test begins one; it follows the work it starts
+/// and "only the banks that changed" (candidate 6). Off unless a test begins one; it follows the work it starts
 /// (Task.Run included), so tests running at the same time don't count each other's.
 internal sealed class BankTally
 {

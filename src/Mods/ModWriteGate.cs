@@ -5,7 +5,7 @@ namespace OotModStudio.Mods;
 /// the writers' own "Couldn't …" lines say it.
 public sealed class ModWriteRefusedException(string message) : IOException(message);
 
-/// The one gate between writes into the mods and the install that copies them.
+/// The one gate between writes into the mods and the install that copies them (review 4, candidate 1; WRITE-B1).
 /// One gate per studio, which is one per mod library, not one per mod: an install reads every switched-on mod and
 /// merges them (load order, merged archives, the size table), and a session opened for "whichever mod" covers them
 /// all, so a per-mod gate would have to be taken for every mod by both sides anyway.
@@ -17,7 +17,7 @@ public sealed class ModWriteRefusedException(string message) : IOException(messa
 ///    <c>OpenModWriteAsync</c>).
 ///  - the read side: the install holds it for the length of its copy (<see cref="TryEnterInstall"/> /
 ///    <see cref="EnterInstall"/>). It is only given while no write is open; an install asked for during a write is
-///    deferred and runs once when the last write ends, and is dropped when any of those writes failed.
+///    deferred and runs once when the last write ends (X-C1), and is dropped when any of those writes failed (X-B2).
 ///
 /// Who waits how: a pool thread blocks in <see cref="Begin"/>; an async caller awaits <see cref="BeginAsync"/>; the
 /// window's thread (<see cref="NeverBlock"/>) never blocks: it waits in the window's own way (a small dialog that

@@ -78,9 +78,9 @@ public partial class ModelViewport : GLControl
     [DefaultValue(false)] public bool ShowVertexColours { get => _vcol; set { _vcol = value; Invalidate(); } }
     bool _vcol;
 
-    /// Tests: draw with the old pow(1/2.2) output curve, to measure the sRGB curve's change.
+    /// Tests: draw with the old pow(1/2.2) output curve, to measure the sRGB curve's change (PREV-GAMMA).
     internal static bool LegacyCurveForTests { get; set; }
-    /// Tests: draw the eye layers as plain materials, as the preview did before the eye layers (before/after pictures).
+    /// Tests: draw the eye layers as plain materials, as the preview did before 2026-12-01 (before/after pictures).
     internal static bool EyeLayersOffForTests { get; set; }
 
     /// Raised after <see cref="Model"/> changes (what the game draws is worked out again for the new model).

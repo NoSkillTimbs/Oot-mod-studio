@@ -13,13 +13,14 @@ public enum SwapRoute
     Refused,   // onto Link, and the source can't become him
 }
 
-/// Characters › right panel › "Swap model": the heading ("Give Malon another
+// OWNER: E
+/// Characters › right panel › "Swap model" (UI-PROTOTYPE-SPEC.md section 4): the heading ("Give Malon another
 /// model": the side panel's title when the panel sits under one, see <see cref="ShowHeading"/>), a WhyLine, a
 /// filter box, the <see cref="SwapSourceList"/> and a pinned footer: "Into: Malon swap ▾" (the working mod's menu), its on/off line, the primary button that says what it will do before the click, and
 /// "From a 3D file…". While a swap runs the button gives its place to a MagicMeter and the file being written,
 /// with Cancel beside it (<see cref="BeginRun"/>);
-/// when it is done a result card replaces the list (put in <see cref="CardHost"/> by ShowResult; a plain
-/// one of this panel's own otherwise). Between the list and the footer sits the Voices fold
+/// when it is done a result card replaces the list (part B's, put in <see cref="CardHost"/> by ShowResult; a plain
+/// one of this panel's own until that exists). Between the list and the footer sits the Voices fold
 /// (<see cref="VoicesFold"/>, a <see cref="VoiceEditorPanel"/>), shown when the source has a voice to give: the list
 /// shrinks when it opens, and its Expand hides the list. Sizes come from L and S, worked out in OnLayout only.
 /// The panel knows no files and no game: MainForm feeds it (MainForm.Import.cs, "the Swap panel") and listens.
@@ -54,7 +55,7 @@ public sealed class SwapPanel : Panel
         };
     }
 
-    /// What the swap does: "A gets B's model", "Young Link becomes B" ("" with nothing picked).
+    /// What the swap does: "Malon gets Ruto's model", "Young Link becomes Ruto" ("" with nothing picked).
     public static string WhatText(string? source, string? target, bool ontoPlayer) =>
         source == null || target == null ? "" : ontoPlayer ? $"{target} becomes {source}" : $"{target} gets {source}'s model";
 
@@ -71,7 +72,7 @@ public sealed class SwapPanel : Panel
 
     /// Whether the primary button can be clicked, and if not why (its WhyLine) and how to fix it.
     /// <param name="whyNot">why this source can't be swapped in (onto Link), or <see cref="SwapSourceList.Checking"/></param>
-    /// <param name="setUpDump">opens Setup at the game dump (OpenSetup)</param>
+    /// <param name="setUpDump">opens Setup at the game dump (part C's OpenSetup)</param>
     /// <param name="items">the Items swap: its words say item</param>
     public static GateState PrimaryGate(bool hasDump, string? target, string? source, SwapRoute route, string? whyNot, Action? setUpDump, bool items = false)
     {
@@ -143,7 +144,7 @@ public sealed class SwapPanel : Panel
     readonly Panel _run = new() { Visible = false };
     readonly OwnedToolTip _tips = new();
 
-    /// Its own tooltip goes with it (OwnedToolTip is "disposed with its owner", and this one never was).
+    /// Its own tooltip goes with it (TIP-N1: OwnedToolTip is "disposed with its owner", and this one never was).
     protected override void Dispose(bool disposing)
     {
         if (disposing) _tips.Dispose();
@@ -175,7 +176,7 @@ public sealed class SwapPanel : Panel
     public event Action<bool>? OnlyGoodChanged;
     /// "Change the English dialogue (name and pronouns)": for a player swap only (Young or Adult Link), on by default.
     /// On, the swap rewrites Link's name and pronouns in the English text to the new character's (SwapOptions.Dialogue);
-    /// off keeps the mod's current text (the hint is the tooltip, and the accessible description of the
+    /// off keeps the mod's current text (DLG-UI1: the hint is the tooltip, and the accessible description of the
     /// switch inside it; the field's own description is the gate's, WhyLine, which says why it is closed).
     public ToggleField DialogueSwitch { get; } = new(DialogueSwitchText, true) { AccessibleName = DialogueSwitchText, Visible = false };
     /// The dialogue switch's words.
@@ -192,7 +193,7 @@ public sealed class SwapPanel : Panel
     public Label RunText { get; } = new() { AutoSize = false, UseMnemonic = false, Tag = "muted", AutoEllipsis = true };
     /// The pinned footer: what it does, the primary button (or the meter), From a 3D file.
     public Panel Footer { get; } = new();
-    /// "Voices": which of the new character's clips plays for each of the target's actions.
+    /// "Voices": which of the new character's clips plays for each of the target's actions (VOICE-EDITOR-DECISIONS.md).
     /// Between the list and the footer, the list shrinking when it opens; shown only when there is a voice to give
     /// (<see cref="SetVoices"/>).
     public Fold VoicesFold { get; } = new() { Key = "swap.voices", Title = "Voices", Visible = false };
@@ -391,7 +392,7 @@ public sealed class SwapPanel : Panel
     }
     bool _showHeading = true;
 
-    /// A card (the one ShowResult put there, or this panel's own) shows in place of the list.
+    /// A card (part B's, or this panel's own) shows in place of the list.
     public bool HasCard => CardHost.Controls.Cast<Control>().Any(c => !c.IsDisposed);
 
     // ------------------------------------------------------------------ what MainForm tells it
@@ -540,7 +541,7 @@ public sealed class SwapPanel : Panel
 
     // ------------------------------------------------------------------ the card
 
-    /// Shows a finished swap's card in place of the list. When ShowResult already put a card in
+    /// Shows a finished swap's card in place of the list. When part B's ShowResult already put a card in
     /// <see cref="CardHost"/>, that one stays; otherwise this panel shows a plain card of its own whose buttons call
     /// <paramref name="run"/> ([Swap another] also goes back to the list).
     public void ShowCard(JobResult result, Func<ResultAction, Task>? run)
@@ -616,7 +617,7 @@ public sealed class SwapPanel : Panel
         Voices.Enabled = !running;
         Footer.Visible = !card;
         Primary.Visible = !running && !card;
-        _fromFile.Visible = !running && !card;   // items too (the item import: MainForm.ItemImport.cs)
+        _fromFile.Visible = !running && !card;   // items too since 2026-12-02 (the item import: MainForm.ItemImport.cs)
         _run.Visible = running;
         CancelRun.Visible = running && _cancel != null;
         ModelLine.Visible = NoteShown;
@@ -689,8 +690,8 @@ public sealed class SwapPanel : Panel
         }
 
         // the footer, pinned to the bottom, two rows so the list keeps its height:
-        // A gets B's model · On: plays after an install
-        // [Save to My mod                   ] [From a 3D file…]   (the meter takes the whole row while running)
+        // Malon gets Ruto's model · On: plays after an install
+        // [Save to Malon swap                   ] [From a 3D file…]   (the meter takes the whole row while running)
         int fy = 0;
         _onOff.TextAlign = ContentAlignment.MiddleLeft;
         _onOff.SetBounds(0, fy, inner, l + s / 2);
@@ -741,7 +742,7 @@ public sealed class SwapPanel : Panel
     }
 }
 
-/// The plain result card the Swap panel shows when MainForm.ShowResult has not put a ResultCard in:
+/// The plain result card the Swap panel shows until part B's ResultCard (through MainForm.ShowResult) is in:
 /// a gold frame with the tone bar, the title, the summary, up to 3 problems (then "+N more · Details"), and a
 /// wrapping row of the card's actions with ×.
 internal sealed class SwapResultView : Panel

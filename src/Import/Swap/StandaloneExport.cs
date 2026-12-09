@@ -23,7 +23,7 @@ public enum ExportLayout
 
 public sealed class StandaloneExportOptions
 {
-    /// The mod's name ("Playable Example"); also its folder name. Null: "Playable &lt;character&gt;".
+    /// The mod's name ("Playable Dampe"); also its folder name. Null: "Playable &lt;character&gt;".
     public string? Name { get; set; }
     public string? Author { get; set; }
     /// The mod's own version ("1.0").
@@ -126,7 +126,7 @@ public static class StandaloneExport
         if (!Directory.Exists(romfs)) return found;
         ActorIndex? index = null;
         ActorIndex Index() => index ??= ActorIndex.For(studio);
-        // the plans are made the way a swap of this run would be: the app's fit policy (never the SwapOptions default)
+        // the plans are made the way a swap of this run would be: the app's fit policy (B11: never the SwapOptions default)
         var policy = FitPolicy.From(studio.Config);
 
         // which swaps the mod holds: SwapFacts (the one reading of its packs); each is planned the way the mod has it
@@ -162,7 +162,7 @@ public static class StandaloneExport
     public static string DefaultName(IEnumerable<DetectedSwap> swaps) =>
         swaps.FirstOrDefault(s => s.IsPlayer) is { } p ? DefaultName(p.Name) : "Playable character";
 
-    /// "Playable Example" for the short name Dampe_001 (Npc_Hylia_Dampe_001): a numbered variant's number is dropped.
+    /// "Playable Dampe" for the short name Dampe_001 (Npc_Hylia_Dampe_001): a numbered variant's number is dropped.
     public static string DefaultName(string shortName) =>
         "Playable " + System.Text.RegularExpressions.Regex.Replace(shortName, @"_\d+$", "").Replace('_', ' ');
 

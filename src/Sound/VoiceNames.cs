@@ -11,7 +11,7 @@ namespace OotModStudio.Sound;
 /// and numbers follow the house rules (<see cref="Text.NameRules"/>); the tables below are this file's own words,
 /// written as plain phrases and given the house casing on the way out.
 ///
-/// Where the names come from: Link's actions from the game's voice files (each family looked up by name
+/// Where the names come from: Link's actions from VOICE-EDITOR-RESEARCH.md section 3 (each family looked up by name
 /// and grouped as VoiceSwap's rules group them; the game's own animation sequences, AS/Player_*.root.asb, name the
 /// same moments: VoiceDamageKidnapped, VoiceDeathSand, VoiceBootsChange, VoiceDekuStickBurned, VoiceBulletEmpty…).
 /// NPC categories are English words in the game's cue names (NV_&lt;voice&gt;_&lt;Category&gt;&lt;NN&gt;); the table below

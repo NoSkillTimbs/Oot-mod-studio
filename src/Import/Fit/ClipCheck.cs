@@ -4,7 +4,7 @@ using OotModStudio.Preview.GameDraw;
 
 namespace OotModStudio.Import.Fit;
 
-/// THE CLIP CHECK: one check of a body against everything the game draws over it
+/// THE CLIP CHECK (import-fit design F, stage 2): one check of a body against everything the game draws over it
 /// (the worn tunic, gauntlets and boots, head gear, back items, the mod's own covers), in a set of poses. Pure: no
 /// window, no files; the callers hand it the posed inputs (<see cref="ClipPieces"/> asks GameDrawModel for the pieces,
 /// <see cref="ClipPoses"/> makes the poses) and the fix (<see cref="ClipFix"/>) reads its answer.
@@ -106,6 +106,7 @@ public static class ClipCheck
         }
         // the piece's own hands (the game's gauntlets carry a gloved hand): the body's hand under them is replaced
         r.Hand = piece.Kind == PieceKind.Gauntlets ? HandOf(body, piece) : null;
+        r.HiddenHand = r.Hand == null ? null : PalmOf(body, r.Hand);
         r.Clips.AddRange(Patches(body, r, poses));
         return r;
     }
@@ -251,6 +252,33 @@ public static class ClipCheck
             for (int v = 0; v < me.Positions.Length; v++) res[k][v] = Dominant(me, v) is int b and >= 0 && b < body.Bones.Count && IsHandBone(body, b);
         }
         return res;
+    }
+
+    /// The part of the hand the gauntlets hide: the hand without its fingers. The game hides Link's glove (G_Glove) but
+    /// not his skin (Mt_Hand): his fingers show out of the gauntlets' glove, fingertips through it. Hiding the model's
+    /// whole hand left most imports wearing gauntlets with no fingers at all.
+    static bool[][] PalmOf(PreviewModel body, bool[][] hand)
+    {
+        var res = new bool[hand.Length][];
+        for (int k = 0; k < hand.Length; k++)
+        {
+            var me = body.Meshes[k];
+            res[k] = new bool[hand[k].Length];
+            for (int v = 0; v < hand[k].Length; v++) res[k][v] = hand[k][v] && !IsFinger(body, Dominant(me, v));
+        }
+        return res;
+    }
+
+    /// A finger bone (Finger_A_1_L…) or one under it: past the knuckles, where the gauntlets' glove ends.
+    internal static bool IsFinger(PreviewModel m, int b)
+    {
+        for (int p = b; p >= 0; p = m.Bones[p].Parent)
+        {
+            string n = m.Bones[p].Name;
+            if (n.StartsWith("Finger_", StringComparison.Ordinal)) return true;
+            if (n.StartsWith("Wrist_", StringComparison.Ordinal)) return false;
+        }
+        return false;
     }
 
     internal static bool IsHandBone(PreviewModel m, int b)
@@ -551,6 +579,8 @@ public sealed class PieceResult(WornPiece piece, PreviewModel body, int poses)
     public float[][] CentreDepth { get; } = new float[body.Meshes.Count][];
     /// The body's hand vertices the piece's own hand replaces (null: it has no hand).
     public bool[][]? Hand { get; internal set; }
+    /// The part of <see cref="Hand"/> hidden while the gauntlets are worn: the hand without its fingers.
+    public bool[][]? HiddenHand { get; internal set; }
     public List<Clip> Clips { get; } = [];
 }
 

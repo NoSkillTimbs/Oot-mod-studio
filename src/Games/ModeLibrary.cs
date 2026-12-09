@@ -159,7 +159,8 @@ public sealed class ModeLibrary
         return new ListState(order, st.Enabled);
     }
 
-    /// Writes the load order and what is on, never a stale copy: under the list's cross-process lock (<see cref="LibraryList.Hold"/>) the file is read again, and when
+    /// Writes the load order and what is on, never a stale copy (integration pass 3, the rule library.json got in
+    /// card 18): under the list's cross-process lock (<see cref="LibraryList.Hold"/>) the file is read again, and when
     /// another copy changed it since this one last read or wrote it, only this copy's own changes go on top of it
     /// (<see cref="LibraryList.Merge"/>); <see cref="Mods"/> takes the result's order and on/off.
     public void Save()
@@ -239,7 +240,7 @@ public sealed class ModeLibrary
 
     /// Installs the enabled mods into a target folder. Files the studio installed there before and no mod ships any
     /// more are removed (tracked in the target's .ootmodstudio-modes.json); nothing else in the folder is touched.
-    /// Every write goes through <see cref="OotModStudio.Mods.TargetWriter"/>: inside a test run a real
+    /// Every write goes through <see cref="OotModStudio.Mods.TargetWriter"/> (GUARD-B1): inside a test run a real
     /// emulator, port or recomp folder is refused here, before anything is written, and nothing is ever written or
     /// deleted outside the target's folder.
     public ModeInstallReport Install(InstallTarget target)

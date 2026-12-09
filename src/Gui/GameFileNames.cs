@@ -3,6 +3,7 @@ using OotModStudio.Text;
 
 namespace OotModStudio.Gui;
 
+// OWNER: Files tab names
 /// The game's files and folders in plain words, for the Files tab (the dump browser and the Models list): what a file
 /// is ("Young Malon – model", "Hyrule Field cutscene 70 – camera", "German – game text"), never its internal name;
 /// that stays in the tooltip. Names come, in order, from:

@@ -29,7 +29,8 @@ public static class RigFitter
         /// (none at its two ends, so the joints still meet): a short chunky N64 leg doesn't turn into a long thin one.
         public bool ScaleN64Sections { get; init; } = true;
         /// An N64 Link model's head part is scaled (uniformly, about the base of its neck) to the game's head height.
-        /// Off by default: <see cref="MatchN64Proportions"/> reshapes the head instead. When on,
+        /// Round 4's rule; off by default (the user: "instead of making the head larger, can you not just match the
+        /// proportions of the switch 2 model?"): <see cref="MatchN64Proportions"/> reshapes the head instead. When on,
         /// it replaces the head part of that rule.
         public bool ScaleN64Head { get; init; }
         /// An N64 Link model (play-as .zobj, SoH pack) fitted onto the game's joints: how far each part is reshaped toward
@@ -276,6 +277,23 @@ public static class RigFitter
         if (big.Count > 0) fit.Notes.Add("re-posed to the game's bind pose: " + string.Join(", ", big.Take(12).Select(r => $"{r.Bone} {r.Deg:0} deg")) + (big.Count > 12 ? $" (+{big.Count - 12} more)" : ""));
         var wild = rotated.Where(r => r.Deg > 120 && !r.Bone.StartsWith("Finger") && !r.Bone.StartsWith("Wrist_Finger")).ToList();
         if (wild.Count > 0) fit.Warnings.Add("large corrections (check the mapping): " + string.Join(", ", wild.Select(r => $"{r.Bone} {r.Deg:0} deg")));
+        // face bones (FaceBoneMap): keeping proportions, each mapped game face bone goes to its source bone, moved with
+        // the head, so the rest face is the import's own and an expression turns its lids and lips about its own points.
+        // A game pivot sitting on a mapped face bone (the eyelid pivots on Eyeball_Root, a Ph_ helper on its brow) goes
+        // with it: the lids then close about the import's eye centre, not the target's
+        if (!opt.KeepSourceSize && !opt.SnapJoints)
+        {
+            var faceAt = new List<(int T, Vector3 P)>();
+            for (int i = 0; i < nb; i++)
+                if (s2t[i] is int ft and >= 0 && FaceBoneMap.IsFaceTarget(target, ft) && fit.Joints.TryAdd(target.Bones[ft].Name, Vector3.Transform(bind[i].Translation, D[i])))
+                    faceAt.Add((ft, fit.Joints[target.Bones[ft].Name]));
+            for (int t = 0; t < target.Bones.Count && faceAt.Count > 0; t++)
+            {
+                if (!FaceBoneMap.IsFaceTarget(target, t) || fit.Joints.ContainsKey(target.Bones[t].Name)) continue;
+                foreach (var (ft, p) in faceAt)
+                    if (Vector3.Distance(tpos[t], tpos[ft]) < 1e-3f) { fit.Joints[target.Bones[t].Name] = p; break; }
+            }
+        }
         if (!opt.KeepSourceSize && !opt.SnapJoints && fit.Joints.Count > 0)
             fit.Notes.Add($"kept the model's own proportions: {fit.Joints.Count} of the game's joints go to the model's (no limb stretched)");
         if (!opt.KeepSourceSize && maxSnap > 0.08f * align.TargetHeight) fit.Warnings.Add($"joints moved up to {maxSnap * 100:0} cm onto the game skeleton (at {maxSnapBone}): the proportions differ a lot, expect stretching near that joint");
@@ -283,10 +301,13 @@ public static class RigFitter
         // ---------------------------------------------------------------- 3. weights onto the game skeleton
         int rootTarget = new[] { "Waist", "Skl_Root", "Spine_1" }.Select(target.Bone).FirstOrDefault(x => x >= 0, 0);
         var toTarget = new int[nb];
+        // an unmapped face bone (the rest of a lid row, the eyelashes) follows the nearest mapped bone of its face part,
+        // so the whole lid blinks, not only the bone that took the game's lid
+        var faceTo = FaceBoneMap.Reweight(src, s2t, target);
         for (int i = 0; i < nb; i++)
         {
             int a = s2t[i] >= 0 ? i : BoneMapper.NearestMappedAncestor(src, s2t, i);
-            toTarget[i] = a >= 0 ? s2t[a] : rootTarget;
+            toTarget[i] = faceTo[i] >= 0 ? faceTo[i] : a >= 0 ? s2t[a] : rootTarget;
         }
         var segs = BodySegments(target);
         int autoWeighted = 0;
@@ -395,12 +416,12 @@ public static class RigFitter
                 foreach (var key in fit.Joints.Keys.ToList()) fit.Joints[key] += up;
                 if (MathF.Abs(dy) >= 0.005f) fit.Notes.Add($"stood on the game's floor: the model's soles were {MathF.Abs(dy) * 100:0.0} cm {(dy > 0 ? "below" : "above")} it with its ankles on the game's");
             }
-            // the one uniform scale matched to the game character (hip height by default), about the point on
+            // the one uniform scale matched to the game character (design E1: hip height by default), about the point on
             // the floor under the hips, so the soles stay on the floor and only the size changes
             if (opt.Size is { } rule && rule != SizeRule.OotRelative && SizeTo(rule, fit, target) is { } sized) fit.Notes.Add(sized);
         }
         // an N64 Link model's head, sized to the game's head: OoT's adult Link carries a smaller head on the same body
-        // than this game's Link (one such model: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
+        // than this game's Link (an N64 import: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
         // on Link's joints the head sat low and small, the worn head gear (hung on Link's Head_2, made for his skull)
         // floated over it and the hands came up to its eyes. The head part is scaled about its own pivot at the base of
         // the neck, uniformly (the face keeps its shape), until its top meets the top of the game's head.
@@ -444,7 +465,7 @@ public static class RigFitter
 
     /// An N64 limb stretched to the game's joints (x k along its length) also grows across, by up to k in its middle and
     /// not at all at its two ends (1 + (k - 1) sin(pi t), t along the game's bone): the stretch alone made the forearms
-    /// (x1.26) and thighs (x1.11) of an N64 Link longer at the same thickness, "thin". The ends stay as they were, so
+    /// (x1.26) and thighs (x1.11) of an N64 import longer at the same thickness, "thin". The ends stay as they were, so
     /// the seams with the limbs above and below don't move. Vertices are moved by their weight on the stretched limb.
     static string? LimbSections(SourceModel src, List<MeshData> meshes, Dictionary<int, (Vector3 A, Vector3 B, float K)> axes)
     {
@@ -595,7 +616,7 @@ public static class RigFitter
     public const int SeamRings = 2;
 
     /// An N64 model's vertices follow one limb each, and the triangles bridging two limbs (the skinned joints) are all
-    /// that holds the skin together: posed, those stretch alone, 10 to 30 cm at the hips and knees. This spreads the
+    /// that holds the skin together: posed, those stretch alone, 10 to 30 cm at Goku's hips and knees. This spreads the
     /// bend over the vertices of those triangles and <see cref="SeamRings"/> rings of their neighbours on each side:
     /// linearly from the seam outwards, a vertex at ring d (0 = on a bridging triangle) of a seam between its limb and
     /// another gives (SeamRings + 1 - d) / (2 SeamRings + 3) of its weight to the other limb, so each band of the joint

@@ -18,6 +18,7 @@ namespace OotModStudio.Gui;
 /// the sources are grouped by it</param>
 public sealed record SwapSource(CatalogEntry Entry, string Name, bool Good, string FitLine, bool InYourMods = false, string? Unusable = null, string? Which = null, string? Place = null);
 
+// OWNER: E
 /// The swap sources, owner-drawn as a dropdown: a title strip, then the sources grouped by where each is found, every
 /// group under a header that folds it. A row has the name (+ "in your mods"), then how well it fits. In each group good
 /// fits come first. Poor fits follow the panel's switch: <see cref="OnlyGood"/> on (the default) lists the good fits

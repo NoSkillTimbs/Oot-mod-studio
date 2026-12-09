@@ -2,7 +2,7 @@ using OotModStudio.Schedule;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The Changes rail: opened from "● N pending ▾", folded the rest of the time. Two views
+/// The Changes rail (day sheet R6, P19/P20): opened from "● N pending ▾", folded the rest of the time. Two views
 /// (a switch): the waiting changes, listing every change Save will write, each with its kind, its plain words, whose it is (and which of the
 /// character's location slots), what it is saved by ("Save to &lt;mod&gt;" / "Save text"), Go to and its own Undo (an
 /// older one too: refused with the reason when a later change needs it); "What this mod changed" lists what the working

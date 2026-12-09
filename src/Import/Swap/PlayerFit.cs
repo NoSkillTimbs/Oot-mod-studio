@@ -7,8 +7,9 @@ using OotModStudio.Restbl;
 
 namespace OotModStudio.Import.Swap;
 
-/// A playable character's model and cloth fitted to Link's motion and to the game's player rendering: the fixes
-/// proved in game tests. Run on a whole set of a character's files (the main player
+/// A playable character's model and cloth fitted to Link's motion and to the game's player rendering: the fixes the
+/// play-as tests proved in game (2026-11-17/18, the user's runs on Lichii, Hookshot and the patched Longshot,
+/// confirmed "playablemalontunic works" on test build v7). Run on a whole set of a character's files (the main player
 /// model, its tunic models, its cloth), because the fixes need each other: the legwear takes the body's weights. The
 /// cloth files are passed along but not changed.
 ///
@@ -25,16 +26,17 @@ namespace OotModStudio.Import.Swap;
 ///    of the middle) moves 6 mm out along its normals (8 mm on the Goron tunic's inner, which sits tighter): a tucked
 ///    roll showed skin through the seat; the render test's visible skin fell 70-75%. A cover that already follows the
 ///    body's weights (fitted before, or made that way) is left as it is, seat included.
-///  * Arm covers follow the arms (<see cref="ArmCoverFit"/>): gauntlets, sleeves and suits lying over the
+///  * Arm covers follow the arms (2026-11-26, <see cref="ArmCoverFit"/>): gauntlets, sleeves and suits lying over the
 ///    arm skin take its weights (the game's forearm twist and elbow helpers included) and keep 3 mm off it; adult
 ///    Malon's wrists showed through her gauntlets standing and her elbows through the Zora suit running.
-///  * The hair is left as the character's own: the ponytail
+///  * The hair is left as the character's own (2026-11-19, the user's in-game report on test build v8): the ponytail
 ///    rules this fit used to have (drift 3/6 cm, 2 x 4 solver, heavier tail, no collisions below the chest, weights
-///    smoothed down the tail and the tuft rigid on the band's bone) made the tuft look awkwardly locked in place
-///    instead of hanging off the equipment. The ponytail stays an extension of how the hair worked before:
-///    its original cloth (its own drift, collisions with the body and the sword and shield, solver
-///    and links) and its original weights (the tuft on Ph_HairBack_9). The hair distortion came from the first change that spread
-///    the hair weights over five bones, so none of these rules is kept.
+///    smoothed down the tail and the tuft rigid on the band's bone) made adult Malon's tuft "awkwardly locked in place
+///    instead of hanging off the equipment like before". The user wants the ponytail to be "just an extension of how her
+///    hair worked before": her original cloth (its own drift, collisions with the body and the sword and shield, solver
+///    and links) and her original weights (the tuft on Ph_HairBack_9). The hair distortion the user saw on 11-18 started
+///    with test build v3, the first build that changed the hair (weights spread over five bones), so none of these
+///    rules is kept. Their code is in Backups\v1.5.2 - 2026-11-19 - before ponytail revert (SwapRebuild).
 /// Everything else in the files stays byte for byte; a file that already fits is not changed (running it twice changes
 /// nothing).
 public static class PlayerFit
@@ -43,7 +45,7 @@ public static class PlayerFit
     /// <param name="SeatPush">how far the leg cover's seat and crotch move out along their normals (m)</param>
     /// <param name="GoronSeatPush">the same for the Goron tunic's inner suit</param>
     /// <param name="ArmCovers">arm covers (gauntlets, sleeves) take the arm skin's weights (<see cref="ArmCoverFit"/>).
-    /// OFF by default: it isn't confirmed in game yet; a fit policy turns it on
+    /// OFF by default (port of 2026-11-26): the user hasn't confirmed it in game yet; a fit policy turns it on
     /// (<see cref="FitPolicy.ArmCovers"/>, the CLI's --arm-covers). Off, every file is as before byte for byte.</param>
     /// <param name="ArmClearance">how far out from the arm skin an arm cover is kept at least (m; 0: weights only)</param>
     public sealed record Settings(int Lods = 3, float SeatPush = 0.006f, float GoronSeatPush = 0.008f, bool LegWeights = true, bool Seat = true,
@@ -188,8 +190,8 @@ public static class PlayerFit
 
     // ------------------------------------------------------------------ arm covers
 
-    /// Arm covers follow the arms (gauntlets clipped at the wrists standing, and at the wrists and
-    /// elbows running): a cover is a shape (not the skin, hair or face) with at least <see cref="MinCover"/> vertices
+    /// Arm covers follow the arms (2026-11-26, adult Malon's gauntlets "clip at the wrists standing, at the wrists and
+    /// elbows running"): a cover is a shape (not the skin, hair or face) with at least <see cref="MinCover"/> vertices
     /// within <see cref="Reach"/> outside the arm skin between the shoulder and the wrist, found from the model, never
     /// by name. Its vertices there take the skin's weights at their closest skin point, the game's helper bones
     /// included (the forearm's twist helpers Ph_Wrist_Assist_A/B turn 72% / 33% of the wrist's twist in game, by the
@@ -465,7 +467,7 @@ public static class PlayerFit
     /// The body's skin: the skinned shape named for skin (Skin/Hand/Body, not the face) with the most vertices in the leg
     /// band, among those whose weights this reads (the legwear takes them). A skin whose weights are in a layout
     /// <see cref="RawModel.Weights"/> doesn't read (Saria's Fado_Body_Hands__Mt_Skin: 4 + 2 weights, the second pair
-    /// in 2-wide columns) is not the body: the fit threw "Nullable object must have a value." on it and
+    /// in 2-wide columns) is not the body: the fit threw "Nullable object must have a value." on it (2026-11-26) and
     /// the model went without any of the fit; now the legwear step finds no body and the rest of the fit is made.
     static RawModel.Shape? SkinShape(RawModel m, Heights h)
     {
@@ -669,9 +671,9 @@ public static class PlayerFit
     /// The fitted files of an import's variant (romfs path -> plain bytes), or an empty result when it has no playable
     /// character or nothing to fit: the mod-package adapter of <see cref="PlayerFinish"/> (the package's files in; the
     /// import, ModInspector, writes <see cref="Result.Files"/> and keeps <see cref="Result.HairOwn"/>). Each playable
-    /// character is finished on its own, its hair from its own cloth (Link's own model names too). Kept per
+    /// character is finished on its own, its hair from its own cloth (Link's own model names too: HAIR-PKG). Kept per
     /// variant, the fit policy and the game dump: the import review and the import both ask, and a review made before
-    /// the dump was set is not taken for one made after.
+    /// the dump was set is not taken for one made after (B14).
     /// <param name="policy">the operation's fit policy (null: the app's settings, <see cref="FitPolicy.From"/>)</param>
     public static Result ForVariant(Studio studio, ModVariant v, FitPolicy? policy = null)
     {
@@ -733,7 +735,7 @@ public static class PlayerFit
 
     static readonly Dictionary<string, Result> Cache = new(StringComparer.Ordinal);
 
-    /// What a variant's fit is kept under: the fit policy's part, the game dump (null: none set; a review made
+    /// What a variant's fit is kept under: the fit policy's part, the game dump (null: none set; B14: a review made
     /// before the dump was set is not taken for one after), the package's folder and its files with their times.
     internal static string CacheKey(string? dumpKey, ModVariant v, FitPolicy policy) =>
         policy.CacheKey + "|dump " + (dumpKey ?? "none") + "|" + v.RomfsDir + "|" + string.Join("|", v.Files.Select(f => { try { return f + File.GetLastWriteTimeUtc(Path.Combine(v.RomfsDir, f)).Ticks; } catch { return f; } }));
@@ -743,8 +745,8 @@ public static class PlayerFit
     internal static string NotRead(string file, string why) =>
         $"{file} couldn't be read to fit it for the player ({why}); it's imported as it is, without the fit (detail levels, legwear).";
 
-    // (PlayerFit.Apply, the post-write fit, is gone: nothing called it since the swap fits in memory before writing.
-    // Every path finishes the player through PlayerFinish.)
+    // (PlayerFit.Apply, the post-write fit, is gone: nothing called it since the swap fits in memory before writing;
+    // architecture review 2026-11-26, DEAD. Every path finishes the player through PlayerFinish.)
 
     // ------------------------------------------------------------------ the model's bytes
 

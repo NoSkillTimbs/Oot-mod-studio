@@ -179,7 +179,7 @@ public sealed class SwapPlan
     public bool FitsEquipment { get; internal set; }
     public EquipmentFit.Result? EquipmentFitted { get; internal set; }
     /// The attach points the mod keeps for this swap, with their states (<see cref="EquipmentOffsets.Points"/>): the
-    /// fit leaves these alone and fills only the others.
+    /// fit leaves these alone and fills only the others (FIT-C1).
     public Dictionary<string, EquipmentOffsets.Point> KeptAttach { get; internal set; } = new(StringComparer.Ordinal);
     /// The attach points the fit filled (never set before), each with its move (zero: left where it was).
     public Dictionary<string, Vector3> FittedAttach { get; } = new(StringComparer.Ordinal);

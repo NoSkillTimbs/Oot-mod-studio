@@ -50,30 +50,33 @@ namespace OotModStudio.Import.Swap;
 /// enabled byte with the piece. So one shape per piece per mesh, and a shield has to be a capsule too (the game's
 /// 171 cloth files hold capsules, spheres and planes only).
 ///
-/// CONFIRMED IN GAME (these defaults): the hair-fitted shield shape; the laid reference with ranges grown;
-/// the tied end made as the tie with the struts and the strip's 15 cm; the strip's reference continuing the mane's line.
+/// CONFIRMED BY THE USER IN GAME ON 2026-11-25 (adult Malon in a cloth mod; variants A-F, "E is the best
+/// version", and these defaults write E's cloth byte for byte): the hair-fitted shield shape ("rests on shield more
+/// naturally", "hair falls onto back correctly", "sword swings are clean"); the laid reference with ranges grown;
+/// the tied end made as the tie with the struts and the strip's 15 cm (B "was better" than A without them); the
+/// strip's reference continuing the mane's line (D "was better" than C without it).
 /// ONLY CHOSEN, never varied in game: the values themselves (<see cref="Settings.Grow"/> 0.5 and
-/// <see cref="Settings.StripFree"/> 0.15 m were the same in every test mod; <see cref="Clearance"/>,
+/// <see cref="Settings.StripFree"/> 0.15 m were the same in every variant; <see cref="Clearance"/>,
 /// <see cref="Reach"/>, <see cref="LongHair"/>, <see cref="Gathered"/>, <see cref="Spread"/>, <see cref="Still"/>,
 /// the 200 laying rounds). NOT JUDGED IN GAME at all: young Malon, adult Zelda and every other long-haired
 /// character, an imported model, and the fit after the equipment was moved in the Position panel.
-/// REJECTED IN GAME: the dome fitted to the shield's real face (<see cref="ShieldShape.FaceFitted"/>: it did not rest the hair
-/// on the back when the shield was taken off the back); a rigid or locked tuft; everything below the tie on one
+/// REJECTED IN GAME: the dome fitted to the shield's real face (<see cref="ShieldShape.FaceFitted"/>: "both tests
+/// don't rest hair on back when shield is taken off back"); a rigid or locked tuft; everything below the tie on one
 /// bone; removing the waist collisions.
 /// THE APP'S SOLVER DISAGREED WITH THE GAME TWICE. GameCloth (one pass, no bend constraints) predicted that the
 /// dome shape would fall back onto her back with the shield away (it did not, in game), and before that it showed
 /// 1.5.3's anchored hair as acceptable. Its numbers compare one cloth with another; they are not the game's, and a
-/// change here is settled by a test mod in the game, not by GameCloth.
+/// change here is settled in the game, not by GameCloth.
 ///
-/// TWO COLLIDABLES OF ONE NAME (open). A mod author's cloth can carry equipment collidables of its
-/// own in the hair mesh's own list that the file's shared list doesn't hold (for example:
+/// TWO COLLIDABLES OF ONE NAME (found in round 5; open). A mod author's cloth can carry equipment collidables of its
+/// own in the hair mesh's own list that the file's shared list doesn't hold (one mod:
 /// Collidable_Shield_Hylian, _Shield_Mirror, _Sheath_Master, _Sword_Master, _Sword_Biggoron, _Sword_Biggoron_2 on
 /// Spine_2). The app's readers go by the shared list, so the fit doesn't see them and ADDS its own of the same name
-/// on Pod_A: the mesh then has two for four names. A mesh like that is left
+/// on Pod_A: the mesh then has two for four names. Test mod E has exactly that and is the user's best, so it is left
 /// as it is; the fit says so in its notes (<see cref="DoubledNames"/>, <see cref="Result.Doubled"/>). UNKNOWN: which
 /// of the two the game switches with the piece. By the disassembly it is the first in the mesh's list (the author's,
 /// at the lower index), which would leave the fit's shape on for good, yet in game E's hair fell back onto her back
-/// with the shield away; nobody has checked which is true. Do not "clean this up" without a test mod in the game.
+/// with the shield away; nobody has checked which is true. Do not "clean this up" without checking in the game.
 ///
 /// WHERE IT RUNS: as step 4 of the one "finish the player model" module (<see cref="PlayerFinish"/>, through
 /// <see cref="Step"/>: one fit for every path, <see cref="FitFiles"/>), under one switch (<see cref="FitPolicy"/>:
@@ -160,7 +163,8 @@ public static class HairOverEquipment
     /// the push out and is after it (m; at most), and the most a link among the strip's own particles is off its rest length after (a share).
     public sealed record LineOf(float Before, float After, float DownBefore, float DownAfter, float ManeDown, float EndMoved, float DepthBefore, float DepthAfter, float StripLinksOff);
 
-    /// What the fit does besides adding the shapes. The defaults are the choices tested in game.
+    /// What the fit does besides adding the shapes. The defaults are variant E's (the user's "best version" in game,
+    /// 2026-11-25); they write E's cloth byte for byte.
     /// <param name="Anchor">1.5.3's way (kept to measure against): the particles under a piece get their reference
     /// moved straight out onto it and bound to Pod_A; nothing else moves, so the hair between is stretched</param>
     /// <param name="Ranges">the local ranges grow (by <paramref name="Grow"/> of the laying, and for the other shield)</param>
@@ -169,9 +173,9 @@ public static class HairOverEquipment
     /// <param name="Lay">the whole hair's reference pose is laid over the pieces (<see cref="HairOverEquipment.Lay"/>)</param>
     /// <param name="Grow">the share of each particle's laying its local range grows by: 0 = the hair keeps its own play
     /// round the laid pose (and stands off the back by the laying less its range when a piece is drawn), 1 = it can
-    /// fall all the way back. 0.5: CHOSEN; never varied in game</param>
+    /// fall all the way back. 0.5: CHOSEN, and the value in every variant the user judged; never varied in game</param>
     /// <param name="Struts">a tied end is tied to the hair mass above its band (<see cref="TailStruts"/>: links added
-    /// to the file). On: confirmed in game (test mod B with them "was better" than A without)</param>
+    /// to the file). On: confirmed in game (variant B with them "was better" than A without)</param>
     /// <param name="StripFree">the strip below the band gets this much more range (m). 0.15: B's value, a guess that
     /// was never tuned; confirmed in game only together with the struts</param>
     /// <param name="ShieldFit">which shield shape, and the fit made with it. <see cref="ShieldShape.HairFitted"/>:
@@ -192,20 +196,20 @@ public static class HairOverEquipment
         /// two radii) with the hair-fitted shape, <see cref="OutBias"/> with the dome.
         internal float LayingOutBias => FaceShape ? OutBias : float.MaxValue;
         /// Hair too short to get out of a piece keeps its own range round the laid pose (with the dome only; it is
-        /// what kept the hair off her back in test mods C and D).
+        /// what kept the hair off her back in variants C and D).
         internal bool HoldsStuck => FaceShape;
     }
 
     /// The shield's collision shape (and the fit made with it). The cloth format has capsules, spheres and planes only.
     public enum ShieldShape
     {
-        /// The app's shape (chosen after in-game testing): one capsule per shield along the face
+        /// The app's shape (variants B and E; confirmed in game 2026-11-25): one capsule per shield along the face
         /// through where the hair hangs, 6-25 cm in radius from how far to the side the hair hangs
         /// (<see cref="ShieldByHair"/>), every shape thinner by the hair's sink into the skin (<see cref="Sink"/>); laid
         /// in 200 rounds, pushed out from a point both radii toward the body; a particle left more than 5 mm in a
         /// piece doesn't collide with it.
         HairFitted,
-        /// REJECTED IN GAME: the hair did not fall back with the shield away. Kept
+        /// REJECTED IN GAME (variants C and D, 2026-11-25): the hair did not fall back with the shield away. Kept
         /// only to measure against; nothing in the app uses it. A dome fitted to the shield's real face, 48-60 cm in
         /// radius (<see cref="Shield"/>), every shape thinner by the drawn hair's <see cref="Standoff"/>; laid in
         /// 1000 rounds; <see cref="Stuck"/> 4 cm; hair too short to get out keeps its own range.
@@ -905,12 +909,12 @@ public static class HairOverEquipment
         if (uses.Count == 0) return res;
         if (capsules.Count > 0) ClothCollidables.Apply(cf, uses);
         // a mod author's own equipment shapes in a mesh's own list (not in the file's shared list, so unseen above):
-        // the mesh now holds two of a name. Left as it is (a mod can have it); said, so it isn't rediscovered
+        // the mesh now holds two of a name. Left as it is (variant E has it); said, so it isn't rediscovered
         foreach (string name in res.Meshes)
             if (DoubledNames(cf, name) is { Count: > 0 } twice)
             {
                 res.Doubled[name] = twice;
-                res.Notes.Add($"hair over the equipment: {name} now holds two collidables of one name: {string.Join("; ", twice)}. The first of each is the mod's own (in the mesh's own list only, so the app can't see or move it), the second is the fit's. The game switches one collidable per name in a mesh with its piece; which of the two isn't known. Left as it is (tested in game with the same)");
+                res.Notes.Add($"hair over the equipment: {name} now holds two collidables of one name: {string.Join("; ", twice)}. The first of each is the mod's own (in the mesh's own list only, so the app can't see or move it), the second is the fit's. The game switches one collidable per name in a mesh with its piece; which of the two isn't known. Left as it is: the variant the user judged best in game (2026-11-25) has the same");
             }
         var bytes = cf.Write();
         if (!bytes.AsSpan().SequenceEqual(cloth)) res.Cloth = bytes;
@@ -1512,10 +1516,10 @@ public static class HairOverEquipment
     public static IReadOnlyList<ModHair> Fits(SwapResult result) => ModFits.TryGetValue(result, out var f) ? f : [];
 
     /// <see cref="ApplyToMod"/> did nothing because its policy has the hair fit off (Settings › Mods, or the command
-    /// line's --no-hair-over-equip): the command line and the export read the switch as the window does.
+    /// line's --no-hair-over-equip): bug B11, the command line and the export now read the switch as the window does.
     public static bool WasSwitchedOff(SwapResult result) => SwitchedOff.TryGetValue(result, out _);
 
-    /// One line for the status line and the log, in plain words: what the fit of a library mod did.
+    /// One line for the status line and the log, in the user's words: what the fit of a library mod did.
     public static string Summary(SwapResult result, string modName)
     {
         if (WasSwitchedOff(result)) return $"“{modName}”: “Lay long hair over the equipment” is off in Settings › Mods, so the hair is left as it is";
@@ -1528,7 +1532,7 @@ public static class HairOverEquipment
     }
 
     /// The library mod's fix (an adapter of <see cref="PlayerFinish"/>: the mod's own files in, written back in
-    /// place): for a mod the app didn't make as a swap, such as an imported outfit mod, and the refit after its
+    /// place): for a mod the app didn't make as a swap, such as an imported cloth mod, and the refit after its
     /// equipment was moved. For each age the mod holds a playable character for (a swap, <see cref="SwapFacts.Player"/>,
     /// or an import onto the player's own model and cloth names) with a cloth file of its own
     /// (Phive/Cloth/&lt;its model&gt;.…bphcl): the hair step of the module on the mod's files, in place (the cloth from
@@ -1537,7 +1541,7 @@ public static class HairOverEquipment
     /// pack compressed, as their names say) and the cloth's own ranges kept. The mod's models are never written here.
     /// Nothing is written when nothing changes (a body with no long hair: nothing). The caller holds the mod's write session.
     /// The mod's equipment offsets file that can't be read is refused (LibraryFileUnreadableException, as the
-    /// Position panel's save is), never read as "no turn".
+    /// Position panel's save is: EQ-N1), never read as "no turn" (bug B15).
     /// <param name="planOnly">fit in memory and say what would change (<see cref="Fits"/>, the notes); nothing is written</param>
     /// <param name="policy">the operation's fit policy (null: the app's settings, <see cref="FitPolicy.From"/>); with
     /// the hair fit off nothing is done (<see cref="WasSwitchedOff"/>)</param>
@@ -1558,7 +1562,7 @@ public static class HairOverEquipment
             var (modelPath, fmdb) = who;
             string clothPath = ResourcePaths.Cloth(fmdb);
             if (ModdedRomfs.Override(target.Root, clothPath) == null) { res.Notes.Add($"hair over the equipment: {fmdb} has no cloth file of its own in “{target.Name}”; nothing to fit"); continue; }
-            // the back point's turn comes from the offsets file; unreadable, the fit is refused (it would lay the
+            // B15: the back point's turn comes from the offsets file; unreadable, the fit is refused (it would lay the
             // hair against a shield placement nobody can see)
             var offsets = EquipmentOffsets.Read(target.Root);
             if (offsets.Unreadable) throw new Workspace.LibraryFileUnreadableException(offsets);
@@ -1578,7 +1582,7 @@ public static class HairOverEquipment
                     Placement = new PlayerFinish.Placement { BackTurn = EquipmentOffsets.Points(target.Root, fmdb).GetValueOrDefault("Pod_A").Turn },
                     Current = InMod, Game = InGame, Policy = policy, HairSettings = settings,
                     // "Fit long hair over equipment" changes the hair only: no body fit (detail levels, legwear) of the
-                    // mod's models here; the hair is fitted on the model as the mod has it (as before)
+                    // mod's models here; the hair is fitted on the model as the mod has it (as before 2026-11-26)
                     BodyFit = false,
                 });
                 res.Notes.AddRange(done.Notes);
@@ -1646,8 +1650,8 @@ public static class HairOverEquipment
 
     /// Whether the mod's player cloth is the swap's own copy of the character's cloth, so that it can be made again
     /// from the plan (which always gives the same bytes), or a cloth of the mod's own (a mod author's hair, as in an
-    /// imported outfit mod), which must be kept and fitted in place: what the write that made it kept says
-    /// (<see cref="HairFitStore.FromSwap"/>), and with nothing kept, the mod's own (a mod imported
+    /// imported cloth mod), which must be kept and fitted in place: what the write that made it kept says
+    /// (<see cref="HairFitStore.FromSwap"/>), and with nothing kept, the mod's own (bug B7, 2026-11-26: a mod imported
     /// with 1.5.3 or before, a package imported with the switch off, or a lost side-file could hold an author's hair
     /// variant that only a byte comparison of some values told from the plan's copy; fitted in place, the author's
     /// cloth is never replaced, and the plan's copy fitted in place gives the plan's fit anyway).
@@ -1680,7 +1684,7 @@ public static class HairOverEquipment
         byte[]? inMod = B.Files.Mod(clothPath);
         if (!makesCloth && inMod == null) return null;
         // the side-file can't be read: which cloth this is, and its own ranges, aren't known; the hair is left as it is
-        // (no guess from the bytes), and a whole swap still writes the plan's copy unfitted
+        // (no guess from the bytes, B4/B7), and a whole swap still writes the plan's copy unfitted
         var said = HairFitStore.FromSwap(plan.ModRoot, clothPath, out var problem);
         var own = makesCloth ? null : HairFitStore.Load(plan.ModRoot, clothPath, out problem);
         if (problem != null) { res.Warnings.Add($"hair over the equipment: the hair's kept ranges couldn't be read ({problem}); the hair is left as it is"); return null; }

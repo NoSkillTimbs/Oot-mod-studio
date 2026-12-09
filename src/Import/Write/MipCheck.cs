@@ -3,14 +3,14 @@ using OotModStudio.Import.Materials;
 
 namespace OotModStudio.Import.Write;
 
-/// The mod check's detector for colour-wrong mips: a colour texture whose smaller
+/// The mod check's detector for colour-wrong mips (COL-MIPS, colour review 11-27): a colour texture whose smaller
 /// levels are darker than its full-size level, or a cut-out whose smaller levels show fewer texels, looks right up close
 /// and dark or thin at a distance. Textures made before the colour pipeline (the encoder averaged in gamma space,
 /// without alpha weighting) show it; so can mods made with other tools. A pure function of the .bntx bytes.
 ///
 /// The measure: a box-filtered mip keeps the full-size level's mean colour in linear light (alpha-weighted where there
 /// is alpha), so the level's mean luminance, against the full-size one, in sRGB levels; for a cut-out (some texels
-/// clear, some solid) the share of texels at or above the cut-off, against the full-size share. Measured: the
+/// clear, some solid) the share of texels at or above the cut-off, against the full-size share. Measured 11-27: the
 /// game's own mips keep the full-size mean in linear light (within 0.2 levels on mips 1-4 of 60 character base colours:
 /// Nintendo's tools made them gamma-correct), old-path textures sit at -3 to -60 levels and down to 29 % coverage, the
 /// colour pipeline's within ±2.5 levels and 98-100 %.
@@ -21,7 +21,7 @@ public static class MipCheck
     /// A cut-out keeping less than this share of its full-size coverage at some level is reported.
     public const double CoverageLimit = 0.9;
     /// Levels smaller than this are not judged: the game's own ASTC textures swing ±10 levels there from compression
-    /// alone (measured on 60 character base colours), while their mips 1-5 keep the mean within 2.2 levels.
+    /// alone (measured 11-27 on 60 character base colours), while their mips 1-5 keep the mean within 2.2 levels.
     public const int MinTexels = 256;
 
     public sealed record Finding(string Texture, int Level, double LevelsDarker, double CoverageKept, string Text);

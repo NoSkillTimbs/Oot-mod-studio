@@ -4,12 +4,13 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
+// OWNER: C
 /// The working mod: the one mod every tab and every drop writes into, shown by "Into:" in the context bar. Stored in _cfg.ModRoot through SetMod / ModWrites.Current, so Schedules and Workshop follow it.
 /// Looking at a mod on the Mods tab never changes it. Also the setup entry points (OpenSetup, NeedSetup), the
-/// readiness pill and checklist, the welcome card, and the install pill.
+/// readiness pill and checklist, the welcome card, and the install pill (UI-PROTOTYPE-SPEC.md sections 2 and 5).
 ///
-/// Hooks: call <see cref="FillContextBar"/> once from the constructor with the context bar (it puts the
-/// chip and the two pills in it and starts the rest on Shown). Dock <see cref="BuildWelcomeCard"/> at the top
+/// Hooks for part A: call <see cref="FillContextBar"/> once from the constructor with the context bar (it puts the
+/// chip and the two pills in it and starts the rest on Shown). Part D: dock <see cref="BuildWelcomeCard"/> at the top
 /// of the Mods centre, call SetInstallStatus(InstallStatusNow()) when the plan changes and NoteInstallOutcome after
 /// DeployNow.
 public sealed partial class MainForm : IIntoList
@@ -44,7 +45,7 @@ public sealed partial class MainForm : IIntoList
     /// Raised after the working mod changed (null: none).
     internal event Action<ModTarget?>? WorkingModChanged;
 
-    /// Makes <paramref name="modRoot"/> the working mod (null: none).
+    /// Makes <paramref name="modRoot"/> the working mod (null: none). Part C.
     internal void SetWorkingMod(string? modRoot)
     {
         if (string.IsNullOrWhiteSpace(modRoot))
@@ -118,7 +119,7 @@ public sealed partial class MainForm : IIntoList
     /// An imported working mod asks once.
     internal Task<ModTarget?> WorkingModOrAsk(string what, string? newModName = null) => Flow.For(what, newModName);
 
-    /// A save button's text naming the working mod: "Save to My mod" ("Save to…" with none: it asks).
+    /// A save button's text naming the working mod: "Save to Malon swap" ("Save to…" with none: it asks).
     internal string WriteLabel(string verb) => WriteLabelFor(verb, PeekWorkingMod()?.Name);
 
     /// The working mod as it stands, with no side effects (no toast, no save): for labels, and while the window is
@@ -237,7 +238,7 @@ public sealed partial class MainForm : IIntoList
     bool _wasReady;
     readonly System.Windows.Forms.Timer _readyHide = new() { Interval = 4000 };
 
-    /// Opens the setup drop-down (the readiness pill), at <paramref name="item"/>'s row, flashing it.
+    /// Opens the setup drop-down (the readiness pill), at <paramref name="item"/>'s row, flashing it. Part C.
     /// Without the pill on screen: Settings, at the Setup card.
     internal void OpenSetup(SetupItem? item = null)
     {
@@ -263,7 +264,7 @@ public sealed partial class MainForm : IIntoList
     }
 
     /// Says something needs setting up first: a Warn toast with [Set it up], which opens that row. Replaces the
-    /// "…in Settings first" messages.
+    /// "…in Settings first" messages. Part C.
     internal void NeedSetup(SetupItem item, string why)
     {
         var (tone, text, action) = NeedSetupToast(item, why, i => OpenSetup(i));
@@ -282,7 +283,7 @@ public sealed partial class MainForm : IIntoList
     internal static bool ShowWelcome(StudioConfig cfg, IReadOnlyList<ReadinessRow> rows) =>
         !cfg.WelcomeSeen && !rows.All(r => r.Done || r.Optional);
 
-    /// The first-run card for the Mods centre (docked Top above the preview), or null once it was closed
+    /// The first-run card for the Mods centre (part D docks it Top above the preview), or null once it was closed
     /// with Done.
     internal Control? BuildWelcomeCard()
     {
@@ -318,7 +319,7 @@ public sealed partial class MainForm : IIntoList
         panel.ActionClicked += SetupClicked;
         card.Body.Controls.Add(panel);
         // filled when the Settings page is first shown, not while the window is built: the checklist probes the
-        // emulators' folders and every path in the settings; RefreshReadiness fills it from then on
+        // emulators' folders and every path in the settings (perf item 5); RefreshReadiness fills it from then on
         void FirstShown(object? s, EventArgs e) { panel.HandleCreated -= FirstShown; FillSetup(panel); }
         panel.HandleCreated += FirstShown;
         return card;
@@ -502,13 +503,13 @@ public sealed partial class MainForm : IIntoList
         int on = _cfg.Targets.Count(t => t.Enabled);
         // a target that is there but off (the startup look adds what it finds off): "Switch on Lichii to install"
         string? off = on == 0 ? TargetAutoscan.SuggestedOff(_cfg)?.Name : null;
-        // an install waiting for a write into a mod to finish shows as on its way
+        // an install waiting for a write into a mod to finish shows as on its way (X-B2)
         bool installing = _jobs.IsRunning(InstallJob) || _jobs.IsQueued(InstallJob) || _studio.Installing || _writes.InstallWaiting;
         return InstallStatus.From(on, _waiting?.Count ?? 0, installing, _installFailed, _planError ?? (_installFailed ? _installFailWhy : null), _waiting == null && _planError == null, off, _behind)
             .CountingDown(_countdown, _waiting?.Count ?? 0);
     }
 
-    /// How the last install ended (called after DeployNow). A failure turns the pill to "Install failed ·
+    /// How the last install ended (part D calls this after DeployNow). A failure turns the pill to "Install failed ·
     /// Retry" with a Bad toast, until the next install.
     internal void NoteInstallOutcome(JobOutcome outcome, string? why = null)
     {
@@ -637,7 +638,7 @@ public sealed partial class MainForm : IIntoList
             if (Readiness.IsReady(_readiness) && !(_setupDrop?.Visible ?? false) && _readyPill != null) _readyPill.Visible = false;
         };
         _shellTimer.Tick += (_, _) => ShellTick();
-        // Ctrl+I installs (the Install button left the Mods page). It goes through the shortcut table, so
+        // Ctrl+I installs (the Install button left the Mods page). Integration: through part A's shortcut table, so
         // it works wherever the focus is (a text box would otherwise take Ctrl+I as a Tab)
         AddShortcut(Keys.Control | Keys.I, () => _ = InstallClicked());
         Shown += (_, _) => ShellShown();
@@ -739,7 +740,7 @@ public sealed partial class MainForm : IIntoList
         };
     }
 
-    /// A save button's text: "Save to My mod", or "Save to…" with no working mod (the click then asks).
+    /// A save button's text: "Save to Malon swap", or "Save to…" with no working mod (the click then asks).
     internal static string WriteLabelFor(string verb, string? modName) => modName != null ? $"{verb} to {modName}" : verb + " to…";
 
     /// Where OpenSetup goes: the readiness pill's drop-down when the pill is on screen, else Settings › Setup.
@@ -764,7 +765,7 @@ public sealed partial class MainForm : IIntoList
         SetupActions.SetDump(host, path);
     }
 
-    /// The expert tools behind a fold titled "Advanced", folded until opened.
+    /// The expert tools (decision 6) behind a fold titled "Advanced", folded until opened.
     internal static Fold AdvancedFold(string key, params Control[] tools)
     {
         // the header draws Title (Text drew nothing), and the tools go in the Body that folds: added to the fold itself
@@ -871,7 +872,7 @@ internal sealed class WorkingModFlow(Func<ModLibrary> library, Func<string?> get
     }
 }
 
-/// Write buttons whose text names the working mod ("Save to My mod") and follows it.
+/// Write buttons whose text names the working mod ("Save to Malon swap") and follows it.
 internal sealed class WriteButtons(Func<string?> name)
 {
     readonly List<(Button Button, string Verb)> _buttons = [];

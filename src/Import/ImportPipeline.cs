@@ -67,6 +67,7 @@ public sealed class ImportPlan
     public FitReport.Result? FitReport { get; init; }
     /// The build onto the player is written like a player swap: the model keeps its own skeleton.
     public bool WritesAsSwap => OwnShape && Swap.ModelSwap.IsPlayer(TargetName) && !RigFitter.IsGameModel(Source);
+    public bool ClipsBaked => OwnShape && !RigFitter.IsGameModel(Source);   // the build ships its clips baked onto its own bones
     /// Re-runs the resolver (e.g. after a detail-map switch) without re-fitting.
     internal Func<IReadOnlyDictionary<string, bool>?, Materials.MaterialPlan>? Reresolve { get; init; }
     public int SourceTriangles => Fitted.Meshes.Where(Included).Sum(m => m.TriangleCount);
@@ -120,7 +121,7 @@ public static class ImportPipeline
     public const int ImporterVersion = 2;
 
     /// The made-from character guessed from bone names: the candidate sharing the largest share of its bones with the
-    /// file, when at least 60 % of them match by name; null = "Nothing (made from scratch)".
+    /// file, when at least 60 % of them match by name (Q10); null = "Nothing (made from scratch)".
     public static (string Romfs, double Share)? GuessMadeFrom(SourceModel src, IEnumerable<(string Romfs, IReadOnlyCollection<string> Bones)> candidates)
     {
         var names = new HashSet<string>(src.Bones.Select(b => b.Name), StringComparer.Ordinal);
@@ -144,7 +145,7 @@ public static class ImportPipeline
     /// reshaped toward the game character's proportions (<see cref="RigFitter.Options.MatchN64Proportions"/>)</param>
     /// <param name="keepProportions">fit an imported file keeping its own proportions (<see cref="ImportFit.OwnShape"/>:
     /// the game's joints move to the model's, nothing is stretched to fit Link), whatever the file. The default for an
-    /// N64 model onto the player: such a build is written like a player swap, so the
+    /// N64 model onto the player (design 2026-11-26, decision 3): such a build is written like a player swap, so the
     /// game retargets the player's clips onto the model's own joints.</param>
     /// <param name="n64Proportions">above 0: the round-5 reshape at that strength (<see cref="ImportFit.Reshape"/>:
     /// joints snapped to the game's, limbs stretched, N64 parts reshaped), the off-by-default option; 0 or null: the
@@ -154,6 +155,8 @@ public static class ImportPipeline
                                      string? madeFrom = null, bool keepFileColors = false, IReadOnlyDictionary<string, bool>? flatDetail = null, bool keepProportions = false, bool playAsColours = false, RigFitter.Options? fitOptions = null, float? n64Proportions = null,
                                      SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null)
     {
+        // rigidFit: an item (Item.ItemImport) - the meshes placed and weighted rigidly on the item's own skeleton; no
+        // character mapper, no rig fitter, no face step. The colours, materials and shading data go as for a character.
         // a ModLoader64 weapon (a single sword or spear reads as a model) would be written as the character's whole
         // body: refused before anything else is read, for the import screen and the CLI alike
         if (OotModStudio.Import.Source.N64.ZobjReader.EquipmentRefusal(loaded?.File ?? sourceFile) is { } equipment)
@@ -494,7 +497,7 @@ public static class ImportPipeline
         var nameNotes = new List<string>();
         if (studio.Vanilla is { } van)
         {
-            // texture names: the target's own names no other game model uses and nothing unchanged still references
+            // texture names (Q9): the target's own names no other game model uses and nothing unchanged still references
             progress?.Report((0.69, "choosing texture names"));
             var tNames = ImportTimer.Time("build/texture names");
             var owners = Materials.TextureOwners.For(studio);
@@ -541,7 +544,7 @@ public static class ImportPipeline
             return Restbl.GameData.IsZstd(raw) ? studio.Game.Decompress(raw, p) : raw;
         }
         byte[]? InGame(string p) => studio.Vanilla?.Read(p) is { } raw ? studio.Game.Decompress(raw, p) : null;
-        // an import that keeps its own skeleton onto the player is written like a player swap: the
+        // an import that keeps its own skeleton onto the player is written like a player swap (design decision 2): the
         // model under its own name, the player's and the inventory player's packs pointing at it and at renamed,
         // retargeted copies of the player's animation sets (Swap.ModelSwap.ImportAsSwap), so no clip pulls the model's
         // joints to Link's lengths; the cutscene clips re-fitted onto it offline
@@ -578,6 +581,9 @@ public static class ImportPipeline
                 && !Fit.ImportAdjust.SaveSteps(modelRoot, plan.RomfsPath, clips.Steps.ToList(), out var saveProblem))
                 physicsWarnings.Add($"clip fixes: the steps couldn't be kept beside the mod ({saveProblem}); a rebuild makes them again the same way");
             modelPlain = done.Final(modelRel) ?? modelPlain;
+            // the import's own eyes kept off the game's eye-look controllers (after the finish: the mask fit reads Eyeball_L/R)
+            if (!RigFitter.IsGameModel(plan.Source) && Swap.NpcAnimBake.EyesOffLookControl(modelPlain) is { } eyesOff)
+            { modelPlain = eyesOff; physicsNotes.Add("eyes: the model's eyeball bones (Eyeball_Q/W) and the eyelid helpers its own lids hang under (Ph_Eyelid_*_Q/W) renamed, so the game's eye-look control and lid helpers don't turn its own eyes and lids"); }
             if (clothRel != null) clothBytes = done.Final(clothRel);
             if (clothPack != null || asSwap || done.Produced.Contains(packRel, StringComparer.OrdinalIgnoreCase)) packPlain = done.Final(packRel);
             foreach (var p in done.Produced.Where(p => !p.Equals(modelRel, StringComparison.OrdinalIgnoreCase) && !p.Equals(clothRel, StringComparison.OrdinalIgnoreCase) && !p.Equals(packRel, StringComparison.OrdinalIgnoreCase)))
@@ -605,11 +611,29 @@ public static class ImportPipeline
             physicsNotes.AddRange(done.BodyNotes());
             physicsNotes.AddRange(done.Notes);
             physicsWarnings.AddRange(done.Warnings);
-            // the hair's own ranges are kept beside the mod, as every other path keeps them; the cloth is made again
+            // B6: the hair's own ranges are kept beside the mod, as every other path keeps them; the cloth is made again
             // from the made-from character by every build, so it counts as a plan's own copy (a rebuild starts afresh)
             if (done.Kept is { } kept && clothRel != null)
                 try { Swap.PlayerFinish.Keep(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, kept); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { physicsWarnings.Add($"hair over the equipment: the hair's own ranges couldn't be kept in the mod ({e.Message}); a later fit starts from the ranges in the file"); }
+        }
+
+        else if (!RigFitter.IsGameModel(plan.Source))
+        {
+            // another character (Zelda, Ganondorf...): its own sets and every cutscene made for it fitted to the model
+            // offline, as the player's are (the game plays their clips with the old skeleton's bone lengths)
+            if (Swap.NpcAnimBake.EyesOffLookControl(modelPlain) is { } eyesOff)
+            { modelPlain = eyesOff; physicsNotes.Add("eyes: the model's eyeball bones (Eyeball_Q/W) and the eyelid helpers its own lids hang under (Ph_Eyelid_*_Q/W) renamed, so the game's eye-look control and lid helpers don't turn its own eyes and lids"); }
+            using (ImportTimer.Time("build/character: animation sets + cutscenes"))
+            {
+                var npc = Swap.NpcAnimBake.Make(studio, modelRel, modelPlain, swapOptions.Cutscenes, Sub(progress, 0.72, 0.84),
+                                                packOf: p => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? InMod(p) ?? InGame(p));
+                swapFiles.AddRange(npc.Files);
+                foreach (var (p, b) in npc.Packs)
+                    if (p.Equals(packRel, StringComparison.OrdinalIgnoreCase)) packPlain = b; else swapFiles.Add((p, b));
+                physicsNotes.AddRange(npc.Notes);
+                physicsWarnings.AddRange(npc.Warnings);
+            }
         }
 
         // 4) into the mod, compressed with the game's dictionary
@@ -775,9 +799,9 @@ public static class ImportPipeline
     /// The 3D import's adapter of <see cref="Swap.PlayerFinish"/>: the model just built (Link's placement), the cloth
     /// just transplanted (null: none) and the player's pack as the build leaves it in; the steps are the module's, in
     /// its order. Its equipment step fits the model's attach points (an import keeps Link's skeleton and placement
-    /// otherwise: the Bunny Hood floated over an N64 head, the ocarina sat off the hand); for the adult
-    /// player the tunic step makes the Goron / Zora tunics (<see cref="Swap.ImportTunics"/>); the body fit
-    /// and the hair follow. The cloth is made again from the made-from character by every build, so it
+    /// otherwise: the Bunny Hood floated over an N64 head, the ocarina sat off the hand: IMP-ATTACH); for the adult
+    /// player the tunic step makes the Goron / Zora tunics (<see cref="Swap.ImportTunics"/>: IMP-TUNIC); the body fit
+    /// (IMP-PLAYERFIT) and the hair follow. The cloth is made again from the made-from character by every build, so it
     /// counts as a plan's own copy.
     /// An own-shape import (written like a player swap) comes with its model under its own name (<paramref name="modelPath"/>)
     /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it); its head gear

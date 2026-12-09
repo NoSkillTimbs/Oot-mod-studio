@@ -39,7 +39,7 @@ public sealed class WherePanel : UserControl
     readonly ListBox _spot = new() { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
     readonly RadioButton _take = new() { Text = "Take the spot", AutoSize = true, Checked = true, Padding = new Padding(0, 4, 0, 0) };
     readonly RadioButton _beside = new() { Text = "Stand beside it", AutoSize = true, Padding = new Padding(0, 4, 0, 0) };
-    /// A switch.
+    /// A switch (owner's standing decision: switches, not check boxes).
     readonly ToggleField _regardless = new("Always there (ignore story progress)", on: true);
     /// "Take the spot | Stand beside it": the two-way choice the round buttons were (they stay, hidden, for what reads them).
     readonly ViewSwitch _how = new("Take the spot", "Stand beside it");
@@ -52,7 +52,7 @@ public sealed class WherePanel : UserControl
     readonly OwnedToolTip _tips = new();
 
     CharacterSchedule? _current;
-    /// Every placement now (animals' spots too), from the session's placement index (this page scans nothing
+    /// Every placement now (animals' spots too), from the session's placement index (D2: this page scans nothing
     /// itself); null while the index is being read.
     IReadOnlyDictionary<string, List<NpcPlaces.Placed>>? _places => _scanning ? null : _session.Places.Peek()?.NowWithAnimals;
     Task? _scan;
@@ -354,7 +354,7 @@ public sealed class WherePanel : UserControl
         }, TaskScheduler.Default);
     }
 
-    /// The places as the index has them now (staged edits on top: no scan); the files are read first only when
+    /// The places as the index has them now (staged edits on top: no scan, E7); the files are read first only when
     /// the index has not read them for the mod chosen for edits.
     void ReadAgain()
     {
@@ -383,7 +383,7 @@ public sealed class WherePanel : UserControl
         _rows = [];
         if (_current == null) { _info.Text = "Choose a character on the left."; RebuildCards(); FillTables(); UpdateButtons(); return; }
         if (_places == null) { RebuildCards(); UpdateButtons(); return; }
-        // the rows are the character's day's (NpcDay.PlaceRows): each layer with the places its flag gates, then the rest
+        // the rows are the character's day's (D1: NpcDay.PlaceRows): each layer with the places its flag gates, then the rest
         foreach (var r in _session.DayOf(_current).PlaceRows()) _rows.Add(new Row(r.Table, r.Placement, r.Lines));
 
         // select the placement just put, else the one selected before, else the first place
@@ -595,7 +595,7 @@ public sealed class WherePanel : UserControl
         bool on = (e.State & DrawItemState.Selected) != 0;
         using var back = new SolidBrush(on ? Theme.Accent : Theme.Surface);
         e.Graphics.FillRectangle(back, e.Bounds);
-        // the place's name on its own line, what spot it is under it, dimmer (never side by side)
+        // day sheet change 2: the place's name on its own line, what spot it is under it, dimmer (never side by side)
         var who = s.Who + "'s spot" + (ShowsAt(s.P) is { } shows ? $" (shows {shows})" : "") + (s.P.Actor == _current?.Character ? "  (here now)" : "");
         var r = e.Bounds; r.X += 6; r.Width -= 6;
         int half = r.Height / 2;

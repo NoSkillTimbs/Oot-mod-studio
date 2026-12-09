@@ -34,9 +34,9 @@ public static partial class Deployer
             return;
         }
         var layer = TextLayer.Open(libraryRoot, version);
-        // not read is not empty: said, and nothing of it is installed (the lines it holds are not known)
+        // not read is not empty: said, and nothing of it is installed (the lines it holds are not known; TXT-B1)
         if (layer.Problem != null) { plan.Warnings.Add($"Your text layer was not installed. {layer.Problem}"); return; }
-        // an entry that can't be used (bad base64 or markup) is left out and named; the others install
+        // an entry that can't be used (bad base64 or markup) is left out and named; the others install (TXT-B7)
         if (layer.SkippedNote is { } skipped) plan.Warnings.Add(skipped);
         if (layer.IsEmpty) return;
         if (game == null)
@@ -62,7 +62,7 @@ public static partial class Deployer
             try
             {
                 // the hash reads every line's bytes: inside the try, so a line that can't be read fails this
-                // language's layer with a warning, never the whole install check
+                // language's layer with a warning, never the whole install check (TXT-B7)
                 string key = $"textlayer|{rel}|{baseId}|{layer.HashOf(language):x}|{InstallCache.IdOf(game)}|{DumpKey(vanilla!)}";
                 if (!InstallCache.TryGet(key, out made))
                 {
@@ -76,7 +76,7 @@ public static partial class Deployer
                 continue;
             }
             var applied = (TextLayer.Applied)made.Extra!;
-            // a message file that couldn't take its lines is left as it was; the other files' lines install
+            // a message file that couldn't take its lines is left as it was; the other files' lines install (TXT-B5)
             if (applied.Failed.Count > 0)
                 plan.Warnings.Add($"{applied.FailedLines} of your {language} text layer line{(applied.FailedLines == 1 ? "" : "s")} {(applied.FailedLines == 1 ? "was" : "were")} not installed: {string.Join("; ", applied.Failed.Take(3))}{(applied.Failed.Count > 3 ? $"; … ({applied.Failed.Count - 3} more message files)" : "")}. Your other lines were.");
             if (applied.Lines == 0 && applied.Failed.Count + applied.Missing.Count > 0)

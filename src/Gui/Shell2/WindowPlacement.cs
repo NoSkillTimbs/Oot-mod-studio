@@ -3,7 +3,8 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui.Shell2;
 
-/// Where the main window opens: where it was last time when that is still
+// OWNER: A
+/// Where the main window opens (UI-PROTOTYPE-SPEC.md section 1, Window): where it was last time when that is still
 /// on a screen; else 1400×900 DIP centred on the work area, or maximised when the screen is smaller than that.
 /// On a desk with screens of different DPI each screen has its own scale: the size is worked out with the scale of
 /// the screen the window opens on (not the one its handle was made on), and after Windows moves it there and

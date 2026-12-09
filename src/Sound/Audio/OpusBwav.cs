@@ -8,7 +8,7 @@ namespace OotModStudio.Sound.Audio;
 /// offset (0x20), two zero words, pre-skip (0x1C: 120); at the data offset chunk 0x80000004 and its size, then packets
 /// [u32 BE size][u32 BE final range][packet] (vgmstream's "Nintendo OPUS" layout). The header's sample counts (+0x08,
 /// +0x0C) are as for DSP; the decoded stream holds pre-skip + samples (rounded up to whole packets).
-/// Decoded with Concentus.
+/// Decoded with Concentus (managed libopus, BSD-3-Clause).
 public static class OpusBwav
 {
     public const int Codec = 2;

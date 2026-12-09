@@ -272,7 +272,7 @@ public static class N64Proportions
         /// Torso only: width and depth factors at its stations (<see cref="TorsoStations"/>), the first and last 1.
         public (float W, float D, float RawW, float RawD)[]? Stations { get; init; }
         /// The part is far from the target's (a factor beyond <see cref="Foreign"/>): a design, not a fit, so it's left as
-        /// it is. A foreign head leaves the whole model as it is (not a Link-shaped model: e.g. a play-as of another character).
+        /// it is. A foreign head leaves the whole model as it is (not a Link-shaped model: e.g. a non-Link play-as).
         public bool Skipped { get; init; }
     }
 

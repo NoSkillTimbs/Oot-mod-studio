@@ -1,7 +1,7 @@
 namespace OotModStudio.Workspace;
 
-// The first start of a new build (it asks to create a desktop shortcut and remove the previous version's one).
-// Asked once per build, whatever the answer; the decision
+// The first start of a new build (2026-11-26, the owner: "first run of any new test build should ask to create desktop
+// shortcut and remove previous version's desktop shortcut"). Asked once per build, whatever the answer; the decision
 // is here, apart from any window, with the question passed in (as Gui/SettingsProblem.cs does), so it is tested with
 // a fake desktop and a fake shell. The window is Gui/FirstRunShortcut.cs; Program starts it once the window is shown.
 
@@ -84,7 +84,7 @@ public static class NewBuildShortcut
     public static string Key(string exe, string version) =>
         Path.GetFullPath(Path.GetDirectoryName(Path.GetFullPath(exe)) ?? exe).TrimEnd('\\', '/').ToLowerInvariant() + "|" + version;
 
-    /// The build's name for the user: what its folder says after "OoT Mod Studio " ("1.5.4": the exe itself
+    /// The build's name for the user: what its folder says after "OoT Mod Studio " ("1.5.4 test 3": the exe itself
     /// only knows 1.5.4), else the version.
     public static string Label(string exe, string version)
     {

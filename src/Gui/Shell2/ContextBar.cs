@@ -1,5 +1,6 @@
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: A
 /// The bar under the header tabs, 2.1 lines tall: the working-mod chip on the left, the install and readiness pills
 /// on the right, in the Back fill the active header tab opens into. Its controls keep their own size (they size
 /// themselves from their text) and are centred on the bar's middle, 1S apart, 2S from the window's edges.

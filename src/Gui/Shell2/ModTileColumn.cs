@@ -4,6 +4,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: D (mod library grid, 1.5.1)
 /// One mod in the library grid. Not a control: its column draws it, so a library of hundreds of mods is still two
 /// controls. Everything a tile shows is held here (set when the list is filled or a row is brought up to date), so a
 /// paint never reads the disk.
@@ -76,7 +77,7 @@ public sealed class ModTile
 
     public string Name => Mod.Info.Name;
 
-    /// What a screen reader says: "3. My mod, working in it, on. 4 files. ⚠ clashes with …".
+    /// What a screen reader says: "3. Malon swap, working in it, on. 4 files. ⚠ clashes with …".
     public string AccessibleName =>
         $"{_number}. {Name}{(_working ? ", working in it" : "")}{(_on ? ", on" : ", off")}. {_files}" +
         (_subWarn ? ". " + _sub : "") + (_rebuild ? ". Built with an older importer" : "");

@@ -1,6 +1,6 @@
 namespace OotModStudio.Mods;
 
-/// Putting files back: Undo, "Restore previous version", the backups list and "Remove from mod" used to
+/// Putting files back (WRITE-B2): Undo, "Restore previous version", the backups list and "Remove from mod" used to
 /// copy and delete inside a mod with File.Copy / Backups.Restore / the Recycle Bin and no write session, so the
 /// install countdown wasn't held, an install could copy the mod under them, and nothing heard
 /// <see cref="Changed"/>. They are writes like any other: they go through a session (<see cref="ModWriteSession.Restore"/>,

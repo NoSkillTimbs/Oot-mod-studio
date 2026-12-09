@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// The first-run card on the Mods tab: "Welcome to OoT Mod Studio", one line, the readiness checklist, [Done]
 /// (MainForm sets StudioConfig.WelcomeSeen). Docked Top above the preview, a 2 px gold frame; nothing modal.
 public sealed class WelcomeCard : Panel

@@ -184,7 +184,7 @@ public sealed class ImportSession
         var cts = _checkCts = new CancellationTokenSource();
         try
         {
-            string clipsFor = target.Id + (plan.WritesAsSwap ? " swap" : "");   // the binding follows how the build is written
+            string clipsFor = target.Id + (plan.ClipsBaked ? " baked" : "");   // the binding follows how the build is written
             if (_checkClipsFor != clipsFor || CheckClips == null)
             {
                 var refs = SwapCheck.PickClips(catalog, target);
@@ -196,8 +196,8 @@ public sealed class ImportSession
                     if (!_checks.IsCurrent(ticket)) return null;
                 }
                 var skeleton = plan.Target;
-                bool asSwap = plan.WritesAsSwap, player = Swap.ModelSwap.IsPlayer(plan.TargetName);
-                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, asSwap, player));
+                bool baked = plan.ClipsBaked, player = Swap.ModelSwap.IsPlayer(plan.TargetName);
+                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, baked, player));
                 if (!_checks.IsCurrent(ticket)) return null;
                 CheckClips = clips; _checkClipsFor = clipsFor;
             }

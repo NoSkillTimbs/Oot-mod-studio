@@ -3,9 +3,9 @@ using OotModStudio.Catalog;
 
 namespace OotModStudio.Sound;
 
-/// The swap voice editor's model: whose voice plays for each of the replaced character's
+/// The swap voice editor's model (VOICE-EDITOR-DECISIONS.md): whose voice plays for each of the replaced character's
 /// actions. For a Link target (Player_Child / Player_Adult) the rows are Link's cue families, merged and labelled as
-/// with cutscene (Dm_) families hidden; Auto is exactly what
+/// in VOICE-EDITOR-RESEARCH.md section 3, with cutscene (Dm_) families hidden; Auto is exactly what
 /// <see cref="VoiceSwap.Plan"/> picks. For an NPC target the rows are the gameplay categories of its own NV_&lt;Type&gt;
 /// bank; Auto is <see cref="VoiceSwap.PlanNpc"/>'s pick. Choices are kept in &lt;mod&gt;/.voice-choices.json
 /// (<see cref="VoiceChoices"/>), and <see cref="Apply"/> writes the target's bank into the mod.

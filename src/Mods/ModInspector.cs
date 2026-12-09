@@ -350,7 +350,7 @@ public static class ModInspector
 
     /// A player model (swap, import or package; the body and each tunic copy) without the material the game's mask code
     /// looks up (<see cref="OotModStudio.Import.Swap.SwapMaterials.PlayerHair"/>): wearing any mask crashes the game
-    /// (adult Ruto on Link). Said with the stand-in a swap made again would name (the same rule).
+    /// (2026-12-02, adult Ruto on Link). Said with the stand-in a swap made again would name (the same rule).
     static List<ModFinding> HairFindings(Studio studio, ModVariant v)
     {
         var res = new List<ModFinding>();

@@ -27,7 +27,7 @@ public partial class MainForm
             TraySwitchRow(),
             GuideSettingRow());
         // read when the Settings page is first shown (its controls get their windows then), not while the window is
-        // built: reading the shortcut's target goes through the Windows shell
+        // built: reading the shortcut's target goes through the Windows shell (perf item 5)
         _shortcutStatus.Text = "…";
         void FirstShown(object? s, EventArgs e) { _shortcutStatus.HandleCreated -= FirstShown; RefreshShortcutStatus(); }
         _shortcutStatus.HandleCreated += FirstShown;

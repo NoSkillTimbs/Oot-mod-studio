@@ -64,7 +64,7 @@ internal sealed class SearchResultsList : Control
 
     /// New results: grouped by character (A–Z, "No speaker" last), then by when the line is said; every line ticked
     /// but those the player swap wrote.
-    /// The location slot a line is said at, for a character with several: the group is
+    /// The location slot a line is said at, for a character with several (owner's request 2026-12-01): the group is
     /// "Young Malon — Hyrule Castle"; null: the character has one location, or the line's can't be told.
     public Func<SearchLine, string?>? SlotOf { get; set; }
 

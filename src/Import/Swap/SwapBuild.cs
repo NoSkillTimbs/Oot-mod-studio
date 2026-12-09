@@ -13,7 +13,8 @@ namespace OotModStudio.Import.Swap;
 ///    left out (null: none), <see cref="BuildSettings.Importer"/> = the importer version now (so the "made by an older
 ///    importer" flag doesn't fire for it), <see cref="BuildSettings.Fit"/> = <see cref="FitWord"/>: the mark that
 ///    the build is a swap, which a rebuild must make through the swap, never the importer.
-///  * The swap's choices go in <see cref="BuildSettings.Swap"/> (<see cref="Section"/>). Records written earlier keep them in <see cref="BuildSettings.FlatDetail"/> under "swap:"
+///  * The swap's choices go in <see cref="BuildSettings.Swap"/> (<see cref="Section"/>, second integration pass
+///    2026-11-26). Records written earlier that day keep them in <see cref="BuildSettings.FlatDetail"/> under "swap:"
 ///    names (<see cref="Choices"/>); those are still read.
 ///    A separate record of its own beside the mod was tried on paper and refused: "Restore the game's model" puts the
 ///    mod back byte for byte from the side files it knows (<see cref="SwapRestore.SideFiles"/>), and .imports.json is

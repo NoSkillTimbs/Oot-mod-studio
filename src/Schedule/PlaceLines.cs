@@ -273,7 +273,7 @@ public static class PlaceLines
                     }
             }
             // a message file with one record per text (ATR1, TSY1, ATO1: a mod's own file) can't have lines added or
-            // taken out: said like this method's other refusals, with the language and file; nothing is
+            // taken out (TXT-B5): said like this method's other refusals, with the language and file; nothing is
             // written (this method only works the files out)
             catch (NotSupportedException e)
             {

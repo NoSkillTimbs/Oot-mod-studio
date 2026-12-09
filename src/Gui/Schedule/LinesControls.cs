@@ -2,7 +2,7 @@ using OotModStudio.Dialogue;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The filter chips above the Lines list: All / Everyday / Masks / Quest steps / Changed only, each with its count;
+/// The filter chips above the Lines list: All / Everyday / Masks / Quest steps / Changed lines, each with its count;
 /// one is chosen at a time. Mouse: click; keyboard: Left/Right move, Space or Enter chooses. Painted from
 /// <see cref="Theme"/> (the chosen one gold-edged with a tick).
 internal sealed class LinesChips : Control
@@ -34,7 +34,7 @@ internal sealed class LinesChips : Control
         set { if (_chosen == value) return; _chosen = value; _focus = Array.FindIndex(All, c => c.Chip == value); Invalidate(); ChosenChanged?.Invoke(); }
     }
 
-    /// The counts after the words (Everyday and Masks: lines; Quest steps: steps; Changed only: lines).
+    /// The counts after the words (Everyday and Masks: lines; Quest steps: steps; Changed lines: lines).
     public IReadOnlyDictionary<LinesChip, int> Counts { get => _counts; set { _counts = value; Invalidate(); } }
 
     /// What a chip reads ("Masks 13").

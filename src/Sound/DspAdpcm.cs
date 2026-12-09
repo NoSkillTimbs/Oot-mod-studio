@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace OotModStudio.Sound;
 
-/// DSP-ADPCM decoding of a BWAV: 8-byte frames of 14 samples, a header byte
+/// DSP-ADPCM decoding of a BWAV (VOICE-EDITOR-RESEARCH.md section 4): 8-byte frames of 14 samples, a header byte
 /// (high nibble = coefficient pair, low nibble = scale exponent) then 14 signed nibbles, high nibble first. Each
 /// channel has its own coefficients (channel info +0x10) and its own data block (+0x34); they are not interleaved.
 public static class DspAdpcm

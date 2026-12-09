@@ -467,7 +467,7 @@ public sealed class AnimImportForm : Form
                 result = await Task.Run(() => AnimImporter.Build(_studio, q, mod.Root));
                 _result = result;
             }
-            // in a write session: installs and the install check wait for it; a throw fails it
+            // in a write session (review 3): installs and the install check wait for it; a throw fails it
             var f = await WorkingModWrite.InSessionAsync(_studio, mod, $"the animation import into {Path.GetFileName(archive).Split('.')[0]}",
                                                          _ => Task.Run(() => AnimImporter.Write(_studio, result, archive, mod)));
             string msg = $"Wrote {f} into {mod.Name}" + (result.BackedUp != null ? $" (previous copy backed up to {result.BackedUp})" : "");

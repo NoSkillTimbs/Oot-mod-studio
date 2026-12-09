@@ -77,7 +77,7 @@ public static class AudioSounds
     }
 
     /// What the selected sound's current choice plays (the player bar): its pick; with the pick Original, what is under
-    /// the audio editor in the mod: the voice swap's take or the mod's own sound (it played the game's
+    /// the audio editor in the mod: the voice swap's take or the mod's own sound (review AUD-C2: it played the game's
     /// sound while the game played Dampé's), and for a sound the audio editor applied and is putting back, the voice
     /// swap's take if there is one, else the game's.
     public static byte[]? Choice(Studio studio, AudioEditorModel model, AudioEntry slot)
@@ -92,8 +92,8 @@ public static class AudioSounds
     }
 
     /// What a row's button plays: ▷ the pick; ▶ the original, and for a sound left Original what the game will play
-    /// in its place with this mod (<see cref="Choice"/>: the voice swap's take, or the mod's own sound).
-    /// ▶ on an Original pick played the game's clip while the game played the voice swap's.
+    /// in its place with this mod (<see cref="Choice"/>: the voice swap's take, or the mod's own sound). Review
+    /// AUD-C2: ▶ on an Original pick played the game's clip while the game played the voice swap's.
     public static byte[]? Row(Studio studio, AudioEditorModel model, AudioEntry slot, AudioPick pick) =>
         pick.IsOriginal && model.PickOf(slot.Cue).IsOriginal ? Choice(studio, model, slot) : Pick(studio, model.Catalog, slot, pick, model.ModRoot);
 

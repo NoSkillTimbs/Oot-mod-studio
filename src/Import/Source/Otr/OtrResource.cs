@@ -89,7 +89,7 @@ public static class OtrResource
             uint w0 = r.U32(), w1 = r.U32();
             Put(o, w0, w1);
             byte op = (byte)(w0 >> 24);
-            // a 128-bit command: its second word is a path hash, copied as is and never tested for G_ENDDL
+            // a 128-bit command: its second word is a path hash, copied as is and never tested for G_ENDDL (SWP-B1)
             if (F3dex2.IsOtrWide(op)) { if (r.End) break; uint h0 = r.U32(), h1 = r.U32(); Put(o, h0, h1); continue; }
             if (op == 0xDF) break;
         }

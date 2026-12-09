@@ -8,7 +8,7 @@ using static OotModStudio.Catalog.ActorPacks;   // Doc, Merged, Put, Clone, Writ
 
 namespace OotModStudio.Import.Fit;
 
-/// THE GEAR FIT: "drawn slimmer while the gauntlets / boots are worn". The
+/// THE GEAR FIT: "drawn slimmer while the gauntlets / boots are worn" (2026-12-02, the owner's adult Ruto report). The
 /// body keeps the shape it was made with whenever the gear is off; while a piece is worn the game draws a slimmer copy
 /// of the body's affected part instead:
 ///  * the ORIGINAL faces of the affected part go into the piece's hide group (G_Glove / G_Boots, as ClipFix's hide), so
@@ -18,7 +18,7 @@ namespace OotModStudio.Import.Fit;
 ///    ModelInfo (Pack/Actor/Armor_Adult_Gauntlet_Silver.pack.zs ...). The armour actor is drawn only while worn, so its
 ///    copy is too. The game's own armour meshes are kept as they are (items keep their looks); the item pickups and the
 ///    inventory have packs of their own and keep the game's model.
-/// Why this mechanism (read from the game's packs): the player's EquipmentUserParam names a default armour
+/// Why this mechanism (read from the game's packs, GearFitProbe): the player's EquipmentUserParam names a default armour
 /// only for the head (HeadArmorDefaultActorName); there is no "bare hands" or "bare feet" armour whose hide list could
 /// hide a copy when nothing is worn, and Armor_Adult_Normal is the tunic slot (worn with or without gauntlets). Every
 /// worn gauntlet and boot is its own actor whose ModelInfo names its model; the tunics' copies already use the same

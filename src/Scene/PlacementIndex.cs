@@ -22,7 +22,7 @@ public sealed class NpcPlacesSource(Studio studio) : IPlacementSource
     public List<NpcPlaces.Placed> FromDoc(string scene, Dictionary<string, object?> doc) => NpcPlaces.FromDoc(scene, doc, NpcPlaces.IsListed);
 }
 
-/// Where everyone is placed, as one answer: the placements now (the mod chosen for edits' scenes, with the
+/// Where everyone is placed, as one answer (D2): the placements now (the mod chosen for edits' scenes, with the
 /// session's staged copies on top), the game's own (where each character's home is), animals' spots included.
 /// Every view of the Schedules tab and every placement edit asks it, instead of scanning the scenes itself.
 ///

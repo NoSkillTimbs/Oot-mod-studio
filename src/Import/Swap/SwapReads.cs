@@ -20,7 +20,7 @@ public interface ISwapFileSource
 }
 
 /// The app's files: the game dump through <see cref="ModdedRomfs"/>'s rules (a mod file is its own copy when it is
-/// there; zstd is unpacked), without reading the game's copy to answer "does the mod have one".
+/// there; zstd is unpacked), without reading the game's copy to answer "does the mod have one" (SWP-1).
 public sealed class StudioFileSource(Studio studio) : ISwapFileSource
 {
     public string GameKey => studio.DumpKey;
@@ -38,7 +38,7 @@ public sealed class StudioFileSource(Studio studio) : ISwapFileSource
         ModdedRomfs.Override(modRoot, romfsPath) is { } f ? studio.ReadPlain(f, romfsPath) : null;
 }
 
-/// One game-file read module for the swap: every read a swap, a Position-panel Save or a fit
+/// One game-file read module for the swap (review candidate C1): every read a swap, a Position-panel Save or a fit
 /// makes of the game's files and the working mod's goes through here, so each (file, stamp) is read and unpacked
 /// once and shared by every step of an operation and the operations after it.
 ///  * Keyed by stamp: a game file by (dump key, path); a mod file by its full path, time and size, which a write

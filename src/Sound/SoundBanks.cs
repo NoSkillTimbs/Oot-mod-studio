@@ -41,7 +41,7 @@ public sealed class BankBuild
 /// The bank is written zstd-packed, as the game packs it, or removed (backed up) when it is the game's own again; a
 /// stream file is written raw for a cue that streams from a layer (Hookshot and Ocarina Reborn crash on zstd data
 /// under a name without .zs), and removed when an owned cue no longer needs one (the game's own stream plays).
-/// Since 1.5.3 only the sound-bank module (<see cref="ModSoundBanks"/>) calls <see cref="Build"/>,
+/// Since 1.5.3 (review 3, card 2) only the sound-bank module (<see cref="ModSoundBanks"/>) calls <see cref="Build"/>,
 /// with the mod's banks held: one writer per mod, and each bank built once per change.
 public static class SoundBanks
 {
@@ -49,7 +49,7 @@ public static class SoundBanks
 
     public static string StreamPath(string cue) => $"{Res}Stream/{cue}.bwav";
 
-    /// The same build inside one change (<see cref="BankReads"/>): the game's bank comes from the
+    /// The same build inside one change (<see cref="BankReads"/>, candidate 6): the game's bank comes from the
     /// change's reads (unpacked and parsed once for the scan, the layers, this build and the check; it was unpacked
     /// here again and parsed twice), and so does the mod's copy. The bytes written are the same as before
     /// (SoundBankParseOnceGameTests' golden).
@@ -129,7 +129,7 @@ public static class SoundBanks
         File.Exists(full) && new FileInfo(full).Length == data.Length && File.ReadAllBytes(full).AsSpan().SequenceEqual(data);
 
     /// Writes the file unless the mod already has these bytes. A write is counted on the change
-    /// (<see cref="BankReads.FilesChanged"/>), also one that threw once the file was in place (a listener of
+    /// (<see cref="BankReads.FilesChanged"/>, AUD-N2), also one that threw once the file was in place (a listener of
     /// ModWrites.Changed threw): what counts is whether the mod's files moved.
     static void WriteIfChanged(BankReads? reads, ModTarget mod, string rel, byte[] data)
     {

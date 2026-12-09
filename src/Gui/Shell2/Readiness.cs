@@ -3,6 +3,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// One row of the readiness checklist. <paramref name="Found"/>: a suggestion from the main app's config
 /// ("Found in OoT Mod Studio: …"), read only.
 public sealed record ReadinessRow(SetupItem Item, bool Done, bool Optional, string Title, string Detail, string? Found = null)
@@ -39,7 +40,7 @@ public enum ReadinessVerb
 /// A checklist button. <paramref name="Arg"/>: the folder (UseLibrary, SwitchOn).
 public sealed record ReadinessAction(string Text, ReadinessVerb Verb, string? Arg = null);
 
-/// What is set up and what isn't. Pure: it only looks at the disk to
+/// What is set up and what isn't (UI-PROTOTYPE-SPEC.md section 2, Readiness). Pure: it only looks at the disk to
 /// see whether the paths the config names are there.
 public static class Readiness
 {
@@ -119,7 +120,7 @@ public static class Readiness
     }
 
     /// A row's buttons, the most likely first: [Use] when the main app has it.
-    /// <param name="detected">emulators found and not yet a target. Not offered as buttons:
+    /// <param name="detected">emulators found and not yet a target. Not offered as buttons since review 3 (SCAN-UI3):
     /// the startup look adds every one it finds, switched off, and the row then offers "Switch on X"</param>
     /// <param name="off">targets in the settings that are switched off ("Switch on Lichii", first: they are there already)</param>
     public static IReadOnlyList<ReadinessAction> ActionsFor(ReadinessRow row, IReadOnlyList<DeployTarget> detected, IReadOnlyList<DeployTarget>? off = null)

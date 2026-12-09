@@ -77,7 +77,7 @@ public sealed class ModLibrary
     // ------------------------------------------------------------------ library.json: the load order and what is on
     // It has more than one writer (this window, the command line, a text editor). Every save reads the file again
     // under a cross-process lock and, when it changed since this library last read or wrote it, puts only this
-    // library's own changes on top of it (LibraryList.Merge): a stale copy is never written. The file is
+    // library's own changes on top of it (LibraryList.Merge): a stale copy is never written (review D6). The file is
     // read and written through LibraryFile: atomic writes, and an unreadable list is never taken for an empty one.
 
     static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
@@ -337,7 +337,7 @@ public sealed class ModLibrary
 
     /// Packs the mod into a .zip holding one folder, &lt;mod&gt;/ (its romfs/, exefs/ and records inside), ready to drop
     /// into an emulator's game folder (…\load\&lt;title id&gt;\&lt;mod&gt;\romfs): emulators read a mod from a folder of its
-    /// own there, and ignore a romfs/ put straight into the game folder (the zip held
+    /// own there, and ignore a romfs/ put straight into the game folder (integration pass 2026-11-26: the zip held
     /// romfs/ at its top, and an unzipped export loaded nothing). The app's own import finds the romfs at any depth.
     public string Export(LibraryMod mod, string zipPath)
     {

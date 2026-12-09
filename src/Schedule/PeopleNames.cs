@@ -1,6 +1,6 @@
 namespace OotModStudio.Schedule;
 
-/// The names the Schedules tab shows for characters: a character's
+/// The names the Schedules tab shows for characters (owner's change 4 of the day sheet, 2026-12-01): a character's
 /// plain name ("Adult Malon", the app's friendly name, <see cref="Catalog.FriendlyNames"/>) wherever a name is shown
 /// as text; the game's file name ("Npc_Hylia_Malon_Adult") only in a tooltip's second line and in "Copy game name".
 public static class PeopleNames

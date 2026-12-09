@@ -6,7 +6,7 @@ using static OotModStudio.Catalog.ActorPacks;   // Doc, Merged, Put, Clone, Writ
 
 namespace OotModStudio.Import.Fit;
 
-/// The automatic correction of the clip check's findings, only where it is safe, in
+/// The automatic correction of the clip check's findings (design F4, decisions 7 and 8), only where it is safe, in
 /// this order, per hide group the game already has (the gauntlets hide G_Glove, the boots G_Boots):
 ///  b. HIDE: the body's faces that lie fully under every piece hiding that group, in every checked pose (under the
 ///     piece's surface), go into that group: the shape is split by faces into its visible part (its own name and
@@ -22,7 +22,7 @@ namespace OotModStudio.Import.Fit;
 ///     as it is and listed with a plain sentence and the ways forward; Fix (the user's choice, kept as "approved" in
 ///     the side-file) hides a hideable patch, at the cost of the piece's surface showing where the skin stood out.
 /// Items with no hide group (the hood, back items, the mod's own covers, a game tunic) are never changed here: items
-/// keep their looks and the body keeps its shape.
+/// keep their looks (the owner's rule) and the body keeps its shape.
 /// With nothing to fix the model's bytes are not touched.
 public static class ClipFix
 {
@@ -70,7 +70,7 @@ public static class ClipFix
             string words = grp.Key == "G_Glove" ? "the gauntlets" : "the boots";
             // (c) pull: through by less than 6 mm, in every piece's footprint in every pose; every such vertex with
             // --clip-pull, else only those of the clips the user chose "Pull in" on (it changes the model slightly when
-            // the gear is off, so it is never automatic)
+            // the gear is off, so it is never automatic: integration pass 3)
             var pullChosen = opt.Hide || opt.Pull ? prs.SelectMany(p => p.Clips).Where(c => opt.Approved.Contains(PullId(c.Id))).SelectMany(c => c.Patch).ToHashSet() : [];
             if ((opt.Pull || pullChosen.Count > 0) && recheck != null && !opt.Removed.Contains($"pull|{g.Group}"))
             {
@@ -114,7 +114,7 @@ public static class ClipFix
             for (int k = 0; k < body.Meshes.Count; k++)
                 for (int v = 0; v < body.Meshes[k].Positions.Length; v++)
                 {
-                    bool isHand = hand && prs.All(p => p.Hand![k][v]);
+                    bool isHand = hand && prs.All(p => p.HiddenHand![k][v]);
                     bool under = hide && prs.All(p => p.UnderAll[k][v]) && prs.Any(p => p.Depth[k][v] > float.NegativeInfinity);
                     bool movedUnder = hide && g.Moved.TryGetValue(k, out var mv) && mv.ContainsKey(v);
                     bool appr = approvedV.Contains((k, v)) && prs.All(p => p.InFootAll[k][v]);
@@ -154,7 +154,7 @@ public static class ClipFix
             if (prs.All(p => p.Hand != null) && hand)
                 foreach (var side in new[] { "Left", "Right" })
                 {
-                    var any = g.HiddenVertices.SelectMany(kv => kv.Value.Select(v => (kv.Key, v))).Where(x => prs[0].Hand![x.Key][x.v] && ClipCheck.PartName(body, ClipCheck.Dominant(body.Meshes[x.Key], x.v)).StartsWith(side, StringComparison.Ordinal)).Take(1).Any();
+                    var any = g.HiddenVertices.SelectMany(kv => kv.Value.Select(v => (kv.Key, v))).Where(x => prs[0].HiddenHand![x.Key][x.v] && ClipCheck.PartName(body, ClipCheck.Dominant(body.Meshes[x.Key], x.v)).StartsWith(side, StringComparison.Ordinal)).Take(1).Any();
                     if (!any) continue;
                     foreach (var pr in prs)
                         pr.Clips.Add(new Clip
@@ -353,7 +353,7 @@ public static class ClipFix
     // ------------------------------------------------------------------ the packs
 
     /// Puts each new material into the game's hide group of its fix (G_Glove / G_Boots) and into every group its
-    /// source material is in (G_Body: a worn tunic still hides the whole body), in the player's and the inventory
+    /// source material is in except G_Body (under a worn tunic the body draws its gloves and boots, as Link's), in the player's and the inventory
     /// player's EquipmentUserParam; and, for a tunic armour whose model is the import's own, into that tunic's
     /// G_&lt;Tunic&gt;_Glove / _Boots (the groups the gauntlets and boots hide on a worn tunic). Returns the changed packs.
     public static Dictionary<string, byte[]> Groups(IReadOnlyList<(string Source, string Group, string Material)> added, Func<string, byte[]?> read, string wearerProject, ICollection<string> notes)
@@ -371,7 +371,15 @@ public static class ClipFix
             {
                 if (Doc(files, member) is not { } d0 || d0.GetValueOrDefault("HiddenMaterialGroupList") is not List<object?>) continue;
                 var d = Clone(d0); var list = (List<object?>)d["HiddenMaterialGroupList"]!;
-                foreach (var (src, group, mat) in added) AddTo(list, group, mat, src);
+                foreach (var (src, group, mat) in added)
+                {
+                    AddTo(list, group, mat, src);
+                    // a glove / boot face stays out of G_Body: under a worn tunic the body draws it and the tunic's copy
+                    // hides its own (ImportTunics step 3)
+                    if (group is "G_Glove" or "G_Boots")
+                        foreach (var g in list.OfType<Dictionary<string, object?>>().Where(g => g.GetValueOrDefault("GroupName") as string == Swap.ImportTunics.BodyGroup))
+                            (g.GetValueOrDefault("MaterialNameList") as List<object?>)?.RemoveAll(n => n as string == mat);
+                }
                 Put(outFiles, member, d, files); changed++;
             }
             if (changed > 0) res[path] = WriteSarc(plain, outFiles);

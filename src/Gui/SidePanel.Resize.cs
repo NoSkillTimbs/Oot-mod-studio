@@ -2,6 +2,7 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
+// OWNER: resizable side panels (1.5.4)
 
 /// Where a window keeps the widths its side panels were dragged to (MainForm: StudioConfig.PanelWidths), by
 /// <see cref="SidePanel.WidthKey"/>, each a share of the panel's page (0..1).

@@ -3,7 +3,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// Writes into mods from the window. Every writer opens a write session
+/// Writes into mods from the window (review 3, card 1). Every writer opens a write session
 /// (<see cref="ModWrites.Open"/>) and commits or fails it; the session holds the studio's gate, which the install
 /// countdown, the install (<c>DeployNow</c>) and the install check (<c>RefreshInstallState</c>) read through
 /// <see cref="_writes"/>. When the last session ends, <see cref="WritesEnded"/> runs what was asked for meanwhile.
@@ -19,7 +19,7 @@ public sealed partial class MainForm
             if (_writeGate != null) return _writeGate;
             _writeGate = ModWrites.GateFor(_studio);
             _writeGate.Released += WritesEnded;
-            // the gate makes every write wait for an install that is copying. This thread must not block
+            // WRITE-B1: the gate makes every write wait for an install that is copying. This thread must not block
             // for it (the window would freeze, and the install's lines are shown here), so it waits its own way
             _writeGate.NeverBlock(_uiThread, WaitForInstallHere);
             _writeGate.HeldByInstall += WriteHeldByInstall;
@@ -72,8 +72,8 @@ public sealed partial class MainForm
         return ModWrites.Open(_studio, mod, what);
     }
 
-    /// <see cref="OpenModWrite"/>, after an install that is copying the mods now has finished (a write that
-    /// starts under an install could have half its files copied). Says so when it waits. The gate
+    /// <see cref="OpenModWrite"/>, after an install that is copying the mods now has finished (AUD-B1: a write that
+    /// starts under an install could have half its files copied). Says so when it waits. Since WRITE-B1 the gate
     /// itself holds a write back while an install copies (<see cref="ModWrites.OpenAsync"/>); the wait here also
     /// covers an install that is queued, or one that runs outside the jobs (after a Switch Toolbox save).
     internal async Task<ModWriteSession> OpenModWriteAsync(ModTarget? mod, string what)

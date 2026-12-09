@@ -181,7 +181,7 @@ public sealed class DialogueStore
     internal static int ModUnpacks;
 
     /// While held, every mod message archive that is unpacked is kept (by its file's size and time), so the steps
-    /// of one change that each read the mod's copy (a swap: the name plates, then the text pass) unpack it
+    /// of one change that each read the mod's copy (a swap: the name plates, then the text pass; DLG-P1) unpack it
     /// once. A write through <see cref="NoteWritten"/> keeps the bytes written, so the next step reads none.
     /// Dispose to let go: the kept copies are dropped when the last holder does. Never change the bytes it gives.
     public static IDisposable KeepModArchives()
@@ -239,7 +239,7 @@ public sealed class DialogueStore
         string romfs = ArchivePath(studio, language);
         if (string.IsNullOrEmpty(modRoot) || !File.Exists(ModFile(modRoot, romfs)))
         {
-            // the game's own: read once per dump and language, each store with its own copy of the member list
+            // the game's own: read once per dump and language (DLG-P1), each store with its own copy of the member list
             var (gamePlain, members) = GameArchive(studio, romfs);
             return new DialogueStore(language, romfs, new Dictionary<string, byte[]>(members, StringComparer.Ordinal)) { LoadedPlain = gamePlain };
         }
@@ -250,7 +250,7 @@ public sealed class DialogueStore
         try { game = GameMembers(studio, romfs); }
         catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException) { problem = e.Message; }
         var store = new DialogueStore(language, romfs, GameSarc.Read(plain), game) { FromMod = fromMod, LoadedPlain = plain, GameProblem = problem };
-        // the mod's lines: the ones its player swap wrote are the dialogue swap's, the rest the mod's own
+        // the mod's lines: the ones its player swap wrote are the dialogue swap's (DLG-UI2), the rest the mod's own
         string name = Path.GetFileName(Path.GetFullPath(modRoot).TrimEnd('\\', '/'));
         var record = SwapTextRecord.Read(modRoot);
         var swap = new LineOrigin(TextContributor.DialogueSwap, name);
@@ -455,7 +455,7 @@ public sealed class DialogueStore
 
     /// Why no line can be added to that message file (null: one can): it has a section with one record per text
     /// (<see cref="MsbtFile.PerTextSection"/>), which this app keeps as it is, so a new line can't be installed
-    ///. Asked at New line… and at Save, so the user hears it then and not as a dropped line at install.
+    /// (TXT-B5). Asked at New line… and at Save, so the user hears it then and not as a dropped line at install.
     public string? AddProblem(string file)
     {
         file = FileName(file);
@@ -620,7 +620,7 @@ public sealed class DialogueStore
         if (edited.Count == 0) return null;
         ModWrite w;
         Dictionary<string, byte[]> members;
-        // one writer of the mod's copy at a time (a swap's text pass may be writing it on another thread)
+        // one writer of the mod's copy at a time (a swap's text pass may be writing it on another thread: DLG-B3)
         using (GameText.Hold(modRoot, RomfsPath))
         {
             var plain = ReadArchive(studio, RomfsPath, modRoot, out _);

@@ -2,6 +2,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: D
 /// The mod library as two columns side by side, "Your mods · 5" and "Imported · 7", in load order (your mods load
 /// above imported ones). Each mod is a square tile (<see cref="ModTile"/>) drawn by its column
 /// (<see cref="ModTileColumn"/>): the load-order number, the name on up to two lines, the file count, and ⏻ in the
@@ -145,7 +146,7 @@ public sealed class ModListView : Panel
         var mine = clashes.Where(c => c.NeedsAttention && c.Mods.Any(x => x.Name == m.Name)).ToList();
         if (mine.Count == 0) return null;
         var c = mine[0];
-        // what is lost and to whom, from this mod's side: "⚠ loses Young Link's body model to Dampé"
+        // what is lost and to whom, from this mod's side: "⚠ loses Young Link's body model to another mod"
         // rows of a game table and sounds of a bank are parts "of" it; files are "inside" a pack
         string what = c.Kind == ClashKind.MergedWithOverrides
             ? $"{c.InnerOverrides.Count} {Describe.Part(c.RomfsPath, c.InnerOverrides.Count)} {(c.IsGameTable || c.IsSoundBank ? "of" : "inside")} {c.What}"

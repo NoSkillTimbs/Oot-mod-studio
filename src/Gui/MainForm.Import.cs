@@ -10,9 +10,10 @@ using ModelSwap = OotModStudio.Import.Swap.ModelSwap;
 
 namespace OotModStudio.Gui;
 
+// OWNER: E
 /// Opening the model import screen (<see cref="ImportScreen"/>, over an <see cref="ImportSession"/>): from a file,
-/// a dropped file the mod keeps a copy of, or another game character's model (Swap). And the Swap panel's work:
-/// what a source does when picked (preview, Resolve), the swap into the working
+/// a dropped file the mod keeps a copy of, or another game character's model (Swap). And the Swap panel's work
+/// (UI-PROTOTYPE-SPEC.md section 4): what a source does when picked (preview, Resolve), the swap into the working
 /// mod (a new one made, no dialog, when there is none), its result card, and the fit through the import screen.
 public sealed partial class MainForm
 {
@@ -66,8 +67,8 @@ public sealed partial class MainForm
         var mod = intoMod != null ? ModWrites.For(_studio, intoMod.Folder) : WorkingMod;
         string? dropped, keepTarget;
         ImportScreen.BuildResult? result;
-        // the screen builds into the mod while it is open: installs and the install check wait until it has closed;
-        // closed without a build, an install asked for meanwhile doesn't run (a build may have failed part way).
+        // the screen builds into the mod while it is open: installs and the install check wait until it has closed
+        // (X-C1); closed without a build, an install asked for meanwhile doesn't run (a build may have failed part way).
         // For any mod: the screen can make a new one and build into it ("New mod…").
         using (var writing = await OpenModWriteAsync(null, $"the import of {Path.GetFileName(sourceFile)}"))
         using (var f = new ImportScreen(new ImportHost(this), session, Path.GetFileName(sourceFile), preloaded != null, target, mod, originRomfs))
@@ -361,7 +362,7 @@ public sealed partial class MainForm
         List<ModelSwap.Done> done;
         // installs and the install check wait while the mod is half-written (a check at 13:02:24 saw Malon's new model
         // and animation sets before the packs naming them were written, and warned "not a game file"): until the
-        // voice banks are written too, and never after a failed swap. The session waits for an install that
+        // voice banks are written too (X-B2), and never after a failed swap. The session waits for an install that
         // is copying the mods now, so the swap never writes under it.
         using var writing = await OpenModWriteAsync(into, "the swap");
         var restorePoint = Import.Swap.SwapRestore.Begin(into);   // what the mod held before, for "Restore the game's model"
@@ -486,7 +487,7 @@ public sealed partial class MainForm
         if (v.Selected is { } target) await AfterWrite(() => SelectCatalogEntry(v, target), "reloading the preview", Log);
     }
 
-    /// The card in place of the list: the result card (ShowResult puts it in the panel's card host, with its Recent copy
+    /// The card in place of the list: part B's (ShowResult puts it in the panel's card host, with its Recent copy
     /// and a "View" toast when the user has left the tab), else the panel's own plain one.
     void ShowSwapCard(CatalogView v, JobResult result)
     {
@@ -518,7 +519,7 @@ public sealed partial class MainForm
     }
 
     /// [Turn on &amp; install] on a swap card: through the Mods tab's switch (ToggleMod), so its clash check runs and
-    /// it installs; then a toast with [Undo] turns the mod off again. If the Mods tab's toggle path gives its own
+    /// it installs; then a toast with [Undo] turns the mod off again. Integration: if D's toggle path gives its own
     /// Undo toast, call that path here and drop this toast, so there is one.
     async Task TurnOnFromCard(CatalogView v, LibraryMod mod)
     {
@@ -585,8 +586,8 @@ public sealed partial class MainForm
         finally { flow.Made = was; }
     }
 
-    /// The one toast for a mod made for a swap: the words of WorkingModFlow.Made (MainForm.Shell.cs), with the
-    /// [Undo] [Change] buttons (the swap with no working mod).
+    /// The one toast for a mod made for a swap: part C's words (WorkingModFlow.Made, MainForm.Shell.cs), with the
+    /// spec's [Undo] [Change] (UI-PROTOTYPE-SPEC.md, the swap with no working mod).
     internal static (Tone Tone, string Text, ToastAction[] Actions) MadeForSwapToast(string name, Action undo, Action change) =>
         (Tone.Good, $"Made \"{name}\": you're working in it now.", [new ToastAction("Undo", undo), new ToastAction("Change mod", change)]);
 
@@ -605,7 +606,7 @@ public sealed partial class MainForm
         bool wasOn = lib?.Enabled == true;
         if (Directory.Exists(made.Root))
         {
-            // put aside, not deleted (no shell dialog can come up)
+            // put aside, not deleted (no shell dialog can come up); integration: ModUndo.Stash once D's is in
             try { StashFolder(made.Root); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {

@@ -3,11 +3,12 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// Installs with Undo on the Mods tab: move, delete and clear install at once and offer Undo in a
+// OWNER: D
+/// Installs with Undo on the Mods tab (decision 1): move, delete and clear install at once and offer Undo in a
 /// toast; delete and clear set the folder aside (ModUndo) instead of asking. Switching a mod on or off installs
 /// after a short wait (1.5.1: <see cref="InstallCountdown"/>, about 7 s after the last switch), so several mods can
 /// be switched in a row and installed once, and nothing is asked on the way. The install pill's state is fed from
-/// here (SetInstallStatus shows it).
+/// here (SetInstallStatus, part C shows it).
 public sealed partial class MainForm
 {
     bool _lastInstallFailed;
@@ -40,7 +41,7 @@ public sealed partial class MainForm
     /// straight after typing).
     internal static void SaveDetailsOnClose(Form form, Action save) => form.FormClosing += (_, _) => save();
 
-    /// Tells the install pill what is true now: targets, changes waiting, an install running or failed.
+    /// Tells the install pill (part C) what is true now: targets, changes waiting, an install running or failed.
     void PushInstallStatus()
     {
         if (IsDisposed) return;
@@ -283,7 +284,7 @@ public sealed partial class MainForm
     }
 
     /// Sets a mod aside (<see cref="ModUndo.Stash"/>: its folder, or its contents, moves to the library's trash)
-    /// inside a write session: it waits for an install that is copying the mods, so the folder isn't
+    /// inside a write session (WRITE-B2): it waits for an install that is copying the mods, so the folder isn't
     /// moved away under the copy, and the countdown and installs wait until it has moved. Committed when it was set
     /// aside; failed when it couldn't be (what was moved is put back as far as that goes: an install asked for
     /// meanwhile isn't run on it). Null: the window closed while it waited (nothing was moved).
@@ -343,7 +344,7 @@ public sealed partial class MainForm
     {
         LibraryMod back;
         List<string> keptOut;
-        // in a write session: the folder (or its files) moves back only once an install that is copying
+        // in a write session (WRITE-B2): the folder (or its files) moves back only once an install that is copying
         // the mods has ended (the delete or clear usually started one), and the next install waits for the move
         using (var writing = await OpenModWriteAsync(ModWrites.For(_studio, s.Folder), $"the undo for {s.Name}"))
         {
@@ -379,7 +380,7 @@ public sealed partial class MainForm
     }
 }
 
-/// An Undo offered on a toast that lives exactly as long as the toast shows: while the toast is up,
+/// An Undo offered on a toast that lives exactly as long as the toast shows (decision 1): while the toast is up,
 /// hovered, held behind a dialog or waiting for room, Undo works; once the toast goes (its time ran out on screen,
 /// × closed it, a newer one pushed it out) the offer expires once. Undo used from the toast never expires it; Undo
 /// from Activity › Recent after that is too late. With no toast on screen (toasts off, the same toast said a moment

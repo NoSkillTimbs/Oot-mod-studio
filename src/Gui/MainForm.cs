@@ -15,7 +15,7 @@ public sealed partial class MainForm : Form
     /// settings" there stands for this window's saves, SettingsProblem).
     readonly StudioConfig _cfg;
 
-    /// For the screenshot harness: the config the next window built on this thread uses instead of the
+    /// Integration (screenshot harness): the config the next window built on this thread uses instead of the
     /// profile's (null: the profile's, as always).
     [ThreadStatic] internal static StudioConfig? ConfigForTests;
     readonly Studio _studio;
@@ -30,7 +30,7 @@ public sealed partial class MainForm : Form
     HeaderTabs? _header;
     HeadlessTabs? _tabs;
     /// The bar under the header: the working-mod chip on the left, the install and readiness pills on the right
-    /// (added with AddLeft / AddRight).
+    /// (part C adds them with AddLeft / AddRight).
     readonly ContextBar _contextBar = new();
 
     /// Shows a tab by name; the old Models, Workshop and Dump tabs are sub-tabs of Files (MainForm.FilesTab.cs).
@@ -97,7 +97,7 @@ public sealed partial class MainForm : Form
         _onModFolderChanged = folder => { if (IsHandleCreated) UI(() => { modWritten(); FilesWritten(folder); }); };
         WorkingModChanged += _ => FilesFollowWorkingMod();
         ModFacts.Changed += _onModFolderChanged;
-        // DPI scaling: every size given in pixels at 96 dpi is scaled once, by the window, before it is
+        // DPI scaling (decision 7): every size given in pixels at 96 dpi is scaled once, by the window, before it is
         // shown; the shell's own controls size themselves from their font (Shell2.Metrics) after that pass.
         // Set first, with the layout held until everything is in place.
         SuspendLayout();
@@ -140,7 +140,7 @@ public sealed partial class MainForm : Form
         InitFrame(header);   // the banner is the window's top edge, with its caption buttons (MainForm.Frame.cs)
         InitGameSwitch(header, tabs);   // the game button at the header's right end (MainForm.Modes.cs)
         InitNav(header, tabs);   // back / forward, search, the Settings gear, page fades (MainForm.Nav.cs)
-        // Activity: a one-line bar that opens into the log, closed on every tab
+        // Activity (part B's bar, TerminalBar.cs): a one-line bar that opens into the log, closed on every tab
         _log.BorderStyle = BorderStyle.None;
         var termBody = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 2, 10, 4) };
         // the log column: the log, and under it a meter per running job (no text bars in the log)
@@ -148,7 +148,7 @@ public sealed partial class MainForm : Form
         logColumn.Controls.Add(_log);
         logColumn.Controls.Add(_meters);
         termBody.Controls.Add(logColumn);
-        // the load order moves to the Mods page (the Load order fold takes _loadOrder); until something hosts it
+        // the load order moves to the Mods page (part D's Load order fold takes _loadOrder); until something hosts it
         // there, it stays beside the log as before
         if (_loadOrder.Parent == null)
         {
@@ -162,12 +162,12 @@ public sealed partial class MainForm : Form
         _term.Controls.Add(_termBar);
         _termBar.Toggled += () => { _termUser = !_termBar.Open; ApplyTerminal(); };
         _termSplit.SplitterMoved += (_, _) => { if (_termBar.Open) _termBodyHeight = Math.Max(60, _term.Height - _termBar.Height); };
-        // a panel the user opened closes on a tab switch 
+        // a panel the user opened closes on a tab switch (the owner judges this)
         tabs.SelectedIndexChanged += (_, _) => { _termUser = null; ApplyTerminal(); ModelsMaybeShown(); };
         Resize += (_, _) => ApplyTerminal();
         InitJobs();
         InitLayoutCheck();
-        FillContextBar(_contextBar);   // the working-mod chip, the install and readiness pills
+        FillContextBar(_contextBar);   // part C: the working-mod chip, the install and readiness pills (integration)
         HoldTimedHidesWhenAsked();
         // docking runs from the last added: the header, the context bar under it, then the Activity panel with its
         // divider above it; the tabs fill the rest
@@ -238,7 +238,7 @@ public sealed partial class MainForm : Form
     }
 
     /// Keys anywhere in the window. Ctrl+1..6 pick a tab; the rest are added by the parts that own them
-    /// (<see cref="AddShortcut"/>): Ctrl+Shift+P prototype tools, Ctrl+Shift+D layout check, Ctrl+I install.
+    /// (<see cref="AddShortcut"/>): Ctrl+Shift+P prototype tools, Ctrl+Shift+D layout check, Ctrl+I install (part C).
     readonly Dictionary<Keys, Action> _shortcuts = [];
 
     /// Runs <paramref name="run"/> for <paramref name="keys"/> (e.g. Keys.Control | Keys.I) wherever the focus is.
@@ -455,7 +455,7 @@ public sealed partial class MainForm : Form
 
     // ================================================================== helpers
 
-    // ------------------------------------------------------------------ the Activity panel (the bar)
+    // ------------------------------------------------------------------ the Activity panel (part B's bar)
     readonly TerminalBar _termBar = new();
     readonly Panel _term = new() { Dock = DockStyle.Bottom };
     readonly Splitter _termSplit = new() { Dock = DockStyle.Bottom, Height = 3, MinExtra = 260 };

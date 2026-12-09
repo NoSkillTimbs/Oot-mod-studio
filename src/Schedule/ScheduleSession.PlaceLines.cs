@@ -296,7 +296,7 @@ public sealed partial class ScheduleSession
     /// was made on, or that can't be made, is refused and its schedule held back (<paramref name="hold"/>).
     /// Returns the characters whose place lines all went, written after the schedules.
     /// <paramref name="replace"/>: a target whose place lines differ from the ones the edits were made on gets these
-    /// instead (its own lines and rows go; files backed up first) rather than refused.
+    /// instead (its own lines and rows go; files backed up first) rather than refused; the user said so.
     List<TalkPlan> WriteTalkPuts(ModTarget mod, List<WrittenFile> files, List<(string, string)> refused, HashSet<string> hold, bool replace = false)
     {
         var removes = new List<TalkPlan>();

@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Containers;
 using OotModStudio.Mods;
 
@@ -10,7 +10,7 @@ namespace OotModStudio.Preview.GameDraw;
 // bone rule moves the helper bones. Interface: GameDrawModel.Resolve(IActorDocs, actor, GameDrawState) -> GameDrawPlan.
 // The seam is IActorDocs: PackActorDocs is the adapter over real packs (a mod's romfs over the game); tests pass fakes.
 //
-// The game's rules, as read from its packs (Player_Adult, Armor_Adult_*):
+// The game's rules, as read from its packs (Player_Adult, Armor_Adult_*; 2026-11-26):
 //  * a worn tunic, gauntlet or boot is its own actor (Armor_Adult_Goron / _Zora / _Gauntlet_Silver / _Gauntlet_Gold /
 //    _HeavyBoot / _HoverBoot) whose ModelInfo names its model, bound bone for bone to the wearer by bone name
 //    (SameBoneModelBindParam, BindType RotTrans; the tunics add IsWorldMtxBind);
@@ -19,6 +19,8 @@ namespace OotModStudio.Preview.GameDraw;
 //  * each worn armour's ArmorParam.HideMaterialGroupNameList hides groups by name, wherever they are defined (the Goron
 //    tunic hides G_Body, G_Angin, G_Angin_Acs, G_Vest, G_Leater_Upper, G_Feather; gauntlets hide G_Glove, G_Goron_Glove,
 //    G_Zora_Glove; boots hide G_Boots, G_Goron_Boots, G_Zora_Boots);
+//  * a worn Goron / Zora tunic hides its own G_<Tunic>_Glove / _Boots: the wearer draws the hands and feet (the game's
+//    G_Body is Mt_Inner alone; in game, 2026-12-08);
 //  * the Kokiri tunic: Armor_Adult_Normal's model is a two-triangle dummy and its hide list names no group the player
 //    defines, so it is left out (inferred: drawing it or not gives the same picture);
 //  * helper bones: the actor's Physics -> ControllerSet -> HelperBoneList[0] document (HelperBones runs it).
@@ -140,7 +142,12 @@ public static class GameDrawModel
         var wearerGroups = Groups(docs.Component(actor, "EquipmentUserRef"));
         plan.Models.Add(new DrawnModel(actor, DrawRole.Wearer, wearerModel, HiddenBy(wearerGroups, hidden), false, false));
         foreach (var (a, role, model, groups, world) in armour)
-            plan.Models.Add(new DrawnModel(a, role, model, HiddenBy(groups, hidden), true, world));
+        {
+            // a worn tunic's own glove and boot groups (G_Goron_Glove, G_Zora_Boots ...) are hidden while it's worn: the
+            // wearer draws its hands and feet (seen in game 2026-12-08: an import whose body hid them too lost its boots)
+            var own = role == DrawRole.Tunic ? new HashSet<string>(hidden.Concat(groups.Keys.Where(k => k.EndsWith("_Glove", StringComparison.Ordinal) || k.EndsWith("_Boots", StringComparison.Ordinal))), StringComparer.Ordinal) : hidden;
+            plan.Models.Add(new DrawnModel(a, role, model, HiddenBy(groups, own), true, world));
+        }
         if (state.Tunic == Tunic.Kokiri && WearsArmourActors(actor) && state.WearsArmour)
             plan.Notes.Add("Kokiri tunic: the player's own model (the game's Armor_Adult_Normal is an empty stand-in).");
 

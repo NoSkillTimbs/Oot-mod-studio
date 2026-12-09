@@ -61,7 +61,7 @@ public static class RecompTargets
 
     // ------------------------------------------------------------------ the look: one scanner (TargetAutoscan)
 
-    // The recomps no longer walk the drives with a cache of their own (recomps.json). The
+    // 1.5.3 review 3 (card 5): the recomps no longer walk the drives with a cache of their own (recomps.json). The
     // startup look (TargetAutoscan) walks once for every kind of install, keeps one cache (installs-found.json, which
     // took over recomps.json and targets-scan.json), and finds the recomp builds as one kind of finding in it: the
     // places their launchers record (Hints), the kept builds and the folders beside them, and the walk's folders,
@@ -428,7 +428,7 @@ public static class RecompTargets
     /// (default: the startup look's roots: every fixed drive and the user's own folders), walked with the startup
     /// look's one walk (<see cref="TargetWalk"/>, at most <paramref name="budget"/>; it keeps what it found by then).
     /// Folders are listed down to <paramref name="depth"/> levels below each root (a full walk one level deeper took 40 s
-    /// on a big C: drive); below that only the usual folder names are looked for, so a build in <root>\Games\Ocarina Reborn
+    /// on a big C: drive); below that only the usual folder names are looked for, so a recomp folder two levels down
     /// is found from <root> with depth 2. Reads only, and keeps nothing (the startup look keeps its own finds).
     /// <paramref name="current"/>: one target per recomp, the build in use (<see cref="Current"/>); false gives every
     /// build found (a folder picked by hand is that build, whatever else there is).

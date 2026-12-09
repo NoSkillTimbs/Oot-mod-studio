@@ -193,7 +193,7 @@ public static class Theme
     }
 
     /// A pen of the trim <paramref name="px96"/> wide at 96 dpi, at <paramref name="c"/>'s DPI (frames and rims of
-    /// new controls: the one spacing rule).
+    /// new controls: the one spacing rule, UI-PROTOTYPE-SPEC.md section 0).
     public static Pen GoldPen(Control c, RectangleF area, float px96 = 2.6f, float angle = 35f) =>
         GoldPen(area, px96 * c.DeviceDpi / 96f, angle);
 
@@ -351,7 +351,7 @@ public static class Theme
         foreach (Control c in root.Controls) Apply(c);
     }
 
-    /// The colour of a tone (toast and card tone bars, log lines, pills).
+    /// The colour of a tone (toast and card tone bars, log lines, pills). OWNER: A (P0 stub; A may retune it).
     public static Color ToneColor(Shell2.Tone tone) => tone switch
     {
         Shell2.Tone.Good => Good,

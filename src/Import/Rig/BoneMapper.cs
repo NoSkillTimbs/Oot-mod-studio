@@ -10,6 +10,56 @@ namespace OotModStudio.Import.Rig;
 /// Hair/cloth/face bones the game doesn't share stay unmapped: their weights go to the nearest mapped ancestor.
 public static class BoneMapper
 {
+    /// Corrects name slots by hierarchy: a twist/roll bone takes its parent's limb segment, and a finger word in the head is no finger.
+    static void HierarchyFixups(SourceModel src, Slot?[] slotOf, int[] mapped)
+    {
+        for (int i = 0; i < slotOf.Length; i++)
+        {
+            if (mapped[i] >= 0 || slotOf[i] is not { } s) continue;
+            int p = src.Bones[i].Parent;
+            if (IsTwistName(src.Bones[i].Name) && p >= 0 && slotOf[p] is { } ps && ps.Side == s.Side
+                && ps.Part is Part.UpperArm or Part.Forearm or Part.Thigh or Part.Calf && (ps.Part != s.Part || !s.Twist))
+                slotOf[i] = new Slot(ps.Part, s.Side, 0, '\0', Twist: true);
+            else if (s.Part == Part.Finger)
+                for (int a = p; a >= 0; a = src.Bones[a].Parent)
+                {
+                    if (slotOf[a] is { Part: Part.Hand or Part.Finger or Part.Forearm }) break;
+                    if (slotOf[a] is { Part: Part.Head or Part.Neck or Part.Eye }) { slotOf[i] = null; break; }
+                }
+        }
+    }
+
+    /// Keeps the eyeball slot only for "eye" bones that carry eyeball meshes: bones ringed round the eye that move face skin would hand that skin to the game's gameplay-only eye controller.
+    static void EyeFixups(SourceModel src, Slot?[] slotOf, int[] mapped)
+    {
+        var eye = Enumerable.Range(0, slotOf.Length).Where(i => mapped[i] < 0 && slotOf[i] is { Part: Part.Eye }).ToHashSet();
+        if (eye.Count == 0) return;
+        const int K = MeshData.MaxInfluences;
+        var inEyeMesh = new int[slotOf.Length]; var inOther = new int[slotOf.Length];
+        foreach (var m in src.Meshes)
+        {
+            int nv = m.Positions.Length, weighted = 0, onEye = 0;
+            for (int v = 0; v < nv; v++)
+            {
+                bool any = false, e = false;
+                for (int k = 0; k < K; k++) if (m.Weights[v * K + k] > 0.01f) { any = true; e |= eye.Contains(m.BoneIndices[v * K + k]); }
+                if (any) weighted++; if (e) onEye++;
+            }
+            bool eyeMesh = weighted > 0 && onEye >= 0.8f * weighted;
+            for (int v = 0; v < nv; v++)
+                for (int k = 0; k < K; k++)
+                    if (m.Weights[v * K + k] > 0.01f && eye.Contains(m.BoneIndices[v * K + k]))
+                    { if (eyeMesh) inEyeMesh[m.BoneIndices[v * K + k]]++; else inOther[m.BoneIndices[v * K + k]]++; }
+        }
+        foreach (int i in eye) if (inOther[i] > inEyeMesh[i]) slotOf[i] = null;
+    }
+
+    static bool IsTwistName(string name)
+    {
+        string w = name.ToLowerInvariant();
+        return w.Contains("twist") || w.Contains("roll") || w.Contains("twst");
+    }
+
     public static RigMapping Map(SourceModel src, PreviewModel target)
     {
         int n = src.Bones.Count;
@@ -43,6 +93,8 @@ public static class BoneMapper
             if (map.SourceToTarget[i] >= 0) { slotOf[i] = RigSlots.ByTarget.GetValueOrDefault(target.Bones[map.SourceToTarget[i]].Name)?.Slot; continue; }
             slotOf[i] = NameClassifier.Classify(src.Bones[i].Name);
         }
+        HierarchyFixups(src, slotOf, map.SourceToTarget);
+        EyeFixups(src, slotOf, map.SourceToTarget);
         var byName = Enumerable.Range(0, n).Where(i => slotOf[i] != null && map.SourceToTarget[i] < 0).ToList();
 
         // ---------------------------------------------------------------- 3. structure (hierarchy + geometry)
@@ -91,6 +143,11 @@ public static class BoneMapper
         }
         if (demoted > 0) map.Warnings.Add($"{demoted} same-named non-body bones sit far from the game's bone (different hair/cloth layout); their weights go to the nearest mapped parent");
 
+        // ---------------------------------------------------------------- 5. the face (FaceBoneMap): lids, brows, lips onto
+        // the game's face bones, so its expressions move an imported face (after step 4: face bones aren't demoted by distance)
+        if (FaceBoneMap.Apply(src, target, map.SourceToTarget, conf, reason) is { } faceNote) map.Warnings.Add(faceNote);
+        var faceTo = FaceBoneMap.Reweight(src, map.SourceToTarget, target);
+
         // ---------------------------------------------------------------- report
         for (int i = 0; i < n; i++)
         {
@@ -100,7 +157,8 @@ public static class BoneMapper
             {
                 int anc = NearestMappedAncestor(src, map.SourceToTarget, i);
                 string why = reason[i] ?? (sk.IsEnd(i) ? "end/tip bone" : sk.Weighted[i] ? "no game equivalent" : "no game equivalent, no weights");
-                map.Matches.Add(new BoneMatch(i, src.Bones[i].Name, -1, null, 0, why + (anc >= 0 && sk.Weighted[i] ? $"; weights go to {target.Bones[map.SourceToTarget[anc]].Name}" : "")));
+                string to = faceTo[i] >= 0 ? target.Bones[faceTo[i]].Name + " (nearest mapped bone of the same face part)" : anc >= 0 ? target.Bones[map.SourceToTarget[anc]].Name : "";
+                map.Matches.Add(new BoneMatch(i, src.Bones[i].Name, -1, null, 0, why + (to.Length > 0 && sk.Weighted[i] ? $"; weights go to {to}" : "")));
             }
         }
         var mappedTargets = new HashSet<int>(map.SourceToTarget.Where(t => t >= 0));

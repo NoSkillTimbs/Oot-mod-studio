@@ -3,7 +3,8 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui;
 
-// Close to the system tray (1.5.4).
+// Close to the system tray (1.5.4, the user's request: "minimize into system tray instead of close, and toggle in
+// settings to turn this feature on and off").
 //  * Closing the window on screen (its X, Alt+F4, the taskbar's Close) hides it to the notification area when
 //    Settings › App › "Close to the system tray" is on (StudioConfig.CloseToTray, on by default). The app keeps
 //    running: a countdown, an install or a swap carries on.
@@ -11,9 +12,9 @@ namespace OotModStudio.Gui;
 //    question a close asks (unsaved Schedules edits, a write still running), asked in the window.
 //  * Windows shutting down, the task manager and Application.Exit always close.
 //  * A second start of the same copy brings this window forward instead of opening a second one, whatever the
-//    switch says (Program, SingleInstance): two windows would each write
+//    switch says (Program, SingleInstance; since the architecture review, B5): two windows would each write
 //    library.json. "Open with" on a second start opens the file here.
-// Whether a close hides, waits or closes is WindowLifetime's (Workspace\WindowLifetime.cs): this window
+// Whether a close hides, waits or closes is WindowLifetime's (Workspace\WindowLifetime.cs, review D5): this window
 // tells it what is true (SyncLife) and carries out what it returns; it holds none of the close flags itself.
 // Hook: OnFormClosing (MainForm.Jobs.cs) asks the lifetime first; BuildAppCard (MainForm.Shortcut.cs) adds the switch.
 public sealed partial class MainForm
@@ -102,7 +103,7 @@ public sealed partial class MainForm
         Activate();
     }
 
-    /// Program: the second-start requests from the claim on. Those that came while this window was being built
+    /// Program: the second-start requests from the claim on (B5). Those that came while this window was being built
     /// were queued; they are honoured once it is on screen, and later ones as they come.
     internal void TakeStartRequests(StartRequests requests) =>
         Shown += (_, _) => requests.Attach(path => UI(() => FromAnotherStart(path)));
@@ -125,7 +126,7 @@ public sealed partial class MainForm
 
     /// Exit: the real close. The window comes back first, so anything the close asks is asked where it can be seen;
     /// a close that was called off (Keep editing) leaves it open, and one that waits for a write or an install still
-    /// closes after: the lifetime keeps the intent, so the deferred close is never hidden to the tray.
+    /// closes after: the lifetime keeps the intent, so the deferred close is never hidden to the tray (B1).
     internal void ExitApp()
     {
         if (IsDisposed) return;
@@ -141,7 +142,7 @@ public sealed partial class MainForm
         if (_trayToggle.Checked != on) _trayToggle.SetQuiet(on);
         if (_cfg.CloseToTray == on) return;
         _cfg.CloseToTray = on;
-        _life.TraySwitched(TrayApplies);   // a close already asked for still closes
+        _life.TraySwitched(TrayApplies);   // a close already asked for still closes (B1)
         _cfg.Save();
         Log(on ? "Closing the window now keeps the app running in the system tray." : "Closing the window now quits the app.");
     }

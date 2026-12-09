@@ -2,7 +2,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The write buttons of the Schedules files (schedules, dialogue, animation import) follow one rule: the button
+/// The write buttons of the Schedules files (schedules, dialogue, animation import) follow UI decision 2: the button
 /// names the working mod ("Into:" at the top) and writes straight into it. With none the button asks, with the Into
 /// list (<see cref="ModPicker"/>).
 static class WorkingModWrite
@@ -19,17 +19,17 @@ static class WorkingModWrite
 
     public static string Short(string name) => name.Length <= MaxName ? name : name[..(MaxName - 1)] + "…";
 
-    /// "Save to My mod", or "Save to…" (it will ask) with no working mod.
+    /// "Save to Malon swap", or "Save to…" (it will ask) with no working mod.
     public static string Label(ModTarget? mod, string what = "") =>
         mod == null ? $"Save{what} to…" : $"Save{what} to {Short(mod.Name)}";
 
     /// Runs a write of these tabs (a Talk line, Schedules, a place's lines, an animation import, sequence slots) into
-    /// <paramref name="mod"/> inside a write session: the install countdown, installs and
+    /// <paramref name="mod"/> inside a write session (review 3 card 1, DLG-B3): the install countdown, installs and
     /// the install check wait for it, as they wait for a swap. Committed when <paramref name="write"/> returns, failed
     /// (a waiting install is dropped) when it throws, or when <paramref name="write"/> fails the session itself. The
     /// text layer's save is not a mod write and needs none. <paramref name="mod"/> null: a write across several mods
     /// (clearing imported animations); the session covers every mod while it is open.
-    /// While an install is copying the mods the write waits for it (the write gate owns the rule): awaited
+    /// While an install is copying the mods the write waits for it (WRITE-B1; the write gate owns the rule): awaited
     /// here, so the window's thread stays free.
     public static async Task<T> InSessionAsync<T>(Studio studio, ModTarget? mod, string what, Func<ModWriteSession, Task<T>> write)
     {

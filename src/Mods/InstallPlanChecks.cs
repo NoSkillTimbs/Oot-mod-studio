@@ -62,9 +62,9 @@ public static class InstallPlanChecks
 
     static readonly Regex VersionToken = new(@"(?<![A-Za-z0-9])(v\d+(\.\d+)*|test\s?\d+|ver(sion)?\s?\d+(\.\d+)*)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// A mod name without its version: the text before the first version word ("v11", "test3", "version 2"), with the
-    /// punctuation before it dropped. "MyMod v11 - face edit" -> "MyMod"; "OtherMod (test3
-    /// child v8)" -> "OtherMod". <paramref name="versioned"/>: a version word was found.
+    /// A mod name without its version: the text before the first version word ("v11", "test7", "version 2"), with the
+    /// punctuation before it dropped. "My Mod v11 - face edit" -> "My Mod"; "My Mod (test7
+    /// child v8)" -> "My Mod". <paramref name="versioned"/>: a version word was found.
     public static string NameStem(string name, out bool versioned)
     {
         var m = VersionToken.Match(name);
@@ -244,8 +244,8 @@ public static class InstallPlanChecks
 
     /// Clip swaps ("Swap animation…") a mod that is on recorded (.animation-swaps.json) in a game set its character
     /// doesn't play in this load order: a swap (the mod's own, or one above it) plays a renamed copy of the set in
-    /// its place (Import.Anim.PlayedSets), so the recorded animations don't change anything in game. An older build's
-    /// clip swap wrote the game's set even in a mod holding a swap; such mods are flagged here. One
+    /// its place (Import.Anim.PlayedSets), so the recorded animations don't change anything in game. Before 1.5.4's
+    /// review the clip swap wrote the game's set even in a mod holding a swap (B2); such mods are flagged here. One
     /// decision per mod and set.
     /// <param name="recordOf">a mod's record: set (romfs path) -> clip -> what it plays now</param>
     /// <param name="playedInstead">the load order's redirects (PlayedSets.InLoadOrder): game set -> the copy played</param>

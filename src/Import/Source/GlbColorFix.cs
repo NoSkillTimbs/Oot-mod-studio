@@ -161,7 +161,7 @@ public static class GlbColorFix
         return done;
     }
 
-    /// What still points at the removed morph targets: the "weights" of nodes using those meshes, and the
+    /// What still points at the removed morph targets (IMP-B4): the "weights" of nodes using those meshes, and the
     /// animation channels driving them (Blender writes one for an animated shape key). Those channels go, their
     /// samplers when nothing else uses them (the others renumbered), and an animation left with no channel.
     static void DropMorphWeights(JsonObject json, List<JsonObject> meshes)
@@ -235,8 +235,8 @@ public static class GlbColorFix
     /// A path AssimpNet can read as written: the file itself, or a fixed copy in <paramref name="cacheDir"/>.
     /// <paramref name="note"/>: what the skin fold and shape-key bake changed, for the import's notes.
     /// A cached copy is reused only when it is whole (its GLB header gives the file's own length), so a copy cut short
-    /// by a crash is made again; a copy is written to a temporary file and moved into place, its note first.
-    /// A cache hit is answered before the source is read at all.
+    /// by a crash is made again; a copy is written to a temporary file and moved into place, its note first (IMP-B3).
+    /// A cache hit is answered before the source is read at all (IMP-L1).
     public static string Prepared(string glb, string cacheDir, out string? note)
     {
         note = null;
@@ -327,7 +327,7 @@ public static class GlbColorFix
             int count = (int)accs[sets[0].Weights]!["count"]!;
             vertices += count;
             var joints = new byte[count * 4 * 2]; var weights = new byte[count * 4 * 4];
-            // each accessor's layout read once, not per vertex and component
+            // each accessor's layout read once, not per vertex and component (IMP-L2)
             var layout = sets.Select(x => (J: Layout(accs, views, x.Joints), W: Layout(accs, views, x.Weights))).ToArray();
             int max = sets.Count * 4;
             var mj = new int[max]; var mw = new float[max];

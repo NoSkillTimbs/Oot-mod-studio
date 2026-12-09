@@ -135,7 +135,7 @@ public sealed partial class MainForm
     /// Creates a viewport inside a preview frame's oval stage. Returns null (and keeps the placeholder) if OpenGL 3.3 isn't available.
     ModelViewport? CreateViewport(PreviewFrame frame)
     {
-        if (NoViewportsForTests) return null;   // the screenshot harness keeps the placeholder (GL needs the main thread)
+        if (NoViewportsForTests) return null;   // integration: the screenshot harness keeps the placeholder (GL needs the main thread)
         // GL is probed once, before the first viewport: a PC without OpenGL 3.3 keeps the placeholder instead of an
         // error dialog when the viewport's window is made (MSAA is dropped first when only that fails)
         if (!GlSupport.Probed)

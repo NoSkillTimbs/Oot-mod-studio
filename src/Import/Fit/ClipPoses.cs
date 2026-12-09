@@ -5,7 +5,7 @@ using OotModStudio.Preview.GameDraw;
 
 namespace OotModStudio.Import.Fit;
 
-/// The poses the clip check looks at: rest, idle, run, dash, a sword slash with a hard wrist bend, the
+/// The poses the clip check looks at (design F2): rest, idle, run, dash, a sword slash with a hard wrist bend, the
 /// ocarina, the pause-menu pose. Link's own clips, played the way the game plays them on the model: retargeted
 /// (<see cref="ClipBinding.Engine"/>: the clip's rotations on the model's bones, the model's own bone lengths; on a
 /// model with Link's skeleton that is the clip as stored), with the helper bones driven by the game's rule
@@ -45,7 +45,7 @@ public static class ClipPoses
             {
                 float frame = f < 0 ? Math.Min(-f, Math.Max(0, clip.FrameCount - 1)) : f * Math.Max(0, clip.FrameCount - 1);
                 var p = Pose.Bind(body);
-                var b = ClipBinding.Engine(clip, body);
+                var b = GamePlayback.Bind(clip, body, BuildPlayback.Swapped);
                 b.ResetUnbound(p);
                 clip.Sample(frame, p, b);
                 res.Add(new CheckPose($"{name} {frame:0} ({clip.Name})", words, GamePose.Apply(body, p, helper)));

@@ -326,7 +326,7 @@ public static class SwapAxes
     /// The model's cloth file with every cloth bone that turned re-framed (<see cref="ClothTransplant.Rewrite"/>: the
     /// skin, bone-space and collidable data of those bones and the cloth skeletons' reference pose), so the simulation
     /// meshes stay exactly where they were. Hair simulation meshes are left byte for byte as they are: the hair plays
-    /// right in game as it is, and in game the turned bones' frames are the ones the game gave them
+    /// right in game as it is (the user's ruling), and in game the turned bones' frames are the ones the game gave them
     /// before (Link's, from his clips), so the hair sees the same frames as it did. Null when no cloth bone turned.
     public static byte[]? Cloth(byte[] bphcl, PreviewModel model, Frames f, out ClothTransplant.Result? result)
     {

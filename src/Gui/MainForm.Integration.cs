@@ -2,8 +2,9 @@
 
 namespace OotModStudio.Gui;
 
-// The small hooks between the window's pieces: partial methods and "call this from …" notes that
-// the pieces leave for each other, joined up here.
+// OWNER: integration (stage 2). The small hooks between the parts that no single part owned: each part left a
+// partial method or a "call this from …" note for the others, and this file joins them up. See
+// Prototype\PROTOTYPE-NOTES.md, "Integration fixes".
 public sealed partial class MainForm
 {
     /// The screenshot harness's storage box for the Schedules tab (a throwaway file; null: the user's own, as always).
@@ -13,10 +14,10 @@ public sealed partial class MainForm
     /// DrawToBitmap draws it blank anyway): the preview keeps its placeholder, as when OpenGL is missing.
     [ThreadStatic] internal static bool NoViewportsForTests;
 
-    /// The Mods page's centre column (the Mods page builds it): the welcome card docks at its top.
+    /// The Mods page's centre column (part D builds it): the welcome card docks at its top.
     Panel? _modsCentre;
 
-    /// ShowTab("Characters", "Swap model") reaches the right-panel sub-tabs.
+    /// Part A's ShowTab("Characters", "Swap model") reaches part E's right-panel sub-tabs.
     partial void ShowSubTab(string tab, string sub)
     {
         if (tab == "Models") ShowModelsSub(sub);   // MainForm.ModelsTab.cs

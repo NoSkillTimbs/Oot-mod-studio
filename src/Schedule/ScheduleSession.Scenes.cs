@@ -344,7 +344,7 @@ public sealed partial class ScheduleSession
     }
 
     /// <paramref name="replace"/>: a target copy that differs from the one the edits were made on is replaced (backed
-    /// up first, as every write is) instead of refused (<see cref="ReplaceDiffering"/>).
+    /// up first, as every write is) instead of refused; the user said so (<see cref="ReplaceDiffering"/>).
     List<WrittenFile> WriteScenes(ModTarget mod, List<(string, string)> refused, bool replace = false)
     {
         var res = new List<WrittenFile>();

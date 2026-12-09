@@ -29,7 +29,7 @@ public sealed class TextLayer
     public sealed record Message(string Language, string File, string Label, string Text, string? Bytes = null, bool Added = false)
     {
         /// The line's bytes, worked out from <see cref="Bytes"/> (or the markup). Not written to the file: it was,
-        /// as a second copy of Bytes, and writing it threw for an entry kept as unusable. A file that
+        /// as a second copy of Bytes, and writing it threw for an entry kept as unusable (TXT-B7). A file that
         /// still has it reads the same: it is ignored.
         [System.Text.Json.Serialization.JsonIgnore]
         public byte[] Data => Bytes != null ? Convert.FromBase64String(Bytes) : MsbtMarkup.FromMarkup(Text);
@@ -48,12 +48,12 @@ public sealed class TextLayer
     readonly object _lock = new();
     readonly List<Message> _messages = [];
     /// Entries of the file that can't be used (bad base64 or markup, no label …), with why. They are never applied,
-    /// and a save writes them back as they were, so a hand edit gone wrong is not lost.
+    /// and a save writes them back as they were, so a hand edit gone wrong is not lost (TXT-B7).
     readonly List<(Message Entry, string Why)> _unusable = [];
     /// The read of this version's file: what <see cref="Save"/> writes over (null: in memory, or refused in a test run).
     LibraryRead? _read;
     /// The read that couldn't be made sense of (this version's file, or the one carried over): while it is set the
-    /// layer's lines are not known, so nothing is saved.
+    /// layer's lines are not known, so nothing is saved (TXT-B1).
     LibraryRead? _blocked;
 
     /// "Product.110": the game version the layer is for.
@@ -67,11 +67,11 @@ public sealed class TextLayer
     /// Why the layer's file could not be read (locked by a sync tool, no access, or not valid JSON: a copy is then
     /// kept beside it as .unreadable), as a sentence for the user (<see cref="LibraryRead.Problem"/>); null when it
     /// was read. While it is set the layer shows no lines, and that is NOT "the layer is empty": <see cref="Save"/>
-    /// is refused, so the lines in the file can't be written over.
+    /// is refused, so the lines in the file can't be written over (TXT-B1).
     public string? Problem => _blocked?.Problem;
     /// The layer may be saved (it was read, or there is no file yet). False while <see cref="Problem"/> is set.
     public bool CanSave => _blocked == null;
-    /// The file's entries that can't be used and were left out, each "USen EventFlowMsg/X:Talk_01 (why)".
+    /// The file's entries that can't be used and were left out, each "USen EventFlowMsg/X:Talk_01 (why)" (TXT-B7).
     public IReadOnlyList<string> Skipped { get { lock (_lock) return _unusable.Select(u => $"{NameOf(u.Entry)} ({u.Why})").ToList(); } }
     /// One sentence naming the skipped entries; null when there are none.
     public string? SkippedNote
@@ -118,7 +118,7 @@ public sealed class TextLayer
     /// size and time of the layer's files, so opening it again reads nothing while they stay as they are.
     ///
     /// Which file: this version's when it is there, even with no lines in it ("empty on purpose": the user emptied a
-    /// layer carried from another version); else the newest other version's is carried over
+    /// layer carried from another version, TXT-B2); else the newest other version's is carried over
     /// (<see cref="CarriedFrom"/>: the lines are by label), and the next save writes this version's.
     public static TextLayer Open(string libraryRoot, string game)
     {
@@ -191,7 +191,7 @@ public sealed class TextLayer
     }
 
     /// Why an entry of the file can't be used (null: it can): checked once, when the file is read, so one bad entry
-    /// never fails the install check or the Talk tab for the others.
+    /// never fails the install check or the Talk tab for the others (TXT-B7).
     static string? Unusable(Message m)
     {
         if (string.IsNullOrEmpty(m.Language) || string.IsNullOrEmpty(m.File) || string.IsNullOrEmpty(m.Label)) return "it has no language, message file or label";
@@ -302,11 +302,11 @@ public sealed class TextLayer
 
     /// Writes the layer (in memory: nothing is written), through <see cref="LibraryFile"/>: atomically, and never over
     /// a file that couldn't be read. Throws <see cref="LibraryFileUnreadableException"/> (an IOException whose
-    /// message is a sentence for the user), writing nothing, while <see cref="Problem"/> is set.
+    /// message is a sentence for the user), writing nothing, while <see cref="Problem"/> is set (TXT-B1).
     ///
     /// A layer with no lines: its file is removed, so a library without edits has none; but when another game
     /// version's layer file is there (this one was carried from it, or would be at the next open), an empty file for
-    /// this version is written instead, so the emptied layer stays empty.
+    /// this version is written instead, so the emptied layer stays empty (TXT-B2).
     /// Refused in a test run for a library outside the temp folder.
     public void Save()
     {
@@ -357,7 +357,7 @@ public sealed class TextLayer
     public sealed record Applied(int Lines, int Added, int OverMods, IReadOnlyList<string> Missing)
     {
         /// Message files whose lines couldn't be put in, each "EventFlowMsg/X.msbt (why)": the file is left as it
-        /// was and the other files' lines are put in all the same.
+        /// was and the other files' lines are put in all the same (TXT-B5).
         public IReadOnlyList<string> Failed { get; init; } = [];
         /// How many lines those files held.
         public int FailedLines { get; init; }

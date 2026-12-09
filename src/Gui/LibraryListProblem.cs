@@ -2,7 +2,7 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// The mod list (library.json) couldn't be read (the same pattern as the settings file's
+/// The mod list (library.json) couldn't be read (review D6, the same pattern as the settings file's
 /// <see cref="SettingsProblem"/>): the user is told what happened and where the copy of the damaged file is, and
 /// chooses. Nothing is written over the file until they do.
 ///  * "Start a new list": <see cref="ModLibrary.StartNewList"/>, and the list as shown (every mod, none on) is saved

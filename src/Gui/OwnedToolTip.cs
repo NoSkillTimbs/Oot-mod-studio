@@ -1,6 +1,6 @@
 namespace OotModStudio.Gui;
 
-/// The window's tooltips (1.5.3): every ToolTip in the app is one of these, owned by a
+/// The window's tooltips (1.5.3, after the crash of 2026-11-24): every ToolTip in the app is one of these, owned by a
 /// long-lived part of its window (the main window itself through <see cref="Ui.Tips"/>, or a panel that disposes it
 /// with itself), never made and dropped.
 ///

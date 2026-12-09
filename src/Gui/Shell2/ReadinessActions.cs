@@ -3,6 +3,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: C
 /// What the checklist's buttons need from the window: pickers, a warning, and "this changed, re-read it". MainForm
 /// is the real one; tests use a fake, so nothing here shows a window or saves the profile.
 public interface ISetupHost
@@ -26,13 +27,13 @@ public interface ISetupHost
     void Say(Tone tone, string text);
 }
 
-/// Carries out a checklist button.
+/// Carries out a checklist button (UI-PROTOTYPE-SPEC.md section 2, Readiness: actions).
 public static class SetupActions
 {
     /// <param name="mainAppCfg">the main app's config, for [Use] (read only)</param>
     /// <param name="openDump">a dump set here is also opened in Files › Workshop. The window's checklists (the
     /// welcome card, the Setup card, the pill's drop-down) pass false: the dump is set and the catalog starts, and the
-    /// user stays where they are. Only the Workshop's own buttons open the dump browser.</param>
+    /// user stays where they are (CHECK-REPORT-2 item 1). Only the Workshop's own buttons open the dump browser.</param>
     public static void Run(ReadinessAction action, ISetupHost host, StudioConfig? mainAppCfg = null, bool openDump = true)
     {
         var cfg = host.Config;
@@ -67,7 +68,7 @@ public static class SetupActions
             case ReadinessVerb.SwitchOn:
                 if (cfg.Targets.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.Path) && action.Arg != null && PathsEqual.Same(t.Path, action.Arg)) is not { } off)
                 { host.Say(Tone.Warn, "That install folder isn't in Settings › Mods any more."); break; }
-                // the user's switch: the target is theirs from now on, and later looks never move it
+                // the user's switch: the target is theirs from now on, and later looks never move it (SCAN-B2)
                 if (!off.Enabled || off.AutoAdded) { off.SwitchByUser(true); host.Changed(SetupItem.Emulator); }
                 break;
             case ReadinessVerb.OtherFolder:
@@ -146,7 +147,7 @@ public static class SetupActions
     /// Adds an install folder the user picked themselves ("Other folder…", Settings › Mods' "Add …" buttons) and
     /// switches it on; a folder that is already a target is switched back on. Added by hand, it is no longer on the
     /// removed list the startup look keeps. The rule (picked by the user: on; found by the studio: off) is
-    /// <see cref="TargetAutoscan.AddTarget"/>'s, the one place targets are added.
+    /// <see cref="TargetAutoscan.AddTarget"/>'s, the one place targets are added (SCAN-UI3).
     public static void AddTarget(ISetupHost host, DeployTarget target)
     {
         if (TargetAutoscan.AddTarget(host.Config, target, pickedByUser: true).Changed) host.Changed(SetupItem.Emulator);

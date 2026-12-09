@@ -7,7 +7,7 @@ namespace OotModStudio.Import.Swap;
 
 /// The player swap's text pass (<see cref="SwapOptions.Dialogue"/>): with a character as the player, the game's
 /// lines about Link call the player by that character's name and pronouns (<see cref="PlayerText"/>; which words
-/// are about Link is the map learned from a reference mod). Written into the swap's mod for each language the pass
+/// are about Link is the map learned from a hand-made mod). Written into the swap's mod for each language the pass
 /// covers (<see cref="PlayerText.Languages"/>, USen and EUen); other languages keep the game's words.
 ///
 /// Each age has its own player: a line of the young era takes the character young Link shows, a line of the adult
@@ -17,8 +17,8 @@ namespace OotModStudio.Import.Swap;
 /// It merges with the text the mod has: a line still as the game has it, or as an earlier pass wrote it, is
 /// rewritten; a line the mod changed otherwise (the user's own edit) is kept as it is. What the pass wrote is kept
 /// beside the mod (<see cref="SwapTextRecord"/>, 1.5.3), so a line is the pass's only while it still reads as the
-/// pass left it: a user who types the game's own words back keeps them, and older swap text stays the
-/// pass's to change even when the map or the game no longer explain it. The same record tells the install
+/// pass left it: a user who types the game's own words back keeps them (DLG-C3), and older swap text stays the
+/// pass's to change even when the map or the game no longer explain it (DLG-C4). The same record tells the install
 /// which lines are the dialogue swap's (<see cref="GameText"/>: they win over other mods' changes to those lines).
 /// So swapping again (or to another character) puts the right words in, and swapping Link back puts Link's back.
 public static class SwapText
@@ -33,17 +33,17 @@ public static class SwapText
     {
         public List<string> Notes { get; } = [];
         /// What went wrong without stopping the pass (a language that couldn't be written, a model that couldn't be
-        /// read): each a sentence.
+        /// read): each a sentence (DLG-B1, DLG-B4).
         public List<string> Warnings { get; } = [];
-        /// Lines of the map the game words differently, left as they are (default language).
+        /// Lines of the map the game words differently, left as they are (default language; DLG-C4).
         public int Unknown { get; init; }
         /// Of those, lines an earlier pass wrote that can't be re-worded now (and the player isn't Link): left as the
         /// earlier pass wrote them.
         public int Stranded { get; init; }
-        /// Lines whose new words ran off the talk window and were broken again to fit (default language).
+        /// Lines whose new words ran off the talk window and were broken again to fit (default language; DLG-B2).
         public int Refitted { get; init; }
         /// The kept lines, the map's lines the game words differently, and the lines still wider than the window
-        /// even when broken again ("EventFlowMsg/X:Talk_00"; default language): for the log.
+        /// even when broken again ("EventFlowMsg/X:Talk_00"; default language): for the log (DLG-UI2).
         public List<string> KeptLines { get; init; } = [];
         public List<string> UnknownLines { get; init; } = [];
         public List<string> TooWide { get; init; } = [];
@@ -82,7 +82,7 @@ public static class SwapText
     /// Rewrites the mod's text for a player swap: <paramref name="player"/> (Player_Child / Player_Adult) now shows
     /// <paramref name="sourceActor"/>. Writes each language archive that changes (backed up, through
     /// <see cref="ModWrites"/>); nothing when the text already reads so. A language that fails doesn't stop the
-    /// others: the result has what was written, and a warning names the language.
+    /// others: the result has what was written, and a warning names the language (DLG-B1).
     /// <paramref name="progress"/>: the share done and the archive being written.
     public static Result Apply(Studio studio, ModTarget mod, string player, string sourceActor, IProgress<(double Fraction, string File)>? progress = null)
     {
@@ -105,7 +105,7 @@ public static class SwapText
             progress?.Report(((double)k / todo.Count, rel));
             try
             {
-                // one writer of the mod's copy at a time (a write from the Schedules tab may be on another thread)
+                // one writer of the mod's copy at a time (a write from the Schedules tab may be on another thread: DLG-B3)
                 using var held = GameText.Hold(mod.Root, rel);
                 var store = DialogueStore.Load(studio, lang, mod.Root);
                 if (store.GameProblem is { } gp) throw new InvalidDataException($"the game's own {lang} text couldn't be read beside the mod's ({gp})");
@@ -231,7 +231,7 @@ public static class SwapText
         PlayerPerson Who(PlayerEra era) => era switch { PlayerEra.Child => young, PlayerEra.Adult => adult, _ => young == adult ? young : PlayerPerson.Link };
 
         // the line reads as the pass words it for some character: the one that matched last is tried first, and each
-        // wording is made once (a line without the name reads the same for every "she", and for every "he")
+        // wording is made once (a line without the name reads the same for every "she", and for every "he"; DLG-P2)
         bool Someones(string gameMarkup, List<PlayerText.Piece> pieces, PlayerLine entry, byte[] game, byte[] now)
         {
             string nowMarkup = MsbtMarkup.ToMarkup(now);
@@ -252,7 +252,7 @@ public static class SwapText
         }
     }
 
-    /// The talk window check of the pass's new words: a line it changed whose new words run off the window
+    /// The talk window check of the pass's new words (DLG-B2): a line it changed whose new words run off the window
     /// (a longer name than Link's: "Kaepora Gaebora") is broken again to fit, when the game's own line fits; a line
     /// still too wide is listed. The window's measure is read once per pass, and only when a line got longer.
     sealed class Fitter(Studio studio)
@@ -299,7 +299,7 @@ public static class SwapText
 
     /// A step's own progress (0 to 1) shown as a part of the whole meter (<paramref name="from"/> to
     /// <paramref name="to"/>), and never lower than what it last showed: the swap's files fill the meter up to
-    /// <see cref="TextShareFrom"/>, and the text pass fills the rest instead of starting again at 0.
+    /// <see cref="TextShareFrom"/>, and the text pass fills the rest instead of starting again at 0 (TXT-B6).
     /// Null in, null out.
     public static IProgress<(double Fraction, string File)>? SubRange(IProgress<(double Fraction, string File)>? progress, double from, double to) =>
         progress == null ? null : new Part(progress, from, to);
@@ -321,7 +321,7 @@ public static class SwapText
 
     /// The swap's call (<see cref="ModelSwap.Write"/>): runs the pass for a player swap and puts what it wrote, and
     /// its notes, in the swap's result. A failure is a warning: the swap itself is written. Each warning is also a
-    /// "Dialogue: …" note, so the swap's card shows it.
+    /// "Dialogue: …" note, so the swap's card shows it (DLG-B4).
     public static Result? Write(Studio studio, SwapPlan plan, ModTarget target, SwapResult res, IProgress<(double Fraction, string File)>? progress = null)
     {
         if (plan.Player is not { } player) return null;
@@ -341,7 +341,7 @@ public static class SwapText
         }
     }
 
-    /// A player swap with the dialogue switch off: the text is left as it is, and when an earlier swap
+    /// A player swap with the dialogue switch off (DLG-C4): the text is left as it is, and when an earlier swap
     /// with it on changed the mod's text, the result says so (the lines still name that character). For
     /// <see cref="ModelSwap.Write"/> to call where the switch is read; nothing when the switch is on or the mod's text
     /// was never changed by the pass.
@@ -356,7 +356,7 @@ public static class SwapText
 
     /// The swap result's note:"Dialogue: 412 lines now call Malon "she" and use her name (USen, EUen; …)". The
     /// lines behind the counts (kept, the map's unknown, still too wide) follow as indented lines: the log has
-    /// them, the card doesn't.
+    /// them, the card doesn't (DLG-UI2).
     public static List<string> Notes(Result r)
     {
         var notes = new List<string>();

@@ -3,11 +3,12 @@ using OotModStudio.Mods;
 
 namespace OotModStudio.Gui.Shell2;
 
+// OWNER: D
 /// The Load order fold at the bottom of the library panel: a 2L header with the summary ("5 on · 1,204 files ·
 /// ⚠ 2 clashes") that opens to 40% of the panel; the body holds the clashes that need the user, the fixes for the
 /// selected one (Let “B” win, Turn off “B”, Keep as is) and the kept LoadOrderList with every line. It opens by
 /// itself once for a new clash. Remembers open / closed under <see cref="Key"/> (StudioConfig.UiFolds, by MainForm).
-/// Same surface as Fold (Key, Open, Toggled), so it can take Fold as its base.
+/// Same surface as part B's Fold (Key, Open, Toggled), so it can take Fold as its base at integration.
 public sealed class LoadOrderFold : Panel
 {
     readonly LoadOrderHeader _header = new() { Cursor = Cursors.Hand, AccessibleRole = AccessibleRole.OutlineButton, AccessibleDefaultActionDescription = "Open or fold" };

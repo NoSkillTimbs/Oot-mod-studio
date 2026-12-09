@@ -38,7 +38,7 @@ public static class Cli
                                                            data) with their GitHub sources
           tools update toolbox|restbl|restbl-data|all      update from GitHub (old copies kept beside each folder)
 
-          export-playable <mod | actor> <out folder|.zip> [--layout eden|ryujinx|zip] [--name "Playable Example"] [--version 111]
+          export-playable <mod | actor> <out folder|.zip> [--layout eden|ryujinx|zip] [--name "Playable Dampe"] [--version 111]
                                                            one player swap as a standalone mod with its own RESTBL
 
           mods list                                        library, load order (1 = wins clashes), on/off
@@ -200,8 +200,12 @@ public static class Cli
                             // cutscene clips move the character far from the origin: bring the pelvis back over the stage
                             int rb = new[] { "Skl_Root", "Waist", "Root" }.Select(model.Bone).FirstOrDefault(x => x >= 0, 0);
                             var off = model.World(p)[rb].Translation - model.Bones[rb].BindWorld.Translation;
-                            // (riding clips also lower the rider from the saddle, ~1.8 m up, so the framing fits)
-                            p.Translation[0] -= new System.Numerics.Vector3(off.X, Preview.Animation.ClothSim.IsRidingClip(clipName) ? off.Y : 0, off.Z);
+                            // (riding clips also lower the rider from the saddle, ~1.8 m up, so the framing fits). Cutscene clips
+                            // put Root on the scene's floor (Ganondorf's organ loft is 6.3 m up), which left the frame empty:
+                            // Root comes down to the stage floor, the pelvis's own rise and fall above it is kept
+                            int root = model.Bone("Root") is var r0 and >= 0 ? r0 : 0;
+                            float floor = model.World(p)[root].Translation.Y - model.Bones[root].BindWorld.Translation.Y;
+                            p.Translation[0] -= new System.Numerics.Vector3(off.X, Preview.Animation.ClothSim.IsRidingClip(clipName) ? off.Y : floor, off.Z);
                         }
                         Console.WriteLine($"posed with {clipName} frame {frame} ({clip.FrameCount} frames), {(source == null ? "same skeleton" : $"retargeted, match {binding.MatchScore:P0}, height ratio {binding.HeightRatio:F2}")}");
                         pose = h => h.SetPose(p);
@@ -287,13 +291,13 @@ public static class Cli
                     bool keepColors = Flag(args, "--keep-colors");
                     // --play-as-colours: an N64 play-as model's tunic parts in its mod's own colours (package.json), not the game's green / red / blue
                     bool playAsColours = Flag(args, "--play-as-colours");
-                    // the fit: an N64 model onto the player keeps its own shape by default, scaled evenly to
+                    // the fit (design 2026-11-26): an N64 model onto the player keeps its own shape by default, scaled evenly to
                     // Link's hip height (--size height: his standing height; --size oot: OoT's relative size), and is
                     // written like a player swap (Link's animation sets retargeted onto its own joints; --no-cutscenes leaves
                     // the cutscene re-fit out, for a quick try). --keep-proportions asks for the own-shape fit for any file.
                     // The round-5 reshape is an option: --reshape (or --n64-proportions S, 0..1: how far the parts are
                     // reshaped toward the game character's, joints snapped to its, limbs stretched); --n64-face-stretch F
-                    // allows the head to grow F (a fraction) taller than wide; --n64-big-head = the even head scale
+                    // allows the head to grow F (a fraction) taller than wide; --n64-big-head = round 4's even head scale
                     Import.Rig.RigFitter.Options? fitOpt = null;
                     string? np = Opt(args, "--n64-proportions"), nf = Opt(args, "--n64-face-stretch"); bool bigHead = Flag(args, "--n64-big-head"), reshape = Flag(args, "--reshape");
                     string? sizeWord = Opt(args, "--size");
@@ -445,7 +449,7 @@ public static class Cli
                     string srcId = Need(args, 0, "source character id, e.g. Npc_Hylia_WC_Malon_Child"), tgt = Need(args, 1, "Player_Child or Player_Adult");
                     string modDir = Need(args, 2, "mod folder");
                     string modRomfs = Path.Combine(modDir, "romfs");
-                    // the voice files are written inside a write session
+                    // the voice files are written inside a write session (review 3, card 1)
                     using var writing = Mods.ModWrites.Open(studio, Mods.ModWrites.For(studio, modDir), remove ? "the voice revert" : "the voice swap");
                     if (remove)
                     {
@@ -838,7 +842,7 @@ public static class Cli
 
     /// rebuild-mod &lt;mod folder&gt; [romfs model path] [--keep-head]: makes a mod's model build(s) again from the saved
     /// build records, exactly as the Mods tab's Rebuild does (<see cref="Import.RebuildRoute"/>): an import through the
-    /// importer from the mod's source copy, a swap through the swap (a swap's record used to be handed to
+    /// importer from the mod's source copy, a swap through the swap (2026-11-26: a swap's record used to be handed to
     /// the importer). Each build is written inside a write session for the mod.
     internal static int RebuildMod(Studio studio, List<string> args, TextWriter said)
     {
@@ -870,13 +874,13 @@ public static class Cli
     }
 
     /// `mods remove <name>... [--no-install]` (1.5.4): takes mods out of the library. Every name is checked first (an
-    /// unknown one removes nothing); each mod's folder is MOVED, never deleted (finished
+    /// unknown one removes nothing); each mod's folder is MOVED, never deleted (the user's rule of 2026-11-26: finished
     /// and old mods go to "Older versions\Old mods and tests", not the Recycle Bin), to <see cref="OldModsFolder"/>
     /// under its own name (a number added when taken: "Malon (2)"), inside a write session (an install copying it is
     /// waited for); the library list is saved and the working mod let go. When one was on, the mods are installed
     /// again so the emulators drop it (or, with --no-install, the note says how).
     /// An open window (even hidden in the tray) no longer matters for the list: every save of library.json reads it
-    /// again and keeps the other writers' changes (ModLibrary.Save), so the window doesn't put a removed
+    /// again and keeps the other writers' changes (ModLibrary.Save, review D6), so the window doesn't put a removed
     /// mod back. It is still refused while a window is open when a mod to remove is the working mod: the window keeps
     /// its own settings (config.json, written whole) and would point at the moved folder again.
     /// <paramref name="moveAway"/> and <paramref name="windowOpen"/>: tests (null: <see cref="MoveToOldMods"/>, and
@@ -946,7 +950,7 @@ public static class Cli
         var opt = new Import.Check.CheckOptions();
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
-        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target, plan.WritesAsSwap, Import.Swap.ModelSwap.IsPlayer(plan.TargetName));
+        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target, plan.ClipsBaked, Import.Swap.ModelSwap.IsPlayer(plan.TargetName));
         var preview = Import.Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Import.Check.SwapCheck.Run(Import.Check.CheckSubject.For(plan, preview), clips, opt);
         output.WriteLine($"checks ({entry.DisplayName}'s animations, catalog read from the cache; checking {res.Elapsed.TotalSeconds:0.0} s): {res.Summary}");
@@ -956,7 +960,7 @@ public static class Cli
     }
 
     /// Where removed mods go: "Old mods and tests" in an "Older versions" folder beside the library when there is one
-    /// (an "Older versions" folder beside the library folder), else
+    /// (Mods\ and Older versions\Old mods and tests side by side), else
     /// "Old mods and tests" beside the library folder itself. Like the app's other folders it is found from the
     /// library's own place, never a fixed path.
     internal static string OldModsFolder(string libraryRoot)
@@ -1037,7 +1041,7 @@ public static class Cli
                 // Accept either the emulator user folder (…\eden) or the game's mod folder (…\load\<titleid>).
                 if (layout != TargetLayout.Custom && !Path.GetFileName(path.TrimEnd('\\', '/')).Equals(DeployTarget.TitleId, StringComparison.OrdinalIgnoreCase))
                     path = DeployTarget.GameFolderFor(layout, path);
-                // through the one place targets are added: on, the user's, off the removed list; a folder
+                // through the one place targets are added (SCAN-UI3): on, the user's, off the removed list; a folder
                 // that is a target already is switched on instead of being added a second time
                 TargetAutoscan.AddTarget(cfg, new DeployTarget { Name = Need(a, 0, "name"), Path = path, Layout = layout }, pickedByUser: true);
                 break;

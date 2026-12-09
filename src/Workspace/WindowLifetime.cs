@@ -29,7 +29,7 @@ public readonly record struct LifetimeAction(LifetimeAct Do, LifetimeWait For = 
     public override string ToString() => For == LifetimeWait.Nothing ? Do.ToString() : $"{Do}({For}{(What != null ? ": " + What : "")})";
 }
 
-/// The window's lifetime in one place: whether a close hides to the tray, waits
+/// The window's lifetime in one place (architecture review D5; fixes B1): whether a close hides to the tray, waits
 /// for a write or an install, asks, or closes. It holds the user's intent, so a close the window carries out later
 /// (after a wait) is never mistaken for a new X press and hidden to the tray. It is told about events (closes asked,
 /// writes and installs starting and ending, unsaved edits, the tray switch, the window shown or hidden, a second

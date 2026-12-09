@@ -43,7 +43,7 @@ public sealed class ModSets
     /// A mod's set finished reading (or was cleared): lists showing it fill again.
     public event Action? Changed;
 
-    /// The copy of a set a swap makes its character play in place of the game's set (Import.Anim.PlayedSets):
+    /// The copy of a set a swap makes its character play in place of the game's set (Import.Anim.PlayedSets, B2):
     /// the winning file of that copy, or null when no swap in the load order redirects the set (or it isn't known
     /// yet; <see cref="Changed"/> follows once it is). Any thread.
     public Func<AnimArchive, LoadOrderFiles.Hit?>? PlayedCopy { get; set; }

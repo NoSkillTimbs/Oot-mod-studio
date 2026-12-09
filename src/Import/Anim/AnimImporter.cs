@@ -191,7 +191,7 @@ public static class AnimImporter
         r.BackedUp = w.Backup;
         r.WrittenTo = w.File;
         // a replaced clip: the mod notes what it plays now (the Characters tab's mark says it). Only recorded clips are
-        // marks, so every replace is recorded: Swap animation…, the import window's "Replace the clip", --replace
+        // marks (B8), so every replace is recorded: Swap animation…, the import window's "Replace the clip", --replace
         r.RecordProblem = RecordReplaced(mod.Root, romfsPath, r.Replaced, r.Plays, r.Clip.Name);
         if (r.RecordProblem != null) r.Notes.Add("warning: " + r.RecordProblem);
         return w.File;

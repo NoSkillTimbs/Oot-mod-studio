@@ -3,19 +3,20 @@ using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui;
 
-// The header's search is
+// Review 3, card 7 (menu research pattern 1, after VS Code's Command Palette / Quick Open): the header's search is
 // one search-and-command box. Every page feeds it what it has, as a source: the sections and sub-tabs, characters,
 // items, sounds, mods, NPCs, and actions (Install, Swap model, Auto-fit, Settings switches, the game). Each row says
 // where it goes and shows its key. Prefixes narrow it: ">" commands and settings, "@" characters, items and NPCs,
 // "#" mods, "?" lists the prefixes.
 // Fast by design: every name and keyword is lower-cased once, when its source is read, and a keystroke filters the
 // built index on the UI thread (a test holds it under 5 ms for 10,000 rows).
-// Sources that stay current: the palette only reads.
+// Sources that stay current (retest 2026-11-25, PAL-B1 and PAL-B2; architecture candidate 8): the palette only reads.
 //  * the tiny sources (sections, commands, settings, mods) are read again on every open (PaletteIndex.Open), so a
 //    mod switched on or a setting changed elsewhere is never stale;
 //  * the big ones (characters, items, sounds) are published by their owner when they change, built off the UI
 //    thread (PaletteIndex.PublishAsync): an open never waits for them, and an open list fills in when they land;
 //  * the others are read on the next open after their owner says they changed (Invalidate, from any thread).
+// OWNER: review 3 shell and nav.
 
 /// One row of the palette: a place, an object or an action.
 /// <param name="Kind">what it is: Section, Command, Setting, Character, Item, NPC, Mod, Sound</param>
@@ -182,7 +183,7 @@ public sealed class PaletteIndex
     /// Reads the sources that aren't built (each once until it is invalidated) and puts the index together. A
     /// source that throws is left out this time; a published source that hasn't arrived yet is empty. No source
     /// is read under the lock, and each source's rows are taken once, so a write on another thread meanwhile
-    /// (Invalidate, Publish) can't pull them away: it only makes the next Build read again.
+    /// (Invalidate, Publish) can't pull them away (PAL-B2): it only makes the next Build read again.
     public void Build()
     {
         List<Source> sources;

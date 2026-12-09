@@ -8,7 +8,7 @@ public enum SwapSeverity { Info, Warning, Problem }
 
 public sealed record SwapNote(SwapSeverity Severity, string Text);
 
-/// Replacing an item/weapon/equipment model with an already game-ready BFRES (e.g. one saved from Switch Toolbox).
+/// Replacing an item/weapon/equipment model with a game model file (.bfres), e.g. one saved from Switch Toolbox (repaired: ToolboxRepair).
 /// The new file is checked against the vanilla one, then stored in a library mod at the vanilla romfs path.
 public static class ItemSwap
 {

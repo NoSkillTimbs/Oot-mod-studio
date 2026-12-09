@@ -4,7 +4,7 @@ using OotModStudio.Workspace;
 
 namespace OotModStudio.Import.Fit;
 
-/// The import's adjustments kept beside the mod: &lt;mod&gt;/.import-adjust.json, read and
+/// The import's adjustments kept beside the mod (design B/G3, decision 10): &lt;mod&gt;/.import-adjust.json, read and
 /// written through <see cref="LibraryFile"/> (atomic; an unreadable file is set aside, never written over).
 /// Per model (its romfs path, as the import's record keys it):
 ///  * Steps: what the clip fix did on the last build (what, where, how much), shown in the list; each can be removed;
