@@ -76,7 +76,7 @@ public static partial class AnimCli
                 // screenshot <source> <target model> <archive> <out.png> [--clip c] [--name n] [--frame f]: the Import animation window
                 string? c = Opt(a, "--clip"), n = Opt(a, "--name"), fr = Opt(a, "--frame"), sks = Opt(a, "--skeleton");
                 var q = new AnimImportRequest { Source = a[0], TargetModel = a[1], TargetArchive = a[2], SourceClip = c, Name = n ?? "Imported", Loop = true, HkxSkeleton = sks };
-                Gui.Schedule.AnimImportForm.SaveScreenshot(studio, q, a[3], fr != null ? float.Parse(fr, CultureInfo.InvariantCulture) : 20);
+                CliHostHooks.Require(CliHostHooks.AnimImportScreenshot, "anim screenshot")(studio, q, a[3], fr != null ? float.Parse(fr, CultureInfo.InvariantCulture) : 20);
                 Console.WriteLine("Saved " + Path.GetFullPath(a[3]));
                 return 0;
             }
@@ -185,7 +185,7 @@ public static partial class AnimCli
             var p = Pose.Bind(model);
             clip.Sample(f, p, binding);
             string png = $"{prefix}_{clip.Name}_f{f:000}.png";
-            Gui.RenderShot.Save(model, png, textures: tex, setup: vp => new Gui.ModelViewportHost(vp).SetPose(p));
+            CliHostHooks.Require(CliHostHooks.RenderModel, "anim import --render")(model, png, new CliHostHooks.RenderOptions { Textures = tex, Pose = p });
             res.Add(png);
         }
         return res;

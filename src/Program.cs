@@ -22,6 +22,7 @@ static class Program
         {
             // WinExe has no console of its own; borrow the parent's when run from a terminal.
             if (!Console.IsOutputRedirected) AttachConsole(-1);
+            Gui.WindowsCliHost.Register();
             return Cli.Run(args);
         }
         ApplicationConfiguration.Initialize();

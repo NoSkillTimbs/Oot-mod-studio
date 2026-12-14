@@ -230,17 +230,8 @@ public sealed partial class MainForm
     /// materials of it the game hides, and the body materials the worn pieces hide (<paramref name="read"/>: the
     /// swap's mod over the game, so the body's hide groups are the swap's).
     internal static (List<(string Actor, GearSize.Kind Kind, PreviewModel Own, IReadOnlySet<string> Hidden)> Worn, HashSet<string> Body)
-        WornGear(Func<string, byte[]?> read, Func<string, byte[]?> game, Gauntlets gl, Boots bt)
-    {
-        var res = new List<(string, GearSize.Kind, PreviewModel, IReadOnlySet<string>)>();
-        var plan = GameDrawModel.Resolve(new PackActorDocs(read), "Player_Adult", new GameDrawState(Tunic.Kokiri, gl, bt));
-        foreach (var d in plan.Models.Skip(1).Where(d => d.Role is DrawRole.Gauntlets or DrawRole.Boots))
-        {
-            if (GearSize.KindOf(d.Actor) is not { } kind || GearSize.GameModelOf(game, d.Actor) is not { } gm || game(gm) is not { } bytes) continue;
-            res.Add((d.Actor, kind, PreviewModelLoader.Load(bytes, Path.GetFileName(gm)), d.HiddenMaterials));
-        }
-        return (res, new HashSet<string>(plan.Wearer.HiddenMaterials, StringComparer.Ordinal));
-    }
+        WornGear(Func<string, byte[]?> read, Func<string, byte[]?> game, Gauntlets gl, Boots bt) =>
+        GearSize.WornGear(read, game, gl, bt);
 
     /// The actor of the sword, shield or mask picked above.
     string? ActorOfSlot(CatalogView v, EquipmentSlot slot, string user)

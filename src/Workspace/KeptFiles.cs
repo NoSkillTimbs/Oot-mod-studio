@@ -19,12 +19,30 @@ public sealed class KeptFiles(Func<string?> folder, long most, Func<string, stri
     long _total = -1;        // what they take by the last count and what was added since; -1: not counted
     string? _counted;        // the folder counted
 
+    static readonly List<KeptFiles> Extra = [];
+    static readonly object ExtraGate = new();
+
+    /// Registers an additional cache owned outside Core (such as portrait thumbnails in the Windows UI).
+    public static void Register(KeptFiles kept)
+    {
+        lock (ExtraGate)
+            if (!Extra.Contains(kept)) Extra.Add(kept);
+    }
+
     /// All the kinds the app has.
-    static KeptFiles[] App =>
-    [
-        Preview.Textures.TextureDiskCache.Kept, Import.Write.EncodedTextureCache.Kept, ImportCopies.KeptConverted, ImportCopies.KeptPlainPath,
-        Gui.Schedule.CharacterPortrait.Kept,
-    ];
+    static IEnumerable<KeptFiles> App
+    {
+        get
+        {
+            yield return Preview.Textures.TextureDiskCache.Kept;
+            yield return Import.Write.EncodedTextureCache.Kept;
+            yield return ImportCopies.KeptConverted;
+            yield return ImportCopies.KeptPlainPath;
+            KeptFiles[] extra;
+            lock (ExtraGate) extra = [.. Extra];
+            foreach (var k in extra) yield return k;
+        }
+    }
     /// Cleans every kind (never the user's in a test run) and returns the bytes freed.
     public static long CleanApp(bool now) => StudioConfig.RunningUnderTests ? 0 : App.Sum(k => k.Clean(now));
     public static long SizeApp() => App.Sum(k => k.Size());

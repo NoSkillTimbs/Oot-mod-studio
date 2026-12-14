@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Numerics;
 using OotModStudio.Import.Check;
 using OotModStudio.Preview;
@@ -145,17 +144,15 @@ public static class FaceRender
     /// names, as the game binds the target's clips), seen from the front.
     public static void Shot(PreviewModel model, ITextureSource? textures, SkeletalClip? clip, float frame, string png, int size = 520)
     {
-        Gui.RenderShot.Save(model, png, size, size, vignette: false, textures: textures, setup: vp =>
+        var pose = Pose.Bind(model);
+        if (clip != null) clip.Sample(frame, pose, ClipBinding.Same(clip, model));
+        var w = model.World(pose);
+        int fr = model.Bone("Face_Root");
+        var c = fr >= 0 ? w[fr].Translation : new Vector3(0, 1, 0);
+        CliHostHooks.Require(CliHostHooks.RenderModel, "face render")(model, png, new CliHostHooks.RenderOptions
         {
-            var pose = Pose.Bind(model);
-            if (clip != null) clip.Sample(frame, pose, ClipBinding.Same(clip, model));
-            vp.SetPose(pose);
-            var w = model.World(pose);
-            int fr = model.Bone("Face_Root");
-            var c = fr >= 0 ? w[fr].Translation : new Vector3(0, 1, 0);
-            vp.Camera.Target = c + new Vector3(0, 0.01f, 0);
-            vp.Camera.Yaw = 0; vp.Camera.Pitch = 0.05f; vp.Camera.Distance = 0.30f;
-            vp.GroundShadow = false;
+            Width = size, Height = size, Vignette = false, Textures = textures, Pose = pose,
+            CameraTarget = c + new Vector3(0, 0.01f, 0), CameraYaw = 0, CameraPitch = 0.05f, CameraDistance = 0.30f, GroundShadow = false,
         });
     }
 
@@ -163,17 +160,6 @@ public static class FaceRender
     public static void Sheet(IReadOnlyList<(string Png, string Label)> cells, int columns, string outPng, int cell = 300)
     {
         if (cells.Count == 0) return;
-        int rows = (cells.Count + columns - 1) / columns, label = 18;
-        using var bmp = new Bitmap(columns * cell, rows * (cell + label));
-        using var g = Graphics.FromImage(bmp);
-        g.Clear(Color.FromArgb(30, 30, 34));
-        using var font = new Font("Segoe UI", 9);
-        for (int i = 0; i < cells.Count; i++)
-        {
-            int x = i % columns * cell, y = i / columns * (cell + label);
-            using (var img = Image.FromFile(cells[i].Png)) g.DrawImage(img, x, y + label, cell, cell);
-            g.DrawString(cells[i].Label, font, Brushes.White, x + 4, y + 2);
-        }
-        bmp.Save(outPng, System.Drawing.Imaging.ImageFormat.Png);
+        CliHostHooks.Require(CliHostHooks.ComposeContactSheet, "face contact sheet")(cells, columns, outPng, cell);
     }
 }

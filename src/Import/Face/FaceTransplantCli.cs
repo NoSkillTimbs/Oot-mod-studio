@@ -172,24 +172,22 @@ public static class FaceTransplantCli
 
     static void Shot(PreviewModel model, ITextureSource? textures, Pose pose, string png, int size = 520)
     {
-        Gui.RenderShot.Save(model, png, size, size, vignette: false, textures: textures, setup: vp =>
+        var w = model.World(pose);
+        int fr = model.Bone("Face_Root");
+        var c = fr >= 0 ? w[fr].Translation : new Vector3(0, 1, 0);
+        // framed on the eyes and mouth when the rig has them (the face, not the head's pivot)
+        // (a written player swap has no Eyeball_L/R: then a little above the head joint, where Link's eyes sit)
+        // (a written skeleton may lack Eyeball_L/R: then the eye roots, else a little above the head joint)
+        float gap = 0.08f; bool eyes = false;
+        foreach (var (nl, nr) in new[] { ("Eyeball_L", "Eyeball_R"), ("Eyeball_Root_L", "Eyeball_Root_R") })
+            if (!eyes && model.Bone(nl) is var l and >= 0 && model.Bone(nr) is var r and >= 0)
+            { c = (w[l].Translation + w[r].Translation) / 2; gap = Vector3.Distance(model.Bones[l].BindWorld.Translation, model.Bones[r].BindWorld.Translation); eyes = true; }
+        if (!eyes && model.Bone("Head") is var h and >= 0) c = w[h].Translation + new Vector3(0, 0.02f, 0);
+        gap = Math.Clamp(gap, 0.04f, 0.2f);
+        CliHostHooks.Require(CliHostHooks.RenderModel, "face-transplant render")(model, png, new CliHostHooks.RenderOptions
         {
-            vp.SetPose(pose);
-            var w = model.World(pose);
-            int fr = model.Bone("Face_Root");
-            var c = fr >= 0 ? w[fr].Translation : new Vector3(0, 1, 0);
-            // framed on the eyes and mouth when the rig has them (the face, not the head's pivot)
-            // (a written player swap has no Eyeball_L/R: then a little above the head joint, where Link's eyes sit)
-            // (a written skeleton may lack Eyeball_L/R: then the eye roots, else a little above the head joint)
-            float gap = 0.08f; bool eyes = false;
-            foreach (var (nl, nr) in new[] { ("Eyeball_L", "Eyeball_R"), ("Eyeball_Root_L", "Eyeball_Root_R") })
-                if (!eyes && model.Bone(nl) is var l and >= 0 && model.Bone(nr) is var r and >= 0)
-                { c = (w[l].Translation + w[r].Translation) / 2; gap = Vector3.Distance(model.Bones[l].BindWorld.Translation, model.Bones[r].BindWorld.Translation); eyes = true; }
-            if (!eyes && model.Bone("Head") is var h and >= 0) c = w[h].Translation + new Vector3(0, 0.02f, 0);
-            gap = Math.Clamp(gap, 0.04f, 0.2f);
-            vp.Camera.Target = c;
-            vp.Camera.Yaw = 0; vp.Camera.Pitch = 0.05f; vp.Camera.Distance = 0.30f * gap / 0.083f;
-            vp.GroundShadow = false;
+            Width = size, Height = size, Vignette = false, Textures = textures, Pose = pose,
+            CameraTarget = c, CameraYaw = 0, CameraPitch = 0.05f, CameraDistance = 0.30f * gap / 0.083f, GroundShadow = false,
         });
     }
 
