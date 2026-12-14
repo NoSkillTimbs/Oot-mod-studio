@@ -117,7 +117,7 @@ public sealed class PreviewGameBar : CentredRows
         if (Actor == null)
         {
             // the picture as it always was, at the chosen level
-            GameDrawScene.Clear(_vp);
+            _vp.ClearGameDraw();
             _vp.DetailLevel = (int)state.Detail;
             Notes = Actor == null && state.WearsArmour ? ["This model isn't the adult player's: no tunic or gear drawn."] : [];
             _vp.Invalidate();
@@ -135,7 +135,7 @@ public sealed class PreviewGameBar : CentredRows
         }
         catch (Exception e) { Notes = [$"Couldn't work out what the game draws: {e.Message}"]; }
         if (ticket != _ticket || IsDisposed || !ReferenceEquals(_vp.Model, model)) return;
-        if (scene == null) { GameDrawScene.Clear(_vp); _vp.Invalidate(); return; }
+        if (scene == null) { _vp.ClearGameDraw(); _vp.Invalidate(); return; }
         // the armour's textures, before it is drawn (the viewport would otherwise decode them while drawing)
         if (_vp.Textures is Preview.Textures.TextureLibrary lib)
             try { await lib.PrefetchAsync(scene.Bound.SelectMany(b => b.Model.Materials).SelectMany(PreviewPictures.Colours).Distinct().ToList()); } catch (Exception) { }

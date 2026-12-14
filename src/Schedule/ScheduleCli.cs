@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Globalization;
 using System.Text;
 using OotModStudio.Containers;
@@ -65,12 +64,12 @@ public static partial class ScheduleCli
                 // screenshot <name> <out.png> [table hh:mm minutes AS] [--pin <name>] [--tab 0|1|2] [--size WxH] [--theme light|dark|hyrule] [--import-mod <folder> [--bind <clip>]]:
                 // the Schedules view, optionally after an insert, with a second character pinned underneath
                 string? pin = Opt(a, "--pin"), tab = Opt(a, "--tab"), size = Opt(a, "--size"), importMod = Opt(a, "--import-mod"), bind = Opt(a, "--bind");
-                if (Opt(a, "--theme") is { } theme) Gui.Theme.Set(Enum.Parse<Gui.Theme.Mode>(theme, ignoreCase: true));
+                if (Opt(a, "--theme") is { } theme) CliHostHooks.Require(CliHostHooks.SetTheme, "schedule screenshot --theme")(theme);
                 if (a.Count < 2) throw new ArgumentException("schedule screenshot <name> <out.png> [<table> <hh:mm> <minutes> <AS name>]");
                 ScheduleFiles.KeepOut = true;   // a picture never opens the user's storage box
                 (string, string, int, string)? edit = a.Count >= 6 ? (a[2], a[3], int.Parse(a[4]), a[5]) : null;
-                Size? sz = size?.Split('x') is [var w, var h] ? new Size(int.Parse(w), int.Parse(h)) : null;
-                Gui.Schedule.SchedulePanel.SaveScreenshot(studio, a[0], a[1], edit, pin, sz, tab != null ? int.Parse(tab) : 0, importMod, bind);
+                (int Width, int Height)? sz = size?.Split('x') is [var w, var h] ? (int.Parse(w), int.Parse(h)) : null;
+                CliHostHooks.Require(CliHostHooks.ScheduleScreenshot, "schedule screenshot")(studio, a[0], a[1], edit, pin, sz, tab != null ? int.Parse(tab) : 0, importMod, bind);
                 Console.WriteLine("Saved " + Path.GetFullPath(a[1]));
                 return 0;
             }
@@ -230,7 +229,7 @@ public static partial class ScheduleCli
         var all = ScheduleReader.ReadAll(studio);
         var s = all.FirstOrDefault(x => x.Name.Equals(a[0], StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"No schedule named {a[0]}");
         var deps = DependencyIndex.Build(all);
-        Gui.Schedule.TimelineView.SavePng(s, deps, a[1], table);
+        CliHostHooks.Require(CliHostHooks.ScheduleTimelinePng, "schedule png")(s, deps, a[1], table);
         Console.WriteLine("Rendered " + Path.GetFullPath(a[1]));
         return 0;
     }

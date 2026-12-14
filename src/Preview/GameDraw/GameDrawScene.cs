@@ -1,6 +1,5 @@
 using System.Numerics;
 using OotModStudio.Preview.Animation;
-using OotModStudio.Preview.Render;
 
 namespace OotModStudio.Preview.GameDraw;
 
@@ -105,24 +104,4 @@ public sealed class GameDrawScene
     /// The meshes of <paramref name="m"/> drawn when <paramref name="hidden"/> materials are hidden.
     public static IEnumerable<PreviewMesh> Drawn(PreviewModel m, IReadOnlySet<string> hidden) =>
         m.Meshes.Where(x => x.Visible && !(x.Material >= 0 && x.Material < m.Materials.Count && hidden.Contains(m.Materials[x.Material].Name)));
-
-    /// Puts the scene on a viewport whose Model is <see cref="Wearer"/>.
-    public void Apply(ModelViewport vp)
-    {
-        vp.HiddenMaterials.Clear();
-        vp.HiddenMaterials.UnionWith(Plan.Wearer.HiddenMaterials);
-        vp.BoundModels.Clear();
-        vp.BoundModels.AddRange(Bound);
-        vp.DetailLevel = Plan.DetailLevel;
-        vp.HelperRule = Helper;
-    }
-
-    /// Takes everything this module put on a viewport off it again (the default picture).
-    public static void Clear(ModelViewport vp)
-    {
-        vp.HiddenMaterials.Clear();
-        vp.BoundModels.Clear();
-        vp.DetailLevel = 0;
-        vp.HelperRule = null;
-    }
 }

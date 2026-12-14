@@ -67,6 +67,22 @@ public static class GearSize
 
     public static string? WornWords(string actor) => Worn.FirstOrDefault(w => w.Actor == actor).Words;
 
+    /// The gauntlets and boots the game draws on the adult player in this state: each piece's own game model and the
+    /// materials of it the game hides, and the body materials the worn pieces hide (<paramref name="read"/>: the
+    /// swap's mod over the game, so the body's hide groups are the swap's).
+    public static (List<(string Actor, Kind Kind, PreviewModel Own, IReadOnlySet<string> Hidden)> Worn, HashSet<string> Body)
+        WornGear(Func<string, byte[]?> read, Func<string, byte[]?> game, Gauntlets gl, Boots bt)
+    {
+        var res = new List<(string, Kind, PreviewModel, IReadOnlySet<string>)>();
+        var plan = GameDrawModel.Resolve(new PackActorDocs(read), "Player_Adult", new GameDrawState(Tunic.Kokiri, gl, bt));
+        foreach (var d in plan.Models.Skip(1).Where(d => d.Role is DrawRole.Gauntlets or DrawRole.Boots))
+        {
+            if (KindOf(d.Actor) is not { } kind || GameModelOf(game, d.Actor) is not { } gm || game(gm) is not { } bytes) continue;
+            res.Add((d.Actor, kind, PreviewModelLoader.Load(bytes, Path.GetFileName(gm)), d.HiddenMaterials));
+        }
+        return (res, new HashSet<string>(plan.Wearer.HiddenMaterials, StringComparer.Ordinal));
+    }
+
     /// A size as kept (rounded to a hundredth, inside the range); 1 when not finite.
     public static float Clamp(float s) => float.IsFinite(s) ? MathF.Round(Math.Clamp(s, Min, Max), 2) : 1f;
 

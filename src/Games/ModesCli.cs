@@ -109,15 +109,7 @@ public static class ModesCli
                 string png = Need(args, 1, "png");
                 var cfg = ModesConfig.Load(Path.Combine(Path.GetTempPath(), AppPaths.Profile + "_modes_screenshot.json"));
                 if (Positional(args).ElementAtOrDefault(2) is { } mid && GameModes.Get(mid) is { } gm) { cfg.CurrentMode = gm.Id; cfg.Save(); }
-                using var form = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), Size = new Size(1500, 860) };
-                var panel = new Gui.Modes.ModesPanel(null!, cfg) { Dock = DockStyle.Fill };
-                form.Controls.Add(panel);
-                form.Show();
-                Application.DoEvents();
-                using var bmp = new Bitmap(form.ClientSize.Width, form.ClientSize.Height);
-                panel.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.ClientSize));
-                bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
-                form.Close();
+                CliHostHooks.Require(CliHostHooks.ModesScreenshot, "modes screenshot")(cfg, png);
                 Console.WriteLine("saved " + png);
                 return 0;
             }
@@ -206,7 +198,7 @@ public static class ModesCli
         if (Opt(args, "--render") is { } png && readBack != null)
         {
             var (pm, tex) = ModePreview.Build(readBack, Path.GetFileNameWithoutExtension(outFile));
-            Gui.RenderShot.Save(pm, png, textures: tex);
+            CliHostHooks.Require(CliHostHooks.RenderModel, "export --render")(pm, png, new CliHostHooks.RenderOptions { Textures = tex });
             Console.WriteLine($"rendered the read-back model to {png}");
         }
         Console.WriteLine($"done in {sw.Elapsed.TotalSeconds:0.0} s");
@@ -311,7 +303,7 @@ public static class ModesCli
                 if (Opt(rest, "--render") is { } png)
                 {
                     var (pm, t) = ModePreview.Build(src, Path.GetFileNameWithoutExtension(file));
-                    Gui.RenderShot.Save(pm, png, textures: t);
+                    CliHostHooks.Require(CliHostHooks.RenderModel, "ctr model --render")(pm, png, new CliHostHooks.RenderOptions { Textures = t });
                     Console.WriteLine($"rendered to {png}");
                 }
                 return 0;
