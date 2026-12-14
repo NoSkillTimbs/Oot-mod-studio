@@ -14,7 +14,20 @@
     <Version>1.5.4</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="OotModStudio.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Windows desktop host sources only; everything else compiles in OotModStudio.Core.csproj. -->
+  <ItemGroup>
+    <Compile Include="src/Gui/**/*.cs" Exclude="src/Gui/Catalog/PartGroups.cs;src/Gui/Catalog/ClipPlayback.cs" />
+    <Compile Include="src/Preview/Render/**/*.cs" Exclude="src/Preview/Render/JointPoses.cs" />
+    <Compile Include="src/Program.cs" />
+    <Compile Include="src/Workspace/DesktopShortcut.cs;src/Workspace/NewBuildShortcut.cs;src/Workspace/SingleInstance.cs" />
+  </ItemGroup>
 
   <!-- ReadyToRun on publish: the code is compiled ahead, so less is compiled at start-up (on a scratch publish the time to
        the first idle after the window is shown fell from a median of 6.75 s to 5.51 s; the published folder grew from 24.3 to
@@ -24,43 +37,17 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
-  <!-- ZstdSharp.Port, YamlDotNet and System.IO.Hashing: the versions the RESTBL Calculator was built against (its
-       restbl.deps.json), so its assemblies run on the app's copies. -->
+  <!-- OpenGL 3D preview host packages; core domain packages flow transitively from OotModStudio.Core.csproj. -->
   <ItemGroup>
-    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
-    <PackageReference Include="System.IO.Hashing" Version="10.0.3" />
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="OpenTK.GLControl" Version="4.0.2" />
-    <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
-    <!-- Model import (FBX/glTF/GLB/OBJ/DAE). 5.0.0-beta1: 4.1.0's native assimp can't read glTF skins or embedded
-         textures. Its native assimp.dll lands in runtimes\win-x64\native\, where AssimpNet looks for it. -->
-    <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
-    <!-- Audio editor: reads .ogg files to import (MIT, managed). -->
-    <PackageReference Include="NVorbis" Version="0.10.5" />
-    <!-- Audio editor: decodes the cutscene streams (BWAV codec 2, Nintendo Switch Opus) and makes Opus for its tests (BSD-3-Clause, managed). -->
-    <PackageReference Include="Concentus" Version="2.2.2" />
   </ItemGroup>
 
-  <!-- The two required tools, Switch Toolbox and the RESTBL Calculator, are downloads of the user's own: none of their
-       libraries is in this source or in a build. The app compiles against reference copies of them (Private=false: never
-       copied to the output) and loads the user's copies at run time (Tools\RequiredTools.cs): Syroot from Toolbox's Lib
-       folder, the RESTBL engine from inside restbl.exe. The reference copies live outside the project, in ToolRefs
-       (default ..\OotModStudio.Refs); build\ToolRefs.targets downloads the tools' official releases and takes them
-       out when the folder is empty. -->
-  <PropertyGroup>
-    <ToolRefs Condition="'$(ToolRefs)' == ''">$(MSBuildThisFileDirectory)..\OotModStudio.Refs\</ToolRefs>
-  </PropertyGroup>
-  <Import Project="build\ToolRefs.targets" />
+  <!-- Compile-time reference kept for `using RestblCalculator.Core;` in src/Gui/MainForm.cs (Private=false: never
+       copied to the output; loaded at run time by OotModStudio.Core's RequiredTools). -->
+  <Import Project="build/ToolRefs.targets" />
   <ItemGroup>
-    <Reference Include="Syroot.NintenTools.NSW.Bfres"><HintPath>$(ToolRefs)toolbox\Syroot.NintenTools.NSW.Bfres.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Syroot.NintenTools.NSW.Bntx"><HintPath>$(ToolRefs)toolbox\Syroot.NintenTools.NSW.Bntx.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Syroot.Maths"><HintPath>$(ToolRefs)toolbox\Syroot.Maths.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Syroot.BinaryData"><HintPath>$(ToolRefs)toolbox\Syroot.BinaryData.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="RestblCalculator.Core"><HintPath>$(ToolRefs)restbl\RestblCalculator.Core.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="RstbSharp"><HintPath>$(ToolRefs)restbl\RstbSharp.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="SarcSharp"><HintPath>$(ToolRefs)restbl\SarcSharp.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="ZsDicSharp"><HintPath>$(ToolRefs)restbl\ZsDicSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RestblCalculator.Core"><HintPath>$(ToolRefs)restbl/RestblCalculator.Core.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <!-- The licence files go with every build. -->
@@ -70,7 +57,7 @@
 
   <!-- The guide's fairy (Gui\Guide). -->
   <ItemGroup>
-    <EmbeddedResource Include="src\Gui\Guide\fairy.png" LogicalName="Guide.fairy.png" />
+    <EmbeddedResource Include="src/Gui/Guide/fairy.png" LogicalName="Guide.fairy.png" />
   </ItemGroup>
 
   <ItemGroup>
