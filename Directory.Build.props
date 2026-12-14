@@ -1,0 +1,22 @@
+<Project>
+  <!-- Several projects share the repository root, so keep each project's obj/ separate (otherwise they collide on
+       project.assets.json). Leave OotModStudio's bin/ at the default so its build output stays at
+       bin/<Configuration>/net10.0-windows/. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+    <BaseOutputPath Condition="'$(MSBuildProjectName)' != 'OotModStudio'">$(MSBuildThisFileDirectory)bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Compile-time reference copies of the two required tools (see build/ToolRefs.targets and OotModStudio.Core.csproj). -->
+  <PropertyGroup>
+    <ToolRefs Condition="'$(ToolRefs)' == ''">$(MSBuildThisFileDirectory)../OotModStudio.Refs/</ToolRefs>
+  </PropertyGroup>
+
+  <!-- Skip SourceLink git queries so repositories using SHA-256 object hashes build on .NET 10 without extra flags. -->
+  <PropertyGroup>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>
