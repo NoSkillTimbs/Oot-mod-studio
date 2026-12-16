@@ -29,6 +29,8 @@ public interface IImportHost
     /// A save with no mod chosen yet: asks, at the button <paramref name="at"/>, with a new mod named
     /// <paramref name="newModName"/> offered first. A host without it asks AskForMod.
     Task<ModTarget?> AskForModAsync(string newModName, Control? at) => Task.FromResult(AskForMod($"Put {newModName} into which mod?"));
+    /// Where each file's last choices are kept (ImportChoices); null: they aren't.
+    string? ChoicesFile => null;
     /// Files in a mod changed: lists that show mods refresh.
     void ModsChanged();
     /// Installs the enabled mods to the emulator again. Kept for hosts; the screen no longer installs by itself
@@ -55,7 +57,7 @@ public sealed partial class ImportScreen : Form
     readonly ComboBox _tierPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
     readonly TrackBar _slider = new() { Width = 320, TickStyle = TickStyle.None, Minimum = 1000, Maximum = 2000, SmallChange = 1000, LargeChange = 5000 };
     readonly Label _triLabel = new() { AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted" };
-    readonly ToggleField _keepHead = new("Keep the game's head (face, eyes, teeth)", false);
+    readonly ToggleField _keepHead = new("Keep the game's head", false);
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
@@ -63,7 +65,7 @@ public sealed partial class ImportScreen : Form
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
     // on: the model keeps its own height from the file (a tall character stands taller than Link); off: its hips at
     // the game character's hip height. N64 models always use hip height (their units aren't a real size)
-    readonly ToggleField _realHeight = new("Real height (as tall as in its file)", true);
+    readonly ToggleField _realHeight = new("Keep its own height", true);
     readonly ToggleField _voice = new("Replace Link's voice", true) { Visible = false };   // shown by ShowVoiceToggle
     readonly ToggleField _watch, _rebuildOnSave;
     readonly Label _gameWeightsHelp;
@@ -76,8 +78,9 @@ public sealed partial class ImportScreen : Form
     readonly ComboBox _clipPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     readonly Button _build = new() { Text = "Save to…", AutoSize = true, Tag = "primary" };
     readonly Button _cancel = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
-    readonly Panel _left = new() { Dock = DockStyle.Left, Width = 380, Padding = new Padding(14) };
-    readonly FlowLayoutPanel _flow = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+    readonly Panel _left = new() { Dock = DockStyle.Left, Width = 396, Padding = new Padding(14) };
+    // a solid card: a see-through column smears over the sky as it scrolls (black boxes behind the words)
+    readonly FlowLayoutPanel _flow = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Tag = "card", Padding = new Padding(10, 0, 0, 10) };
     readonly PreviewFrame _frame;
     readonly MadeFromChoice _madeFrom;
     readonly FlowLayoutPanel _materials = NewMaterialsPanel();
@@ -122,9 +125,14 @@ public sealed partial class ImportScreen : Form
     readonly System.Windows.Forms.Timer _debounce = new() { Interval = 1500 };
     FileSystemWatcher? _watcher;
 
+    /// Where the materials and the voice come from ("made from" in the code).
+    internal const string MadeFromWords = "Borrow materials and voice from";
+    readonly bool _canWatch;
+    readonly string _title;   // what the model is called under the preview
+
     bool _changedSinceBuild;   // the user changed a choice since the screen opened or the last build
     readonly Panel _bottom = new() { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(14, 10, 14, 6) };
-    readonly FlowLayoutPanel _bottomFlow = new() { Dock = DockStyle.Fill, WrapContents = true };
+    readonly FlowLayoutPanel _bottomFlow = new() { Dock = DockStyle.Fill, WrapContents = true, FlowDirection = FlowDirection.RightToLeft };
     float _scale = 1f;   // how much the screen has been scaled from its 96-dpi layout (controls made later follow it)
 
     /// A length laid out at 96 dpi, at the screen's scale (for controls made after it was scaled).
@@ -208,34 +216,60 @@ public sealed partial class ImportScreen : Form
 
         Label Help(string t) => new() { Text = t, AutoSize = true, MaximumSize = new Size(270, 0), Tag = "muted", UseMnemonic = false, Margin = new Padding(50, 0, 0, 6) };
         _gameWeightsHelp = Help(GameWeightsHelp);
-        var playAsHelp = Help("N64 play-as models: off, the outfit is green in the Kokiri tunic, red in the Goron tunic and blue in the Zora tunic, as in the game. On: the colours the play-as mod sets for each tunic (its package.json), where it sets one.");
-        var n64ProportionsHelp = Help(Import.Rig.RigFitter.Options.N64ProportionsHelp);
-        // the N64 reshape only means something for an N64 model (.zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr)
-        n64ProportionsHelp.Visible = _n64Proportions.Visible = FileIdentification.IsN64Model(session.SourceFile);
-        var realHeightHelp = Help("On: the model keeps its own height from the file, so a tall character stands taller than Link and a short one shorter. Off: its hips are put at the game character's hip height, so its stride matches the clips. N64 models always use hip height.");
-        var keepColorsHelp = Help("Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
-        bool canWatch = session.WatchFile != null;
-        _watch = new ToggleField("Watch the file: refresh when it's saved", canWatch) { Visible = canWatch };
-        _rebuildOnSave = new ToggleField("Rebuild into the mod on each save", false) { Visible = canWatch };
-        var watchHelp = Help(session.IsCopy
-            ? $"Reloads the preview when you save {Path.GetFileName(session.WatchFile)} where you keep it ({Path.GetDirectoryName(session.WatchFile)}); the mod's copy is refreshed from it. With rebuild on, each save also updates the mod after the first build."
-            : "Reloads the preview when you save the file (e.g. in Blender). With rebuild on, each save also updates the mod after the first build.");
-        watchHelp.Visible = canWatch;
+        // the words beside a switch say what it does; the whole story is in its tooltip
+        static void Explain(ToggleField t, string words) { Ui.Tip(t, words); foreach (Control c in t.Controls) Ui.Tip(c, words); }
+        Explain(_keepHead, "Uses your model's body with the game's own face, eyes and teeth. Turn it on if your file's face can't move.");
+        Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: its hips are put at the game character's hip height, so its steps match the animations.");
+        Explain(_playAsColours, "Off: the outfit is green, red and blue for the three tunics, as in the game. On: the colours the Nintendo 64 mod chose for each tunic, where it sets one.");
+        Explain(_n64Proportions, Import.Rig.RigFitter.Options.N64ProportionsHelp);
+        Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
+        // what only means something for a Nintendo 64 model shows for one (.zobj, ModLoader64 .pak, Ship of Harkinian
+        // .o2r/.otr); those always use hip height (their units aren't a real size)
+        bool n64 = FileIdentification.IsN64Model(session.SourceFile) || session.Source.FromN64;
+        _playAsColours.Visible = _n64Proportions.Visible = n64;
+        _realHeight.Visible = !n64;
+        _canWatch = session.WatchFile != null;
+        _watch = new ToggleField("Watch the file: refresh when it's saved", _canWatch) { Visible = _canWatch };
+        _rebuildOnSave = new ToggleField("Rebuild into the mod on each save", false) { Visible = _canWatch };
+        Explain(_watch, session.IsCopy
+            ? $"Reloads the preview when you save {Path.GetFileName(session.WatchFile)} where you keep it ({Path.GetDirectoryName(session.WatchFile)}); the mod's copy is refreshed from it."
+            : "Reloads the preview when you save the file (e.g. in Blender).");
+        Explain(_rebuildOnSave, "Each save also updates the mod, after the first build.");
 
         // parts: untick to leave a part out of the model; starts with what the file hides (Blender's eye icon)
         _parts = new FoldingList(_partsList) { Dock = DockStyle.None, Width = 320, Margin = new Padding(0, 6, 0, 4) };
         _parts.Header.Font = Theme.UiFont(9.5f, FontStyle.Bold); _parts.Header.Height = 26;
         _parts.Caption = open => $"Parts ({_partsList.CheckedItems.Count} of {_partsList.Items.Count} included){(open || _partsList.Items.Count <= 1 ? "" : "  — click to show all")}";
         _parts.BodyHeight = open => (open ? Math.Clamp(_partsList.Items.Count, 1, 12) : 1) * _partsList.ItemHeight + 6;   // folded: one row
-        var partsHelp = new Label { Text = "Untick a part to leave it out of the model (Link's hat, Malon's embroidery). Parts hidden in Blender start unticked.", AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted", UseMnemonic = false, Margin = new Padding(0, 0, 0, 6) };
+        Ui.Tip(_partsList, "Untick a part to leave it out of the model. Parts hidden in Blender start unticked.");
 
         NameMod();
 
         Label H(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(9.5f, FontStyle.Bold), Margin = new Padding(0, 10, 0, 4), UseMnemonic = false };
-        _flow.Controls.AddRange([H("Replaces"), _targetPick, _targetNote, H("Made from"), _madeFrom.Pick, _madeFrom.Note, H("Quality"), _tierPick, _slider, _triLabel, _keepHead, _gameWeights, _gameWeightsHelp, _keepColors, keepColorsHelp, _playAsColours, playAsHelp, _n64Proportions, n64ProportionsHelp, _realHeight, realHeightHelp, _voice, _watch, _rebuildOnSave, watchHelp, _parts, partsHelp, H("Materials"), _materials, H("Bones"), _rigText, H("Checks"), _issuesText]);
+        Label Step(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(11.5f, FontStyle.Bold), Tag = "gold", Margin = new Padding(0, 14, 0, 4), UseMnemonic = false };
+        // for a model from outside the game there is nothing to borrow: that choice waits in Advanced
+        bool outside = _madeFrom.Romfs == null;
+        string? looksLike = outside ? null : _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(_madeFrom.Romfs!, StringComparer.OrdinalIgnoreCase))?.DisplayName ?? "own model";
+        _fileNote.Text = KindNote(n64, looksLike, session.Source.Bones.Count > 0);
+        _otherFile.Visible = !swap;
+        // an exported game model is called by its character, not by its file ("Npc_Zora_ZU_Ruto_Adult_0")
+        _title = looksLike != null && Path.GetFileName(_madeFrom.Romfs!).Split('.')[0] is { } id && Path.GetFileNameWithoutExtension(name).StartsWith(id, StringComparison.OrdinalIgnoreCase) ? looksLike : Path.GetFileNameWithoutExtension(name);
+        _frame.Title = _title;
+        Control[] madeFrom = [H(MadeFromWords), _madeFrom.Pick, _madeFrom.Note];
+        _flow.Controls.AddRange([_fileNote, _otherFile,
+            Step("1  Who does it replace?"), _targetPick, _targetNote, _useGuess,
+            Step("2  How should it look?"), _tierPick, _triLabel, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, .. outside ? [] : madeFrom,
+            Step("3  Check it"), _checkStep, _advancedToggle, _advanced]);
+        _checkStep.Controls.AddRange([_fileProblems, _boneRows]);
+        _advanced.Controls.AddRange([.. outside ? madeFrom : [], H("Exact number of triangles"), _slider, _gameWeights, _gameWeightsHelp, _keepColors, _watch, _rebuildOnSave,
+            _parts, H("Materials"), _materials, H("Bones"), _rigText, H("Notes about the file"), _issuesText]);
+        AdvancedOpen = false;
+        // everything in the column shows the card behind it (Theme.Apply keeps a see-through one so)
+        foreach (Control c in new Control[] { _checkStep, _boneRows, _advanced, _parts, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, _gameWeights, _keepColors, _watch, _rebuildOnSave }) c.BackColor = Color.Transparent;
         _left.Controls.Add(_flow);
         var bflow = _bottomFlow;
-        bflow.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick, _build, _cancel]);
+        bflow.Controls.AddRange([_cancel, _build, _status]);   // from the right: Close, Save, what there is to look at
+        _play.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick, _clipNow]);
         bottom.Controls.Add(bflow); bottom.Controls.Add(_why);
         _problem.Controls.AddRange([_problemText, _problemHint, _tryAgain]);
         _tryAgain.Click += async (_, _) => { if (_retry is { } again) await again(); };
@@ -253,10 +287,13 @@ public sealed partial class ImportScreen : Form
         Wrap(_problem, _problemText, _problemHint);
         Wrap(_result, _resultTitle, _resultText);
         // docking goes from the last added: the bottom bar, the left column, then the messages over the preview
-        Controls.Add(_frame); Controls.Add(_result); Controls.Add(_problem); Controls.Add(_left); Controls.Add(bottom);
+        Controls.Add(_frame); Controls.Add(_play); Controls.Add(_result); Controls.Add(_problem); Controls.Add(_left); Controls.Add(bottom);
         CancelButton = _cancel;
         NewChecksPanel();
+        HookSteps();
+        RecallChoices();
         Theme.Apply(this);
+        _slider.BackColor = Theme.Surface;   // a slider can't be see-through
         ResumeLayout(false);
         PerformLayout();   // the DPI scaling happens here: clamp the scaled size to the screen again
         FitTo(Screen.FromPoint(Cursor.Position).WorkingArea);
@@ -289,7 +326,7 @@ public sealed partial class ImportScreen : Form
         };
         // a choice the user makes: a drop of another file asks first while it isn't built
         _targetPick.SelectionChangeCommitted += (_, _) => _changedSinceBuild = true;
-        _tierPick.SelectionChangeCommitted += (_, _) => _changedSinceBuild = true;
+        _tierPick.SelectionChangeCommitted += (_, _) => { _changedSinceBuild = true; _wantTier = _tierPick.SelectedIndex; };
         _slider.Scroll += (_, _) => _changedSinceBuild = true;
         _madeFrom.Changed += () => _changedSinceBuild = true;   // the made-from pick and the materials' flat detail switches
         foreach (var t in new[] { _keepHead, _gameWeights, _keepColors, _playAsColours, _n64Proportions, _realHeight, _voice }) t.CheckedChanged += (_, _) => _changedSinceBuild = true;   // clicks only
@@ -387,9 +424,14 @@ public sealed partial class ImportScreen : Form
         target == null ? ""
         : guess == null ? "Not detected from the file: check that this is the character it replaces."
         : guess == target ? $"Detected from the file's {how}."
-        : $"The file looks like {guess.DisplayName} (from its {how}): pick {guess.DisplayName} here if it replaces them.";
+        : $"The file looks like {guess.DisplayName} (from its {how}).";
 
-    void ShowTargetNote() => _targetNote.Text = TargetNote(Target, _targetGuess, _targetHow);
+    void ShowTargetNote()
+    {
+        _targetNote.Text = TargetNote(Target, _targetGuess, _targetHow);
+        _useGuess.Visible = _targetGuess is { } g && g != Target && _targetPick.Items.Contains(g);
+        _useGuess.Text = $"Use {_targetGuess?.DisplayName}";
+    }
 
     /// A model file the importer reads (FBX, glTF, OBJ, DAE, .blend/.blend1, N64 .zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr).
     public static bool IsModelFile(string path) =>
@@ -406,7 +448,7 @@ public sealed partial class ImportScreen : Form
     }
 
     const string GameWeightsHelp = "For models made from this character's own game model: each vertex takes the game's bone weights, so the game's hair and cloth physics move it as intended. Set automatically from the file until you change it; after that it stays as you set it.";
-    const string GameWeightsClothHelp = "Not used: the made-from character's cloth physics comes along, and the game's weights have none of its cloth bones, so its hair and cloth wouldn't move.";
+    const string GameWeightsClothHelp = "Not used: this model brings its own hair and cloth movement, which the game's weights would stop.";
 
     /// The help under the switch, with a note when the latest fit's detection disagrees with what the switch is set to.
     void ShowGameWeightsHelp()
@@ -438,9 +480,9 @@ public sealed partial class ImportScreen : Form
     // ------------------------------------------------------------------ what the screen says: Build's state, problems, the result
 
     /// Build greyed out, and why (or what is running: <paramref name="running"/> names the step whose progress shows).
-    void BuildOff(string why, string? running = null) { _build.Enabled = false; _why.Text = why; _running = running; }
+    void BuildOff(string why, string? running = null) { _build.Enabled = false; _why.Text = why; _running = running; ShowStatus(); }
 
-    void BuildOn() { _build.Enabled = true; _why.Text = ""; _running = null; }
+    void BuildOn() { _build.Enabled = true; _why.Text = ""; _running = null; ShowStatus(); }
 
     void ShowProblem(string what, string hint, Func<Task> retry)
     {
@@ -465,7 +507,8 @@ public sealed partial class ImportScreen : Form
     {
         if (_session.Plan is not { } plan) return;
         int n = _slider.Value;
-        _triLabel.Text = $"{n:N0} triangles (source {plan.SourceTriangles:N0}, the game's {plan.Budget.VanillaTriangles:N0}; warn above {plan.Budget.HardMaxTriangles:N0})";
+        _triLabel.Text = $"{n:N0} triangles (the game's own model has {plan.Budget.VanillaTriangles:N0})";
+        Ui.Tip(_triLabel, $"The file has {plan.SourceTriangles:N0}; the biggest character in the game has {plan.Budget.HardMaxTriangles:N0}.");
         var issues = new List<string>();
         if (n > plan.Budget.HardMaxTriangles) issues.Add($"⚠ {n:N0} triangles is more than any character in the game ({plan.Budget.HardMaxTriangles:N0}). It may run slowly or run out of memory on the console.");
         else if (n > plan.Budget.RecommendedTriangles * 2) issues.Add($"Note: {n / (double)Math.Max(1, plan.Budget.VanillaTriangles):F1}× the game's own model. Fine on emulators; heavier on the console.");
@@ -476,10 +519,13 @@ public sealed partial class ImportScreen : Form
         issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct().Take(12));
         if (plan.Face is { } face) issues.AddRange(face.Lines().Select(l => l.Trim()));
         _issuesText.Text = issues.Count == 0 ? "No problems found." : string.Join("\r\n", issues);
+        ShowFileProblems(plan, issues.Where(i => i.StartsWith('⚠')));
     }
 
     /// A choice the model is fitted with changed: the "Built into" result describes the old fit, so it goes.
     Task Refit() { _result.Visible = false; return Fit(); }
+
+    int _wantTier = -1;   // the quality the user picked: a fit after another choice keeps it
 
     /// Fits the file to the chosen character and shows the result. A newer fit (the target, made-from or colours
     /// changed again) wins over one still running. True when this fit and its built model worked and are current.
@@ -502,7 +548,7 @@ public sealed partial class ImportScreen : Form
             {
                 // a file the import refuses (a ModLoader64 weapon) says what to do instead: trying again won't help
                 ShowProblem($"Couldn't fit {Path.GetFileNameWithoutExtension(_name)} to {e.DisplayName}: {ex.Message}",
-                    ex is Import.ImportRefusedException refused ? refused.Hint : "Try again, or pick another character under Replaces or Made from.", Fit);
+                    ex is Import.ImportRefusedException refused ? refused.Hint : $"Try again, or pick another character in step 1 or under \"{MadeFromWords}\".", Fit);
                 _frame.Description = "Not fitted";
                 BuildOff("Build is off: the model isn't fitted yet (see the message above the preview).");
             }
@@ -512,7 +558,7 @@ public sealed partial class ImportScreen : Form
         _unfitted = false;
         _host.UpdateProgress(bar, "Fit", 1, $"{plan.Mapping.BodyCoverage:P0} of the body mapped onto {e.DisplayName}");
         FillParts(plan);
-        _frame.Title = $"{Path.GetFileNameWithoutExtension(_name)} → {e.DisplayName}";
+        _frame.Title = $"{_title} → {e.DisplayName}";
         _frame.Description = $"{plan.Mapping.BodyCoverage:P0} of the body mapped · scale ×{plan.Fitted.Scale:F2}";
         _rigText.Text = Import.Rig.BoneMapper.Describe(plan.Mapping).Replace("\n", "\r\n");
 
@@ -522,7 +568,8 @@ public sealed partial class ImportScreen : Form
         _slider.Minimum = Math.Max(500, Math.Min(plan.SourceTriangles, plan.Budget.VanillaTriangles / 10));
         _slider.Maximum = Math.Max(_slider.Minimum + 1, plan.SourceTriangles);
         _slider.Value = Math.Clamp(plan.Tiers.FirstOrDefault().Triangles, _slider.Minimum, _slider.Maximum);
-        _tierPick.SelectedIndex = _tierPick.Items.Count > 0 ? 0 : -1;
+        _tierPick.SelectedIndex = _wantTier >= 0 && _wantTier < _tierPick.Items.Count ? _wantTier : _tierPick.Items.Count > 0 ? 0 : -1;
+        if (_rememberedTriangles is { } last) { _slider.Value = Math.Clamp(last, _slider.Minimum, _slider.Maximum); _rememberedTriangles = null; }   // the file's last build
         ShowTris();
         // an edit of the game's own model should keep the game's weights: its hair/cloth physics drives those bones.
         // Set from each fit until the user sets it: later fits (another option changed, a save in Blender) keep their choice
@@ -532,6 +579,8 @@ public sealed partial class ImportScreen : Form
 
         // preview: the built model (its skeleton, cloth bones and weights) with the resolved materials
         ShowMaterials(plan);
+        ShowTris();   // again, with the parts that stay grey
+        ShowBoneRows(plan);
         if (!await RebuildBuilt(resetClip: false)) return false;                 // it says what went wrong; Build stays off
         if (!ReferenceEquals(_session.Plan, plan) || IsDisposed) return false;   // a newer fit finished meanwhile: it fills the rest
 
@@ -562,7 +611,7 @@ public sealed partial class ImportScreen : Form
             {
                 // the preview would show an older model (or none) over an enabled Build: say it and keep Build off
                 _builtFailed = true;
-                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", "Try again, or change Made from or \"Use the game's skin weights\".", Fit);
+                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", $"Try again, or change \"{MadeFromWords}\" or \"Use the game's skin weights\" (in Advanced).", Fit);
                 BuildOff("Build is off: the skeleton and weights couldn't be made (see the message above the preview).");
             }
             return false;
@@ -581,7 +630,7 @@ public sealed partial class ImportScreen : Form
         await _host.ShowInViewport(_vp, preview);
         if (IsDisposed || !ReferenceEquals(_session.Preview, preview)) return true;
         _vp.Textures = new ImportTextures(plan.Materials, _host.GameTextures);
-        if (resetClip && _clipPick.SelectedItem is ClipRef) _clipPick.SelectedIndex = 0;
+        if (resetClip && _clipPick.SelectedIndex != 0 && _clipPick.Items.Count > 0) _clipPick.SelectedIndex = 0;
         _vp.Invalidate();
         return true;
     }
@@ -595,6 +644,7 @@ public sealed partial class ImportScreen : Form
         StopTestClip();
         int ticket = _clipPicks.Begin();
         _vp?.SetHighlight(null);
+        _clipNow.Text = "";
         var preview = _session.Preview;
         if (preview == null || _vp == null) return;
         if (_clipPick.SelectedItem is not ClipRef r) { _vp.SetPose(Pose.Bind(preview)); return; }
@@ -686,6 +736,7 @@ public sealed partial class ImportScreen : Form
             if (!IsDisposed) ShowClipList(outp, mod);   // the clip check's list (Fit.ClipStep), under the checks
             string? voice = voiceFrom != null ? await ApplyVoiceSwap(voiceFrom, plan.TargetName, mod) : null;
             _host.ModsChanged();
+            if (!IsDisposed) RememberChoices();
             _changedSinceBuild = false;   // what was chosen is in the mod now
             bool on = ModIsOn(mod);
             if (!quiet)

@@ -95,6 +95,8 @@ public sealed class ImportSession
     public PreviewModel? Preview { get; private set; }
     /// The user's ticks in the Parts list, by object; untouched parts follow the file (hidden ones start left out).
     public Dictionary<string, bool> PartChoice { get; } = new(StringComparer.Ordinal);
+    /// The bones the user picked for body parts the mapping found none for: game bone → the file's bone.
+    public Dictionary<string, string> BoneChoice { get; } = new(StringComparer.Ordinal);
     public bool Building { get; private set; }
     public bool Reloading => _reloading;
 
@@ -127,6 +129,7 @@ public sealed class ImportSession
     {
         int ticket = _fits.Begin();
         var source = Source;
+        source.BoneChoice = new Dictionary<string, string>(BoneChoice, StringComparer.Ordinal);   // a copy: the fit reads it on another thread
         var plan = await Task.Run(() => _stages.Fit(source, SourceFile, choices, progress));
         if (!_fits.IsCurrent(ticket)) return null;
         _builts.Drop(); _checks.Drop(); _checkCts?.Cancel();   // what was being made for the old plan is not wanted

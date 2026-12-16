@@ -110,7 +110,7 @@ public sealed partial class MainForm
     /// The character's set and model, the working mod, and the set the character plays there, when a swap or a
     /// restore of <paramref name="clip"/> can be made; else it is refused (said in the status line) and null is
     /// returned. The played set and its holder are worked out off the UI thread (they read actor packs).
-    async Task<(CatalogEntry Who, ModTarget Mod, string Model, PlayedSets.Played Played)?> ClipSwapTarget(CatalogView v, ClipRef clip)
+    async Task<(CatalogEntry Who, ModTarget Mod, string Model, PlayedSets.Played Played)?> ClipSwapTarget(ClipView v, ClipRef clip)
     {
         if (v.Selected is not { } who) { RefuseClipSwap("Pick a character first, then highlight one of its Base animations."); return null; }
         var working = WorkingMod;
@@ -246,7 +246,7 @@ public sealed partial class MainForm
     }
 
     /// Highlights the clip again, which plays it as the list has it now (the replaced motion, or the game's).
-    async Task ReplayClip(CatalogView v, ClipRef clip)
+    async Task ReplayClip(ClipView v, ClipRef clip)
     {
         bool Same(ClipRef r) => r.Archive.Path == clip.Archive.Path && r.Clip.Name == clip.Clip.Name;
         if (v.Clips.Selected is { } now && Same(now)) await v.Player.Play(now, v.UseMods);

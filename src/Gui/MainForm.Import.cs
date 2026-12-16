@@ -103,6 +103,7 @@ public sealed partial class MainForm
             if (form.WorkingMod is { } working) return working;
             return await form.PickWorkingMod(newModName, newModName, at) is { } ? form.WorkingMod : null;
         }
+        public string? ChoicesFile => Path.Combine(Workspace.AppPaths.Roaming, "import-choices.json");
         public void ModsChanged() => form.ModFilesChanged();
         public Task Reinstall() => form.DeployNow();
     }

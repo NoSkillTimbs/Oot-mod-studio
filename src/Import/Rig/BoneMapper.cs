@@ -86,6 +86,15 @@ public static class BoneMapper
             if (tgtIndex.TryGetValue(nm, out int t) || tgtIndex.TryGetValue(StripNamespace(nm), out t)) { Set(i, t, 1f, "same name as the game bone"); exact++; }
         }
 
+        // the user's own picks come before any name
+        foreach (var (game, own) in src.BoneChoice)
+        {
+            int s = src.Bones.FindIndex(b => b.Name == own);
+            if (s < 0 || !tgtIndex.TryGetValue(game, out int t)) continue;
+            for (int i = 0; i < n; i++) if (map.SourceToTarget[i] == t) Set(i, -1, 0, "another bone was picked for " + game);
+            Set(s, t, 1f, "picked by you");
+        }
+
         // ---------------------------------------------------------------- 2. naming conventions -> body slots
         var slotOf = new Slot?[n];
         for (int i = 0; i < n; i++)

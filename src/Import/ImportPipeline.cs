@@ -170,9 +170,12 @@ public static class ImportPipeline
         var targetMats = Materials.GameMaterial.Read(plain);
         tTarget.Dispose();
 
+        var picked = loaded?.BoneChoice;
+
         // an N64 model read with the default tunic colour is read again when the mod's own colours are asked for
         if (loaded is { FromN64: true } && playAsColours && File.Exists(loaded.File)) loaded = null;
         var src = loaded ?? ModelImporter.Load(sourceFile, Sub(progress, 0, 0.6), playAsColours);
+        if (picked != null) src.BoneChoice = picked;
         progress?.Report((0.6, "reading the made-from character's materials"));
         bool same = madeFrom != null && string.Equals(madeFrom, romfsPath, StringComparison.OrdinalIgnoreCase);
         List<Materials.GameMaterial>? madeMats = null;
@@ -729,6 +732,7 @@ public static class ImportPipeline
             LeftOut = plan.LeftOut.Count > 0 ? plan.LeftOut.OrderBy(x => x, StringComparer.Ordinal).ToList() : null,
             Parts = plan.Parts.Select(p => p.Object).ToList(),
             Physics = physics,
+            BoneChoice = plan.Source.BoneChoice.Count > 0 ? new(plan.Source.BoneChoice) : null,
             JointOverrides = UserJointOverrides(plan),
             HandJointOffsets = plan.HandOffsets.Count > 0 ? plan.HandOffsets.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.X, kv.Value.Y, kv.Value.Z }) : null,
             Fit = plan.Item != null ? Item.ItemImport.FitWord : RigFitter.IsGameModel(plan.Source) ? null : plan.OwnShape ? "own shape" : "onto the game's joints",

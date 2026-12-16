@@ -27,6 +27,7 @@ public static class RebuildFromRecord
         if (s?.Item is { } item) return Item.ItemImport.Build(studio, ModelImporter.Load(source), source, target, item, s.KeepColours, modRomfs, progress).Output;
         var half = progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((p.Item1 * 0.5, p.Item2)));
         SourceModel src = game ? GameModelSource.Load(studio, source) : ModelImporter.Load(source);
+        if (s?.BoneChoice is { } picks) src.BoneChoice = picks;
         string? madeFrom = s is { Nothing: true } ? null : s?.MadeFrom ?? (game ? source : guessMadeFrom?.Invoke(src));
         var (keepOwn, fitOptions) = RecordedFit(s, src, target);
         var plan = ImportPipeline.Prepare(studio, src, source, target, half, madeFrom, s?.KeepColours ?? false, s?.FlatDetail, keepProportions: keepOwn, playAsColours: s?.PlayAsColours ?? false,

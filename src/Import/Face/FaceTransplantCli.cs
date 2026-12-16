@@ -41,6 +41,7 @@ public static class FaceTransplantCli
         Console.WriteLine($"wrote {outp.ModelFile}  ({outp.Triangles:N0} triangles LOD0, {outp.Lods} LODs)");
         foreach (var w in outp.Warnings.Distinct().Take(12)) Console.WriteLine($"  warning: {w}");
         File.WriteAllLines(Path.Combine(mod, "face-transplant.txt"), result.Lines());
+        File.WriteAllLines(Path.Combine(mod, "face-transplant-bones.txt"), result.Placed.Select(kv => FormattableString.Invariant($"{kv.Key} {kv.Value.X} {kv.Value.Y} {kv.Value.Z}")));
 
         if (renders != null)
         {
@@ -85,6 +86,25 @@ public static class FaceTransplantCli
         string modelRel = own != null ? "Model/" + Path.GetFileName(own) : rp;
         var raw = Read(modelRel) ?? throw new FileNotFoundException(modelRel);
         var model = PreviewModelLoader.Load(studio.Game.Decompress(raw, modelRel), target);
+        // every face bone the transplant placed must be in the written skeleton, where it was placed
+        var placedFile = Path.Combine(mod, "face-transplant-bones.txt");
+        if (File.Exists(placedFile))
+        {
+            int missing = 0; float worst = 0; string worstName = ""; var miss = new List<string>(); var offs = new List<(string N, float D)>();
+            foreach (var line in File.ReadAllLines(placedFile))
+            {
+                var f = line.Split(' ');
+                var want = new Vector3(float.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture), float.Parse(f[3], System.Globalization.CultureInfo.InvariantCulture));
+                int b = model.Bone(f[0]);
+                if (b < 0) { missing++; miss.Add(f[0]); continue; }
+                float d = Vector3.Distance(model.Bones[b].BindWorld.Translation, want);
+                if (d > worst) { worst = d; worstName = f[0]; }
+                offs.Add((f[0], d));
+                if (f[0] is "Eyelid_Down_Mid_L" or "Chin_Point" or "Mouth_Root" or "Face_Root") { var dv = model.Bones[b].BindWorld.Translation - want; Console.WriteLine(FormattableString.Invariant($"    {f[0]}: placed ({want.X:F3}, {want.Y:F3}, {want.Z:F3}), written off by ({dv.X * 1000:F0}, {dv.Y * 1000:F0}, {dv.Z * 1000:F0}) mm")); }
+            }
+            Console.WriteLine($"  bone check: {missing} placed face bone(s) missing from the written skeleton{(miss.Count > 0 ? " (" + string.Join(", ", miss.Take(8)) + ")" : "")}; worst offset {worst * 1000:F1} mm ({worstName})");
+            Console.WriteLine($"    off by more than 1 mm: {offs.Count(o => o.D > 0.001f)} of {offs.Count}; {string.Join(", ", offs.OrderByDescending(o => o.D).Take(8).Select(o => $"{o.N} {o.D * 1000:F0}"))}");
+        }
         Console.WriteLine($"  model {modelRel}; " + string.Join(", ", new[] { "Head", "Face_Root", "Eyeball_L", "Chin_Point", "Chin" }.Where(n => model.Bone(n) >= 0).Select(n => { var t = model.Bones[model.Bone(n)].BindWorld.Translation; return $"{n} ({t.X:F3}, {t.Y:F3}, {t.Z:F3})"; })));
         var tex = new Preview.Textures.TextureLibrary(Read, (d, p) => studio.Game.Decompress(d, p));
         tex.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
@@ -160,9 +180,13 @@ public static class FaceTransplantCli
             var c = fr >= 0 ? w[fr].Translation : new Vector3(0, 1, 0);
             // framed on the eyes and mouth when the rig has them (the face, not the head's pivot)
             // (a written player swap has no Eyeball_L/R: then a little above the head joint, where Link's eyes sit)
-            if (model.Bone("Eyeball_L") is var l and >= 0 && model.Bone("Eyeball_R") is var r and >= 0) c = (w[l].Translation + w[r].Translation) / 2;
-            else if (model.Bone("Head") is var h and >= 0) c = w[h].Translation + new Vector3(0, 0.02f, 0);
-            float gap = model.Bone("Eyeball_L") is var a and >= 0 && model.Bone("Eyeball_R") is var b and >= 0 ? Vector3.Distance(model.Bones[a].BindWorld.Translation, model.Bones[b].BindWorld.Translation) : 0.08f;
+            // (a written skeleton may lack Eyeball_L/R: then the eye roots, else a little above the head joint)
+            float gap = 0.08f; bool eyes = false;
+            foreach (var (nl, nr) in new[] { ("Eyeball_L", "Eyeball_R"), ("Eyeball_Root_L", "Eyeball_Root_R") })
+                if (!eyes && model.Bone(nl) is var l and >= 0 && model.Bone(nr) is var r and >= 0)
+                { c = (w[l].Translation + w[r].Translation) / 2; gap = Vector3.Distance(model.Bones[l].BindWorld.Translation, model.Bones[r].BindWorld.Translation); eyes = true; }
+            if (!eyes && model.Bone("Head") is var h and >= 0) c = w[h].Translation + new Vector3(0, 0.02f, 0);
+            gap = Math.Clamp(gap, 0.04f, 0.2f);
             vp.Camera.Target = c;
             vp.Camera.Yaw = 0; vp.Camera.Pitch = 0.05f; vp.Camera.Distance = 0.30f * gap / 0.083f;
             vp.GroundShadow = false;

@@ -132,7 +132,7 @@ public partial class ModelViewport : GLControl
     float _vFeather = 0.03f;
 
     [DefaultValue(true)] public bool Textured { get => _textured; set { _textured = value; Invalidate(); } }
-    [DefaultValue(false)] public bool ShowSkeleton { get => _skeleton; set { _skeleton = value; Invalidate(); } }
+    [DefaultValue(false)] public bool ShowSkeleton { get => _skeleton; set { _skeleton = value; JointsChanged(); } }
     [DefaultValue(false)] public bool Wireframe { get => _wire; set { _wire = value; Invalidate(); } }
     /// Ground grid at y = 0. Defaults to true in Gradient mode; switching Background to Vignette turns it off
     /// (set it again afterwards to override).
@@ -305,6 +305,7 @@ public partial class ModelViewport : GLControl
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (JointWheel(e.Delta)) return;   // the skeleton editor: twist the selected joints
         Camera.Zoom(MathF.Pow(0.85f, e.Delta / 120f));
         Invalidate();
     }
@@ -916,10 +917,10 @@ public partial class ModelViewport : GLControl
         }
         int lineVerts = _lines.Count / 7;
         var jointCol = new Vector4(0.25f, 0.9f, 1f, 1f);
-        for (int i = 0; i < nb; i++) if (!_selected.Contains(i)) AddVert(_world[i].Translation, HiddenBones.Contains(model.Bones[i].Name) ? hidCol : jointCol);
+        for (int i = 0; i < nb; i++) if (!_selected.Contains(i) && (i >= _offered.Length || _offered[i])) AddVert(_world[i].Translation, HiddenBones.Contains(model.Bones[i].Name) ? hidCol : jointCol);
         int plain = _lines.Count / 7;
         // selected joints, larger: orange when a move applies to every frame, magenta when to this frame only
-        var selCol = ClipState?.Invoke() is { FrameOnly: true } ? new Vector4(1f, 0.3f, 0.9f, 1f) : new Vector4(1f, 0.55f, 0.1f, 1f);
+        var selCol = EditFrame != null ? new Vector4(1f, 0.3f, 0.9f, 1f) : new Vector4(1f, 0.55f, 0.1f, 1f);
         foreach (int i in _selected) if (i < nb) AddVert(_world[i].Translation, selCol);
         int total = FlushLines();
 

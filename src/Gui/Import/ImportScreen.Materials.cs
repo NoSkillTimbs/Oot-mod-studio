@@ -30,7 +30,7 @@ public sealed partial class ImportScreen
     {
         var pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
         var note = new Label { AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted", UseMnemonic = false };
-        var nothing = new MadeFromItem(null, "Nothing (made from scratch)");
+        var nothing = new MadeFromItem(null, "Nothing (use only the file)");
         pick.Items.Add(nothing);
         var items = new List<MadeFromItem>();
         foreach (var e in characters)
@@ -49,14 +49,14 @@ public sealed partial class ImportScreen
             if (saved.FlatDetail != null) foreach (var (k, v) in saved.FlatDetail) choice.FlatDetail[k] = v;
         }
         else if (guess is { } g) { initial = g.Romfs; why = $"detected: {g.Share:P0} of its bones match by name"; }
-        else { initial = null; why = "no game character shares 60 % of its bones with the file"; }
+        else { initial = null; why = "the file isn't made from a game character"; }
         var sel = items.FirstOrDefault(i => string.Equals(i.Romfs, initial, StringComparison.OrdinalIgnoreCase));
         if (sel == null && initial != null) { sel = new MadeFromItem(initial, Path.GetFileName(initial).Split('.')[0]); pick.Items.Add(sel); }
         pick.SelectedItem = (object?)sel ?? nothing;
-        note.Text = $"({why}) Its textures, detail maps, colour settings, transparency and voice are carried over.";
+        note.Text = char.ToUpperInvariant(why[0]) + why[1..] + ".";
         pick.SelectionChangeCommitted += (_, _) =>
         {
-            note.Text = choice.Romfs == null ? "Made from scratch: flat detail maps, transparency from the file." : "Its textures, detail maps, colour settings, transparency and voice are carried over.";
+            note.Text = choice.Romfs == null ? "Only what is in the file is used." : "Its textures, colour settings, transparency and voice are used.";
             choice.FlatDetail.Clear();
             choice.RaiseChanged();
         };
@@ -73,7 +73,7 @@ public sealed partial class ImportScreen
     }
 
     static FlowLayoutPanel NewMaterialsPanel() =>
-        new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Width = 330, Height = 170, BorderStyle = BorderStyle.FixedSingle };
+        new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Width = 320, Height = 170, BorderStyle = BorderStyle.FixedSingle };
 
     /// The Materials list: one line per part (base colour from…, borrowed material, transparency, grey fallbacks
     /// flagged) and, for same-character edits, a "Use flat detail maps" switch per part.
@@ -84,6 +84,7 @@ public sealed partial class ImportScreen
         foreach (Control c in panel.Controls.Cast<Control>().ToList()) c.Dispose();
         panel.Controls.Clear();
         var lines = plan.Materials.Lines(plan.Fitted.Meshes).ToList();
+        _greyParts = Enumerable.Range(0, lines.Count).Count(i => plan.Materials.For(i).IsGreyFallback && !plan.LeftOut.Contains(plan.Source.ObjectOf(plan.Fitted.Meshes[i].Name)));
         for (int i = 0; i < lines.Count; i++)
         {
             var r = plan.Materials.For(i);

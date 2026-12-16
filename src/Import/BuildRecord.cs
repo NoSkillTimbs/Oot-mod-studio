@@ -47,6 +47,8 @@ public sealed class BuildSettings
     public List<string>? Parts { get; set; }
     /// The made-from character's cloth physics was brought over (null = older build: on).
     public bool? Physics { get; set; }
+    /// Bones the user picked for body parts (SourceModel.BoneChoice): game bone → the file's bone. Null: none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? BoneChoice { get; set; }
     /// Joint positions chosen in the import screen ("Try to correct"): bone name -> model-space x, y, z.
     public Dictionary<string, float[]>? JointOverrides { get; set; }
     /// Joints dragged by hand in the import preview (ImportPlan.HandOffsets): bone name -> x, y, z offset from the

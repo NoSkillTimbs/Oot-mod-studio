@@ -102,7 +102,10 @@ public static class FaceTransplantColour
     public static RgbaImage Repaint(RgbaImage src, IReadOnlyList<(Vector3 From, Vector3 To)> refs, float width = 0.18f)
     {
         var o = (byte[])src.Rgba.Clone();
-        var ratio = refs.Select(r => Vector3.Clamp(r.To / Vector3.Max(r.From, new Vector3(0.03f)), new Vector3(0.15f), new Vector3(5f))).ToArray();
+        // each reference colour goes exactly onto its target, the texture's detail around it kept as an offset (scaled
+        // by the change of brightness, held to 0.5-1.5): a plain per-channel ratio burnt a dark donor's skin to white
+        static float Lum(Vector3 c) => 0.3f * c.X + 0.59f * c.Y + 0.11f * c.Z;
+        var gain = refs.Select(r => Math.Clamp(Lum(r.To) / Math.Max(0.03f, Lum(r.From)), 0.5f, 1.5f)).ToArray();
         float inv = 1 / (width * width);
         for (int i = 0; i < src.W * src.H; i++)
         {
@@ -111,9 +114,9 @@ public static class FaceTransplantColour
             for (int k = 0; k < refs.Count; k++)
             {
                 float w = MathF.Exp(-Vector3.DistanceSquared(c, refs[k].From) * inv) + 1e-6f;
-                ws += w; f += w * ratio[k];
+                ws += w; f += w * (refs[k].To + (c - refs[k].From) * gain[k]);
             }
-            var n = Vector3.Clamp(c * (f / ws), Vector3.Zero, Vector3.One) * 255f;
+            var n = Vector3.Clamp(f / ws, Vector3.Zero, Vector3.One) * 255f;
             o[i * 4] = (byte)MathF.Round(n.X); o[i * 4 + 1] = (byte)MathF.Round(n.Y); o[i * 4 + 2] = (byte)MathF.Round(n.Z);
         }
         return new RgbaImage(src.W, src.H, o);

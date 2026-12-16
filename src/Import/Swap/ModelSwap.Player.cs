@@ -371,7 +371,7 @@ public static partial class ModelSwap
                     cp["FilePath"] = ResourcePaths.WorkRef(clothParam);
                 }
             if (onlyCalm)
-                plan.Notes.Add($"cloth: the player uses {y}, a calmer copy of {x} (so it doesn't swing through her legs when running and fighting, as community player-swap mods do); the inventory screen keeps {x}");
+                plan.Notes.Add($"cloth: the player uses {y}, a calmer copy of {x} (so it doesn't swing through the legs when running and fighting); the inventory screen keeps {x}");
             else
                 plan.Notes.Add($"cloth: {(calm ? "the player" : plan.IsPlayer ? "the inventory player" : plan.TargetActor)} uses {y}, a copy of {x} with {string.Join("; ", what)}");
         }

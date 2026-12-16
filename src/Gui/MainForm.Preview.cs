@@ -184,7 +184,13 @@ public sealed partial class MainForm
         {
             if (row.ClientSize.Width > 0 && panel.MaximumSize.Width != row.ClientSize.Width) panel.MaximumSize = new Size(row.ClientSize.Width, 0);
             int h = Math.Max(30, panel.Height);
-            if (row.Height != h) row.Height = h;
+            if (row.Height != h)
+            {
+                row.Height = h;
+                // set while the frame lays out, a new height isn't docked again: the row stayed where the old one was,
+                // over the description
+                if (frame.IsHandleCreated) frame.BeginInvoke(() => { if (!frame.IsDisposed) { frame.PerformLayout(); frame.Invalidate(); } });
+            }
             panel.Location = new Point(Math.Max(0, (row.ClientSize.Width - panel.Width) / 2), 0);
         }
         row.Resize += (_, _) => Center();
@@ -200,13 +206,16 @@ public sealed partial class MainForm
         wire.CheckedChanged += (_, _) => vp.Wireframe = wire.Checked;
         foreach (var t in new[] { textured, skeleton, wire }) t.Margin = new Padding(10, 0, 10, 0);
         panel.Controls.AddRange([textured, skeleton, wire]);
+        // the skeleton editor's controls, while the skeleton shows (SkeletonBar; saving: MainForm.JointSave.cs)
+        var jointBar = new SkeletonBar(vp, JointSaves(vp));
+        panel.Controls.Add(jointBar);
         // the "as in game" switches (detail level, worn tunic, gear, vertex colours): they read the shown model's place
         // as the preview's textures do (the load order's winner, the shown mod over the game, or the game), plain
         var gameBar = new PreviewGameBar(vp, rel => PreviewPlainFile(live.Scope, rel));
         live.GameBar = gameBar;
         panel.Controls.Add(gameBar);
         // the bar wraps inside itself too when the preview is narrower than its switches
-        void FitBar() { int w = Math.Max(0, panel.MaximumSize.Width - gameBar.Margin.Horizontal); if (gameBar.MaximumSize.Width != w) gameBar.MaximumSize = new Size(w, 0); }
+        void FitBar() { int w = Math.Max(0, panel.MaximumSize.Width - gameBar.Margin.Horizontal); foreach (var b in new Control[] { gameBar, jointBar }) if (b.MaximumSize.Width != w) b.MaximumSize = new Size(w, 0); }
         row.Resize += (_, _) => FitBar();
         frame.Controls.Add(row);
         row.BringToFront();

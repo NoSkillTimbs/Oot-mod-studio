@@ -49,6 +49,88 @@ public sealed class FaceSurface
         }
     }
 
+    /// Welds the open borders of separate pieces that meet within <paramref name="tol"/> but were exported apart (a
+    /// face mask and the head it sits in): each open-border vertex joins the nearest open-border vertex of another piece
+    /// (closest pairs first, each vertex once), both moved to their midpoint, in the parts too. Returns the pairs welded.
+    public int WeldSeams(IEnumerable<(int Part, int Tri)> tris, int[] piece, float tol)
+    {
+        var list = tris.ToList();
+        var open = OpenEdges(list.Select(t => Welded(t.Part, t.Tri)));
+        var ends = open.SelectMany(e => new[] { e.From, e.To }).Distinct().ToList();
+        var pairs = new List<(float D, int A, int B)>();
+        for (int i = 0; i < ends.Count; i++)
+            for (int j = i + 1; j < ends.Count; j++)
+            {
+                int a = ends[i], b = ends[j];
+                if (piece[a] == piece[b]) continue;
+                float d = Vector3.Distance(Pos[a], Pos[b]);
+                if (d <= tol) pairs.Add((d, a, b));
+            }
+        var to = new Dictionary<int, int>(); int n = 0;
+        foreach (var (_, a, b) in pairs.OrderBy(x => x.D))
+        {
+            if (to.ContainsKey(a) || to.ContainsKey(b) || to.ContainsValue(a) || to.ContainsValue(b)) continue;
+            Pos[a] = (Pos[a] + Pos[b]) / 2; to[b] = a; n++;
+        }
+        for (int p = 0; p < Parts.Count; p++)
+            for (int v = 0; v < Id[p].Length; v++)
+            {
+                if (to.TryGetValue(Id[p][v], out int a)) Id[p][v] = a;
+                if (to.ContainsValue(Id[p][v])) Parts[p].Positions[v] = Pos[Id[p][v]];
+            }
+        return n;
+    }
+
+    /// Tidies a cut so its border is one clean line: a kept triangle with two or more cut neighbours goes with the
+    /// cut, and at a vertex where the kept triangles form more than one fan (two kept areas touching at a point) the
+    /// smaller fans go too; repeated until nothing changes. Returns the triangles added to the cut.
+    public int CleanCut(IReadOnlyList<(int Part, int Tri)> tris, HashSet<(int, int)> drop)
+    {
+        var w = tris.Select(t => Welded(t.Part, t.Tri)).ToArray();
+        var byEdge = new Dictionary<(int, int), List<int>>();
+        var byVert = new Dictionary<int, List<int>>();
+        static (int, int) E(int a, int b) => a < b ? (a, b) : (b, a);
+        for (int i = 0; i < w.Length; i++)
+        {
+            foreach (var e in new[] { E(w[i].A, w[i].B), E(w[i].B, w[i].C), E(w[i].C, w[i].A) })
+            { if (!byEdge.TryGetValue(e, out var l)) byEdge[e] = l = []; l.Add(i); }
+            foreach (int v in new[] { w[i].A, w[i].B, w[i].C })
+            { if (!byVert.TryGetValue(v, out var l)) byVert[v] = l = []; l.Add(i); }
+        }
+        int added = 0;
+        for (int round = 0; round < 30; round++)
+        {
+            int before = added;
+            for (int i = 0; i < w.Length; i++)
+            {
+                if (drop.Contains(tris[i])) continue;
+                int cutN = 0;
+                foreach (var e in new[] { E(w[i].A, w[i].B), E(w[i].B, w[i].C), E(w[i].C, w[i].A) })
+                    if (byEdge[e].Any(j => j != i && drop.Contains(tris[j]))) cutN++;
+                if (cutN >= 2) { drop.Add(tris[i]); added++; }
+            }
+            foreach (var (v, fan) in byVert)
+            {
+                var kept = fan.Where(i => !drop.Contains(tris[i])).ToList();
+                if (kept.Count < 2 || kept.Count == fan.Count) continue;
+                // fans: kept triangles round v joined through edges that have v as an end
+                var comp = kept.ToDictionary(i => i, i => i);
+                int F(int x) { while (comp[x] != x) x = comp[x]; return x; }
+                foreach (int a in kept)
+                    foreach (int b in kept)
+                        if (a < b)
+                        {
+                            var sa = new[] { w[a].A, w[a].B, w[a].C }; var sb = new[] { w[b].A, w[b].B, w[b].C };
+                            if (sa.Intersect(sb).Count() >= 2) comp[F(b)] = F(a);
+                        }
+                var groups = kept.GroupBy(F).OrderByDescending(gr => gr.Count()).ToList();
+                foreach (var gr in groups.Skip(1)) foreach (int i in gr) { drop.Add(tris[i]); added++; }
+            }
+            if (added == before) break;
+        }
+        return added;
+    }
+
     /// A triangle as (part, triangle index).
     public IEnumerable<(int Part, int Tri)> Triangles(Func<int, int, bool>? keep = null)
     {

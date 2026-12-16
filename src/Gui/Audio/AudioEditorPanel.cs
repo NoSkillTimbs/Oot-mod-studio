@@ -124,7 +124,7 @@ public sealed class AudioEditorPanel : Panel
         ResetAll = Make("Reset all", "Every sound not locked back to the game's own.", _tips);
         LockAll = Make("Lock all", "Randomize and Reset leave every sound alone.", _tips);
         UnlockAll = Make("Unlock all", "Randomize and Reset may change every sound again.", _tips);
-        ImportFile = Make("Import a file…", "Use a .wav, .ogg or .bwav file for the selected sound (made into the game's format).", _tips);
+        ImportFile = Make("Import a file…", $"Use a music or sound file for the selected sound ({AudioImport.ExtensionsText}), made into the game's format.", _tips);
         ExportWav = Make("Export .wav…", "Saves the game's own sound as a .wav file (cutscene mixes keep their 6 channels).", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the working mod (.audio-choices.json).", _tips);
         ApplyNow = Make("Save to…", "Saves the changed sounds into the mod under Into: at the top; Install puts them in the game.", _tips);
@@ -980,7 +980,7 @@ public sealed class AudioPicker : ToolStripDropDown
         if (q.Length == 0)
         {
             List.Items.Add(new Item(AudioPick.Original, "Original", "the game's own sound"));
-            List.Items.Add(new Item(null, "Import a file…", ".wav, .ogg or .bwav"));
+            List.Items.Add(new Item(null, "Import a file…", AudioImport.ExtensionsText));
         }
         int n = 0;
         foreach (var e in _options)

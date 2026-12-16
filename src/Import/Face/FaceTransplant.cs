@@ -21,6 +21,12 @@ public sealed class FaceTransplantResult
     /// chin bone's depth under the face surface against the donor's own (scaled): bones that stay on the face.
     public float BoneMoveMax { get; set; }
     public float BoneDepthMax { get; set; }
+    /// Where each face bone was placed (model space), for the check against the written skeleton.
+    public Dictionary<string, Vector3> Placed { get; } = new(StringComparer.Ordinal);
+    /// Donor skin triangles turned over by the border fit (0 = no folds).
+    public int Folded { get; set; } = -1;
+    /// The import kept its own eyes (else the donor's, tinted to the import's iris).
+    public bool KeptOwnEyes { get; set; }
     public IEnumerable<string> Lines() => Log;
 }
 
@@ -55,6 +61,9 @@ public static class FaceTransplant
     /// The eye and nose shape change allowed (after each feature's own scale is taken out): 95th percentile of the edge
     /// length change, and of the angle change. Beyond it the result is reported as distorted.
     public const float EdgeLimit = 0.20f, AngleLimit = 12f;
+
+    /// The target's own face is taken unless another donor's proportions are closer by more than this.
+    public const float OwnFaceMargin = 0.35f;
 
     static readonly Regex FacePartName = new("Eyebrow|Eyelash|Eyelid|Eye_|EyeShadow|Teeth|Tongue", RegexOptions.IgnoreCase);
     static readonly Regex NotFacePart = new("Hair|Hood|Cap|Hat|Helm|Forehead|Ear", RegexOptions.IgnoreCase);
@@ -167,6 +176,20 @@ public static class FaceTransplant
         var parts = partIx.Select(k => fit.Meshes[k]).ToList();
         var surf = new FaceSurface(parts);
         var headTris = surf.Triangles((p, t) => isHead[p][parts[p].Indices[t * 3]] && isHead[p][parts[p].Indices[t * 3 + 1]] && isHead[p][parts[p].Indices[t * 3 + 2]]).ToList();
+        // big pieces of the head exported apart (a face mask and the skull it sits in) are welded where their open
+        // borders meet within 1.5 mm, before anything is cut: one surface, one closed hole border, no crack
+        {
+            var p0 = surf.Pieces(headTris, out int n0);
+            var lo0 = Enumerable.Repeat(new Vector3(1e9f), n0).ToArray(); var hi0 = Enumerable.Repeat(new Vector3(-1e9f), n0).ToArray(); var cnt0 = new int[n0];
+            for (int i = 0; i < p0.Length; i++) if (p0[i] >= 0) { lo0[p0[i]] = Vector3.Min(lo0[p0[i]], surf.Pos[i]); hi0[p0[i]] = Vector3.Max(hi0[p0[i]], surf.Pos[i]); cnt0[p0[i]]++; }
+            bool Big(int k) => cnt0[k] >= 200 && (hi0[k] - lo0[k]).Length() > 0.06f;
+            var bigTris = headTris.Where(t => Big(p0[surf.Welded(t.Part, t.Tri).A])).ToList();
+            if (Enumerable.Range(0, n0).Count(Big) > 1)
+            {
+                int nw = surf.WeldSeams(bigTris, p0, 0.0015f);
+                log.Add($"head: {Enumerable.Range(0, n0).Count(Big)} big pieces; welded {nw} vertex pair(s) where their borders meet");
+            }
+        }
         var piece = surf.Pieces(headTris, out int nPieces);
         var pieceIds = Enumerable.Range(0, nPieces).Select(_ => new List<int>()).ToArray();
         for (int i = 0; i < piece.Length; i++) if (piece[i] >= 0) pieceIds[piece[i]].Add(i);
@@ -219,6 +242,13 @@ public static class FaceTransplant
         var skinSet = Enumerable.Range(0, nPieces).Where(k => near[k] >= 0.15f * near[skin]).ToHashSet();
         if (skinSet.Count > 1) log.Add($"skin: {skinSet.Count} pieces (not welded to each other) make the face");
         var skinTris = headTris.Where(t => skinSet.Contains(piece[surf.Welded(t.Part, t.Tri).A])).ToList();
+        // a face mask and the head it sits in, exported apart: their borders are welded where they meet (within a
+        // twentieth of the eye gap), so the cut's hole has one closed border and the head no crack
+        if (skinSet.Count > 1)
+        {
+            int nw = surf.WeldSeams(skinTris, piece, 0.05f * g0);
+            log.Add($"skin: welded {nw} vertex pair(s) where its pieces meet");
+        }
         var skinWelded = skinTris.Select(t => surf.Welded(t.Part, t.Tri)).ToList();
         var lmI = FaceLandmarks.Find(surf, skinWelded, eyeL, eyeR, null, 0.45f, log);
         if (lmI == null) { log.Add("face transplant: the import's face couldn't be read from its mesh"); return res; }
@@ -228,7 +258,7 @@ public static class FaceTransplant
         if (forceDonor != null) cands.Add(forceDonor.StartsWith("Model/", StringComparison.Ordinal) ? forceDonor : $"Model/{forceDonor}.{forceDonor}.bfres.zs");
         else foreach (var c in Candidates.Prepend(plan.TargetName).Distinct()) { var rp = $"Model/{c}.{c}.bfres.zs"; if (studio.Vanilla?.Exists(rp) == true) cands.Add(rp); }
         log.Add($"import face: {lmI.Describe()}");
-        Donor? dn = null;
+        Donor? dn = null; var allDonors = new List<Donor>();
         foreach (var rp in cands)
         {
             var d = LoadDonor(studio, rp, log);
@@ -240,10 +270,14 @@ public static class FaceTransplant
             var mi = lmI.Measures(); var md = d.Lm.Measures();
             d.Distance = MathF.Sqrt(mi.Keys.Sum(k => (mi[k] - md[k]) * (mi[k] - md[k])));
             log.Add($"  donor {Path.GetFileName(rp).Split('.')[0]}: distance {d.Distance:F3}, rig match {d.RigMatch:P0}; {d.Lm.Describe()}");
+            allDonors.Add(d);
             if (d.RigMatch < 0.85f && forceDonor == null) continue;
             if (dn == null || d.Distance < dn.Distance) dn = d;
         }
         if (dn == null) { log.Add("face transplant: no donor face fits the target's rig"); return res; }
+        // the target's own face unless another is clearly closer: its materials, rig and clips are made for each other
+        if (forceDonor == null && allDonors.FirstOrDefault(x => x.Romfs == $"Model/{plan.TargetName}.{plan.TargetName}.bfres.zs") is { } ownFace && ownFace != dn && (ownFace.Distance <= dn.Distance + OwnFaceMargin || dn.RigMatch < 1f))
+        { log.Add($"  {plan.TargetName}'s own face taken (within {OwnFaceMargin} of the closest, {dn.Distance:F3}, or the closest isn't on the target's rig: {dn.RigMatch:P0})"); dn = ownFace; }
         res.Donor = Path.GetFileName(dn.Romfs).Split('.')[0];
         log.Add($"donor: {res.Donor} ({(forceDonor != null ? "named" : "closest proportions")}, distance {dn.Distance:F3})");
         // read the import's mouth again with the donor's mouth width when its own corners can't be seen
@@ -253,22 +287,7 @@ public static class FaceTransplant
         // similarity: the four extremes of an eyeball and of an eye card don't mean the same lid line, and matching
         // them one by one stretched the donor's eyes out of shape)
         {
-            float ew(Vector3 a, Vector3 b) => MathF.Abs(a.X - b.X);
-            float sL = Math.Clamp(ew(lmI.EyeOutL, lmI.EyeInL) / Math.Max(1e-5f, ew(lmD.EyeOutL, lmD.EyeInL)), 0.8f * g / gd, 1.25f * g / gd);
-            float sR = Math.Clamp(ew(lmI.EyeOutR, lmI.EyeInR) / Math.Max(1e-5f, ew(lmD.EyeOutR, lmD.EyeInR)), 0.8f * g / gd, 1.25f * g / gd);
-            Vector3 On(Vector3 ci, Vector3 cd, Vector3 pd, float sc) => ci + (pd - cd) * sc;
-            lmI.EyeInL = On(lmI.EyeL, lmD.EyeL, lmD.EyeInL, sL); lmI.EyeOutL = On(lmI.EyeL, lmD.EyeL, lmD.EyeOutL, sL);
-            lmI.EyeTopL = On(lmI.EyeL, lmD.EyeL, lmD.EyeTopL, sL); lmI.EyeBotL = On(lmI.EyeL, lmD.EyeL, lmD.EyeBotL, sL);
-            lmI.EyeInR = On(lmI.EyeR, lmD.EyeR, lmD.EyeInR, sR); lmI.EyeOutR = On(lmI.EyeR, lmD.EyeR, lmD.EyeOutR, sR);
-            lmI.EyeTopR = On(lmI.EyeR, lmD.EyeR, lmD.EyeTopR, sR); lmI.EyeBotR = On(lmI.EyeR, lmD.EyeR, lmD.EyeBotR, sR);
-            log.Add($"eyes: the donor's eye shape on the import's eyes at {sL / (g / gd):F2} / {sR / (g / gd):F2} of the face's scale");
-        }
-
-        // the skin's own open edge (a face mask that ends before the head, not welded to it) must stay outside the cut,
-        // or the hole runs into it and has no closed border: the region shrinks to keep 3% clear of it (eye and mouth
-        // openings, which the cut takes whole, don't count)
-        {
-            float minRho = float.MaxValue;
+            float minRho = float.MaxValue; var edgePts = new List<Vector3>();
             foreach (var l in FaceSurface.Loops(FaceSurface.OpenEdges(skinWelded)))
             {
                 var c = l.Aggregate(Vector3.Zero, (a, i) => a + surf.Pos[i]) / l.Count;
@@ -276,59 +295,89 @@ public static class FaceTransplant
                 // only a long edge is the skin's own edge; small loops inside the face (a painted-on decal piece, a
                 // mouth line) are cut out with the face
                 if (opening || FaceSurface.Length(surf.Pos, l) < 2.5f * g) continue;
-                foreach (int i in l) if (surf.Pos[i].Z >= lmI.ZPlane) minRho = Math.Min(minRho, lmI.Rho(surf.Pos[i]));
+                foreach (int i in l) if (surf.Pos[i].Z >= lmI.ZPlane) edgePts.Add(surf.Pos[i]);
             }
+            // an edge above the eyes (a face that ends under the bangs) lowers only the region's top
+            float topWas = lmI.Top;
+            while (lmI.Top > lmI.EyeY + 0.45f * g && edgePts.Any(q => q.Y > lmI.EyeY && lmI.Rho(q) < 1.03f)) lmI.Top -= 0.02f * g;
+            if (lmI.Top < topWas) { lmD.Top -= (topWas - lmI.Top) * gd / g; log.Add($"region: top lowered {(topWas - lmI.Top) / g:F2} eye gaps to stay under the skin's own edge above the eyes"); }
+            foreach (var q in edgePts) minRho = Math.Min(minRho, lmI.Rho(q));
+            if (minRho < 1.03f) lmI.PlaceOutline(surf, skinWelded.SelectMany(w => new[] { w.A, w.B, w.C }).Distinct().ToList());
             if (minRho < 1.03f)
             {
-                float sc = Math.Max(0.7f, minRho / 1.03f);
-                lmI.Shrink(sc);
+                float sc = Math.Max(0.5f, minRho / 1.03f);
+                lmI.Shrink(sc); lmD.Shrink(sc);   // the donor's patch is cut to the same share of its face
                 lmI.PlaceOutline(surf, skinWelded.SelectMany(w => new[] { w.A, w.B, w.C }).Distinct().ToList());
                 log.Add($"region: shrunk to {sc:P0} to stay inside the skin's own edge");
             }
         }
 
-        // ---- 3. the warp, donor -> import
-        // pairs whose donor spot repeats an earlier one (a landmark that fell back onto another) are left out
-        var pd = new List<(string Name, Vector3 P)>(); var pi2 = new List<(string Name, Vector3 P)>();
-        foreach (var (d, i) in lmD.Pairs().Zip(lmI.Pairs()))
-            if (!pd.Any(x => Vector3.DistanceSquared(x.P, d.P) < 1e-8f)) { pd.Add(d); pi2.Add(i); }
-        var warp = new ThinPlateWarp(pd.Select(x => x.P).ToList(), pi2.Select(x => x.P).ToList(), 1e-5f);
-        float fitErr = pd.Zip(pi2).Max(x => Vector3.Distance(warp.Apply(x.First.P), x.Second.P));
-        // the eyes and the nose keep their shape: inside each one's core the warp is a plain scale-and-move (fitted to
-        // where the thin-plate warp takes the core), blended back into the thin-plate warp by the rim of its zone
-        var features = new List<(Vector3 C, float R0, float R1, float S, Vector3 T)>();
-        foreach (var (c, r0, r1) in new[] { (lmD.EyeL, 0.45f * gd, 0.7f * gd), (lmD.EyeR, 0.45f * gd, 0.7f * gd), (lmD.NoseTip, 0.3f * gd, 0.5f * gd) })
+        // ---- 3. placement: one similarity (scale + move) for the donor's whole face AND its face bones, so the bones
+        // keep the game's own layout relative to each other and the game's clips (and the bake, which sizes face motion
+        // by the face's spans) move it as they move the game's face. Scale: the eye gaps; move: the eyes onto the eyes.
+        // Only the skin's outer band is bent afterwards, to meet the import's head (4c).
+        // the eye gaps give the scale when they agree with the face's height (eyes to chin); a face whose eyes sit far
+        // wider than the donor's (an anime face) is scaled by its eyes, nose, mouth and chin together instead, and then
+        // takes the donor's eyes (its lids are made for them), tinted to the import's own iris colour
+        float sEye = g / gd, sTall = (lmI.EyeY - lmI.ChinBottom.Y) / Math.Max(1e-5f, lmD.EyeY - lmD.ChinBottom.Y);
+        bool keepEyes = eyePieces.Count > 0 && sEye / sTall is > 0.87f and < 1.15f;
+        float simScale; Vector3 simMove;
+        if (keepEyes || eyePieces.Count == 0 && sEye / sTall is > 0.87f and < 1.15f)
+        { simScale = sEye; simMove = (lmI.EyeL + lmI.EyeR) / 2 - (lmD.EyeL + lmD.EyeR) / 2 * simScale; }
+        else
         {
-            var pts = dn.SkinTris.Select(t => dn.Surf.Welded(t.Part, t.Tri)).SelectMany(x => new[] { x.A, x.B, x.C }).Distinct().Select(i => dn.Surf.Pos[i]).Where(p => Vector3.Distance(p, c) < r0).ToList();
-            if (pts.Count < 4) continue;
-            var qs = pts.Select(warp.Apply).ToList();
-            var pm = pts.Aggregate(Vector3.Zero, (x, y) => x + y) / pts.Count; var qm = qs.Aggregate(Vector3.Zero, (x, y) => x + y) / qs.Count;
-            float sc = MathF.Sqrt(qs.Sum(q => (q - qm).LengthSquared()) / Math.Max(1e-12f, pts.Sum(p => (p - pm).LengthSquared())));
-            features.Add((c, r0, r1, sc, qm - pm * sc));
+            var ds = new[] { lmD.EyeL, lmD.EyeR, lmD.NoseTip, lmD.MouthC, lmD.ChinBottom }; var is_ = new[] { lmI.EyeL, lmI.EyeR, lmI.NoseTip, lmI.MouthC, lmI.ChinBottom };
+            var dm = ds.Aggregate(Vector3.Zero, (a, b) => a + b) / ds.Length; var im = is_.Aggregate(Vector3.Zero, (a, b) => a + b) / is_.Length;
+            float num = 0, den = 0; for (int k = 0; k < ds.Length; k++) { num += Vector3.Dot(ds[k] - dm, is_[k] - im); den += (ds[k] - dm).LengthSquared(); }
+            simScale = num / Math.Max(1e-9f, den); simMove = im - dm * simScale;
         }
-        Vector3 W(Vector3 p)
+        res.KeptOwnEyes = keepEyes;
+        log.Add($"scale: eye gaps {sEye:F3}, eyes-to-chin {sTall:F3} ({sEye / sTall:F2}); {(keepEyes ? "the eye gaps (the import keeps its own eyes)" : "fitted to eyes, nose, mouth and chin (the donor's eyes, tinted)")}");
+        Vector3 W(Vector3 p) => p * simScale + simMove;
+        log.Add($"placement: scale {simScale:F3}, move ({simMove.X * 100:F1}, {simMove.Y * 100:F1}, {simMove.Z * 100:F1}) cm; landmark misses after it: mouth {Vector3.Distance(W(lmD.MouthC), lmI.MouthC) * 1000:F0} mm, nose {Vector3.Distance(W(lmD.NoseTip), lmI.NoseTip) * 1000:F0} mm, chin {Vector3.Distance(W(lmD.ChinBottom), lmI.ChinBottom) * 1000:F0} mm");
+
+        // ---- 4b. the donor patch: its skin inside its region (a little smaller, so its border falls inside the hole)
+        const float DonorScale = 0.95f;
+        var dSurf = dn.Surf; var dSkin = dn.Src.Meshes[dn.SkinPart];
+        var patch = dn.SkinTris.Where(t => { var (a, b, c) = dSurf.Welded(t.Part, t.Tri); return lmD.Inside(dSurf.Pos[a], DonorScale) && lmD.Inside(dSurf.Pos[b], DonorScale) && lmD.Inside(dSurf.Pos[c], DonorScale); }).ToList();
         {
-            var b = warp.Apply(p); var d = Vector3.Zero; float ws = 0;
-            foreach (var f in features)
-            {
-                float dist = Vector3.Distance(p, f.C);
-                float w = dist <= f.R0 ? 1 : dist >= f.R1 ? 0 : 1 - SmoothStep((dist - f.R0) / (f.R1 - f.R0));
-                if (w <= 0) continue;
-                d += w * (p * f.S + f.T - b); ws += w;
-            }
-            return ws > 1 ? b + d / ws : b + d;
+            var pp = dSurf.Pieces(patch, out int np); var cnt = new int[np];
+            foreach (var t in patch) cnt[pp[dSurf.Welded(t.Part, t.Tri).A]]++;
+            int main = Enumerable.Range(0, np).MaxBy(k => cnt[k]);
+            patch = patch.Where(t => pp[dSurf.Welded(t.Part, t.Tri).A] == main).ToList();
         }
-        log.Add($"warp: {pd.Count} landmark pairs, worst landmark miss {fitErr * 1000:F2} mm, scale {g / gd:F2}");
+        var pWelded = patch.Select(t => dSurf.Welded(t.Part, t.Tri)).ToList();
+        var dLoops = FaceSurface.Loops(FaceSurface.OpenEdges(pWelded));
+        var border = dLoops.MaxBy(l => l.Average(i => lmD.Rho(dSurf.Pos[i])) * FaceSurface.Length(dSurf.Pos, l))!;
+        var borderSet = border.ToHashSet();
+        log.Add($"donor patch: {patch.Count:N0} skin triangles, border {border.Count} vertices, {dLoops.Count - 1} inner opening(s) (eyes, mouth), whole parts: {string.Join(", ", dn.Whole.Select(i => dn.Src.Meshes[i].Name))}");
 
         // ---- 4a. cut the import's face: skin inside the region, and small parts (eyes, brows, teeth...) inside it
         var dropTri = new HashSet<(int, int)>();
         // (deep inside the outline the cut reaches further back: the mouth's pocket and the eye sockets go with the face)
-        bool Cut(Vector3 p) => lmI.Inside(p) || (lmI.Rho(p) < 0.8f && p.Z >= lmI.ZPlane - 0.8f * lmI.Gap);
+        // the cut follows the placed donor's border (seen from the front), so the hole is the donor patch's shape and
+        // the weld between them only has to close the depth between the two surfaces
+        var poly = border.Select(id => W(dSurf.Pos[id])).Select(q => new Vector2(q.X, q.Y)).ToArray();
+        var polyC = poly.Aggregate(Vector2.Zero, (a, b) => a + b) / poly.Length;
+        bool InPoly(Vector3 p, float sc)
+            {
+            var q = polyC + (new Vector2(p.X, p.Y) - polyC) / sc; bool inside = false;
+            for (int a = 0, b = poly.Length - 1; a < poly.Length; b = a++)
+                if ((poly[a].Y > q.Y) != (poly[b].Y > q.Y) && q.X < (poly[b].X - poly[a].X) * (q.Y - poly[a].Y) / (poly[b].Y - poly[a].Y) + poly[a].X) inside = !inside;
+            return inside;
+            }
+        bool Cut(Vector3 p) => (InPoly(p, 1f) && p.Z >= lmI.ZPlane) || (InPoly(p, 0.8f) && p.Z >= lmI.ZPlane - 0.8f * lmI.Gap);
         foreach (var t in skinTris) { var (a, b, c) = surf.Welded(t.Part, t.Tri); if (Cut(surf.Pos[a]) && Cut(surf.Pos[b]) && Cut(surf.Pos[c])) dropTri.Add(t); }
-        var dropPiece = new HashSet<int>(eyePieces);
+        // the import keeps its own eyes (its eye colours and texture); with no eye parts the donor's eyes come instead
+        var dropPiece = keepEyes ? new HashSet<int>() : new HashSet<int>(eyePieces);
+        if (keepEyes) dn.Whole.RemoveAll(i => Regex.IsMatch(dn.Src.Meshes[i].Name, "Eye_Inner|Eye_Outer", RegexOptions.IgnoreCase));
         for (int k = 0; k < nPieces; k++)
-            if (!skinSet.Contains(k) && pieceIds[k].Count(i => lmI.Inside(surf.Pos[i], 1.0f, 0.8f * g)) >= 0.8f * pieceIds[k].Count) dropPiece.Add(k);
+            if (!skinSet.Contains(k) && !(keepEyes && eyePieces.Contains(k)) && pieceIds[k].Count(i => Cut(surf.Pos[i])) >= 0.8f * pieceIds[k].Count) dropPiece.Add(k);
         foreach (var t in headTris) if (dropPiece.Contains(piece[surf.Welded(t.Part, t.Tri).A])) dropTri.Add(t);
+        {
+            int tidied = surf.CleanCut(skinTris, dropTri);
+            if (tidied > 0) log.Add($"cut: {tidied} ragged-edge triangle(s) taken too, so the hole's border is one clean line");
+        }
         // leftover islands of skin inside the hole
         var keptSkin = skinTris.Where(t => !dropTri.Contains(t)).ToList();
         var kp = surf.Pieces(keptSkin, out int nk);
@@ -380,50 +429,9 @@ public static class FaceTransplant
                 }
         }
         if (holeLoops.Count > 1) log.Add($"  note: {holeLoops.Count - 1} other new open loop(s) of {holeLoops.Skip(1).Sum(l => l.Count)} vertices left by the cut");
-
-        // ---- 4b. the donor patch: its skin inside its region (a little smaller, so its border falls inside the hole)
-        const float DonorScale = 0.95f;
-        var dSurf = dn.Surf; var dSkin = dn.Src.Meshes[dn.SkinPart];
-        var patch = dn.SkinTris.Where(t => { var (a, b, c) = dSurf.Welded(t.Part, t.Tri); return lmD.Inside(dSurf.Pos[a], DonorScale) && lmD.Inside(dSurf.Pos[b], DonorScale) && lmD.Inside(dSurf.Pos[c], DonorScale); }).ToList();
-        {
-            var pp = dSurf.Pieces(patch, out int np); var cnt = new int[np];
-            foreach (var t in patch) cnt[pp[dSurf.Welded(t.Part, t.Tri).A]]++;
-            int main = Enumerable.Range(0, np).MaxBy(k => cnt[k]);
-            patch = patch.Where(t => pp[dSurf.Welded(t.Part, t.Tri).A] == main).ToList();
-        }
-        var pWelded = patch.Select(t => dSurf.Welded(t.Part, t.Tri)).ToList();
-        var dLoops = FaceSurface.Loops(FaceSurface.OpenEdges(pWelded));
-        var border = dLoops.MaxBy(l => l.Average(i => lmD.Rho(dSurf.Pos[i])) * FaceSurface.Length(dSurf.Pos, l))!;
-        var borderSet = border.ToHashSet();
-        log.Add($"donor patch: {patch.Count:N0} skin triangles, border {border.Count} vertices, {dLoops.Count - 1} inner opening(s) (eyes, mouth), whole parts: {string.Join(", ", dn.Whole.Select(i => dn.Src.Meshes[i].Name))}");
-
-        // ---- 3b. warp the donor (skin patch by welded vertex; whole parts by vertex); conform the outer band
-        var conform = new ClosestSurface(skinTris.Select(t => surf.Welded(t.Part, t.Tri)).Select(w => (surf.Pos[w.A], surf.Pos[w.B], surf.Pos[w.C])));
         var patchIds = pWelded.SelectMany(w => new[] { w.A, w.B, w.C }).Distinct().ToList();
         var newPos = new Dictionary<int, Vector3>();
-        float hw = (lmD.MouthL.X - lmD.MouthR.X) / 2;
-        float Smooth(float a, float b, float x) { float t = Math.Clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
-        float Mask(Vector3 p)
-        {
-            float eye = 1 - Smooth(0.5f * gd, 0.75f * gd, Math.Min(Vector3.Distance(p, lmD.EyeL), Vector3.Distance(p, lmD.EyeR)));
-            float nose = 1 - Smooth(0.4f * gd, 0.6f * gd, Vector3.Distance(p, lmD.NoseTip));
-            float ex = (p.X - lmD.MidX) / (hw + 0.25f * gd), ey = (p.Y - lmD.MouthC.Y) / (0.3f * gd);
-            float mouth = 1 - Smooth(1, 1.3f, MathF.Sqrt(ex * ex + ey * ey));
-            return Math.Max(eye, Math.Max(nose, mouth));
-        }
-        int pocketPulled = 0, pocket = 0;
-        foreach (int id in patchIds)
-        {
-            var p0 = dSurf.Pos[id]; var w0 = W(p0);
-            float rho = lmD.Rho(p0) / DonorScale;
-            float w = borderSet.Contains(id) ? 1 : Math.Max(Smooth(0.55f, 0.92f, rho) * (1 - Mask(p0)), Smooth(0.85f, 0.97f, rho));
-            // the mouth pocket: skin behind the lips (it must stay behind them)
-            bool inPocket = rho < 0.85f && p0.Z < lmD.MouthC.Z - 0.15f * gd && MathF.Abs(p0.X - lmD.MidX) < hw + 0.1f * gd && MathF.Abs(p0.Y - lmD.MouthC.Y) < 0.4f * gd;
-            if (inPocket) { pocket++; if (!borderSet.Contains(id)) w = 0; if (w > 0.01f) pocketPulled++; }
-            if (w > 0 && conform.Closest(w0, 0.6f * g) is { } q) w0 = Vector3.Lerp(w0, q, w);
-            newPos[id] = w0;
-        }
-        log.Add($"conform: the donor skin's outer band pulled onto the import's own face surface; mouth pocket vertices {pocket}, pulled {pocketPulled} (must be 0)");
+        foreach (int id in patchIds) newPos[id] = W(dSurf.Pos[id]);
 
         // ---- 4c. the weld: a strip of triangles from the hole's border to the donor's border
         // host: the import part with most of the hole's border
@@ -435,7 +443,6 @@ public static class FaceTransplant
         var holeV = hole.Select((id, k) => holeHost[k] >= 0 ? holeHost[k] : grow.Add(NearestHostHole(surf.Pos[id]), surf.Pos[id])).ToArray();
         var holeP = hole.Select(id => surf.Pos[id]).ToArray();
         var bP = border.Select(id => newPos[id]).ToArray();
-        var bV = bP.Select(p => grow.Add(NearestHostHole(p), p)).ToArray();
         // both loops run the same way round the face, starting at the same angle
         Vector2 C = new(lmI.MidX, lmI.CentreY);
         float Ang(Vector3 p) => MathF.Atan2(p.Y - C.Y, p.X - C.X);
@@ -444,6 +451,73 @@ public static class FaceTransplant
         var oh = Order(holeP); var ob = Order(bP);
         float[] Cum(Vector3[] pts, int[] o) { var c = new float[o.Length + 1]; for (int i = 0; i < o.Length; i++) c[i + 1] = c[i] + Vector3.Distance(pts[o[i]], pts[o[(i + 1) % o.Length]]); for (int i = 0; i <= o.Length; i++) c[i] /= c[o.Length]; return c; }
         var ch = Cum(holeP, oh); var cbd = Cum(bP, ob);
+        // the donor's border goes onto the hole's border, each vertex at the same share of the way round, so the strip
+        // between them has no width (nothing to fold, no gap)
+        Vector3 OnHole(float f)
+        {
+            int bs = Array.BinarySearch(ch, f); int k = Math.Clamp(bs >= 0 ? bs : ~bs - 1, 0, oh.Length - 1);
+            float seg = ch[k + 1] - ch[k], t = seg > 1e-9f ? (f - ch[k]) / seg : 0;
+            return Vector3.Lerp(holeP[oh[k]], holeP[oh[(k + 1) % oh.Length]], Math.Clamp(t, 0, 1));
+        }
+        var borderWas = bP.ToArray();
+        for (int k = 0; k < ob.Length; k++) { var q = OnHole(cbd[k]); bP[ob[k]] = q; newPos[border[ob[k]]] = q; }
+        var bV = bP.Select(p => grow.Add(NearestHostHole(p), p)).ToArray();
+        // the band inside the border follows the border's move, fading out toward the eyes, nose and mouth (which stay
+        // as placed), then is laid onto the import's own surface where it still floats off it
+        var conform = new ClosestSurface(skinTris.Select(t => surf.Welded(t.Part, t.Tri)).Select(w => (surf.Pos[w.A], surf.Pos[w.B], surf.Pos[w.C])));
+        float hw = (lmD.MouthL.X - lmD.MouthR.X) / 2;
+        float Smooth(float a, float b2, float x) { float t = Math.Clamp((x - a) / (b2 - a), 0, 1); return t * t * (3 - 2 * t); }
+        float Mask(Vector3 p)
+        {
+            float eye = 1 - Smooth(0.45f * gd, 0.7f * gd, Math.Min(Vector3.Distance(p, lmD.EyeL), Vector3.Distance(p, lmD.EyeR)));
+            float nose = 1 - Smooth(0.35f * gd, 0.55f * gd, Vector3.Distance(p, lmD.NoseTip));
+            float ex = (p.X - lmD.MidX) / (hw + 0.2f * gd), ey = (p.Y - lmD.MouthC.Y) / (0.3f * gd);
+            float mouth = 1 - Smooth(1, 1.3f, MathF.Sqrt(ex * ex + ey * ey));
+            return Math.Max(eye, Math.Max(nose, mouth));
+        }
+        var disp = border.Select((id, k) => (P: W(dSurf.Pos[id]), D: newPos[id] - W(dSurf.Pos[id]))).ToArray();
+        int pocket = 0, pocketPulled = 0;
+        foreach (int id in patchIds)
+        {
+            if (borderSet.Contains(id)) continue;
+            var p0 = dSurf.Pos[id]; var w0 = W(p0);
+            float rho = lmD.Rho(p0) / DonorScale, m = Mask(p0);
+            bool inPocket = rho < 0.85f && p0.Z < lmD.MouthC.Z - 0.15f * gd && MathF.Abs(p0.X - lmD.MidX) < hw + 0.1f * gd && MathF.Abs(p0.Y - lmD.MouthC.Y) < 0.4f * gd;
+            if (inPocket) { pocket++; continue; }
+            float wb = Smooth(0.3f, 1f, rho) * (1 - m);
+            if (wb > 0)
+            {
+                Vector3 sum = Vector3.Zero; float ws = 0;
+                foreach (var (bp, bd) in disp) { float ww = 1 / (Vector3.DistanceSquared(bp, w0) + 0.09f * g * g); sum += ww * bd; ws += ww; }
+                w0 += wb * sum / ws;
+            }
+            float wc = Smooth(0.6f, 0.97f, rho) * (1 - m);
+            if (wc > 0 && conform.Closest(w0, 0.3f * g) is { } q) w0 = Vector3.Lerp(w0, q, wc);
+            newPos[id] = w0;
+        }
+        // folds the bend made are smoothed out: a vertex of a turned-over triangle (not on the border, not in the mouth
+        // pocket) goes to the middle of its neighbours, a few rounds
+        bool Turned((int A, int B, int C) t) => Vector3.Dot(Vector3.Cross(newPos[t.B] - newPos[t.A], newPos[t.C] - newPos[t.A]), Vector3.Cross(W(dSurf.Pos[t.B]) - W(dSurf.Pos[t.A]), W(dSurf.Pos[t.C]) - W(dSurf.Pos[t.A]))) < 0;
+        {
+            var ring = new Dictionary<int, HashSet<int>>();
+            foreach (var t in pWelded) foreach (var (x, y) in new[] { (t.A, t.B), (t.B, t.C), (t.C, t.A), (t.B, t.A), (t.C, t.B), (t.A, t.C) }) { if (!ring.TryGetValue(x, out var r)) ring[x] = r = []; r.Add(y); }
+            int folds0 = pWelded.Count(Turned);
+            var keep = new Dictionary<int, Vector3>(newPos);
+            for (int round = 0; round < 40; round++)
+            {
+                var bad = pWelded.Where(Turned).SelectMany(t => new[] { t.A, t.B, t.C }).Where(i => !borderSet.Contains(i) && Mask(dSurf.Pos[i]) < 0.3f).ToHashSet();
+                if (bad.Count == 0) break;
+                // grow by one ring so the fix has room
+                foreach (int i in bad.ToList()) foreach (int j in ring[i]) if (!borderSet.Contains(j) && Mask(dSurf.Pos[j]) < 0.3f) bad.Add(j);   // the eyes, nose and mouth keep their shape
+                foreach (int i in bad) newPos[i] = ring[i].Aggregate(Vector3.Zero, (acc, j) => acc + newPos[j]) / ring[i].Count;
+            }
+            int folds1 = pWelded.Count(Turned);
+            if (folds1 > folds0) { foreach (var kv in keep) newPos[kv.Key] = kv.Value; }   // smoothing made it worse: undone
+            log.Add($"folds: {folds0} donor triangle(s) turned over by the bend, {folds1} after smoothing{(folds1 > folds0 ? " (worse: undone)" : "")}");
+        }
+        // folds: donor skin triangles the border fit turned over (against the placed face)
+        res.Folded = pWelded.Count(t => Vector3.Dot(Vector3.Cross(newPos[t.B] - newPos[t.A], newPos[t.C] - newPos[t.A]), Vector3.Cross(W(dSurf.Pos[t.B]) - W(dSurf.Pos[t.A]), W(dSurf.Pos[t.C]) - W(dSurf.Pos[t.A]))) < 0);
+        log.Add($"border fit: donor border moved onto the hole by up to {borderWas.Zip(bP).Max(x => Vector3.Distance(x.First, x.Second)) * 1000:F0} mm; band bent toward it; folded donor triangles {res.Folded}; mouth pocket vertices {pocket}, pulled {pocketPulled} (must be 0)");
         var strip = new List<(int A, int B, int C, Vector3 PA, Vector3 PB, Vector3 PC)>();
         {
             int i = 0, j = 0, nh = oh.Length, nb = ob.Length;
@@ -465,6 +539,7 @@ public static class FaceTransplant
         foreach (var s in strip)
         {
             var n = Vector3.Cross(s.PB - s.PA, s.PC - s.PA);
+            if (n.Length() < 1e-3f * g * g) continue;   // (nearly) no width: nothing to fold
             var nearN = skinN[hole[oh.MinBy(h => Vector3.DistanceSquared(holeP[h], s.PA))]];
             if (Vector3.Dot(n, nearN.LengthSquared() > 0 ? nearN : outward) < 0) flipped++;
         }
@@ -493,7 +568,8 @@ public static class FaceTransplant
         var iLip = FaceTransplantColour.Median(skinWelded.SelectMany(w => new[] { w.A, w.B, w.C }).Distinct().Where(i => Vector2.Distance(new(surf.Pos[i].X, surf.Pos[i].Y), new(lmI.MouthC.X, lmI.MouthC.Y)) < 0.12f * g).Select(i => iSample.At(surf.Rep[i])));
         if (iSkin is { } sk && (iLip == null || Vector3.Distance(iLip.Value, sk) < 0.04f)) iLip = sk * new Vector3(0.95f, 0.8f, 0.78f);
         var eyeSamples = eyeL.Concat(eyeR).Where(i => surf.Pos[i].Z > (lmI.EyeL.Z + lmI.EyeR.Z) / 2 - 0.15f * g).Select(i => iSample.At(surf.Rep[i])).ToList();
-        var iIris = eyePieces.Count > 0 ? FaceTransplantColour.Vivid(eyeSamples) : null;
+        // the iris: coloured samples that are neither the white, the pupil nor a bright highlight
+        var iIris = eyePieces.Count > 0 ? FaceTransplantColour.Median(eyeSamples.Where(c => FaceTransplantColour.Saturation(c) > 0.2f && MathF.Max(c.X, MathF.Max(c.Y, c.Z)) is > 0.12f and < 0.92f)) ?? FaceTransplantColour.Vivid(eyeSamples) : null;
         // the white of the eye: the import's, else plain white (a donor's own tinted white - Ganondorf's red - would stay)
         var iWhite = (eyePieces.Count > 0 ? FaceTransplantColour.Sclera(eyeSamples) : null) ?? new Vector3(0.93f, 0.92f, 0.9f);
         // hair / brows: the biggest other piece of the head above the eyes
@@ -520,7 +596,7 @@ public static class FaceTransplant
             string n = sm.Name;
             if (img != null)
             {
-                if (Regex.IsMatch(n, "Teeth|Tongue|Eye_Outer|Shadow", RegexOptions.IgnoreCase)) refs = null;
+                if (Regex.IsMatch(n, "Teeth|Tongue|Eye_Outer|EyeShadow|Eye_Shadow|brow|lash", RegexOptions.IgnoreCase)) refs = null;   // only the skin's albedo is repainted
                 else if (Regex.IsMatch(n, "Eye_Inner|Iris", RegexOptions.IgnoreCase))
                 {
                     var px = Pixels(img);
@@ -625,12 +701,13 @@ public static class FaceTransplant
         for (int b = 0; b < dn.Src.Bones.Count; b++)
         {
             var bn = dn.Src.Bones[b];
-            if (!dFace[b] || bn.Name == "Face_Root" || target.Bone(bn.Name) < 0) continue;
+            // Face_Root too: the written skeleton keeps each face bone's offset from it, so it must move with the face
+            if (!dFace[b] || target.Bone(bn.Name) < 0) continue;
             var p = W(bn.BindWorld.Translation);
             placed[bn.Name] = p;
         }
         // target face bones the donor lacks: kept at their offset from their parent, scaled to the new face
-        float scale = g / Math.Max(1e-5f, gd);
+        float scale = simScale;
         for (int b = 0; b < target.Bones.Count; b++)
         {
             if (!tFace[b] || placed.ContainsKey(target.Bones[b].Name)) continue;
@@ -639,9 +716,25 @@ public static class FaceTransplant
             if (!placed.TryGetValue(pn, out var pp)) continue;
             placed[target.Bones[b].Name] = pp + (J(target, before, target.Bones[b].Name) - J(target, before, pn)) * scale;
         }
+        // the build seats head gear on the player's own crown by moving Head_2 and EVERYTHING under it (Face_Root and the
+        // face bones too: BuiltModel.SeatHeadGear). That move is worked out here the same way (on a copy of the joints)
+        // and taken off the face bones beforehand, so they are written where they were placed.
+        var seatMove = Vector3.Zero;
+        if (plan.OwnShape && Swap.ModelSwap.IsPlayer(plan.TargetName))
+        {
+            foreach (var (name, p) in placed) plan.JointOverrides[name] = p;
+            var j0 = Check.SwapCheck.BuildJoints(plan); var j1 = new Dictionary<string, Vector3>(j0, StringComparer.Ordinal);
+            var seat = typeof(Build.BuiltModel).GetMethod("SeatHeadGear", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (seat != null)
+            {
+                seat.Invoke(null, [studio, plan, j1]);
+                if (j0.TryGetValue("Face_Root", out var f0) && j1.TryGetValue("Face_Root", out var f1)) seatMove = f1 - f0;
+            }
+            log.Add($"head-gear seat moves Head_2 and the face under it by {seatMove.Length() * 1000:F0} mm in the build: {(seat == null ? "(couldn't be worked out)" : "taken off the face bones beforehand")}");
+        }
         foreach (var (name, p) in placed)
         {
-            plan.JointOverrides[name] = p;
+            plan.JointOverrides[name] = p - seatMove; res.Placed[name] = p;
             float d = Vector3.Distance(p, J(target, before, name));
             if (d > moveMax) { moveMax = d; moveWorst = name; }
         }

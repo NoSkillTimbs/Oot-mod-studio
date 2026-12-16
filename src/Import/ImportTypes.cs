@@ -104,6 +104,8 @@ public sealed class SourceModel
     /// The file's object each mesh came from (mesh name → object name): a Blender object with two materials becomes
     /// two meshes. Missing = the mesh is its own object.
     public Dictionary<string, string> PartObject { get; } = new(StringComparer.Ordinal);
+    /// Bones the user picked for a body part: game bone → this file's bone (Rig.BoneMapper.Map takes them first).
+    public IReadOnlyDictionary<string, string> BoneChoice { get; set; } = new Dictionary<string, string>();
     /// Objects hidden in the file (Blender's eye icon, render switch or a hidden collection): left out unless ticked.
     public HashSet<string> HiddenInFile { get; } = new(StringComparer.Ordinal);
     public string ObjectOf(string meshName) => PartObject.GetValueOrDefault(meshName, meshName);

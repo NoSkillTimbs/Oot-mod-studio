@@ -73,6 +73,11 @@ time.
   2017-2020 Syroot). The texture swizzle library that ships beside Toolbox.exe, tegra_swizzle_x64.dll
   (tegra_swizzle by ScanMountGoat, MIT, https://github.com/ScanMountGoat/tegra_swizzle), is loaded from there too.
 
+## Skeleton editor
+How the preview's skeleton editor handles (turning and moving joints, axis locks, fine drags, the wheel's twist, the
+joints' plain names) was modelled on the joint editor of LoZ Photomode (GPL-3.0), and `src/Preview/Render/JointPoses.cs`
+reads and writes the text layout of its custom pose files. The code is this project's own; none of Photomode's is included.
+
 ## Guide artwork
 `src/Gui/Guide/fairy.png` was drawn by this project's author and is covered by the project's licence.
 

@@ -193,6 +193,7 @@ public sealed class ClipPlayer
         bool same = playback.Mode == ClipPlayback.Kind.Own;
         _clip = clip;
         Current = r;
+        Viewport.JointEdits.UseClip(JointKey(r.Archive.Path, clip.Name), clip.Loop ? clip.FrameCount : 0);   // one-frame joint edits belong to their clip
         _binding = playback.Bind(clip, model, r.Archive);
         // Face texture swaps of the same name (or the archive's first) drive eyes/mouth when the clip has none of its own.
         _faceClip = arc!.Material.FirstOrDefault(m => m.Name == clip.Name && m.HasTexturePatterns) ?? (same ? arc.Material.FirstOrDefault(m => m.HasTexturePatterns) : null);
@@ -223,6 +224,7 @@ public sealed class ClipPlayer
         ++_generation;
         _clip = clip;
         Current = null;
+        Viewport.JointEdits.UseClip(JointKey("", clip.Name), clip.Loop ? clip.FrameCount : 0);
         _binding = Playback.Bind(clip, model, cutscene);
         _faceClip = null; _vis = null;
         _pose = Pose.Bind(model);
@@ -261,6 +263,9 @@ public sealed class ClipPlayer
         clip.Sample(frame, p, binding);
         return p;
     }
+
+    /// The name one-frame joint edits are kept under: the game's set and the clip.
+    internal static string JointKey(string set, string clip) => $"{set}|{clip}";
 
     /// The clip was paused by grabbing a joint (not by the user): a move then still applies to every frame.
     bool _grabPaused;

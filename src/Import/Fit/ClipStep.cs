@@ -26,30 +26,18 @@ public static class ClipStep
             // never this mod's repointed copies (a rebuild otherwise checked against the last build's fitted copies and
             // wrote a different model)
             var gearPacks = ClipShrink.Actors.Select(ResourcePaths.ActorPack).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var gameDocs = new PackActorDocs(i.Game);
             Func<string, byte[]?> checkRead = p => gearPacks.Contains(p) ? i.Game(p) : read(p);
-            var res = Check(model, ch.Model, i.Player, checkRead, i.Game, i.Adjust, fix && i.Policy.ClipHide, fix && i.Policy.ClipPull, i.Cancel, shrink: fix && i.Policy.ClipHide && i.Policy.ClipShrink);
+            // the gauntlets and boots are fitted to the model inside the check (FitGear), so it measures the body against
+            // the pieces as the mod draws them
+            var res = Check(model, ch.Model, i.Player, checkRead, i.Game, i.Adjust, fix && i.Policy.ClipHide, fix && i.Policy.ClipPull, i.Cancel, shrink: fix && i.Policy.ClipHide && i.Policy.ClipShrink, fitGear: fix);
+            var notes = new List<string>(res?.GearNotes ?? []);
+            if (res != null) o.Warnings.AddRange(res.GearWarnings);
+            var rebound = res?.Gear ?? new Dictionary<string, byte[]>(StringComparer.Ordinal);
             o.Clips = res;
             if (res == null) return;
             o.Notes.AddRange(res.Notes);
             var fits = res.Fits.Where(f => f.Vertices > 0).ToList();
-            var notes = new List<string>();
-            // the gauntlets and boots refitted to the model's own forearm, wrist, finger and leg bones (ArmourRebind):
-            // bound by bone name to bones that rest elsewhere than Link's they stretch between joints
-            var gameDocs = new PackActorDocs(i.Game);
-            var rebound = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-            if (fix)
-            {
-                var wearer = PreviewModelLoader.Load(model);
-                foreach (var actor in ClipShrink.Actors)
-                    try
-                    {
-                        if (GameDrawModel.ModelOf(gameDocs, actor) is not { } ap || i.Game(ap) is not { } armour) continue;
-                        if (ArmourRebind.Fit(armour, wearer, notes, out float cm) is { } fitted)
-                        { rebound[actor] = fitted; notes.Add($"gear rebind: {actor} fitted to the model's own bones (vertices between joints moved up to {cm:0.#} cm so they don't stretch)"); }
-                    }
-                    catch (Exception e) when (e is ArgumentException or InvalidDataException or IndexOutOfRangeException or NotSupportedException)
-                    { o.Warnings.Add($"gear rebind: {actor} couldn't be fitted ({e.Message}); it may stretch on the model's joints"); }
-            }
             if (fix && (res.Plan is { Any: true } || fits.Count > 0))
             {
                 var plan = res.Plan ?? new ClipFix.Plan();
@@ -116,14 +104,24 @@ public static class ClipStep
         /// The gear fit's decision per gauntlet and boot (empty when it didn't run).
         public List<ClipShrink.PieceFit> Fits { get; } = [];
         public List<ImportAdjust.Step> FitSteps { get; } = [];
+        /// The gauntlets and boots fitted to the model (FitGear), per armour actor; empty when the check didn't fit them.
+        public Dictionary<string, byte[]> Gear { get; } = new(StringComparer.Ordinal);
+        public List<string> GearNotes { get; } = [];
+        public List<string> GearWarnings { get; } = [];
     }
 
     /// The check (and the fix's decision) on a model's bytes: <paramref name="read"/> is a romfs file as the
     /// operation sees it, <paramref name="game"/> the game's. Null when the model isn't one the player wears armour on.
     public static Checked? Check(byte[] model, string modelPath, string player, Func<string, byte[]?> read, Func<string, byte[]?> game, ImportAdjust.Record? adjust,
-                                 bool hide, bool pull, CancellationToken cancel = default, bool items = true, bool shrink = false)
+                                 bool hide, bool pull, CancellationToken cancel = default, bool items = true, bool shrink = false, bool? fitGear = null)
     {
         if (!GameDrawModel.WearsArmourActors(player)) return null;
+        // a fix (hide or the gear fit; or fitGear) measures the body against the gauntlets and boots fitted to it, as the
+        // fixed mod draws them: the game's armour model read through the packs is swapped for its fitted copy
+        Dictionary<string, byte[]> gear = new(StringComparer.Ordinal), gearAt = new(StringComparer.OrdinalIgnoreCase);
+        List<string> gearNotes = [], gearWarnings = [];
+        if (fitGear ?? (hide || shrink)) (gear, gearAt) = FitGear(model, player, game, gearNotes, gearWarnings);
+        if (gearAt.Count > 0) { var inner = read; read = p => gearAt.TryGetValue(p, out var f) ? f : inner(p); }
         var body = PreviewModelLoader.Load(model, Path.GetFileName(modelPath).Split('.') is { Length: > 2 } p ? p[1] : modelPath);
         var docs = new PackActorDocs(read);
         var set = ClipPieces.For(docs, player, body, read, game, model, items);
@@ -133,6 +131,8 @@ public static class ClipStep
         var opt = new ClipFix.Options { Hide = hide, Pull = pull, Removed = adjust?.Removed ?? [], Approved = adjust?.Approved ?? [], Ignored = adjust?.Ignored ?? [] };
         var plan = ClipFix.Decide(report, poses, opt, hide || pull ? (b, ps) => ClipCheck.Run(b, ps, poses, cancel) : null);
         var res = new Checked { Report = report, Poses = poses, Plan = plan, Pieces = set };
+        foreach (var kv in gear) res.Gear[kv.Key] = kv.Value;
+        res.GearNotes.AddRange(gearNotes); res.GearWarnings.AddRange(gearWarnings);
         if (shrink)
         {
             res.Fits.AddRange(ClipShrink.Decide(report, plan, (b, p) => ClipCheck.Run(b, [p], poses, cancel).Pieces[0], opt.Removed));
@@ -143,5 +143,32 @@ public static class ClipStep
         foreach (var c in report.Clips) res.Notes.Add("clip check: " + c.Sentence);
         foreach (var s in res.Steps) res.Notes.Add("clip fix step: " + s.Sentence);
         return res;
+    }
+
+    /// The gauntlets and boots fitted to <paramref name="model"/> (ArmourFit: sized to its limbs and hand so each piece
+    /// keeps Link's clearance as the limb bends; ArmourRebind: on its own forearm, wrist, finger and leg bones), from the
+    /// game's own armour models: per armour actor, and per the game's model path.
+    public static (Dictionary<string, byte[]> ByActor, Dictionary<string, byte[]> ByPath) FitGear(byte[] model, string player, Func<string, byte[]?> game, List<string> notes, List<string> warnings)
+    {
+        var byActor = new Dictionary<string, byte[]>(StringComparer.Ordinal); var byPath = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var gameDocs = new PackActorDocs(game);
+        var wearer = PreviewModelLoader.Load(model);
+        var linkPlain = game($"Model/{player}.{player}.bfres.zs");
+        var link = linkPlain != null ? PreviewModelLoader.Load(linkPlain) : null;
+        // the check's poses on the model (its rest first): a cuff or boot leg is sized to clear the limb as it bends
+        var poses = link != null ? ClipPoses.Make(wearer, player, game, null).Select(p => wearer.World(p.Pose)).ToList() : [];
+        foreach (var actor in ClipShrink.Actors)
+            try
+            {
+                if (GameDrawModel.ModelOf(gameDocs, actor) is not { } ap || game(ap) is not { } armour) continue;
+                byte[]? sized = null; string how = "";
+                if (link != null && (sized = ArmourFit.Fit(armour, wearer, link, notes, out how, poses)) != null) notes.Add($"gear size: {actor} sized to the model ({how})");
+                var fitted = ArmourRebind.Fit(sized ?? armour, wearer, notes, out float cm);
+                if (fitted != null) notes.Add($"gear rebind: {actor} fitted to the model's own bones (vertices between joints moved up to {cm:0.#} cm so they don't stretch)");
+                if ((fitted ?? sized) is { } f) { byActor[actor] = f; byPath[ap] = f; }
+}
+            catch (Exception e) when (e is ArgumentException or InvalidDataException or IndexOutOfRangeException or NotSupportedException)
+            { warnings.Add($"gear rebind: {actor} couldn't be fitted ({e.Message}); it may stretch on the model's joints"); }
+        return (byActor, byPath);
     }
 }

@@ -375,6 +375,48 @@ public static class CutsceneRetarget
         return Vector3.Transform(inHeadNow - map.RestInHeadFrom[s], map.HeadTurn) * map.FaceScale[b];
     }
 
+    /// The foot-plant marks this clip drives that can follow the new ankles: (mark, ankle, old Root, new Root), new bones
+    /// except the old Root. Only with the model at its own size and the marks hanging off Root in both skeletons.
+    static List<(int Mark, int Ankle, int SourceRoot, int Root)> Feet(Map map, SkeletalClip clip)
+    {
+        var res = new List<(int, int, int, int)>();
+        if (map.Size != 1) return res;
+        int tRoot = map.To.Bone("Root"), sRoot = map.From.Bone("Root");
+        if (tRoot < 0 || sRoot < 0) return res;
+        foreach (var side in new[] { "_L", "_R" })
+            if (map.To.Bone("Ph_Pred_Ankle" + side) is var m and >= 0 && map.To.Bone("Ankle" + side) is var a and >= 0
+                && map.Source[m] >= 0 && map.Source[a] >= 0 && map.To.Bones[m].Parent == tRoot
+                && map.From.Bones[map.Source[m]].Parent == sRoot && clip.TrackIndex(map.To.Bones[m].Name) >= 0)
+                res.Add((m, a, sRoot, tRoot));
+        return res;
+    }
+
+    /// Moves a foot-plant mark by where the new ankle lands against the old one: on each frame, the frame where the old
+    /// ankle comes nearest the mark's place (its contact, within 3 cm) gives the move (new ankle minus old, in Root's
+    /// frame); a frame whose mark the old ankle never reaches (the mark sliding between plants) takes the move of the
+    /// nearest frame that has one, and a clip with no contact at all moves by the two ankles' rest difference.
+    static void MoveFootMarks(Vector3[][] tr, int mark, Vector3[] oldAnkle, Vector3[] newAnkle, Map map)
+    {
+        int nf = tr.Length;
+        var moves = new Vector3?[nf];
+        for (int f = 0; f < nf; f++)
+        {
+            int best = -1; float bestD = 0.03f;
+            for (int g = 0; g < nf; g++) { float d = Vector3.Distance(oldAnkle[g], tr[f][mark]); if (d < bestD) { bestD = d; best = g; } }
+            if (best >= 0) moves[f] = newAnkle[best] - oldAnkle[best];
+        }
+        var rest = RestInRoot(map.To, map.To.Bone(map.To.Bones[mark].Name.Replace("Ph_Pred_", "")))
+                 - RestInRoot(map.From, map.From.Bone(map.To.Bones[mark].Name.Replace("Ph_Pred_", "")));
+        for (int f = 0; f < nf; f++)
+        {
+            var move = moves[f];
+            for (int k = 1; move == null && k < nf; k++) move = (f - k >= 0 ? moves[f - k] : null) ?? (f + k < nf ? moves[f + k] : null);
+            tr[f][mark] += move ?? rest;
+        }
+    }
+
+    static Vector3 RestInRoot(PreviewModel m, int b) => b >= 0 ? m.Bones[b].BindWorld.Translation - (m.Bone("Root") is var r and >= 0 ? m.Bones[r].BindWorld.Translation : Vector3.Zero) : Vector3.Zero;
+
     static RetargetResult Retarget(SkeletalClip clip, Map map)
     {
         var from = map.From; var to = map.To;
@@ -387,12 +429,18 @@ public static class CutsceneRetarget
         bool surface = map.Surface.Length > 0;
         var lidK = new float[3];   // per side (_L, _R, neither): how much of the lids' offsets is kept this frame
         var sPos = new Vector3[ns]; var tPos = new Vector3[nt];   // positions (rest scales, Root's size left out) for Surface
+        // the foot-plant marks (Ph_Pred_Ankle_L/R, children of Root): the game's run clips set each one where that ankle
+        // lands next (Link's ankle sits exactly on it at contact). Kept as they are, an import whose ankles land elsewhere
+        // (a few cm off) is pulled to Link's marks every step, and runs in jerks; they follow the new ankles
+        var feet = Feet(map, clip);
+        bool positions = surface || feet.Count > 0;
+        var srcAnkle = feet.Select(_ => new Vector3[nf]).ToArray(); var dstAnkle = feet.Select(_ => new Vector3[nf]).ToArray();
         for (int f = 0; f < nf; f++)
         {
             var p = Pose.Bind(from);
             clip.Sample(f, p, binding);
             for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sWorld[i] = Quaternion.Normalize(par >= 0 ? sWorld[par] * p.Rotation[i] : p.Rotation[i]); }
-            if (surface) for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sPos[i] = par >= 0 ? sPos[par] + Vector3.Transform(p.Translation[i] * from.Bones[par].Scale, sWorld[par]) : p.Translation[i]; }
+            if (positions) for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sPos[i] = par >= 0 ? sPos[par] + Vector3.Transform(p.Translation[i] * from.Bones[par].Scale, sWorld[par]) : p.Translation[i]; }
             lidK[0] = lidK[1] = lidK[2] = 1;
             for (int side = 0; side < map.Lids.Length && surface; side++)
             {
@@ -451,10 +499,17 @@ public static class CutsceneRetarget
                          : p.Translation[s] + map.RestOffset[b];
                 }
                 tWorld[b] = Quaternion.Normalize(parentWorld * r[b]);
-                if (surface) tPos[b] = par >= 0 ? tPos[par] + Vector3.Transform(t[b] * to.Bones[par].Scale, parentWorld) : (name == "Root" ? Vector3.Zero : t[b]);
+                if (positions) tPos[b] = par >= 0 ? tPos[par] + Vector3.Transform(t[b] * to.Bones[par].Scale, parentWorld) : (name == "Root" ? Vector3.Zero : t[b]);
             }
             rot[f] = r; tr[f] = t;
+            for (int k = 0; k < feet.Count; k++)
+            {
+                var (_, ankle, sRoot, tRoot) = feet[k];
+                srcAnkle[k][f] = Vector3.Transform(sPos[map.Source[ankle]] - sPos[sRoot], Quaternion.Inverse(sWorld[sRoot]));
+                dstAnkle[k][f] = Vector3.Transform(tPos[ankle] - tPos[tRoot], Quaternion.Inverse(tWorld[tRoot]));
         }
+        }
+        for (int k = 0; k < feet.Count; k++) MoveFootMarks(tr, feet[k].Mark, srcAnkle[k], dstAnkle[k], map);
         return new RetargetResult
         {
             Target = to, FrameCount = clip.FrameCount, Fps = 30, Rotation = rot, Translation = tr, Driven = driven, BaseScale = SizeScales(map),

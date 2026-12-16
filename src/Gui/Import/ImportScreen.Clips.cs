@@ -19,8 +19,8 @@ public sealed partial class ImportScreen
         if (IsDisposed) return;
         if (_clipPanel == null)
         {
-            _clipPanel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Width = Px(330), Margin = new Padding(0, Px(6), 0, 0) };
-            _flow.Controls.Add(_clipPanel);
+            _clipPanel = new FlowLayoutPanel { BackColor = Color.Transparent, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Width = Px(330), Margin = new Padding(0, Px(6), 0, 0) };
+            _checkStep.Controls.Add(_clipPanel);
         }
         var c = _clipPanel;
         c.SuspendLayout();
@@ -38,10 +38,10 @@ public sealed partial class ImportScreen
             });
             foreach (var clip in rows.Take(30))
             {
-                var row = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, Px(6), 0, 0) };
+                var row = new FlowLayoutPanel { BackColor = Color.Transparent, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, Px(6), 0, 0) };
                 bool open = clip.Verdict is ClipVerdict.TooDeep or ClipVerdict.UserFixable or ClipVerdict.LeftVisible;
                 row.Controls.Add(new Label { Text = clip.Sentence, AutoSize = true, MaximumSize = new Size(Px(320), 0), UseMnemonic = false, Tag = open ? "warn" : null });
-                var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                var buttons = new FlowLayoutPanel { BackColor = Color.Transparent, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
                 buttons.Controls.Add(Button("Show", () => ShowClip(clips, clip)));
                 if (clip.Verdict == ClipVerdict.UserFixable)
                     buttons.Controls.Add(Button("Fix", async () =>
@@ -70,7 +70,7 @@ public sealed partial class ImportScreen
             if (rows.Count > 30) c.Controls.Add(new Label { Text = $"… and {rows.Count - 30} more.", AutoSize = true, Tag = "muted" });
             foreach (var s in clips.Steps)
             {
-                var row = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, Px(4), 0, 0) };
+                var row = new FlowLayoutPanel { BackColor = Color.Transparent, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, Px(4), 0, 0) };
                 row.Controls.Add(new Label { Text = (s.Automatic ? "Done by the app: " : "Your fix: ") + s.Sentence, AutoSize = true, MaximumSize = new Size(Px(320), 0), UseMnemonic = false, Tag = "muted" });
                 row.Controls.Add(Button("Remove", async () =>
                 {
@@ -92,6 +92,7 @@ public sealed partial class ImportScreen
     {
         var model = _session.Preview;
         if (_vp == null || model == null) return;
+        ShowingNow($"Showing {clip.Part.ToLowerInvariant()} through the {clip.Piece} (worst: {clip.WorstPose}), at rest");
         StopTestClip();
         static (int, int, int) Key(System.Numerics.Vector3 p) => ((int)MathF.Round(p.X * 5000), (int)MathF.Round(p.Y * 5000), (int)MathF.Round(p.Z * 5000));
         var body = clips.Report.Body;
@@ -99,6 +100,5 @@ public sealed partial class ImportScreen
         var hl = model.Meshes.Select(me => (float[]?)me.Positions.Select(p => want.Contains(Key(p)) ? 1f : 0f).ToArray()).ToArray();
         _vp.SetPose(Pose.Bind(model));
         _vp.SetHighlight(hl);
-        _checksStatus.Text = $"Showing {clip.Part.ToLowerInvariant()} through the {clip.Piece} (worst {clip.WorstPose}), in the rest pose.";
     }
 }
