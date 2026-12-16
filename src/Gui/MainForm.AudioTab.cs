@@ -155,6 +155,7 @@ public sealed partial class MainForm
         page.SuspendLayout();
         var left = new SidePanel("Every sound", 30f, DockStyle.Left);
         var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Origin = AudioOrigin.AudioTab, ShowsAnimations = false };
+        SetUpVoiceLanguages(panel);
         left.Body.Controls.Add(panel);
         left.Body.AutoScroll = false;
         var frame = _audioTabFrame = new PreviewFrame { Title = "Audio", Description = "Every sound of the game: music, fanfares, effects, voices, instruments" };

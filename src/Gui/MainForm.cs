@@ -104,6 +104,7 @@ public sealed partial class MainForm : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "OoT Mod Studio";
+        Loc.Init(_cfg.Language);
         // the look before any control is made: the shell's controls take their colours and sizes from it
         MigrateLook(_cfg);   // a saved Light mode is Hyrule now
         ApplyLook(_cfg);
@@ -136,6 +137,7 @@ public sealed partial class MainForm : Form
         header.SelectedChanged += i => tabs.SelectedIndex = i;
         tabs.SelectedIndexChanged += (_, _) => header.Selected = tabs.SelectedIndex;
         _header = header;
+        InitLanguage(header);   // the language button beside the brand (MainForm.Language.cs)
         _tabs = tabs;
         InitFrame(header);   // the banner is the window's top edge, with its caption buttons (MainForm.Frame.cs)
         InitGameSwitch(header, tabs);   // the game button at the header's right end (MainForm.Modes.cs)

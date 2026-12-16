@@ -117,20 +117,21 @@ public static class AudioImport
         var s = b.AsSpan();
         if (b.Length < 12 || !s[..4].SequenceEqual("RIFF"u8) || !s.Slice(8, 4).SequenceEqual("WAVE"u8)) throw new InvalidDataException("Not a WAV file");
         int fmt = 0, ch = 0, rate = 0, bits = 0, dataAt = -1, dataLen = 0;
-        for (int p = 12; p + 8 <= b.Length;)
+        for (long at = 12; at + 8 <= b.Length;)
         {
+            int p = (int)at;
             var id = s.Slice(p, 4);
-            int len = (int)BinaryPrimitives.ReadUInt32LittleEndian(s[(p + 4)..]);
-            if (id.SequenceEqual("fmt "u8))
+            long len = BinaryPrimitives.ReadUInt32LittleEndian(s[(p + 4)..]);   // unsigned: a size past 2 GB is a bad file, not a step back
+            if (id.SequenceEqual("fmt "u8) && len >= 16 && p + 24 <= b.Length)
             {
                 fmt = BinaryPrimitives.ReadUInt16LittleEndian(s[(p + 8)..]);
                 ch = BinaryPrimitives.ReadUInt16LittleEndian(s[(p + 10)..]);
                 rate = (int)BinaryPrimitives.ReadUInt32LittleEndian(s[(p + 12)..]);
                 bits = BinaryPrimitives.ReadUInt16LittleEndian(s[(p + 22)..]);
-                if (fmt == 0xFFFE && len >= 26) fmt = BinaryPrimitives.ReadUInt16LittleEndian(s[(p + 32)..]);   // extensible: the sub-format
+                if (fmt == 0xFFFE && len >= 26 && p + 34 <= b.Length) fmt = BinaryPrimitives.ReadUInt16LittleEndian(s[(p + 32)..]);   // extensible: the sub-format
             }
-            else if (id.SequenceEqual("data"u8)) { dataAt = p + 8; dataLen = Math.Min(len, b.Length - dataAt); break; }
-            p += 8 + len + (len & 1);
+            else if (id.SequenceEqual("data"u8)) { dataAt = p + 8; dataLen = (int)Math.Min(len, b.Length - dataAt); break; }
+            at += 8 + len + (len & 1);
         }
         if (dataAt < 0 || ch <= 0) throw new InvalidDataException("The WAV file has no sound data.");
         int bytes = bits / 8;

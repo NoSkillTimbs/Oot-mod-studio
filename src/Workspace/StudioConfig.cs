@@ -35,6 +35,10 @@ public sealed class StudioConfig
     public bool CloseToTray { get; set; } = true;
     /// Settings › Tool updates: ask GitHub once a day at start-up for newer required tools and say so. On by default.
     public bool CheckToolUpdates { get; set; } = true;
+    /// The app's language (Loc.cs): a code from Loc.Languages; null = English.
+    public string? Language { get; set; }
+    /// Voice languages the audio editor lists besides the app language's own (Sound/Audio/VoiceLanguages.cs).
+    public List<string>? AudioLanguages { get; set; }
     /// The one-time note "still running in the system tray" has been shown.
     public bool TrayNoteSeen { get; set; }
     /// The builds whose first start already asked about a desktop shortcut: each

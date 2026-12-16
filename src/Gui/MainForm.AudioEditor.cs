@@ -103,6 +103,7 @@ public sealed partial class MainForm
         if (v != null) panel.ClipPicked += c => _ = ShowAudioClip(v, d, c);
         panel.ImportRequested += e => _ = ImportAudio(d, e);
         panel.ExportRequested += e => _ = ExportAudioWav(e);
+        panel.ExportAllRequested += sounds => _ = ExportAllAudio(sounds);
         panel.SaveClicked += () => _ = SaveAudio(d);
         panel.ApplyClicked += () => _ = ApplyAudio(d);
         NamesWorkingMod(panel.ApplyNow, "Save");
@@ -122,6 +123,7 @@ public sealed partial class MainForm
     {
         if (AudioTabIndex < 0) return;
         var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Visible = false, Origin = AudioOrigin.Characters, ScopeShown = true };
+        SetUpVoiceLanguages(panel);
         right.Body.Controls.Add(panel);
         right.Body.Controls.SetChildIndex(panel, 0);   // docked last: below the sub-tabs, filling the rest
         Theme.Apply(panel);
@@ -598,5 +600,35 @@ public sealed partial class MainForm
         {
             Toast(Tone.Bad, $"Couldn't save {Path.GetFileName(file)}: {ex.Message}");
         }
+    }
+
+    /// "Export all…": every sound of the listed languages into a folder the user picks, after saying how big it is.
+    async Task ExportAllAudio(IReadOnlyList<AudioEntry> sounds)
+    {
+        if (_jobs.IsRunning("audio-export")) return;
+        using var dlg = new FolderBrowserDialog { Description = "Where should the sounds go?", UseDescriptionForTitle = true };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string folder = Path.Combine(dlg.SelectedPath, "OoT sounds");
+        long bytes = AudioExport.Bytes(sounds), free = 0;
+        try { free = new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace; } catch (Exception e) when (e is ArgumentException or IOException) { }
+        static string Gb(long n) => $"{n / 1e9:0.0} GB";
+        string room = free <= 0 ? "" : free < bytes ? $"\r\n\r\nThe drive has only {Gb(free)} free." : $" The drive has {Gb(free)} free.";
+        if (MessageBox.Show(this, $"Export {sounds.Count:N0} sounds as .wav files (about {Gb(bytes)}) into:\r\n{folder}\r\n{room}", "Export all sounds",
+                MessageBoxButtons.OKCancel, free > 0 && free < bytes ? MessageBoxIcon.Warning : MessageBoxIcon.Question) != DialogResult.OK) return;
+        AudioExport.Result? result = null;
+        var outcome = await _jobs.Run("audio-export", "Export sounds",
+            job => Task.Run(() => result = AudioExport.All(_studio, sounds, folder, (done, total) => job.Report(done, total), job.Token)),
+            new JobOptions(Terminal: true, ErrorDialog: true));
+        if (outcome != JobOutcome.Done || result is null) return;
+        foreach (var p in result.Problems.Take(50)) Log("Audio export: " + p);
+        string kept = result.AlreadyThere > 0 ? $", {result.AlreadyThere:N0} were already there" : "";
+        if (result.Problems.Count == 0) Toast(Tone.Good, $"Exported {result.Written:N0} sounds{kept}.");
+        else Toast(Tone.Warn, $"Exported {result.Written:N0} sounds{kept}; {result.Problems.Count:N0} couldn't be read (see Details).");
+    }
+
+    void SetUpVoiceLanguages(AudioEditorPanel panel)
+    {
+        panel.Languages.SetExtra(_cfg.AudioLanguages);
+        panel.Languages.ExtraChanged += extra => { _cfg.AudioLanguages = extra.Count == 0 ? null : extra.Order(StringComparer.Ordinal).ToList(); _cfg.Save(); };
     }
 }

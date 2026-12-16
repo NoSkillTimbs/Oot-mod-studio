@@ -88,7 +88,10 @@ public sealed class AudioEditorPanel : Panel
     internal void Claim() { if (_model != null) _model.EditOrigin = Origin; }
 
     /// The sounds the list can show: the scope's with the filter on, else every sound.
-    internal IEnumerable<AudioEntry> InScope(IEnumerable<AudioEntry> entries) => List.Only is { } only ? entries.Where(e => only.Contains(e.Cue)) : entries;
+    internal IEnumerable<AudioEntry> InScope(IEnumerable<AudioEntry> entries) => entries.Where(e => VoiceLanguages.Shows(e) && (List.Only is not { } only || only.Contains(e.Cue)));
+
+    /// Which voice languages are listed (a folding box under the search).
+    public VoiceLanguageBox Languages { get; } = new();
 
     public TextBox Search { get; } = new() { PlaceholderText = "Search sounds (name, group or game ID)" };
     public Button RandomizeAll { get; }
@@ -112,6 +115,9 @@ public sealed class AudioEditorPanel : Panel
     /// "Export .wav…" for the selected sound.
     public event Action<AudioEntry>? ExportRequested;
     public Button ExportWav { get; }
+    /// "Export all…": every sound of the listed languages.
+    public event Action<IReadOnlyList<AudioEntry>>? ExportAllRequested;
+    public Button ExportAll { get; }
     public event Action? SaveClicked;
     public event Action? ApplyClicked;
     public event Action<AudioEntry?>? SelectedChanged;
@@ -126,6 +132,7 @@ public sealed class AudioEditorPanel : Panel
         UnlockAll = Make("Unlock all", "Randomize and Reset may change every sound again.", _tips);
         ImportFile = Make("Import a file…", $"Use a music or sound file for the selected sound ({AudioImport.ExtensionsText}), made into the game's format.", _tips);
         ExportWav = Make("Export .wav…", "Saves the game's own sound as a .wav file (cutscene mixes keep their 6 channels).", _tips);
+        ExportAll = Make("Export all…", "Saves every sound of the listed voice languages as .wav files, in folders by category.", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the working mod (.audio-choices.json).", _tips);
         ApplyNow = Make("Save to…", "Saves the changed sounds into the mod under Into: at the top; Install puts them in the game.", _tips);
         _tips.SetToolTip(Clips, "The animations this sound goes with: pick one to watch it in the preview.");
@@ -139,6 +146,13 @@ public sealed class AudioEditorPanel : Panel
         OnlyInvolved.CheckedChanged += (_, _) => { SyncScope(); OnlyInvolvedChanged?.Invoke(OnlyInvolved.Checked); };
         ImportFile.Click += (_, _) => { if (List.Selected is { } e) ImportRequested?.Invoke(e); };
         ExportWav.Click += (_, _) => { if (List.Selected is { } e) ExportRequested?.Invoke(e); };
+        ExportAll.Click += (_, _) => { if (_model is { } m) ExportAllRequested?.Invoke(m.Catalog.Entries.Where(VoiceLanguages.Shows).ToList()); };
+        Languages.Changed += () =>
+        {
+            List.Recount();
+            if (List.Selected is { } sel && !VoiceLanguages.Shows(sel)) List.Select(null, reveal: false);
+            PerformLayout();
+        };
         SaveChoices.Click += (_, _) => SaveClicked?.Invoke();
         ApplyNow.AutoEllipsis = true;
         ApplyNow.TextChanged += (_, _) => PerformLayout();   // its text names the mod
@@ -150,7 +164,7 @@ public sealed class AudioEditorPanel : Panel
         Clips.SelectedIndexChanged += (_, _) => { if (Clips.SelectedItem is ClipItem c) { CurrentClip = c.Clip; ClipPicked?.Invoke(c.Clip); } };
         List.SelectedChanged += e => { SyncEnabled(); SelectedChanged?.Invoke(e); };
 
-        Controls.AddRange([OnlyInvolved, ScopeLine, Search, RandomizeAll, ResetAll, LockAll, UnlockAll, AnimationLabel, Clips, AnimationNote, List, Summary, ImportFile, ExportWav, SaveChoices, ApplyNow]);
+        Controls.AddRange([OnlyInvolved, ScopeLine, Search, RandomizeAll, ResetAll, LockAll, UnlockAll, AnimationLabel, Clips, AnimationNote, Languages, List, Summary, ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow]);
         OnlyInvolved.Visible = ScopeLine.Visible = false;
         SetModel(null, "Reading the game's sounds…");
     }
@@ -239,6 +253,7 @@ public sealed class AudioEditorPanel : Panel
         ExportWav.Enabled = List.Selected != null;   // with no working mod, the import asks for one
         SaveChoices.Enabled = has && _model!.Dirty;
         ApplyNow.Enabled = has;
+        ExportAll.Enabled = has;
     }
 
     void SyncSummary()
@@ -289,6 +304,9 @@ public sealed class AudioEditorPanel : Panel
         }
         Search.SetBounds(x, y, w, Math.Max(Search.PreferredHeight, h - s / 2));
         y += Search.Height + s;
+        int box = Languages.HeightFor(w);
+        Languages.SetBounds(x, y, w, box);
+        y += box + s;
         y += Flow([RandomizeAll, ResetAll, LockAll, UnlockAll], x, y, w, true) + s;
         if (_animations)
         {
@@ -299,9 +317,9 @@ public sealed class AudioEditorPanel : Panel
             y += h + s;
         }
         // the footer, from the bottom up
-        int fh = Flow([ImportFile, ExportWav, SaveChoices, ApplyNow], x, 0, w, false);
+        int fh = Flow([ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow], x, 0, w, false);
         int fy = ClientSize.Height - s - fh;
-        Flow([ImportFile, ExportWav, SaveChoices, ApplyNow], x, fy, w, true);
+        Flow([ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow], x, fy, w, true);
         Summary.SetBounds(x, fy - s / 2 - l, w, l);
         List.SetBounds(x, y, w, Math.Max(3 * l, Summary.Top - s / 2 - y));
     }
@@ -507,12 +525,12 @@ public sealed class AudioList : Control
             var blocks = searching ? _matched ?? [] : SoundIndex.For(_model.Catalog).All;
             int catH = CategoryH, groupH = GroupH, soundH = SoundH;
             var only = _only;
-            bool In(AudioEntry e) => only == null || only.Contains(e.Cue);
+            bool In(AudioEntry e) => VoiceLanguages.Shows(e) && (only == null || only.Contains(e.Cue));
             foreach (var b in blocks)
             {
                 int count = 0, changed = 0;
                 foreach (var g in b.Groups) foreach (var e in g.Entries) { if (!In(e)) continue; count++; if (_model.IsChanged(e.Cue)) changed++; }
-                if ((searching || only != null) && count == 0) continue;
+                if (count == 0) continue;
                 rows.Add(new Row(Kind.Category, b.Category, "", null, count, changed, y, catH)); y += catH;
                 if (!searching && !_open.Contains(b.Category.ToString())) continue;
                 foreach (var g in b.Groups)

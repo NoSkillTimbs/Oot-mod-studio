@@ -289,10 +289,31 @@ public sealed class HeaderTabs : Control
     int IconSide => (int)Math.Round(Height * 0.56);
 
     /// The room the brand takes at the left (icon, name, a gap).
-    int BrandWidth => 2 * Metrics.S(this) + IconSide + Metrics.S(this) + TextRenderer.MeasureText(Brand, BrandFont).Width + 2 * Metrics.S(this);
+    int BrandWidth => 2 * Metrics.S(this) + IconSide + Metrics.S(this) + TextRenderer.MeasureText(Brand, BrandFont).Width + 2 * Metrics.S(this) + LangRoom;
 
     /// The brand without its name (the app icon alone), for a banner too narrow for every section's name.
-    int BrandIconWidth => 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this);
+    int BrandIconWidth => 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this) + LangRoom;
+
+    /// The language button (Loc.cs), just right of the brand's name; the sections start after it.
+    public LanguageButton? Language
+    {
+        get; set
+        {
+            field = value;
+            if (value != null && !Controls.Contains(value)) Controls.Add(value);
+            if (_items.Count > 0) Arrange();
+        }
+    }
+    int LangRoom => Language == null ? 0 : Language.Width + Metrics.S(this);
+    /// Puts the language button right after the brand's name (or the icon alone, in a narrow window).
+    void PlaceLanguage()
+    {
+        if (Language == null) return;
+        int s = Metrics.S(this);
+        int brandEnd = (BrandNameShown ? BrandWidth : BrandIconWidth) - LangRoom;
+        Language.Location = new Point(brandEnd, Math.Max(0, (Height - Language.Height) / 2));
+        Language.Visible = true;
+    }
 
     /// How the sections fit (review 3, GUI-UI1: every section always shows, there is no overflow):
     /// Names: every name; NamesNoBrand: every name, the brand's text left out; IconsAndPicked: icons, the picked
@@ -440,6 +461,7 @@ public sealed class HeaderTabs : Control
         NamesRight = x + s;
         if (IconIndex >= 0 && IconIndex < _items.Count) { _rects[IconIndex] = new Rectangle(right - h, 0, h, h); right -= h; }
         SearchRight = right - s;
+        PlaceLanguage();
         SearchPlaced?.Invoke();
     }
 
