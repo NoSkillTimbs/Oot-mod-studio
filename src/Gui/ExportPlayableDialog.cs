@@ -18,7 +18,7 @@ public sealed class ExportPlayableDialog : Form
     readonly ComboBox _actors = new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
     readonly ComboBox _age = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
     readonly CheckBox _cutscenes = new() { Text = "Refit Link's cutscenes onto the character (slow: several minutes)", AutoSize = true, Checked = true };
-    readonly CheckBox _npcShowsLink = new() { Text = "The character's own NPC shows Link (as Playable Zelda and Malon do)", AutoSize = true };
+    readonly CheckBox _npcShowsLink = new() { Text = "The character's own NPC shows Link", AutoSize = true };
     readonly TextBox _name = new() { Dock = DockStyle.Fill, PlaceholderText = "Playable <character>" };
     readonly TextBox _author = new() { Dock = DockStyle.Fill };
     readonly TextBox _modVersion = new() { Dock = DockStyle.Fill, Text = "1.0" };
@@ -93,8 +93,8 @@ public sealed class ExportPlayableDialog : Form
         var intro = new Label
         {
             Tag = "muted", Dock = DockStyle.Fill,
-            Text = "Writes one playable character as a mod that runs on its own in an emulator's mod folder (or a recomp's), like Playable Zelda and " +
-                   "Playable Malon: only the swap's files and its own RESTBL. Your library and the studio's installs are not changed.",
+            Text = "Writes one playable character as a mod that runs on its own in an emulator's mod folder (or a recomp's): " +
+                   "only the swap's files and its own RESTBL. Your library and the studio's installs are not changed.",
         };
         Wide(intro, 44);
         Wide(_fromMod);

@@ -30,9 +30,8 @@ namespace OotModStudio.Import.Swap;
 ///    Malon's wrists showed through her gauntlets standing and her elbows through the Zora suit running.
 ///  * The hair is left as the character's own: the ponytail
 ///    rules this fit used to have (drift 3/6 cm, 2 x 4 solver, heavier tail, no collisions below the chest, weights
-///    smoothed down the tail and the tuft rigid on the band's bone) made adult Malon's tuft "awkwardly locked in place
-///    instead of hanging off the equipment like before". The ponytail should be to be "just an extension of how her
-///    hair worked before": her original cloth (its own drift, collisions with the body and the sword and shield, solver
+///    smoothed down the tail and the tuft rigid on the band's bone) locked adult Malon's tuft in place. The ponytail stays an extension of how the hair
+///    already works: its original cloth (its own drift, collisions with the body and the sword and shield, solver
 ///    and links) and her original weights (the tuft on Ph_HairBack_9). The hair distortion started
 ///    with the first version that changed the hair (weights spread over five bones), so none of these
 ///    rules is kept.
@@ -189,8 +188,7 @@ public static class PlayerFit
 
     // ------------------------------------------------------------------ arm covers
 
-    /// Arm covers follow the arms (adult Malon's gauntlets "clip at the wrists standing, at the wrists and
-    /// elbows running"): a cover is a shape (not the skin, hair or face) with at least <see cref="MinCover"/> vertices
+    /// Arm covers follow the arms (or gauntlets clip at the wrists and elbows): a cover is a shape (not the skin, hair or face) with at least <see cref="MinCover"/> vertices
     /// within <see cref="Reach"/> outside the arm skin between the shoulder and the wrist, found from the model, never
     /// by name. Its vertices there take the skin's weights at their closest skin point, the game's helper bones
     /// included (the forearm's twist helpers Ph_Wrist_Assist_A/B turn 72% / 33% of the wrist's twist in game, by the

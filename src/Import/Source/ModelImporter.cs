@@ -374,7 +374,7 @@ public static class ModelImporter
 
     /// Parts whose vertices follow no bone: no weights at all, or only Blender's neutral_bone (its glTF exporter adds
     /// that bone for vertices in no vertex group). They don't move with the body, and the fit guesses a bone for them
-    /// (test4.blend: Malon's whole body, so her legs stayed behind while the boots walked). One line per part of the
+    /// (a whole body left unweighted leaves the legs behind while the boots walk). One line per part of the
     /// file: a part split by material comes in as several meshes (Body, Body_1, …) of one object (IMP-B1).
     internal static void AddUnweightedWarnings(SourceModel model)
     {
