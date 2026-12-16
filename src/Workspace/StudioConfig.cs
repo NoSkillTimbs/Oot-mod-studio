@@ -33,6 +33,8 @@ public sealed class StudioConfig
     /// Settings › App › "Close to the system tray" (1.5.4): closing the window (its X, Alt+F4, the taskbar's Close)
     /// hides it to the notification area instead, where its icon opens it again or exits. On by default.
     public bool CloseToTray { get; set; } = true;
+    /// Settings › Tool updates: ask GitHub once a day at start-up for newer required tools and say so. On by default.
+    public bool CheckToolUpdates { get; set; } = true;
     /// The one-time note "still running in the system tray" has been shown.
     public bool TrayNoteSeen { get; set; }
     /// The builds whose first start already asked about a desktop shortcut: each

@@ -113,6 +113,9 @@ public static partial class RequiredTools
 
     static Assembly? Resolve(AssemblyLoadContext alc, AssemblyName name)
     {
+        // RESTBL Calculator 1.0.2 is built against a ZstdSharp fork numbered 0.8.8.1 (same name and key, only the
+        // compressor's matching differs): it gets the app's own copy
+        if (name.Name == "ZstdSharp") return typeof(ZstdSharp.Compressor).Assembly;
         string file = name.Name + ".dll";
         bool toolbox = ToolboxDlls.Contains(file, StringComparer.OrdinalIgnoreCase), calc = !toolbox && CalculatorDlls.Contains(file, StringComparer.OrdinalIgnoreCase);
         if (!toolbox && !calc) return null;

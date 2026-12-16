@@ -391,7 +391,7 @@ public sealed partial class MainForm : Form
         // the drive scan for PC recomps (seconds over every drive) waits until the catalog has loaded, so it
         // doesn't compete with the startup reads; Setup and Settings start it at once when they need it
         try { await Task.WhenAny(catalog, Task.Delay(TimeSpan.FromSeconds(60), Life)); } catch { }
-        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); }
+        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); _ = NoticeToolUpdates(); }
     }
 
     bool _catalogLoading;
