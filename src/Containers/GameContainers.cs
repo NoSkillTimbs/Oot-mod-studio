@@ -63,8 +63,14 @@ public sealed class GameZstd : IDisposable
         if (pack != null)
             foreach (var (name, data) in GameSarc.Read(Dictionaryless.Decompress(pack)))
                 if (name.EndsWith(".zsdic", StringComparison.OrdinalIgnoreCase) && data.Length > 8)
+                {
                     _byId[BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4))] = data;
+                    if (Path.GetFileName(name) == "zs.zsdic") _zsDictionary = data;
+                }
     }
+
+    internal static int LargeFile = 1 << 20;   // a test compares with files packed the slow way
+    readonly byte[]? _zsDictionary;   // the one the game packs *.zs with
 
     /// How many dictionaries the pack held.
     public int DictionaryCount => _byId.Count;
@@ -113,12 +119,21 @@ public sealed class GameZstd : IDisposable
 
     /// Compresses the way the game does: plain (level 16, with its content size) for the types it stores without a
     /// dictionary, else zs.zsdic for *.zs, pack.zsdic for *.pack.zs, bcett.byml.zsdic for *.bcett.byml.zs.
+    /// A large model or animation file is packed faster (<see cref="LargeFile"/>).
     public byte[] Compress(byte[] plain, string path)
     {
         if (StoredWithoutDictionary(path))
         {
             using var c = new Compressor(16);
             c.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_contentSizeFlag, 1);
+            return c.Wrap(plain).ToArray();
+        }
+        // a fitted animation set (90 MB) took 15 seconds at level 16; at 9 it takes one and is 6 % bigger
+        if (plain.Length > LargeFile && _zsDictionary != null && path.EndsWith(".bfres.zs", StringComparison.OrdinalIgnoreCase))
+        {
+            using var c = new Compressor(9);
+            c.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_contentSizeFlag, 1);
+            c.LoadDictionary(_zsDictionary);
             return c.Wrap(plain).ToArray();
         }
         return _zs.Compress(plain, path);

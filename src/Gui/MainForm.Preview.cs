@@ -1,4 +1,4 @@
-﻿using OotModStudio.Catalog;
+using OotModStudio.Catalog;
 using OotModStudio.Mods;
 using OotModStudio.Preview;
 using OotModStudio.Preview.Render;
@@ -26,7 +26,7 @@ public sealed partial class MainForm
     TextureLibrary TexturesFor(string scope)
     {
         if (_textureLibraries.TryGetValue(scope, out var lib)) { _textureLru.Remove(scope); _textureLru.AddFirst(scope); return lib; }
-        lib = scope == LoadOrderScope ? CreateTextureLibrary(rel => Winners.Winner(rel)?.File)
+        lib = scope == LoadOrderScope ? CreateTextureLibrary(rel => Winners.Winner(rel, workshopFirst: true)?.File)   // the working mod counts as installed, as for the model
             : scope.Length > 0 ? CreateTextureLibrary(ModFileIn(scope))
             : GameTextureLibrary(_studio);
         lib.MaxSize = PreviewTextureMaxSize;
@@ -86,7 +86,8 @@ public sealed partial class MainForm
     TextureLibrary CreateTextureLibrary(Func<string, string?> modFile)
     {
         UseTextureDiskCache();
-        return new(rel => modFile(rel) is { } f ? File.ReadAllBytes(f) : _studio.Vanilla?.Read(rel), (data, path) => _studio.Game.Decompress(data, path));
+        return new(rel => modFile(rel) is { } f ? File.ReadAllBytes(f) : _studio.Vanilla?.Read(rel), (data, path) => _studio.Game.Decompress(data, path))
+            { StampOf = rel => modFile(rel) is { } f ? LoadOrderFiles.StampOf(f) : "" };
     }
     // (missing optional textures are summarised once per model in ShowInViewport)
 
@@ -107,15 +108,18 @@ public sealed partial class MainForm
     /// Shows a model: decodes its textures in parallel first (so drawing never stalls), then hands it to the viewport.
     /// <paramref name="modRomfs"/>: a mod whose textures come before the game's; <paramref name="loadOrderTextures"/>:
     /// the enabled mods' in load order instead. When <paramref name="stillWanted"/> says the tab moved on while the
-    /// textures loaded, nothing is shown.
-    async Task ShowInViewport(ModelViewport vp, PreviewModel? model, string? modRomfs, Func<bool>? stillWanted = null, bool loadOrderTextures = false)
+    /// textures loaded, nothing is shown. <paramref name="of"/>: the character, item or file it is the model of (null: only
+    /// looked at, as a swap's source): joint edits are saved into that one and no other.
+    async Task ShowInViewport(ModelViewport vp, PreviewModel? model, string? modRomfs, Func<bool>? stillWanted = null, bool loadOrderTextures = false, object? of = null)
     {
         string scope = ScopeOf(modRomfs, loadOrderTextures);
         var textures = TexturesFor(scope);
+        Dictionary<string, string> stamps = [];
         if (model != null)
         {
             var names = model.Materials.Select(m => m.Albedo).OfType<string>().Distinct().ToList();
             _status.Text = $"Loading {names.Count} texture(s)…";
+            stamps = await Task.Run(() => textures.Freshen(names));   // files written since they were last read
             try { await textures.PrefetchAsync(names); } catch (Exception e) { Log("Texture loading stopped: " + e.Message); }
             var missing = names.Where(n => textures.GetError(n) != null).ToList();
             if (missing.Count > 0) Log($"{model.Name}: {missing.Count} of {names.Count} textures aren't in the game files ({string.Join(", ", missing.Take(3))}{(missing.Count > 3 ? ", …" : "")}); those parts use a flat colour.");
@@ -123,7 +127,11 @@ public sealed partial class MainForm
             if (stillWanted != null && !stillWanted()) return;
             if (vp.IsDisposed) return;
         }
-        if (_viewports.Find(x => x.Viewport == vp) is { } entry) entry.Scope = scope;
+        if (_viewports.Find(x => x.Viewport == vp) is { } entry) {
+            entry.Scope = scope; entry.Of = of;
+            bool moved = entry.TexturesMoved(stamps);
+            if (moved && ReferenceEquals(vp.Textures, textures)) vp.ClearTextureCache();
+        }
         if (!ReferenceEquals(vp.Textures, textures)) vp.Textures = textures;
         vp.Model = model;
         vp.HiddenBones.Clear();
@@ -170,31 +178,11 @@ public sealed partial class MainForm
         }
     }
 
-    /// Display switches in the frame's top-left corner, outside the oval: shared state across all previews.
+    /// The dropdowns and switches along the bottom of the preview, a centred row per group: how it is viewed, what the game
+    /// draws on it, and the skeleton's tools while the skeleton shows. The view switches are shared by all previews.
     void AddPreviewToggles(PreviewFrame frame, LiveViewport live)
     {
         var vp = live.Viewport;
-        // A single row in the frame's bottom-left corner, beside the control hints and clear of the oval.
-        // Centred row of switches along the bottom edge of the preview.
-        var row = new Panel { Dock = DockStyle.Bottom, Height = 30, BackColor = Color.Transparent };
-        var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = true, BackColor = Color.Transparent, Padding = new Padding(0, 2, 0, 0) };
-        row.Controls.Add(panel);
-        // on a narrow preview the switches wrap to a second line instead of being cut off
-        void Center()
-        {
-            if (row.ClientSize.Width > 0 && panel.MaximumSize.Width != row.ClientSize.Width) panel.MaximumSize = new Size(row.ClientSize.Width, 0);
-            int h = Math.Max(30, panel.Height);
-            if (row.Height != h)
-            {
-                row.Height = h;
-                // set while the frame lays out, a new height isn't docked again: the row stayed where the old one was,
-                // over the description
-                if (frame.IsHandleCreated) frame.BeginInvoke(() => { if (!frame.IsDisposed) { frame.PerformLayout(); frame.Invalidate(); } });
-            }
-            panel.Location = new Point(Math.Max(0, (row.ClientSize.Width - panel.Width) / 2), 0);
-        }
-        row.Resize += (_, _) => Center();
-        panel.SizeChanged += (_, _) => Center();
         var textured = new ToggleField("Textured", _cfg.PreviewTextured);
         var skeleton = new ToggleField("Skeleton", _cfg.PreviewSkeleton);
         var wire = new ToggleField("Wireframe", false);
@@ -204,26 +192,24 @@ public sealed partial class MainForm
         textured.CheckedChanged += (_, _) => { _cfg.PreviewTextured = textured.Checked; _cfg.Save(); foreach (var v in _viewports) { v.Viewport.Textured = textured.Checked; if (v.Textured != null) v.Textured.Checked = textured.Checked; } };
         skeleton.CheckedChanged += (_, _) => { _cfg.PreviewSkeleton = skeleton.Checked; _cfg.Save(); foreach (var v in _viewports) { v.Viewport.ShowSkeleton = skeleton.Checked; if (v.Skeleton != null) v.Skeleton.Checked = skeleton.Checked; } };
         wire.CheckedChanged += (_, _) => vp.Wireframe = wire.Checked;
-        foreach (var t in new[] { textured, skeleton, wire }) t.Margin = new Padding(10, 0, 10, 0);
-        panel.Controls.AddRange([textured, skeleton, wire]);
-        // the skeleton editor's controls, while the skeleton shows (SkeletonBar; saving: MainForm.JointSave.cs)
-        var jointBar = new SkeletonBar(vp, JointSaves(vp));
-        panel.Controls.Add(jointBar);
-        // the "as in game" switches (detail level, worn tunic, gear, vertex colours): they read the shown model's place
+        // the "as in game" switches (detail level, worn tunic, gear): they read the shown model's place
         // as the preview's textures do (the load order's winner, the shown mod over the game, or the game), plain
         var gameBar = new PreviewGameBar(vp, rel => PreviewPlainFile(live.Scope, rel));
         live.GameBar = gameBar;
-        panel.Controls.Add(gameBar);
-        // the bar wraps inside itself too when the preview is narrower than its switches
-        void FitBar() { int w = Math.Max(0, panel.MaximumSize.Width - gameBar.Margin.Horizontal); foreach (var b in new Control[] { gameBar, jointBar }) if (b.MaximumSize.Width != w) b.MaximumSize = new Size(w, 0); }
-        row.Resize += (_, _) => FitBar();
-        frame.Controls.Add(row);
-        row.BringToFront();
-        Center(); FitBar();
-        // The bottom row now holds the display switches; the camera hints move to a tooltip on the preview itself.
+        foreach (var t in new[] { textured, gameBar.Colours, wire, skeleton }) t.Margin = new Padding(3, 0, 3, 0);
+        var rows = new CentredRows { Padding = new Padding(0, 2, 0, 2) };
+        rows.Row(textured, gameBar.Colours, wire, skeleton);
+        rows.Row(gameBar);
+        // the skeleton editor's controls, while the skeleton shows (SkeletonBar; saving: MainForm.JointSave.cs)
+        rows.Row(new SkeletonBar(vp, JointSaves(vp)));
+        var under = new PreviewRows(rows);
+        frame.Controls.Add(under);
+        under.BringToFront();
+        vp.MouseFirst = frame;   // its top and bottom edge resize it
+        // The camera hints move to a tooltip on the preview itself.
         frame.Hints = "";
-        Ui.Tip(vp, "Drag: rotate  ·  Right-drag: pan  ·  Wheel: zoom  ·  Double-click or F: frame");
-        Theme.Apply(row);
+        Ui.Tip(vp, "Drag: rotate  ·  Right-drag: pan  ·  Wheel: zoom  ·  Double-click or F: frame  ·  Top or bottom edge: drag to resize, double-click to reset");
+        Theme.Apply(under);
     }
 
     /// A romfs file as a preview's place has it (<paramref name="scope"/>: the load order, a mod's romfs folder, or the
@@ -232,7 +218,7 @@ public sealed partial class MainForm
     {
         try
         {
-            var f = scope == LoadOrderScope ? Winners.Winner(rel)?.File : scope == GameScope ? null : ModFileIn(scope)(rel);
+            var f = scope == LoadOrderScope ? Winners.Winner(rel, workshopFirst: true)?.File : scope == GameScope ? null : ModFileIn(scope)(rel);
             var b = f != null ? File.ReadAllBytes(f) : _studio.Vanilla?.Read(rel);
             return b is { Length: > 4 } && b[0] == 0x28 && b[1] == 0xB5 ? _studio.Game.Decompress(b, rel) : b;
         }
@@ -247,10 +233,21 @@ public sealed partial class MainForm
         public ToggleField? Textured, Skeleton;
         public PreviewGameBar? GameBar;
         public string Scope = GameScope;
+        /// What the shown model is the model of (ShowInViewport).
+        public object? Of;
+        /// What each texture's file was when this preview last took it (TextureLibrary.Freshen).
+        readonly Dictionary<string, string> _textures = new(StringComparer.Ordinal);
+        /// Takes the files as they are now; true when one shown before is another file now.
+        public bool TexturesMoved(Dictionary<string, string> now)
+        {
+            bool moved = false;
+            foreach (var (name, stamp) in now) { moved |= _textures.TryGetValue(name, out var was) && was != stamp; _textures[name] = stamp; }
+            return moved;
+        }
     }
     readonly List<LiveViewport> _viewports = [];
 
-    static void StyleViewport(ModelViewport vp)
+    internal static void StyleViewport(ModelViewport vp)
     {
         // the stage is black in every scheme (the model reads best on it)
         vp.VignetteCenter = Color.FromArgb(28, 28, 28);
@@ -314,7 +311,7 @@ public sealed partial class MainForm
         // Files() walks the mod's whole folder (romfs/, exefs/ and its build records) every time: on a pool thread,
         // so a big mod doesn't hold the window up on each click; a selection that moved on meanwhile wins
         var walk = ModFilesForTests ?? (x => x.Files());
-        var files = await Task.Run(() => walk(m));
+        var (files, stamp) = await Task.Run(() => (walk(m), ModFilesStamp(m)));
         if (ticket != _modListTicket || _selectedMod?.Name != m.Name || IsDisposed) return;
         var choices = ModModelChoices.For(files.Select(f => f.RomfsPath));
         string? remembered = _modModelPicks.GetValueOrDefault(m.Name);
@@ -322,7 +319,7 @@ public sealed partial class MainForm
             ? await Task.Run(() => Catalog.ModModels.MainModel(_studio, m.Folder, files.Select(f => f.RomfsPath)))
             : null;
         if (ticket != _modListTicket || _selectedMod?.Name != m.Name) return;   // selection moved on while the packs were read
-        _modPickerMod = m;
+        _modPickerMod = m; _modShownStamp = stamp;
         _modModelPicker.Show(choices, ModModelChoices.DefaultIndex(choices, remembered, main, m.Info.TargetCharacter));
         await ShowModModel(m, _modModelPicker.Current);
     }
@@ -333,6 +330,7 @@ public sealed partial class MainForm
     {
         int ticket = ++_modModelTicket;
         bool Wanted() => ticket == _modModelTicket && _selectedMod?.Name == m.Name && !IsDisposed;
+        bool same = _modShownFor == m.Name && choice != null && _modShown?.RomfsPath == choice.RomfsPath;   // read again: seen from the same place
         _modShownFor = m.Name; _modShown = choice; _modShownStats = null;
         ShowModPreview(m);
         _modViewport ??= CreateViewport(_modPreview);
@@ -353,7 +351,9 @@ public sealed partial class MainForm
             if (model != null) _modelCache.Add(key, model);   // the least recently shown go first once past the budget
         }
         if (!Wanted()) return;   // another model or mod was picked while this one loaded
-        await ShowInViewport(_modViewport, model, m.Romfs, Wanted);
+        _modViewport.KeepView = same && _modViewport.Model != null;
+        try { await ShowInViewport(_modViewport, model, m.Romfs, Wanted); }
+        finally { _modViewport.KeepView = false; }
         if (!Wanted()) return;
         if (model != null) { _modShownStats = $"{model.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles · {model.Bones.Count} bones · {model.Materials.Count} materials"; ShowModPreview(m); }
     }

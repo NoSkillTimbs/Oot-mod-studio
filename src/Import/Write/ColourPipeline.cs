@@ -172,6 +172,41 @@ public static class ColourPipeline
         return false;
     }
 
+    // ------------------------------------------------------------------ the game's picture limit
+
+    /// The biggest picture any of the game's characters has: 1536x1536 in BC7 (Epona's leg hair; 2.36 MB, counted over
+    /// every character texture). Past it the game keeps a character's picture at its smallest level: one flat colour.
+    public const int MaxTexels = 1536 * 1536;
+
+    /// The picture as it is, or shrunk evenly to <see cref="MaxTexels"/> (whole 4x4 blocks), averaged like the mips are.
+    public static RgbaImage FitGame(RgbaImage img, TextureUse use, AlphaUse alpha)
+    {
+        if ((long)img.W * img.H <= MaxTexels) return img;
+        double s = Math.Sqrt(MaxTexels / ((double)img.W * img.H));
+        int nw = Math.Max(4, (int)(img.W * s + 1e-6) / 4 * 4), nh = Math.Max(4, (int)(img.H * s + 1e-6) / 4 * 4);
+        var src = ToWorking(img, use); var o = new Texel[nw * nh];
+        double fx = img.W / (double)nw, fy = img.H / (double)nh;
+        Parallel.For(0, nh, y =>
+        {
+            double y0 = y * fy, y1 = Math.Min(img.H, y0 + fy);
+            for (int x = 0; x < nw; x++)
+            {
+                // every source texel under the new one, by the share of it that lies there
+                double x0 = x * fx, x1 = Math.Min(img.W, x0 + fx);
+                Vector3 rgb = Vector3.Zero, plain = Vector3.Zero; float a = 0, all = 0;
+                for (int sy = (int)y0; sy < y1; sy++)
+                    for (int sx = (int)x0; sx < x1; sx++)
+                    {
+                        float part = (float)((Math.Min(y1, sy + 1) - Math.Max(y0, sy)) * (Math.Min(x1, sx + 1) - Math.Max(x0, sx)));
+                        var t = src[sy * img.W + sx];
+                        rgb += t.Rgb * part; plain += t.Plain * part; a += t.A * part; all += part;
+                    }
+                o[y * nw + x] = new Texel { Rgb = rgb / all, A = a / all, Plain = plain / all };
+            }
+        });
+        return FromWorking(o, nw, nh, use, alpha);
+    }
+
     // ------------------------------------------------------------------ stage 1 + 2: working space and the mip chain
 
     /// The mip chain of an image, every level as stored bytes in the use's colour space (level 0 is the image itself).

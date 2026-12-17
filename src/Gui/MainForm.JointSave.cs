@@ -13,11 +13,14 @@ namespace OotModStudio.Gui;
 /// are the built skeleton's.
 public sealed partial class MainForm
 {
+    PoseLibrary? _poseLibrary;   // one for every preview
+
     JointSaveHost JointSaves(ModelViewport vp) => new()
     {
         Clip = () => JointView(vp)?.Player.Current?.Clip.Name,
         Mod = () => WorkingMod?.Name,
         Save = kind => SaveJoints(vp, kind),
+        Poses = _poseLibrary ??= new PoseLibrary(_cfg.NoSave ? null : Path.Combine(Workspace.AppPaths.Roaming, "poses.txt")),
         Say = text => { _status.Text = text; Log(text); },
     };
 
@@ -32,11 +35,17 @@ public sealed partial class MainForm
         if (vp.Model is not { } model || vp.JointEdits.IsEmpty) { RefuseJointSave("No joint has been edited yet: drag one in the preview first."); return; }
         if (JointView(vp) is not { } v) { RefuseJointSave("Open this model in the Models tab to save joint edits."); return; }
         if (v.Player.Retargeted) { RefuseJointSave("This is another character's body (“Play on”). Set Play on back to this character to save joint edits."); return; }
-        if (kind == JointSaveKind.Model) await SaveJointsToModel(vp, v, model);
-        else await SaveJointsToClips(vp, v, model, kind == JointSaveKind.AnimationSet);
+        object? picked = v is CatalogView c ? c.Selected : Selected().FirstOrDefault();
+        if (picked == null || !Equals(_viewports.Find(x => x.Viewport == vp)?.Of, picked))
+        { RefuseJointSave("The preview shows another model than the one picked in the list. Pick the one you edited, wait until it shows, then save. Your edits are kept."); return; }
+        // the edits as they are now: the preview goes on while they are saved, into this one's files whatever is picked meanwhile
+        var live = vp.JointEdits;
+        var now = live.Copy();
+        if (kind == JointSaveKind.Model) await SaveJointsToModel(vp, v, model, live, now);
+        else await SaveJointsToClips(vp, v, model, live, now, kind == JointSaveKind.AnimationSet);
     }
 
-    async Task SaveJointsToClips(ModelViewport vp, ClipView v, Preview.PreviewModel model, bool wholeSet)
+    async Task SaveJointsToClips(ModelViewport vp, ClipView v, Preview.PreviewModel model, JointOffsets live, JointOffsets now, bool wholeSet)
     {
         if (v.Player.Current is not { } clip) { RefuseJointSave("Play an animation first: the joint edits are saved into it."); return; }
         if (await ClipSwapTarget(v, clip) is not (var who, var working, _, var played)) return;
@@ -45,8 +54,9 @@ public sealed partial class MainForm
         bool swapped = v.Player.Playback is { Mode: ClipPlayback.Kind.Swapped, Skeleton: not null } && clip.Archive.Cutscene == null;
         var skeleton = swapped ? v.Player.Playback.Skeleton! : model;
         var missing = new List<string>();
-        var edits = vp.JointEdits.For(model, skeleton, moves: !swapped, missing);
-        bool movesLeft = swapped && vp.JointEdits.HasMoves;
+        var edits = now.For(model, skeleton, moves: !swapped, missing);
+        bool movesLeft = swapped && now.HasMoves;
+        Func<string, string> key = c => ClipPlayer.JointKey(clip.Archive.Path, c);
         string name = clip.Clip.Name;
         if (edits.IsEmpty)
         {
@@ -56,19 +66,20 @@ public sealed partial class MainForm
         }
         var notes = new List<string>();
         if (missing.Count > 0) notes.Add($"left out, not in the animation's skeleton: {string.Join(", ", missing)}");
-        JointSave.Clips? built;
+        JointSave.Clips built; ModWrite written; string? unrecorded;
         _status.Text = $"Saving joint edits into {(wholeSet ? "the set" : name)}…";
-        try { built = await Task.Run(() => JointSave.BuildClips(_studio, working, played.Path, wholeSet ? null : name, skeleton, edits, c => ClipPlayer.JointKey(clip.Archive.Path, c), notes)); }
-        catch (Exception e) when (e is not OutOfMemoryException) { RefuseJointSave($"The joint edits weren't saved: {e.Message}"); return; }
-        if (built == null) { RefuseJointSave($"The joint edits don't change {(wholeSet ? "any animation of the set" : name)}, so nothing was written.{(notes.Count > 0 ? " " + string.Join("; ", notes) + "." : "")}"); return; }
-
-        ModWrite written; string? unrecorded;
         ModWriteSession writing;
         try { writing = await OpenModWriteAsync(working, $"the joint edits of {name}"); }
         catch (ModWriteRefusedException e) { RefuseJointSave(e.Message); return; }
         using (writing)
         {
-            try { (written, unrecorded) = await Task.Run(() => JointSave.Write(_studio, working, built)); writing.Commit(); }
+            try
+            {
+                var done = await Task.Run(() => JointSave.IntoClips(writing, played.Path, wholeSet ? null : name, skeleton, edits, key, notes));
+                writing.Commit();
+                if (done == null) { RefuseJointSave($"The joint edits don't change {(wholeSet ? "any animation of the set" : name)}, so nothing was written.{(notes.Count > 0 ? " " + string.Join("; ", notes) + "." : "")}"); return; }
+                (built, written, unrecorded) = done.Value;
+            }
             catch (Exception e) when (e is not OutOfMemoryException) { writing.Fail(); RefuseJointSave($"The joint edits weren't saved: {e.Message}"); return; }
         }
         Sets.RememberFile(clip.Archive, written.File, built.Archive);
@@ -77,11 +88,11 @@ public sealed partial class MainForm
         RefreshMods();
         Sets.RaiseChanged();
         // what was saved is in the animation now: the preview layer lets go of it (else it would show twice)
+        live.Saved(built.Names.Select(key).ToHashSet(StringComparer.Ordinal), movesLeft, now);
         if (ReferenceEquals(vp.Model, model))
         {
-            if (movesLeft) vp.JointEdits.KeepMoves(); else vp.JointEdits.Clear();
             vp.RefreshJoints();
-            await ReplayClip(v, clip);
+            if (v.Player.Current is { } playing) await ReplayClip(v, playing);
         }
         string what = wholeSet ? $"{built.Names.Count} animations of {CatalogRules.ShortArchive(clip.Archive.Name)}" : name;
         string text = $"Joint edits saved into {what} for {who.DisplayName} in “{working.Name}”." + After(working, v) +
@@ -99,9 +110,9 @@ public sealed partial class MainForm
         return (v.UseMods ? "" : " Turn on Show modded models to see it here.") + (on ? " Install to use it in the game." : $" “{working.Name}” is off: switch it on to use it.");
     }
 
-    async Task SaveJointsToModel(ModelViewport vp, ClipView v, Preview.PreviewModel model)
+    async Task SaveJointsToModel(ModelViewport vp, ClipView v, Preview.PreviewModel model, JointOffsets live, JointOffsets now)
     {
-        if (vp.JointEdits.AllEdits.Count == 0) { RefuseJointSave("Only edits made for every frame can go into the model. This one is for a single frame: save it into the animation."); return; }
+        if (now.AllEdits.Count == 0) { RefuseJointSave("Only edits made for every frame can go into the model. This one is for a single frame: save it into the animation."); return; }
         if (WorkingMod is not { } working) { RefuseJointSave(ClipSwap.NoWorkingModText); return; }
         if (_studio.Vanilla == null) { RefuseJointSave(ClipSwap.NoDumpText); return; }
 
@@ -130,13 +141,7 @@ public sealed partial class MainForm
         { RefuseJointSave($"This model comes from “{owner}”. Make that mod your working mod to save joint edits into it. Nothing was changed."); return; }
 
         var notes = new List<string>();
-        List<(string Path, byte[] Plain)> files;
         _status.Text = "Saving joint edits into the model…";
-        var edits = vp.JointEdits;
-        try { files = await Task.Run(() => JointSave.BuildModel(_studio, working, path, model, edits, notes)); }
-        catch (Exception e) when (e is not OutOfMemoryException) { RefuseJointSave($"The joint edits weren't saved: {e.Message}"); return; }
-        if (files.Count == 0) { RefuseJointSave($"The joint edits can't be written into this model: {string.Join("; ", notes)}. Nothing was changed."); return; }
-
         ModWriteSession writing;
         try { writing = await OpenModWriteAsync(working, "joint edits"); }
         catch (ModWriteRefusedException e) { RefuseJointSave(e.Message); return; }
@@ -144,20 +149,20 @@ public sealed partial class MainForm
         {
             try
             {
-                var written = await Task.Run(() => files.Select(f => ModWrites.Write(_studio, working, f.Path, f.Plain)).ToList());
+                var written = await Task.Run(() => JointSave.IntoModel(writing, path, model, now, notes));
                 writing.Commit();
+                if (written.Count == 0) { RefuseJointSave($"The joint edits can't be written into this model: {string.Join("; ", notes)}. Nothing was changed."); return; }
                 foreach (var w in written) Log($"  wrote {w.RomfsPath}{(w.Backup != null ? $" (previous copy backed up to {w.Backup})" : "")}");
             }
             catch (Exception e) when (e is not OutOfMemoryException) { writing.Fail(); RefuseJointSave($"The joint edits weren't saved: {e.Message}"); return; }
         }
         Winners.Invalidate();
         RefreshMods();
+        live.SavedToModel(now);
         if (ReferenceEquals(vp.Model, model))
         {
-            vp.JointEdits.KeepFrames();
             vp.RefreshJoints();
-            var playing = v.Player.Current;
-            if (cat?.Selected is { } shown) { await SelectCatalogEntry(cat, shown); if (playing != null) await ReplayClip(cat, playing); }
+            if (cat != null) await ReloadShown(cat);
             else if (file != null) await PreviewSelectedModel();
         }
         string text = $"Joint edits saved into the model's shape in “{working.Name}”." + After(working, v);

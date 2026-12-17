@@ -376,6 +376,7 @@ public sealed partial class MainForm
             ("Mods", ["library", "folder", "emulator", "eden", "ryujinx", "lichii", "target"]),
             ("Appearance", ["theme", "dark", "light", "hyrule", "layout", "colour", "color", "menus", "look"]),
             ("Tool updates", ["update", "tools", "version"]),
+            (RepairsCard, ["repair", "undo", "moved", "blender", "emulator update"]),
             ("App", ["desktop shortcut", "this copy", "version", "tray", "system tray", "close"]),
         })
             yield return new(card, "Section", "Settings", words, () => ShowSettingsCard(card));
@@ -538,7 +539,7 @@ public sealed partial class MainForm
     // ------------------------------------------------------------------ Settings cards
 
     /// The Settings cards that only the Switch game has (MainForm.GameSettings.cs hides them for the others).
-    static readonly string[] SwitchOnlyCards = ["Setup", "Game files", "Mods", "Tool updates", "Game update"];
+    static readonly string[] SwitchOnlyCards = ["Setup", "Game files", "Mods", "Tool updates", "Game update", RepairsCard];
 
     /// Opens Settings at the card titled <paramref name="title"/>. A Switch-only card (Mods: the install targets)
     /// switches the game button to the Switch game first, and says so (SCAN-UI1: the autoscan's Show landed on a
@@ -569,7 +570,7 @@ public sealed partial class MainForm
         {
             foreach (Control ch in c.Controls)
             {
-                if (ch is Label { Tag: "gold" } l && l.Text.Equals(title, StringComparison.OrdinalIgnoreCase)) return l.Parent;
+                if (ch is Label { Tag: "gold" } l && (l.Text.Equals(title, StringComparison.OrdinalIgnoreCase) || Loc.En(l).Equals(title, StringComparison.OrdinalIgnoreCase))) return l.Parent;
                 if (Find(ch) is { } hit) return hit;
             }
             return null;

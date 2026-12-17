@@ -4,16 +4,21 @@ using OpenTK.Graphics.OpenGL4;
 
 namespace OotModStudio.Preview.Render;
 
-/// Where joint moves made in a preview go when they apply to every frame: the import screen moves the built
-/// skeleton's rest joints (ImportSession.MoveJoints) instead of keeping them as a preview layer.
+/// Where joint edits made in a preview go when they apply to every frame: the import screen keeps them as part of the
+/// import (ImportSession.MoveJoints): moves as the built skeleton's rest joints, turns for the animations it ships.
 public interface IJointEditHost
 {
-    /// The all-frames moves made since the last call (bone index -> move in the parent's space, as JointOffsets keeps
-    /// them). True: the host keeps them (the viewport shows them until the host's rebuilt model arrives).
-    bool TakeAllFrames(IReadOnlyDictionary<int, Vector3> localDeltaByBone);
+    /// The all-frames edits made since the last call (by bone index, as JointOffsets keeps them). True: the host keeps
+    /// them (the viewport shows a move until the host's rebuilt model arrives, and the turns on every model).
+    bool TakeAllFrames(IReadOnlyDictionary<int, JointEdit> made);
+    /// The turns the host keeps, by bone name: they show on the model it is editing.
+    IReadOnlyDictionary<string, Quaternion> Turns { get; }
+    /// The moves the host keeps, by bone name, in the parent's space: they are in its built model already.
+    IReadOnlyDictionary<string, Vector3> Moves => new Dictionary<string, Vector3>();
     bool CanUndo { get; }
     bool Undo();
-    bool Reset();
+    /// Puts joints back: these bones, or (null) all.
+    bool Reset(IReadOnlyCollection<int>? bones = null);
 }
 
 /// What a drag on a joint does.
@@ -22,12 +27,15 @@ public enum JointTool { Move, Turn }
 /// Which frames an edit applies to: every frame while the clip plays and the shown one when the user paused it, or as chosen.
 public enum JointScope { Auto, EveryFrame, ThisFrame }
 
-/// The skeleton editor. With the skeleton shown: a left click on a joint selects it (Ctrl / Shift: add
-/// or remove), a left drag on a joint moves the selected joints in the view plane, Shift- or Alt-drag on empty space
-/// draws a lasso that selects the joints inside (Shift adds), a plain drag orbits as before. Grabbing a joint raises
-/// <see cref="JointGrabbed"/> (a playing clip pauses there). A move applies to every frame, or only to the shown frame
-/// when <see cref="ClipState"/> says the clip was paused by the user. Ctrl+Z undoes, Esc clears the selection, Space
-/// raises <see cref="PlayToggleRequested"/>, a right click (no drag) opens the joint menu.
+/// The skeleton editor (turning, axis locks, redo and saving modelled on how LoZ Photomode's joint
+/// editor handles, own code). With the skeleton shown: a left click on a joint selects it (Ctrl / Shift: add or remove), a
+/// left drag on a joint moves the selected joints in the view plane or, with the Turn tool, turns them (Ctrl: about the
+/// line of sight; the wheel twists them along the limb), the red, green and blue circles round the picked joint turn it about
+/// one axis with either tool (ModelViewport.TurnRings.cs), X / Y / Z keep to one of the joint's own axes, Shift goes fine.
+/// Shift- or Alt-drag on empty space draws a lasso, a plain drag orbits as before. Grabbing a joint raises
+/// <see cref="JointGrabbed"/> (a playing clip pauses there). G / R pick the tool, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S
+/// asks to save, H hides the handles, Esc clears the selection, Space raises <see cref="PlayToggleRequested"/>, a right click (no drag) opens
+/// the joint menu.
 public partial class ModelViewport
 {
     /// Joints moved by hand, applied on top of every pose set (SetPose).
@@ -37,7 +45,7 @@ public partial class ModelViewport
     string _editsOf = "";
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public JointTool Tool { get => JointEditHost != null ? JointTool.Move : _tool; set { _tool = value; JointsChanged(); } }
+    public JointTool Tool { get => _tool; set { _tool = value; JointsChanged(); } }
     JointTool _tool;
 
     /// The joint axis a drag keeps to: 0 X, 1 Y, 2 Z; -1 none.
@@ -97,8 +105,8 @@ public partial class ModelViewport
 
     readonly HashSet<int> _selected = [];
     readonly List<PointF> _lasso = [];
-    Dictionary<int, Vector3> _taken = [];
-    enum JointDrag { None, Joints, Lasso, Click }
+    Dictionary<int, JointEdit> _taken = [];
+    enum JointDrag { None, Joints, Lasso, Click, Ring }
     JointDrag _jd;
     bool _jointMoved, _lassoAdds;
     Point _downAt;
@@ -117,10 +125,27 @@ public partial class ModelViewport
         _editsOf = _model == null ? "" : $"{_model.Name}|{_model.Bones.Count}";
         JointEdits = JointEditHost == null && _unsaved.TryGetValue(_editsOf, out var kept) ? kept : new JointOffsets { Blend = JointEdits.Blend };
         JointEdits.UseClip("", 0);
-        _taken = []; _selected.Clear(); _lasso.Clear(); _jd = JointDrag.None;
+        _taken = []; _selected.Clear(); _lasso.Clear(); _jd = JointDrag.None; LetGoOfRing();
         OfferJoints();
+        HostTurns();
         JointStateChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// Another model (the one it is compared with) is shown, not the one the host edits: no edits on it.
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool HostShowsOther { get; set; }
+
+    /// The layer starts from the turns the host keeps: its rebuilt model has the moves in it, never the turns.
+    void HostTurns()
+    {
+        if (JointEditHost is not { } host || _model == null) return;
+        JointEdits.Clear();
+        if (!HostShowsOther) foreach (var (name, turn) in host.Turns) if (_model.Bone(name) is var b and >= 0) JointEdits.Turn(b, turn, null);
+        _taken = new(JointEdits.AllEdits);
+    }
+
+    /// The host's edits changed without a new model (a turn undone or put back): shows them.
+    public void HostEditsChanged() { HostTurns(); RefreshJoints(); }
 
     bool HiddenJoint(int i) => _model is { } m && i < m.Bones.Count && (HiddenBones.Contains(m.Bones[i].Name) || (i < _offered.Length && !_offered[i]));
 
@@ -134,9 +159,10 @@ public partial class ModelViewport
     void JointMouseDown(MouseEventArgs e)
     {
         _jd = JointDrag.None; _jointMoved = false; _downAt = e.Location;
-        if (e.Button != MouseButtons.Left || !_skeleton || _model == null || _world.Length == 0) return;
+        if (e.Button != MouseButtons.Left || !_skeleton || !_handles || _model == null || _world.Length == 0) return;
         bool add = (ModifierKeys & (Keys.Control | Keys.Shift)) != 0;
         int hit = JointPick.Nearest(JointPoints(), e.Location, PickRadius, HiddenJoint);
+        if (!add && GrabRing(e.Location, hit)) return;
         if (hit >= 0)
         {
             if (add && _selected.Contains(hit)) { _selected.Remove(hit); _jd = JointDrag.Click; }
@@ -166,6 +192,10 @@ public partial class ModelViewport
             case JointDrag.Lasso:
                 if (_lasso.Count == 0 || Distance(_lasso[^1], e.Location) >= 3) _lasso.Add(e.Location);
                 Invalidate();
+                return true;
+            case JointDrag.Ring:
+                float slow = (ModifierKeys & Keys.Shift) != 0 ? 0.2f : 1;
+                DragRing(dx * slow, dy * slow);
                 return true;
             case JointDrag.Joints:
                 if (_model == null || (dx == 0 && dy == 0)) return true;
@@ -265,8 +295,23 @@ public partial class ModelViewport
                 if (m.Bones[c].Parent == i && !HiddenJoint(c) && _world[c].Translation - _world[i].Translation is var d && d.LengthSquared() > along.LengthSquared()) along = d;
             return Quaternion.CreateFromAxisAngle(along.LengthSquared() > 1e-8f ? Vector3.Normalize(along) : JointAxis(i, 0), angle);
         });
-                return true;
+        HandOverSoon();
+        return true;
     }
+
+    /// The host gets the edits half a second after the last one (wheel notches, typed values), as one edit.
+    void HandOverSoon()
+    {
+        if (JointEditHost != null)
+        {
+            if (_wheelDone == null) { _wheelDone = new System.Windows.Forms.Timer { Interval = 500 }; _wheelDone.Tick += (_, _) => WheelDone(); Disposed += (_, _) => _wheelDone.Dispose(); }
+            _wheelDone.Stop(); _wheelDone.Start();
+        }
+    }
+
+    System.Windows.Forms.Timer? _wheelDone;
+    /// A run of wheel notches ended: the host gets it as one edit.
+    internal void WheelDone() { if (_wheelDone is not { Enabled: true }) return; _wheelDone.Stop(); _jointMoved = false; HandAllFramesToHost(); }
 
     void JointMouseUp(MouseEventArgs e)
     {
@@ -278,6 +323,7 @@ public partial class ModelViewport
             _lasso.Clear();
             JointsChanged();
         }
+        else if (was == JointDrag.Ring) { LetGoOfRing(); if (_jointMoved) HandAllFramesToHost(); }
         else if (was == JointDrag.Joints && _jointMoved) HandAllFramesToHost();
         else if (was == JointDrag.None && e.Button == MouseButtons.Left && _skeleton && _selected.Count > 0 && Distance(_downAt, e.Location) < 3
                  && (ModifierKeys & (Keys.Control | Keys.Shift)) == 0)
@@ -290,14 +336,15 @@ public partial class ModelViewport
     void HandAllFramesToHost()
     {
         if (JointEditHost is not { } host) return;
-        var delta = new Dictionary<int, Vector3>();
-        foreach (var (i, v) in JointEdits.AllFrames)
+        var delta = new Dictionary<int, JointEdit>();
+        foreach (var (i, e) in JointEdits.AllEdits)
         {
-            var d = v - _taken.GetValueOrDefault(i);
-            if (d.LengthSquared() > 1e-12f) delta[i] = d;
+            var was = _taken.GetValueOrDefault(i, JointEdit.None);
+            var d = new JointEdit(e.Move - was.Move, e.Turn == was.Turn ? Quaternion.Identity : Quaternion.Normalize(Quaternion.Inverse(was.Turn) * e.Turn));
+            if (d.Move.LengthSquared() > 1e-12f || d.Turns) delta[i] = d;
         }
         if (delta.Count == 0) return;
-        if (host.TakeAllFrames(delta)) _taken = new Dictionary<int, Vector3>(JointEdits.AllFrames);
+        if (host.TakeAllFrames(delta)) _taken = new(JointEdits.AllEdits);
     }
 
     [Browsable(false)] public bool CanUndoJoints => JointEditHost?.CanUndo == true || JointEdits.CanUndo;
@@ -306,6 +353,7 @@ public partial class ModelViewport
     /// Undoes the last joint move (the host's first: the import's rest joints).
     public bool UndoJointEdit()
     {
+        WheelDone();
         bool done = JointEditHost?.CanUndo == true ? JointEditHost.Undo() : JointEdits.Undo();
         RefreshJoints();
         return done;
@@ -321,18 +369,18 @@ public partial class ModelViewport
     /// Puts every joint moved by hand back (the preview layer and the host's).
     public bool ResetJointEdits()
     {
+        if (JointEditHost is { } host) { bool put = host.Reset(); HostEditsChanged(); return put; }
         bool layer = !JointEdits.IsEmpty;
         JointEdits.Reset();
-        _taken = [];
-        bool host = JointEditHost?.Reset() == true;
         RefreshJoints();
-        return layer || host;
+        return layer;
     }
 
     /// Puts the selected joints back.
     public bool ResetSelectedJoints()
     {
-        bool done = JointEditHost == null && JointEdits.ResetJoints(_selected);
+        if (JointEditHost is { } host) { bool put = host.Reset(_selected.ToList()); HostEditsChanged(); return put; }
+        bool done = JointEdits.ResetJoints(_selected);
         RefreshJoints();
         return done;
     }
@@ -347,6 +395,7 @@ public partial class ModelViewport
         else if (plain && e.KeyCode == Keys.Space && PlayToggleRequested != null) { PlayToggleRequested(this, EventArgs.Empty); JointsChanged(); }
         else if (plain && _skeleton && e.KeyCode == Keys.G) Tool = JointTool.Move;
         else if (plain && _skeleton && e.KeyCode == Keys.R) Tool = JointTool.Turn;
+        else if (plain && _skeleton && e.KeyCode == Keys.H) ShowHandles = !ShowHandles;
         else if (plain && _skeleton && e.KeyCode is Keys.X or Keys.Y or Keys.Z && plain) AxisLock = AxisLock == e.KeyCode - Keys.X ? -1 : e.KeyCode - Keys.X;
         else return;
         e.Handled = true;
@@ -354,7 +403,9 @@ public partial class ModelViewport
 
     protected override bool IsInputKey(Keys keyData) => keyData is Keys.Space or Keys.Escape || base.IsInputKey(keyData);
 
-    void ShowJointMenu(Point at)
+    void ShowJointMenu(Point at) => JointMenu().Show(this, at);
+
+    internal ContextMenuStrip JointMenu()
     {
         _jointMenu ??= new ContextMenuStrip();
         var menu = _jointMenu;
@@ -366,16 +417,16 @@ public partial class ModelViewport
         if (JointEditHost == null)
         {
             menu.Items.Add(new ToolStripMenuItem("Redo joint edit", null, (_, _) => RedoJointEdit(), Keys.Control | Keys.Y) { Enabled = CanRedoJoints });
-            menu.Items.Add(new ToolStripMenuItem("Put the selected joints back", null, (_, _) => ResetSelectedJoints()) { Enabled = JointEdits.Bones.Overlaps(_selected) });
         }
+        menu.Items.Add(new ToolStripMenuItem("Put the selected joints back", null, (_, _) => ResetSelectedJoints()) { Enabled = JointEditHost != null ? _selected.Count > 0 : JointEdits.Bones.Overlaps(_selected) });
         menu.Items.Add(new ToolStripMenuItem("Put all joints back", null, (_, _) => ResetJointEdits()) { Enabled = !JointEdits.IsEmpty || JointEditHost?.CanUndo == true });
         menu.Items.Add(new ToolStripMenuItem("Select all joints", null, (_, _) =>
         {
             for (int i = 0; i < _world.Length; i++) if (!HiddenJoint(i)) _selected.Add(i);
             JointsChanged();
         }));
-        menu.Items.Add(new ToolStripMenuItem("Clear selection", null, (_, _) => { _selected.Clear(); JointsChanged(); }, Keys.Escape) { Enabled = _selected.Count > 0 });
-        menu.Show(this, at);
+        menu.Items.Add(new ToolStripMenuItem("Clear selection", null, (_, _) => { _selected.Clear(); JointsChanged(); }) { ShortcutKeyDisplayString = "Esc", Enabled = _selected.Count > 0 });
+        return menu;
     }
 
     static float Distance(PointF a, PointF b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));

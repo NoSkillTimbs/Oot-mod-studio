@@ -386,23 +386,16 @@ public static class HkxConvert
     /// Runs Blender headless on a .glb to write an .fbx or .blend. Returns Blender's summary line.
     public static string ViaBlender(string glb, string output, float fps, IProgress<(double, string)>? progress = null)
     {
-        var exe = Source.BlendConverter.FindBlender() ?? throw new FileNotFoundException(
-            "Blender wasn't found (looked in Program Files\\Blender Foundation and Steam), so .fbx/.blend can't be written. Install Blender or set its path in Settings; .glb output works without it.");
+        if (Source.BlendConverter.FindBlender() == null) throw new FileNotFoundException(
+            "Blender wasn't found (looked in Program Files\\Blender Foundation and Steam), so .fbx/.blend can't be written. Install Blender, or choose blender.exe in Settings › Updates and repairs; .glb output works without it.");
         string dir = Path.Combine(Path.GetTempPath(), AppPaths.Profile + "_hkx");
         Directory.CreateDirectory(dir);
         string script = Path.Combine(dir, "hkx_glb_to.py");
         File.WriteAllText(script, BlenderScript.Replace("\r\n", "\n"));
         progress?.Report((0.6, $"Blender is writing {Path.GetFileName(output)}"));
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-b", "--factory-startup", "--python", script, "--", Path.GetFullPath(glb), Path.GetFullPath(output), fps.ToString(System.Globalization.CultureInfo.InvariantCulture) })
-            psi.ArgumentList.Add(a);
         if (File.Exists(output)) File.Delete(output);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Couldn't start Blender.");
-        var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { try { p.Kill(true); } catch { } throw new TimeoutException("Blender took longer than 5 minutes."); }
-        string log = so.Result + se.Result;
-        if (!log.Contains("OOT_HKX_OK") || !File.Exists(output))
-            throw new InvalidOperationException($"Blender couldn't write {Path.GetFileName(output)}: " + string.Join(" | ", log.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(4)));
+        string log = Repair.BlenderRuns.Run(["-b", "--factory-startup", "--python", script, "--", Path.GetFullPath(glb), Path.GetFullPath(output), fps.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            "OOT_HKX_OK", output, $"Blender couldn't write {Path.GetFileName(output)}", TimeSpan.FromMinutes(5));
         return log.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("OOT_HKX_BONES")) ?? "";
     }
 

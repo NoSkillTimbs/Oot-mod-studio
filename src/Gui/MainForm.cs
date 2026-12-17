@@ -62,6 +62,12 @@ public sealed partial class MainForm : Form
     public MainForm(string? openModel = null, string? openMod = null, StudioConfig? config = null)
     {
         _cfg = ConfigForTests ?? config ?? StudioConfig.Load();
+        // the 3D preview's dragged size, one for every preview
+        PreviewFrame.StageSize = (_cfg.PreviewTop, _cfg.PreviewShare);
+        void KeepStage() { (_cfg.PreviewTop, _cfg.PreviewShare) = PreviewFrame.StageSize; _cfg.Save(); }
+        PreviewFrame.StageSizeSet += KeepStage;
+        Disposed += (_, _) => PreviewFrame.StageSizeSet -= KeepStage;
+        _cfg.TakenOver += OtherCopySaved;
         // the window's own synchronization context: what its awaits post after it has closed (or after its thread
         // has ended, in tests) is dropped instead of throwing on a pool thread (UiContext)
         (_uiContext, _uiContextWas) = UiContext.Install();
@@ -103,7 +109,7 @@ public sealed partial class MainForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "OoT Mod Studio";
+        Text = "OoT Mod Studio";   // the name is never translated (Loc.cs)
         Loc.Init(_cfg.Language);
         // the look before any control is made: the shell's controls take their colours and sizes from it
         MigrateLook(_cfg);   // a saved Light mode is Hyrule now
@@ -137,10 +143,10 @@ public sealed partial class MainForm : Form
         header.SelectedChanged += i => tabs.SelectedIndex = i;
         tabs.SelectedIndexChanged += (_, _) => header.Selected = tabs.SelectedIndex;
         _header = header;
-        InitLanguage(header);   // the language button beside the brand (MainForm.Language.cs)
         _tabs = tabs;
         InitFrame(header);   // the banner is the window's top edge, with its caption buttons (MainForm.Frame.cs)
         InitGameSwitch(header, tabs);   // the game button at the header's right end (MainForm.Modes.cs)
+        InitLanguage(header);   // the language button beside the brand (MainForm.Language.cs)
         InitNav(header, tabs);   // back / forward, search, the Settings gear, page fades (MainForm.Nav.cs)
         // Activity (part B's bar, TerminalBar.cs): a one-line bar that opens into the log, closed on every tab
         _log.BorderStyle = BorderStyle.None;
@@ -180,7 +186,7 @@ public sealed partial class MainForm : Form
         Controls.Add(header);
         Theme.Set(ThemeMode());
         OnTheme(() => { Theme.Apply(this); RefreshMods(); _models.Invalidate(); });
-        Load += (_, _) => { PlaceWindow(); ApplyTerminal(); EnableDrop(); WireContextMenus(); KeyPreview = true; Theme.Apply(this); };
+        Load += (_, _) => { PlaceWindow(); ApplyTerminal(); EnableDrop(); WireContextMenus(); KeyPreview = true; Theme.Apply(this); Loc.Attach(this); };
         // the window is shown first; what it shows is then read in the background (it used to block the first paint)
         Shown += async (_, _) => await StartupAsync();
         // the layout check once the first layout has settled: anything cut off is said in Activity (never opened).
@@ -393,7 +399,7 @@ public sealed partial class MainForm : Form
         // the drive scan for PC recomps (seconds over every drive) waits until the catalog has loaded, so it
         // doesn't compete with the startup reads; Setup and Settings start it at once when they need it
         try { await Task.WhenAny(catalog, Task.Delay(TimeSpan.FromSeconds(60), Life)); } catch { }
-        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); _ = NoticeToolUpdates(); }
+        if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); _ = NoticeToolUpdates(); StartRepairs(); }
     }
 
     bool _catalogLoading;

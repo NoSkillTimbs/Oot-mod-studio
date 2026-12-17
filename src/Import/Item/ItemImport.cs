@@ -28,13 +28,18 @@ public sealed class ItemPlacement
     public float Twist { get; set; }
     public float TipUpDown { get; set; }
     public float TipLeftRight { get; set; }
+    /// Worn on the head (<see cref="Headwear"/>): seated on the crown by its rim, not laid along the item's length.
+    public bool Worn { get; set; }
     /// "main": every vertex follows the item's main bone (default); "nearest": each vertex follows the nearest of the
     /// bones the game's item meshes use (for items with moving parts).
     public string Weights { get; set; } = "main";
 
+    /// How <paramref name="src"/> starts out on an item nothing was placed on yet.
+    public static ItemPlacement For(SourceModel src, string romfsPath) => new() { Worn = Headwear.Suits(romfsPath) && Headwear.Is(src) };
+
     public ItemPlacement Clone() => (ItemPlacement)MemberwiseClone();
     public bool SamePlacement(ItemPlacement o) => Auto == o.Auto && MatchLength == o.MatchLength && Flip == o.Flip && Scale == o.Scale && Along == o.Along && Across == o.Across
-                                                  && Up == o.Up && Twist == o.Twist && TipUpDown == o.TipUpDown && TipLeftRight == o.TipLeftRight && Weights == o.Weights;
+                                                  && Up == o.Up && Twist == o.Twist && TipUpDown == o.TipUpDown && TipLeftRight == o.TipLeftRight && Worn == o.Worn && Weights == o.Weights;
 }
 
 /// The game item's shape as the placement reads it: its three directions (length, width, thickness), length, where
@@ -118,6 +123,12 @@ public static class ItemImport
             scale = p.Scale; grip = Vector3.Zero; confident = true;
             m0 = Matrix4x4.CreateScale(scale);
             rule = "placed as in the file (its own coordinates, read as metres), no automatic placement";
+        }
+        else if (p.Worn)
+        {
+            (m0, scale, grip) = Headwear.Seat(source); confident = true;
+            if (p.Scale != 1) { var seat = Vector3.Transform(grip, m0); m0 *= Matrix4x4.CreateTranslation(-seat) * Matrix4x4.CreateScale(p.Scale) * Matrix4x4.CreateTranslation(seat); scale *= p.Scale; }
+            rule = $"worn on the head: its rim sits round the crown, a little wider than the hair (scale ×{scale:0.###})";
         }
         else
         {
@@ -233,7 +244,7 @@ public static class ItemImport
         return ([a[0, 0], a[1, 1], a[2, 2]], v);
     }
 
-    public static IEnumerable<Vector3> Points(SourceModel src) => src.Meshes.SelectMany(m => m.Positions);
+    public static IEnumerable<Vector3> Points(SourceModel src, ItemPlacement? p = null) => (p is { Worn: true } ? Headwear.Parts(src) : src.Meshes).SelectMany(m => m.Positions);
 
     // ------------------------------------------------------------------ the rigid fit
 
@@ -241,7 +252,8 @@ public static class ItemImport
     /// "nearest", to the nearest bone of those the game's item meshes use.
     public static FittedModel RigidFit(SourceModel src, PreviewModel target, string targetName, GameItemShape game, ItemPlacement p, out Placement placed)
     {
-        placed = Place(Points(src).ToList(), game, p);
+        var meshes = p.Worn ? Headwear.Parts(src) : src.Meshes;
+        placed = Place(Points(src, p).ToList(), game, p);
         var fit = new FittedModel { TargetModel = targetName, Scale = placed.Scale };
         fit.Materials.AddRange(src.Materials);
         var m = placed.Transform;
@@ -249,7 +261,7 @@ public static class ItemImport
         const int K = MeshData.MaxInfluences;
         var boneAt = game.UsedBones.Where(b => b < target.Bones.Count).Select(b => (b, target.Bones[b].BindWorld.Translation)).ToList();
         bool nearest = p.Weights == "nearest" && boneAt.Count > 1;
-        foreach (var s in src.Meshes)
+        foreach (var s in meshes)
         {
             var d = new MeshData { Name = s.Name, Material = s.Material, Indices = (uint[])s.Indices.Clone(), Uv0 = (Vector2[])s.Uv0.Clone() };
             d.Positions = s.Positions.Select(q => Vector3.Transform(q, m)).ToArray();
@@ -268,6 +280,7 @@ public static class ItemImport
             fit.Meshes.Add(d);
         }
         fit.Notes.Add($"placement: {placed.Rule}");
+        if (meshes.Count < src.Meshes.Count) fit.Notes.Add($"left out, the hat's wearer and not the hat: {string.Join(", ", src.Meshes.Except(meshes).Select(x => x.Name))}");
         fit.Notes.Add(nearest
             ? $"weights: each vertex follows the nearest of the item's {boneAt.Count} bones its own meshes use (for moving parts)"
             : $"weights: every vertex follows the item's main bone {game.MainBoneName} (rigid; moving parts such as a hookshot's chain and tip, a bow's string or a shield's straps move as one piece)");

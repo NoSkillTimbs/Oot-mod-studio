@@ -344,6 +344,13 @@ public static class EquipmentOffsets
         return world * Matrix4x4.CreateTranslation(-p) * TurnMatrix(degrees) * Matrix4x4.CreateTranslation(p + d);
     }
 
+    /// The rest world before <see cref="Placed"/>.
+    public static Matrix4x4 Unplaced(Matrix4x4 world, Vector3 d, Vector3 degrees)
+    {
+        var p = world.Translation;
+        return world * Matrix4x4.CreateTranslation(-p) * Matrix4x4.Transpose(TurnMatrix(degrees)) * Matrix4x4.CreateTranslation(p - d);
+    }
+
     /// "turned x +10, y 0, z −5°".
     public static string Deg(Vector3 v)
     {
@@ -386,8 +393,9 @@ public static class EquipmentOffsets
     }
 
     /// The player swap the mod holds for <paramref name="player"/>, read from its pack's ModelInfo (no planning):
-    /// the player shows Player_&lt;Name&gt;_&lt;Kind&gt; in another character's model project. Null: none (<see cref="SwapFacts.Player"/>).
-    public static SwappedPlayer? FindPlayerSwap(Studio studio, string modRoot, string player) => SwapFacts.Player(studio, modRoot, player);
+    /// the player shows Player_&lt;Name&gt;_&lt;Kind&gt; in another character's model project, or a model imported onto him
+    /// (<see cref="SwappedPlayer.Imported"/>). Null: neither (<see cref="SwapFacts.Body"/>).
+    public static SwappedPlayer? FindPlayerSwap(Studio studio, string modRoot, string player) => SwapFacts.Body(studio, modRoot, player);
 
     /// The game character a player swap in a mod was made from (the plain actor showing a model of its project).
     public static string? SourceOf(Studio studio, SwappedPlayer swap) => SwapFacts.SourceOf(studio, swap);
@@ -400,6 +408,7 @@ public static class EquipmentOffsets
     public static EquipmentFit.Result AutoFit(Studio studio, ModTarget target, string player, CancellationToken cancel = default)
     {
         var swap = FindPlayerSwap(studio, target.Root, player) ?? throw new InvalidOperationException($"“{target.Name}” has no swap onto {player}.");
+        if (swap.Imported) return ImportEquipment.AutoFit(studio, target, swap, cancel);
         var source = SourceOf(studio, swap) ?? throw new InvalidOperationException($"No game character uses the {swap.ModelProject} model project, so the swap in “{target.Name}” can't be made again.");
         var plan = SwapFrames.PlanAsBuilt(studio, player, source, target.Root,
             new SwapOptions { Cutscenes = false, FitEquipment = false, AttachOffsets = new Dictionary<string, Vector3>(StringComparer.Ordinal) });
@@ -433,6 +442,7 @@ public static class EquipmentOffsets
         // before the model is written: with the offsets file unreadable the points couldn't be kept afterwards (EQ-N1)
         if (Read(target.Root) is { Unreadable: true } unreadable) throw new LibraryFileUnreadableException(unreadable);
         var swap = FindPlayerSwap(studio, target.Root, player) ?? throw new InvalidOperationException($"“{target.Name}” has no swap onto {player}.");
+        if (swap.Imported) return ImportEquipment.Apply(studio, target, swap, points);
         var source = SourceOf(studio, swap) ?? throw new InvalidOperationException($"No game character uses the {swap.ModelProject} model project, so the swap in “{target.Name}” can't be made again.");
         var plan = SwapFrames.PlanAsBuilt(studio, player, source, target.Root,
             new SwapOptions { Cutscenes = false, AttachOffsets = Moves(points), AttachTurns = Turns(points), Fit = policy ?? FitPolicy.From(studio.Config) });

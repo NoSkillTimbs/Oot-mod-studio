@@ -63,6 +63,9 @@ public static class FaceStep
         if (!plan.OwnShape || Rig.RigFitter.IsGameModel(plan.Source)) return res;
         foreach (int t in plan.Mapping.SourceToTarget)
             if (t >= 0 && InFace(plan.Target, t)) res.Add(plan.Target.Bones[t].Name);
+        // and those the fit placed by the face's shape (Rig.FaceShape: eyes without lid bones)
+        foreach (var name in plan.Fitted.Joints.Keys)
+            if (plan.Target.Bone(name) is var f and >= 0 && InFace(plan.Target, f)) res.Add(name);
         // a game pivot or helper sitting on a mapped bone (a Ph_ brow helper on its brow, at the same point in the game's
         // rest) went with it in the fit (RigFitter) and stays with it: sent back to the target's layout, an anime model's
         // brow helpers sat 11 cm off her brows on Ganondorf's, and any skin on them swung up to 8 cm with a brow turn
@@ -84,10 +87,9 @@ public static class FaceStep
     static List<SkeletalClip> FaceClips(Studio studio, string target)
     {
         if (!Clips.TryGetValue(target, out var names)) return [];
-        return ClipCache.GetOrAdd(target, t =>
-        {
-            try { return FaceCli.FindClips(studio, t, names, out _); }
-            catch { return []; }
-        });
+        if (ClipCache.TryGetValue(target, out var read)) return read;
+        // a read that failed isn't kept: the next import tries again
+        try { return ClipCache[target] = FaceCli.FindClips(studio, target, names, out _); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return []; }
     }
 }

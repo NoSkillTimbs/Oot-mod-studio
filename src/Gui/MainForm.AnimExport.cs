@@ -52,7 +52,7 @@ public sealed partial class MainForm
                 : _studio.Vanilla?.Read(path) ?? throw new FileNotFoundException($"{path} isn't in the game dump."),
             Unpack = (d, p) => _studio.Game.Decompress(d, p),
             Bind = playback.Bind,
-            Textures = CreateTextureLibrary(rel => mods ? Winners.Winner(rel)?.File : null),   // full size, whatever the preview's light mode says
+            Textures = CreateTextureLibrary(rel => mods ? Winners.Winner(rel, workshopFirst: true)?.File : null),   // full size, whatever the preview's light mode says
         };
         using var dialog = new AnimExportDialog(who.DisplayName, rows, picked, _cfg.AnimExportFolder, (clips, o, progress, cancel) =>
         {

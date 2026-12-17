@@ -90,6 +90,7 @@ public sealed class LoadOrderFold : Panel
         list.Parent?.Controls.Remove(list);
         list.Dock = DockStyle.None;
         _body.Controls.Add(list);
+        Theme.Apply(list);   // it arrives after the window got its colours: without this it keeps Windows' white
         PerformLayout();
     }
 

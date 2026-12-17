@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using Syroot.NintenTools.NSW.Bfres;
 
 namespace OotModStudio.Preview.Animation;
@@ -68,6 +69,32 @@ public sealed class RawCurveReader
         }
         return null;
     }
+
+    /// The keys of a quaternion curve (flag 0x80: one x y z w key of four floats per key frame, the loader reads half of
+    /// it), read at its place in the file: animation <paramref name="clip"/>, its bone track <paramref name="bone"/>, that
+    /// track's curve <paramref name="curve"/>. Null when it isn't one.
+    public Quaternion[]? Quaternions(int clip, int bone, int curve)
+    {
+        // FRES: animations at +0x58, 0x50 each, their bone tracks at +40; a track is 0x38 bytes, its curves at +8, 0x30 each
+        int at = Ptr(0x58) + clip * 0x50;
+        if (clip < 0 || at + 0x50 > _data.Length || BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(at)) != 0x414B5346) return null;   // "FSKA"
+        int track = Ptr(at + 40) + bone * 0x38;
+        if (track <= 0 || track + 0x38 > _data.Length) return null;
+        int c = Ptr(track + 8) + curve * 0x30;
+        if (c <= 0 || c + 0x30 > _data.Length) return null;
+        int flags = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(c + 16)), n = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(c + 18)), keys = Ptr(c + 8);
+        if ((flags & 0x80) == 0 || (flags & 0xC) != 0 || n == 0 || keys <= 0 || keys + 16L * n > _data.Length) return null;
+        var q = new Quaternion[n];
+        for (int i = 0; i < n; i++)
+        {
+            float F(int k) => BinaryPrimitives.ReadSingleLittleEndian(_data.AsSpan(keys + 16 * i + 4 * k));
+            q[i] = new Quaternion(F(0), F(1), F(2), F(3));
+            if (MathF.Abs(q[i].Length() - 1) > 0.01f) return null;
+            if (i > 0 && Quaternion.Dot(q[i], q[i - 1]) < 0) q[i] = -q[i];
+        }
+        return q;
+    }
+    int Ptr(int at) => (int)BinaryPrimitives.ReadInt64LittleEndian(_data.AsSpan(at));
 
     Dictionary<(ushort, ushort, uint), List<int>> BuildIndex()
     {

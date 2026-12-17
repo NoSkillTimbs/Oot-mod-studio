@@ -370,7 +370,6 @@ public static class ClipCheck
 
         public int BoneOf(PreviewMesh me, int v) { int b = Dominant(me, v); return b >= 0 && b < _lineBone.Length ? _lineBone[b] : -1; }
         public int LineOfBone(int b) => b >= 0 && b < _lineBone.Length ? _lineBone[b] : -1;
-        int[] _lineParent = [];
         /// A piece triangle counts for a body point when it follows the point's own limb segment or the one next to it
         /// (a cuff over the wrist joint, a boot over the ankle): never another limb (a hand hanging beside the hip).
         public bool SameLimb(int line, int other) =>
@@ -419,9 +418,7 @@ public static class ClipCheck
                 }
                 lineBone[b] = onParent || count[b] < 20 ? (p >= 0 ? p : b) : b;
             }
-            var lineParent = new int[n];
-            for (int b = 0; b < n; b++) { int p = m.Bones[b].Parent; lineParent[b] = p >= 0 ? lineBone[p] : -1; while (p >= 0 && lineParent[b] == lineBone[b]) { p = m.Bones[p].Parent; lineParent[b] = p >= 0 ? lineBone[p] : -1; } }
-            return new Axes(end, lineBone) { _lineParent = lineParent };
+            return new Axes(end, lineBone);
         }
     }
 

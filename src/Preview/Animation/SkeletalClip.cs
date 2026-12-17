@@ -24,10 +24,9 @@ public sealed class BoneTrack
     public bool SegmentScaleCompensate { get; }
     /// The track stores its rotation as a quaternion (x, y, z, w) although the clip's mode is Euler. OoT's mode 0x2000
     /// clips mix the two per bone: Link's clavicles keep a quaternion (base w 0.71, a RotateW curve) while his other
-    /// bones are Euler XYZ with w = 1. Read as Euler, the clavicles came out about 50° off and the preview's arms stood
-    /// out sideways in every player clip. Their one curve (target 0x20, flag RotateW, four floats per key) isn't
-    /// decoded: read as an X curve it spikes 39° between keys. The preview holds the stored base quaternion (the
-    /// clip's shoulder pose); the cutscene re-fit copies such tracks unchanged, as both reference mods do.
+    /// bones are Euler XYZ with w = 1. Read as Euler, the clavicles came out about 50° off. Their one curve (target 0x20,
+    /// flag RotateW) holds a whole quaternion per key (<see cref="RawCurveReader.Quaternions"/>); the cutscene re-fit
+    /// copies such tracks unchanged onto a model whose bone rests like the old one, as both reference mods do.
     public bool QuaternionRotation { get; }
 
     /// Base (constant) values stored by the file; components without base data are NaN.
@@ -35,7 +34,21 @@ public sealed class BoneTrack
     public Vector3 BaseTranslation => new(B(3), B(4), B(5));
     float B(int i) => HasBase[i] ? Base[i] : float.NaN;
 
-    internal BoneTrack(BoneAnim b, RawCurveReader? raw)
+    /// The quaternion curve's keys and their frames (null: none, or it couldn't be read: the stored base holds).
+    readonly (float[] Frames, Quaternion[] Keys)? _turn;
+
+    Quaternion Turn(float frame)
+    {
+        var (f, k) = _turn!.Value;
+        if (frame <= f[0]) return k[0];
+        if (frame >= f[^1]) return k[^1];
+        int i = Array.BinarySearch(f, frame);
+        if (i >= 0) return k[i];
+        i = ~i - 1;
+        return Quaternion.Slerp(k[i], k[i + 1], (frame - f[i]) / (f[i + 1] - f[i]));
+    }
+
+    internal BoneTrack(BoneAnim b, RawCurveReader? raw, int clip, int bone)
     {
         Name = b.Name ?? "";
         var bd = b.BaseData;
@@ -46,12 +59,15 @@ public sealed class BoneTrack
         else if (b.ApplyTranslateZero) { Set(3, 0); Set(4, 0); Set(5, 0); HasTranslation = true; }
         if (b.FlagsBase.HasFlag(BoneAnimFlagsBase.Rotate)) { Set(6, bd.Rotate.X); Set(7, bd.Rotate.Y); Set(8, bd.Rotate.Z); Set(9, bd.Rotate.W); HasRotation = true; }
         else if (b.ApplyRotateZero) { Set(6, 0); Set(7, 0); Set(8, 0); Set(9, 1); HasRotation = true; }
+        int at = -1;
         foreach (var c in b.Curves ?? [])
         {
+            at++;
             int ch = Channel(c.AnimDataOffset);
             if (ch < 0) continue;
             Curves[ch] = CurveTrack.FromCurve(c, raw);
             CurveCount++;
+            if (ch >= 6 && raw?.Quaternions(clip, bone, at) is { } keys && keys.Length == c.Frames.Length) _turn = ((float[])c.Frames.Clone(), keys);
             if (ch <= 2) HasScale = true; else if (ch <= 5) HasTranslation = true; else HasRotation = true;
         }
         QuaternionRotation = HasRotation && (b.FlagsCurve.HasFlag(BoneAnimFlagsCurve.RotateW) || (HasBase[9] && MathF.Abs(Base[9] - 1f) > 1e-4f));
@@ -75,7 +91,7 @@ public sealed class BoneTrack
         if (!HasRotation) { r = bindR; return; }
         if (euler && QuaternionRotation)
         {
-            // the stored pose (see QuaternionRotation): its curve's layout isn't known
+            if (_turn != null) { r = Quaternion.Normalize(Turn(frame)); return; }
             var q = new Quaternion(HasBase[6] ? Base[6] : bindR.X, HasBase[7] ? Base[7] : bindR.Y, HasBase[8] ? Base[8] : bindR.Z, HasBase[9] ? Base[9] : bindR.W);
             float l = q.Length();
             r = l > 1e-8f ? Quaternion.Multiply(q, 1f / l) : bindR;
@@ -97,6 +113,7 @@ public sealed class SkeletalClip
 {
     readonly SkeletalAnim _anim;
     readonly RawCurveReader? _raw;
+    readonly int _index;
     BoneTrack[]? _tracks;
     readonly string[] _boneNames;
 
@@ -109,10 +126,11 @@ public sealed class SkeletalClip
     public bool Baked { get; }
     public IReadOnlyList<string> BoneNames => _boneNames;
 
-    public SkeletalClip(SkeletalAnim anim, RawCurveReader? raw = null)
+    /// <param name="index">its place among the file's skeletal animations</param>
+    public SkeletalClip(SkeletalAnim anim, RawCurveReader? raw = null, int index = -1)
     {
         _anim = anim;
-        _raw = raw;
+        _raw = raw; _index = index;
         Name = anim.Name ?? "";
         FrameCount = anim.FrameCount;
         Loop = anim.Loop;
@@ -133,7 +151,7 @@ public sealed class SkeletalClip
             if (_tracks == null)
             {
                 var t = new BoneTrack[_boneNames.Length];
-                for (int i = 0; i < t.Length; i++) t[i] = new BoneTrack(_anim.BoneAnims[i], _raw);
+                for (int i = 0; i < t.Length; i++) t[i] = new BoneTrack(_anim.BoneAnims[i], _raw, _index, i);
                 _tracks = t;
             }
             return _tracks;

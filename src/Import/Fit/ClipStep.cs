@@ -18,6 +18,7 @@ public static class ClipStep
     {
         if (!i.Policy.ClipCheck || i.Player != "Player_Adult") return;
         var ch = i.Character;
+        var before = o.Mark();
         try
         {
             var model = o.Final(ch.Model)!;
@@ -87,6 +88,7 @@ public static class ClipStep
         }
         catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
         {
+            o.Back(before);   // (the model without its hide groups would show the body through the gear)
             o.Warnings.Add($"The clip check couldn't run on the model ({e.Message}); nothing was hidden or moved for the worn gauntlets and boots.");
         }
     }

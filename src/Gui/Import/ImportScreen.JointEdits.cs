@@ -7,9 +7,9 @@ namespace OotModStudio.Gui;
 
 /// The skeleton editor in the import preview: joints dragged here move the built skeleton's rest joints
 /// (ImportSession.MoveJoints: the model's shape never moves, the weights at each moved joint are worked out again),
-/// so they reach the built mod, stay over a re-fit, and undo with Ctrl+Z / the preview's right-click menu. Grabbing a
-/// joint pauses the test animation on its frame; Space plays it on. Every move here applies to all frames (the mod
-/// carries the skeleton, not a per-frame key).
+/// so they reach the built mod, stay over a re-fit, and undo as every change here does: Undo, Ctrl+Z / the preview's
+/// right-click menu. Joints turned here go into every animation the mod ships (ImportPlan.HandTurns). Grabbing a joint
+/// pauses the test animation on its frame; Space plays it on. Every edit here applies to all frames.
 public sealed partial class ImportScreen : IJointEditHost
 {
     float _pausedAt = -1;   // the test animation's frame while paused, or -1
@@ -19,55 +19,70 @@ public sealed partial class ImportScreen : IJointEditHost
         if (_vp == null) return;
         _vp.JointEditHost = this;
         _clipPick.SelectedIndexChanged += (_, _) => _pausedAt = -1;   // another test animation starts from its beginning
-        _vp.ClipState = () => _clip == null ? (null, false) : ((int)TestFrame(), false);
-        _vp.JointGrabbed += (_, _) => { if (_clip != null && _anim.Enabled) PauseTestClip(); };
-        _vp.PlayToggleRequested += (_, _) =>
-        {
-            if (_clip == null) return;
-            if (_anim.Enabled) PauseTestClip();
-            else { _pausedAt = -1; _clock.Start(); _anim.Start(); }
-        };
+        _vp.ClipState = () => _test == null ? (null, false) : ((int)TestFrame(), false);
+        _vp.JointGrabbed += (_, _) => { if (_test != null && _anim.Enabled) PauseTestClip(); };
+        _vp.PlayToggleRequested += (_, _) => TogglePlay();
     }
 
-    float TestFrame() => _pausedAt >= 0 ? _pausedAt : _clip == null ? 0 : (float)(_clock.Elapsed.TotalSeconds * 30 % Math.Max(1, _clip.FrameCount));
+    float _from;            // the frame it plays on from
 
-    void PauseTestClip() { _pausedAt = TestFrame(); _anim.Stop(); _clock.Stop(); }
+    float TestFrame() => _pausedAt >= 0 ? _pausedAt : _test == null ? 0 : (float)((_from + _clock.Elapsed.TotalSeconds * 30) % _test.FrameCount);
 
-    bool IJointEditHost.TakeAllFrames(IReadOnlyDictionary<int, Vector3> localDeltaByBone)
+    void PauseTestClip() { _pausedAt = TestFrame(); _anim.Stop(); _clock.Stop(); ShowPlaying(); }
+
+    bool IJointEditHost.TakeAllFrames(IReadOnlyDictionary<int, JointEdit> made)
     {
-        if (_session.Plan == null || _vp?.Model is not { } m) return false;
+        if (_session.Plan == null || _showingGame || _vp?.Model is not { } m) return false;
         var rest = new Dictionary<string, Vector3>(StringComparer.Ordinal);
-        foreach (var (i, d) in localDeltaByBone)
+        var turns = new Dictionary<string, Quaternion>(StringComparer.Ordinal);
+        foreach (var (i, e) in made)
         {
             if (i < 0 || i >= m.Bones.Count) continue;
             int p = m.Bones[i].Parent;
-            rest[m.Bones[i].Name] = JointOffsets.ToRest(p >= 0 ? m.Bones[p].BindWorld : Matrix4x4.Identity, d);
+            if (e.Moves) rest[m.Bones[i].Name] = JointOffsets.ToRest(p >= 0 ? m.Bones[p].BindWorld : Matrix4x4.Identity, e.Move);
+            if (e.Turns) turns[m.Bones[i].Name] = e.Turn;
         }
-        if (rest.Count == 0) return false;
-        _session.MoveJoints(rest);
-        _host.Log($"Moved by hand: {string.Join(", ", rest.Keys)} (up to {rest.Values.Max(v => v.Length()) * 100:0.0} cm).");
+        if (rest.Count + turns.Count == 0) return false;
+        if (!_session.MoveJoints(rest, turns)) return false;   // a save is running
+        if (rest.Count > 0) _host.Log($"Moved by hand: {string.Join(", ", rest.Keys)} (up to {rest.Values.Max(v => v.Length()) * 100:0.0} cm).");
+        if (turns.Count > 0) _host.Log($"Turned by hand: {string.Join(", ", turns.Keys)} (up to {turns.Values.Max(q => 2 * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0, 1))) * 180 / MathF.PI:0}°).");
+        _ = rest.Count > 0 ? AfterJointChange() : AfterTurn();   // a turn is no part of the built model: nothing to make again
+        return true;
+    }
+
+    IReadOnlyDictionary<string, Quaternion> IJointEditHost.Turns => _session.HandTurns;
+
+    IReadOnlyDictionary<string, Vector3> IJointEditHost.Moves
+    {
+        get
+        {
+            var res = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+            if (_session.Preview is not { } m) return res;
+            float scale = _session.Plan?.Fitted is { Scale: > 1e-6f } f ? f.Scale : 1;
+            foreach (var (bone, v) in _session.HandOffsets)
+                if (m.Bone(bone) is var b and >= 0) res[bone] = JointOffsets.ToLocal(m.Bones[b].Parent is var p and >= 0 ? m.Bones[p].BindWorld : Matrix4x4.Identity, v * scale);
+            return res;
+        }
+    }
+
+    async Task AfterTurn() { ShowUndo(); ShowStatus(); await RunChecks(); }
+
+    bool IJointEditHost.CanUndo => _session.CanUndo;
+    bool IJointEditHost.Undo() { if (!_session.CanUndo) return false; _ = UndoLast(); return true; }
+    bool IJointEditHost.Reset(IReadOnlyCollection<int>? bones)
+    {
+        var names = bones == null || _vp?.Model is not { } m ? null : bones.Where(i => i >= 0 && i < m.Bones.Count).Select(i => m.Bones[i].Name).ToList();
+        if (!_session.ResetHand(names)) return false;
+        _host.Log(names == null ? "Joints edited by hand put back." : $"Put back: {string.Join(", ", names)}.");
         _ = AfterJointChange();
         return true;
     }
 
-    bool IJointEditHost.CanUndo => _session.CanUndoHand;
-    bool IJointEditHost.Undo() { if (!_session.UndoHand()) return false; _host.Log("Joint move undone."); _ = AfterJointChange(); return true; }
-    bool IJointEditHost.Reset() { if (!_session.ResetHand()) return false; _host.Log("Joints moved by hand put back."); _ = AfterJointChange(); return true; }
-
-    /// The built model again with the joints as they are now; the paused test animation stays on its frame.
+    /// The built model again with the joints as they are now; the view and the test animation's frame stay.
     async Task AfterJointChange()
     {
-        _changedSinceBuild = true;
-        // the view stays where the user had it (a new model frames itself)
-        var cam = _vp?.Camera is { } c ? (c.Yaw, c.Pitch, c.Distance, c.Target) : default;
-        if (!await RebuildBuilt(resetClip: false) || IsDisposed) return;
-        if (_vp != null) { _vp.Camera.Yaw = cam.Yaw; _vp.Camera.Pitch = cam.Pitch; _vp.Camera.Distance = cam.Distance; _vp.Camera.Target = cam.Target; _vp.Invalidate(); }
-        if (_clip != null && _session.Preview is { } preview && _vp != null)
-        {
-            _binding = ClipBinding.Same(_clip, preview); _pose = Pose.Bind(preview);
-            _binding.ResetUnbound(_pose); _clip.Sample(TestFrame(), _pose, _binding);
-            _vp.SetPose(_pose);
-        }
+        ShowUndo(); ShowStatus();
+        if (!await RebuildBuilt() || IsDisposed) return;
         await RunChecks();
     }
 }

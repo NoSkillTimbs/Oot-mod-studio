@@ -48,6 +48,8 @@ static class Program
         if (!ReferenceEquals(settled, cfg)) Gui.MainForm.ApplyLook(cfg = settled);   // read again (Try again): its own look
         // the two required tools (Switch Toolbox, the RESTBL Calculator) come before the main window, which uses their
         // libraries: missing or unusable, the user downloads or chooses them first (Tools.RequiredTools)
+        // (tools an update moved are found again first: Repair.ToolRepair)
+        Repair.ToolRepair.Settle(cfg);
         if (!Gui.RequiredToolsWindow.Ask(cfg)) return 0;
         return StartWindow(cfg, open, claim, requests);
     }

@@ -59,7 +59,6 @@ internal sealed class SearchReplacePanel : UserControl
     Dictionary<SearchHit, ReplacePreview> _previews = new(ReferenceEqualityComparer.Instance);
     bool _running;
     DialogueSearch? _search;
-    ISearchLines? _lines;
 
     /// How long the last search and the last preview took (ms), and how many lines the search read.
     internal long LastSearchMs { get; private set; }
@@ -196,7 +195,6 @@ internal sealed class SearchReplacePanel : UserControl
         try { places = _host.Session.AllPlaceLines(); }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException) { places = []; }
         var source = new AllDialogueLines(store, lines.Index, lines.Session.LoadedMod, places);
-        _lines = source;
         _search = new DialogueSearch(source, lines.Session.Measure);
         var search = _search;
         _total = source.Count;

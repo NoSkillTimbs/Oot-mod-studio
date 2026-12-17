@@ -166,6 +166,13 @@ public static class Fska
     }
 
     /// All FSKAs of the file, in order.
+    /// The clips' names alone (reading the clips of Link's sets took 15 seconds).
+    public static List<string> Names(BfresImage img)
+    {
+        int arr = img.Ptr(0x58), n = img.U16(0xE2);
+        return Enumerable.Range(0, n).Select(i => img.InlineString(img.U64(arr + i * ClipSize + 8)) ?? "").ToList();
+    }
+
     public static List<FskaClip> ReadAll(BfresImage img)
     {
         int arr = img.Ptr(0x58), n = img.U16(0xE2);

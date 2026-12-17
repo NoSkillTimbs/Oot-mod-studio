@@ -8,8 +8,6 @@ public sealed record PlayerPerson(string? Name, Pronouns Pronouns)
 
     /// "she", "he", "they".
     public string Subject => Pronouns switch { Pronouns.She => "she", Pronouns.He => "he", _ => "they" };
-    /// "her", "his", "their".
-    public string Possessive => Pronouns switch { Pronouns.She => "her", Pronouns.He => "his", _ => "their" };
     public bool IsLink => Name == "Link" && Pronouns == Pronouns.He;
 }
 

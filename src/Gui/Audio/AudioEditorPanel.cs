@@ -769,7 +769,7 @@ public sealed class AudioList : Control
         if (_model is not { } m || _rows[i].Entry is not { } en) return;
         var box = RectOf(i, Hit.PickBox);
         Picker?.Close();
-        var picker = Picker = new AudioPicker(m, en, Font, PickText);
+        var picker = Picker = new AudioPicker(m, en, Font);
         picker.Picked += p => { if (p == null) _panel.ImportFileFor(en); else { _panel.Claim(); m.Choose(en.Cue, p); } };
         picker.PlayRequested += p => _panel.Play(en, p);
         // its windows go when it closes (a drop-down of up to 2,000 sounds each time)
@@ -948,7 +948,6 @@ public sealed class AudioPicker : ToolStripDropDown
     readonly AudioEditorModel _model;
     readonly AudioEntry _slot;
     readonly List<AudioEntry> _options;
-    readonly Func<AudioPick, string> _text;
     public TextBox Search { get; } = new() { PlaceholderText = "Search…" };
     public ListBox List { get; } = new() { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, BorderStyle = BorderStyle.None };
     public Panel Host { get; } = new();
@@ -959,9 +958,9 @@ public sealed class AudioPicker : ToolStripDropDown
 
     sealed record Item(AudioPick? Pick, string Text, string Detail) { public override string ToString() => Text; }
 
-    public AudioPicker(AudioEditorModel model, AudioEntry slot, Font font, Func<AudioPick, string> text)
+    public AudioPicker(AudioEditorModel model, AudioEntry slot, Font font)
     {
-        _model = model; _slot = slot; _text = text;
+        _model = model; _slot = slot;
         _options = model.Catalog.OptionsFor(slot);
         Padding = Padding.Empty; Margin = Padding.Empty;
         Font = font;

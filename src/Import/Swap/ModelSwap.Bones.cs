@@ -43,6 +43,8 @@ public static partial class ModelSwap
         if (asb != null) foreach (var s in PoolStrings(asb)) Want(s, "named by the target's sequence file (bone mask)");
         if (plan.IsPlayer) foreach (var s in CodeBones) Want(s, "looked up by the game's code (no data file names it; the working reference mod adds it)");
 
+        foreach (var s in plan.WeaponBones) Want(s, "holds the target's weapon");
+
         // the rest of an added chain (player: Ph_Cap_1 .. Ph_Cap_7) and the ancestors the source lacks (Head_2)
         bool changed = true;
         while (changed)
@@ -74,9 +76,11 @@ public static partial class ModelSwap
         // a Link's back and hip points are placed for his own body already; only the hands follow the other Link's grip
         // (young Link straps his shield to the forearm, adult Link holds it in the hand)
         if (plan.LinkOnLink) attach.RemoveWhere(n => !n.StartsWith("Weapon_", StringComparison.Ordinal));
+        bool UnderWeapon(RawBone x) => plan.SourceHolds.Count > 0 && plan.SourceHolds.Any(h => { for (int p = sb.First(b => b.Name == h).Index; p >= 0; p = sb[p].Parent) if (p == x.Index) return true; return false; });
         foreach (var c in sb)
         {
-            if (!attach.Contains(c.Name) || c.Skinned || !target.TryGetValue(c.Name, out var l) || sb.Any(x => x.Parent == c.Index)) continue;
+            // (a bone only the source's own weapon is on is free once that is left out: ModelSwap.Write asks again)
+            if (!attach.Contains(c.Name) || (c.Skinned && !plan.SourceHolds.Contains(c.Name)) || !target.TryGetValue(c.Name, out var l) || sb.Any(x => x.Parent == c.Index && !UnderWeapon(x))) continue;
             float dt = Vector3.Distance(c.Translation, l.Translation);
             float dr = Angle(c.Rotation, l.Rotation);
             if (dt > 0.05f || dr > 10f) plan.PlacedBones.Add((c.Name, $"equipment attach bone {dt * 100:0.#} cm / {dr:0}° from where Link has it; given Link's placement so equipment sits as authored"));

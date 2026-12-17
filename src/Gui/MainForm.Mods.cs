@@ -91,6 +91,7 @@ public sealed partial class MainForm
         if (!grouped.SequenceEqual(lib.Mods)) { lib.Mods.Clear(); lib.Mods.AddRange(grouped); if (lib.ListProblem == null && !lib.TrySave(out string? why)) Log("The mod order wasn't saved: " + why); }
         WatchLibraryList(lib);   // outside changes of library.json refresh this tab (MainForm.LibraryWatch.cs)
         RefreshModsNew(lib);
+        _freshenSoon?.Invoke();   // a mod switched, moved, deleted or put back: what is in view follows (MainForm.Freshness.cs)
     }
 
     /// Whether edits can go into <paramref name="m"/>: its folder is there and not read-only. (Library mods are always
@@ -159,6 +160,7 @@ public sealed partial class MainForm
                 DeployPlan? plan = null; string? key = null; List<string>? waiting = null; string? error = null, behind = null;
                 var recompCheck = RecompCheck.None;
                 var emulatorCheck = EmulatorCheck.None;
+                var repairs = Repair.TargetRepair.Result.Nothing;
                 var detectedRecomps = RecompTargets.Cached ?? [];
                 // below the window's priority: it reads every clashing file and compares the emulator folders
                 await Throttle.Background(() =>
@@ -194,6 +196,9 @@ public sealed partial class MainForm
                         // emulator updates: a moved load folder, mods switched off in the emulator (MainForm.EmulatorUpdates.cs)
                         try { emulatorCheck = CheckEmulators(targets); }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                        // what an update moved, emptied or made unreadable (MainForm.Repairs.cs)
+                        try { repairs = CheckRepairs(targets, enabled, detectedRecomps); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     }
                     catch (Exception e) { error = e.Message; }
                 });
@@ -212,7 +217,7 @@ public sealed partial class MainForm
                 ShowClashSummary();
                 UpdateModRows();
                 PushInstallStatus();
-                if (ApplyEmulatorCheck(emulatorCheck) | ApplyRecompCheck(recompCheck)) _planRuns.Again();   // a target moved to a newer build: compare against it
+                if (ApplyRepairs(repairs) | ApplyEmulatorCheck(emulatorCheck) | ApplyRecompCheck(recompCheck)) _planRuns.Again();   // a target moved to a newer build: compare against it
             } while (_planRuns.RunAgain && !IsDisposed);
         }
         finally { _planRuns.Ended(); }
@@ -1117,6 +1122,13 @@ public sealed partial class MainForm
     readonly TextBox _sLibrary = new() { Width = 700 }, _sNup = new() { Width = 700 };
     readonly FlowLayoutPanel _targetsPanel = new() { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
 
+
+    /// Another copy of the app (the command line) changed settings this one has just taken over.
+    void OtherCopySaved(IReadOnlyList<string> fields)
+    {
+        // (a save inside a row's own event: the rows are made again once that is over)
+        if (fields.Contains(nameof(StudioConfig.Targets)) && IsHandleCreated) BeginInvoke(new Action(() => { if (!IsDisposed) RefreshTargets(); }));
+    }
 
     void RefreshTargets()
     {

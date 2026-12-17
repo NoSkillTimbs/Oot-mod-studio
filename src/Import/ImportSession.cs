@@ -19,12 +19,6 @@ public sealed class Latest
     public void Drop() => Interlocked.Increment(ref _ticket);
 }
 
-/// What is chosen for a fit: the target character's model, the made-from character's (null = made from scratch),
-/// whether the file's vertex colours are kept, and the per-part "flat detail maps" switches; for an own-shape fit, what
-/// its one uniform scale matches (<see cref="Rig.SizeRule"/>; null: <see cref="Rig.ImportFit.DefaultSize"/>; the import
-/// screen offers no choice yet, the plumbing is ready for one).
-public sealed record FitChoices(string TargetRomfs, string? MadeFrom = null, bool KeepFileColours = false, IReadOnlyDictionary<string, bool>? FlatDetail = null, bool PlayAsColours = false, float? N64Proportions = null, Rig.SizeRule? Size = null);
-
 /// One import, from the file to the mod, apart from any window: read → fit → the built model → checks → build.
 /// The import screen is a view of this; tests and tools can drive it without one.
 ///
@@ -32,33 +26,47 @@ public sealed record FitChoices(string TargetRomfs, string? MadeFrom = null, boo
 /// the check results) and the guards between them: of two fits, built models or checks running at once only the
 /// newest is applied (the others return null), a build runs alone, and nothing is rebuilt against a plan that has
 /// been replaced. Methods are called from one thread (the window's); the slow work runs on the thread pool.
+///
+/// It also owns how the import is made (<see cref="Settings"/>), whether that is saved yet (<see cref="Unsaved"/>), and
+/// the save itself (<see cref="Save"/>): while one runs every change is refused, it can be cancelled, and it lasts one
+/// write session. A window, a test or a tool only asks for changes and reads the result.
 public sealed class ImportSession
 {
     /// The slow steps. The app's are <see cref="GameStages"/>; tests wrap them to control timing.
     public interface IStages
     {
         SourceModel Read(string file, IProgress<(double, string)>? progress);
-        ImportPlan Fit(SourceModel source, string sourceFile, FitChoices choices, IProgress<(double, string)>? progress);
+        ImportPlan Fit(SourceModel source, string sourceFile, ImportSettings settings, IProgress<(double, string)>? progress);
         BuiltModel Make(ImportPlan plan, bool gameWeights);
-        ImportOutput Build(ImportPlan plan, BuiltModel? built, int triangles, string modRomfs, bool keepGameHead, bool gameWeights, IProgress<(double, string)>? progress);
+        ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default);
+        /// The skeleton an animation set was made for; null: the character's own model.
+        PreviewModel? Skeleton(string set) => null;
     }
 
     public sealed class GameStages(Studio studio) : IStages
     {
         public SourceModel Read(string file, IProgress<(double, string)>? progress) =>
             ModelImporter.Load(file, progress == null ? null : new SyncProgress<(double frac, string step)>(p => progress.Report((p.frac, p.step))));
-        public ImportPlan Fit(SourceModel source, string sourceFile, FitChoices c, IProgress<(double, string)>? progress) =>
-            ImportPipeline.Prepare(studio, source, sourceFile, c.TargetRomfs, progress, c.MadeFrom, c.KeepFileColours, c.FlatDetail, playAsColours: c.PlayAsColours, n64Proportions: c.N64Proportions, size: c.Size);
+        public ImportPlan Fit(SourceModel source, string sourceFile, ImportSettings settings, IProgress<(double, string)>? progress) =>
+            ImportPipeline.Prepare(studio, source, sourceFile, settings, progress);
         public BuiltModel Make(ImportPlan plan, bool gameWeights) => BuiltModel.Make(studio, plan, physics: true, gameWeights: gameWeights);
-        public ImportOutput Build(ImportPlan plan, BuiltModel? built, int triangles, string modRomfs, bool keepGameHead, bool gameWeights, IProgress<(double, string)>? progress) =>
-            ImportPipeline.Build(studio, plan, triangles, modRomfs, keepGameHead, progress, gameWeights, built: built);
+        public ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default) =>
+            ImportPipeline.Build(studio, plan, settings, modRomfs, progress, built, cancel: cancel);
+        public PreviewModel? Skeleton(string set) => SkeletonOf(studio, set);
+
+        /// The game's skeleton file of an animation set (Model/&lt;set&gt;.Skeleton), if it has one.
+        public static PreviewModel? SkeletonOf(Studio studio, string set)
+        {
+            string p = Mods.ResourcePaths.Skeleton(set);
+            return studio.Vanilla?.Read(p) is { } zs ? PreviewModelLoader.Load(studio.Game.Decompress(zs, p)) : null;
+        }
     }
 
     readonly IStages _stages;
     readonly Latest _fits = new(), _builts = new(), _checks = new();
     int _previewGeneration;
     bool _reloading;
-    CancellationTokenSource? _checkCts;
+    CancellationTokenSource? _checkCts, _fitCts, _saveCts;
     string? _checkClipsFor;
 
     /// <param name="sourceFile">The file that is read and recorded with the build (for a dropped file, the copy
@@ -89,16 +97,69 @@ public sealed class ImportSession
     public bool IsCopy => WatchFile != null && !Workspace.PathsEqual.Same(WatchFile, SourceFile);
     public SourceModel Source { get; private set; }
     public ImportPlan? Plan { get; private set; }
-    public FitChoices? Choices { get; private set; }
     /// The built model (GLOSSARY) of <see cref="Plan"/>: what the preview, the checks and Build all use.
     public BuiltModel? Built { get; private set; }
     public PreviewModel? Preview { get; private set; }
-    /// The user's ticks in the Parts list, by object; untouched parts follow the file (hidden ones start left out).
-    public Dictionary<string, bool> PartChoice { get; } = new(StringComparer.Ordinal);
-    /// The bones the user picked for body parts the mapping found none for: game bone → the file's bone.
-    public Dictionary<string, string> BoneChoice { get; } = new(StringComparer.Ordinal);
     public bool Building { get; private set; }
     public bool Reloading => _reloading;
+
+    // ------------------------------------------------------------------ the choices
+
+    ImportSettings _settings = new() { Target = "" };
+    Dictionary<string, Vector3>? _keptCorrections;   // recalled corrections, for the first fit
+
+    /// How this import is made now, corrections and hand-moved joints included. Change it with <see cref="Change"/>.
+    public ImportSettings Settings => _settings with
+    {
+        Corrections = Plan != null ? ImportPipeline.UserCorrections(Plan) : _keptCorrections ?? [],
+        HandOffsets = new Dictionary<string, Vector3>(_hand, StringComparer.Ordinal),
+        HandTurns = new Dictionary<string, Quaternion>(_turns, StringComparer.Ordinal),
+    };
+
+    /// Something the user chose isn't in a mod yet.
+    public bool Unsaved { get; private set; }
+
+    /// Changes a choice. False while a save runs: it reads the plan and the settings on another thread.
+    /// <paramref name="byUser"/> false: the program sets it (detection), which leaves nothing to save.
+    public bool Change(Func<ImportSettings, ImportSettings> edit, bool byUser = true)
+    {
+        if (Building) return false;
+        if (byUser) { Remember(); Unsaved = true; }
+        _settings = edit(_settings);
+        return true;
+    }
+
+    // every change the user made, the newest last: how things were before it
+    readonly List<ImportSettings> _undo = [];
+    void Remember() { _undo.Add(Settings); if (_undo.Count > 100) _undo.RemoveAt(0); }
+    public bool CanUndo => _undo.Count > 0 && !Building;
+
+    /// Takes back the user's last change, whatever it was (a choice, a correction, a joint). Says what has to be made again.
+    public Redo Undo()
+    {
+        if (!CanUndo) return Redo.Nothing;
+        var now = Settings; var was = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        _settings = was; Unsaved = true;
+        HandAs(was);
+        var redo = ImportSettings.Needed(now, was);
+        if (redo == Redo.Fit || Plan is not { } p) { _keptCorrections = new(was.Corrections, StringComparer.Ordinal); _keptFor = was; return redo; }
+        foreach (var bone in now.Corrections.Keys) p.JointOverrides.Remove(bone);
+        foreach (var (bone, pos) in was.Corrections) p.JointOverrides[bone] = pos;
+        _settings.ApplyParts(p);
+        ApplyHand();
+        return redo;
+    }
+
+    /// Starts from the settings of an earlier save (the file's, or the mod's record): before the first fit.
+    public void Recall(ImportSettings was)
+    {
+        if (Building) return;
+        _settings = was;
+        _keptCorrections = new(was.Corrections, StringComparer.Ordinal); _keptFor = was;
+        HandAs(was);
+    }
+    ImportSettings? _keptFor;
 
     // ------------------------------------------------------------------ read
 
@@ -123,43 +184,72 @@ public sealed class ImportSession
     // ------------------------------------------------------------------ fit
 
     /// Fits the source to a target character. Returns the new plan, or null when a newer fit started meanwhile
-    /// (its result is the one that counts). Throws what the fit throws. The built model is not made here:
-    /// call <see cref="Rebuild"/>.
-    public async Task<ImportPlan?> Fit(FitChoices choices, IProgress<(double, string)>? progress = null)
+    /// (its result is the one that counts; the older fit stops at its next step). Throws what the fit throws. The built
+    /// model is not made here: call <see cref="Rebuild"/>. Null and no fit while a save runs.
+    public async Task<ImportPlan?> Fit(IProgress<(double, string)>? progress = null)
     {
+        if (Building) return null;
         int ticket = _fits.Begin();
-        var source = Source;
-        source.BoneChoice = new Dictionary<string, string>(BoneChoice, StringComparer.Ordinal);   // a copy: the fit reads it on another thread
-        var plan = await Task.Run(() => _stages.Fit(source, SourceFile, choices, progress));
+        _fitCts?.Cancel();
+        var cts = _fitCts = new CancellationTokenSource();
+        var source = Source; var settings = _settings;
+        ImportPlan plan;
+        try { plan = await Task.Run(() => _stages.Fit(source, SourceFile, settings with { Corrections = new Dictionary<string, Vector3>(), HandOffsets = new Dictionary<string, Vector3>(), HandTurns = new Dictionary<string, Quaternion>() }, CancelProgress.Over(progress, cts.Token))); }
+        catch (Exception) when (!_fits.IsCurrent(ticket)) { return null; }   // a newer fit counts, whatever became of this one
         if (!_fits.IsCurrent(ticket)) return null;
+        // corrections are places on the fitted skeleton: they stay when the new fit has the same joints
+        var kept = _keptCorrections ?? (Plan != null ? ImportPipeline.UserCorrections(Plan) : null);
+        bool keep = kept is { Count: > 0 } && _keptFor is { } then && then.SameJoints(settings) && (_fittedSource == null || SameBones(_fittedSource, source));
         _builts.Drop(); _checks.Drop(); _checkCts?.Cancel();   // what was being made for the old plan is not wanted
-        Plan = plan; Choices = choices;
+        Plan = plan; _keptFor = settings; _fittedSource = source; _keptCorrections = null;
         Built = null; Preview = null;
         Subject = null; Result = null;
-        UndoJoints = null;   // a new plan starts without corrections
-        SyncLeftOut();
+        if (keep) foreach (var (bone, pos) in kept!) plan.JointOverrides[bone] = pos;
+        _settings.ApplyParts(plan);
         ApplyHand();         // the joints moved by hand stay moved: the same offsets from the new fit's joints
         return plan;
     }
+    SourceModel? _fittedSource;
+
+    /// The same skeleton in the same rest pose (a file saved again after its mesh or colours changed).
+    static bool SameBones(SourceModel a, SourceModel b) =>
+        ReferenceEquals(a, b) || a.Bones.Count == b.Bones.Count && a.Bones.Zip(b.Bones).All(x => x.First.Name == x.Second.Name && x.First.Parent == x.Second.Parent
+            && Vector3.Distance(x.First.BindWorld.Translation, x.Second.BindWorld.Translation) < 1e-4f);
+
+    /// Fits with these settings (tests and tools; the window changes them one by one).
+    public Task<ImportPlan?> Fit(ImportSettings settings, IProgress<(double, string)>? progress = null)
+    {
+        Change(_ => settings, byUser: false);
+        return Fit(progress);
+    }
 
     /// Ticks or unticks a part and applies it to the plan.
-    public void SetPart(string obj, bool included) { PartChoice[obj] = included; SyncLeftOut(); }
-
-    void SyncLeftOut()
+    public bool SetPart(string obj, bool included)
     {
-        if (Plan is not { } p) return;
-        p.LeftOut.Clear();
-        foreach (var (obj, _, hidden) in p.Parts)
-            if (!(PartChoice.TryGetValue(obj, out bool inc) ? inc : !hidden)) p.LeftOut.Add(obj);
+        if (!Change(s => s with { Parts = new Dictionary<string, bool>(s.Parts, StringComparer.Ordinal) { [obj] = included } })) return false;
+        if (Plan is { } p) _settings.ApplyParts(p);
+        return true;
     }
+
+    /// Picks the file's bone for a body part (null: none); the next <see cref="Fit(IProgress{ValueTuple{double, string}})"/> uses it.
+    public bool SetBone(string gameBone, string? bone) => Change(s =>
+    {
+        var d = new Dictionary<string, string>(s.Bones, StringComparer.Ordinal);
+        if (bone != null) d[gameBone] = bone; else d.Remove(gameBone);
+        return s with { Bones = d };
+    });
+
+    /// The game's skin weights are used: what the user set, else what the file looks like.
+    public bool GameWeights => _settings.GameWeights ?? (Plan is { } p && ImportPipeline.LooksLikeGameEdit(p));
 
     // ------------------------------------------------------------------ the built model
 
     /// Makes the built model of the current plan again (after a choice changed: parts, corrections, game weights).
     /// Returns it, or null when a newer one started or the plan was replaced meanwhile. Throws what making it throws.
-    public async Task<BuiltModel?> Rebuild(bool gameWeights)
+    public async Task<BuiltModel?> Rebuild()
     {
-        if (Plan is not { } plan) return null;
+        if (Plan is not { } plan || Building) return null;
+        bool gameWeights = GameWeights;
         int ticket = _builts.Begin();
         var built = await Task.Run(() => _stages.Make(plan, gameWeights));
         if (!_builts.IsCurrent(ticket) || !ReferenceEquals(Plan, plan)) return null;
@@ -171,10 +261,17 @@ public sealed class ImportSession
     // ------------------------------------------------------------------ checks
 
     public IReadOnlyList<ICheckClip>? CheckClips { get; private set; }
+
+    /// A clip of one of the target's sets as the saved import plays it in game: what the preview shows.
+    public GameCheckClip AsInGame(SkeletalClip clip, string set)
+    {
+        if (Plan is not { ClipsBaked: true } plan) return new(clip, set);
+        if (!_skeletons.TryGetValue(set, out var made)) _skeletons[set] = made = _stages.Skeleton(set);
+        return new(clip, set, plan.Target, made);
+    }
+    readonly Dictionary<string, PreviewModel?> _skeletons = new(StringComparer.Ordinal);
     public CheckSubject? Subject { get; private set; }
     public CheckResult? Result { get; private set; }
-    /// The joint corrections before the last one (for Undo); null = nothing to undo.
-    public Dictionary<string, Vector3>? UndoJoints { get; private set; }
 
     /// Plays the target's own animations on the built model and lists what stretches, clips or hangs loose.
     /// Null when there is nothing to check yet, or a newer check (or fit) replaced this one.
@@ -199,13 +296,14 @@ public sealed class ImportSession
                     if (!_checks.IsCurrent(ticket)) return null;
                 }
                 var skeleton = plan.Target;
-                bool baked = plan.ClipsBaked, player = Swap.ModelSwap.IsPlayer(plan.TargetName);
-                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, baked, player));
+                bool baked = plan.ClipsBaked;
+                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, baked, a => _stages.Skeleton(a.Name)));
                 if (!_checks.IsCurrent(ticket)) return null;
                 CheckClips = clips; _checkClipsFor = clipsFor;
             }
             var subject = CheckSubject.For(plan, preview);
-            var bound = CheckClips;
+            var turns = new Dictionary<string, Quaternion>(_turns, StringComparer.Ordinal);
+            var bound = turns.Count == 0 ? CheckClips : CheckClips.Select(c => (ICheckClip)new TurnedCheckClip(c, plan.Target, turns)).ToList();
             var result = await Task.Run(() => SwapCheck.Run(subject, bound, null,
                 progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((0.1 + 0.9 * p.Item1, p.Item2))), cts.Token), cts.Token);
             if (!_checks.IsCurrent(ticket) || !ReferenceEquals(Plan, plan)) return null;
@@ -221,73 +319,69 @@ public sealed class ImportSession
     {
         var plan = Plan; var subject = Subject; var clips = CheckClips;
         var todo = findings.Where(f => f.CanCorrect).ToList();
-        if (plan == null || subject == null || clips == null || todo.Count == 0) return null;
+        if (plan == null || subject == null || clips == null || todo.Count == 0 || Building) return null;
         var fix = await Task.Run(() => SwapCheck.Correct(subject, clips, todo));
-        if (fix.Count == 0 || !ReferenceEquals(Plan, plan)) return null;
-        UndoJoints ??= new Dictionary<string, Vector3>(plan.JointOverrides, StringComparer.Ordinal);
+        if (fix.Count == 0 || !ReferenceEquals(Plan, plan) || Building) return null;
+        Remember(); Unsaved = true;
         foreach (var (bone, pos) in fix) plan.JointOverrides[bone] = pos;
         ApplyHand();
         float moved = fix.Max(kv => Vector3.Distance(kv.Value, subject.Model.Bones[subject.Model.Bone(kv.Key)].BindWorld.Translation));
         return (fix, moved);
     }
 
-    /// Puts the joints back as they were before the corrections. False when there was nothing to undo.
-    public bool UndoCorrection()
-    {
-        if (Plan is not { } plan || UndoJoints == null) return false;
-        plan.JointOverrides.Clear();
-        foreach (var (bone, pos) in UndoJoints) plan.JointOverrides[bone] = pos;
-        UndoJoints = null;
-        ApplyHand();
-        return true;
-    }
-
     // ------------------------------------------------------------------ joints moved by hand (the skeleton editor)
 
     readonly Dictionary<string, Vector3> _hand = new(StringComparer.Ordinal);   // in the file's units (ImportPlan.HandOffsets)
-    readonly Stack<Dictionary<string, Vector3>> _handUndo = new();
     /// The joints dragged in the preview: offsets from where the fit (and corrections) put them, in the file's units.
     public IReadOnlyDictionary<string, Vector3> HandOffsets => _hand;
-    public bool CanUndoHand => _handUndo.Count > 0;
+    readonly Dictionary<string, Quaternion> _turns = new(StringComparer.Ordinal);
+    /// The joints turned in the preview, about their own axes (<see cref="ImportPlan.HandTurns"/>).
+    public IReadOnlyDictionary<string, Quaternion> HandTurns => _turns;
 
-    /// Moves joints of the built skeleton by hand (model-space rest offsets, by bone name; one undo step). Call
-    /// <see cref="Rebuild"/> after it.
-    public void MoveJoints(IReadOnlyDictionary<string, Vector3> restDelta)
+    void HandAs(ImportSettings s)
     {
-        if (restDelta.Count == 0) return;
+        _hand.Clear(); foreach (var (k, v) in s.HandOffsets) _hand[k] = v;
+        _turns.Clear(); foreach (var (k, v) in s.HandTurns) _turns[k] = v;
+    }
+
+    /// Moves joints of the built skeleton by hand (model-space rest offsets, by bone name) and turns them (about their own
+    /// axes, after the turn they have); one undo step. A move needs a <see cref="Rebuild"/> after it, a turn alone
+    /// doesn't: it's no part of the built model. False while a save runs.
+    public bool MoveJoints(IReadOnlyDictionary<string, Vector3> restDelta, IReadOnlyDictionary<string, Quaternion>? turns = null)
+    {
+        if (restDelta.Count + (turns?.Count ?? 0) == 0 || Building) return false;
+        Remember(); Unsaved = true;
         float scale = Plan?.Fitted is { Scale: > 1e-6f } f ? f.Scale : 1;
-        _handUndo.Push(new Dictionary<string, Vector3>(_hand, StringComparer.Ordinal));
         foreach (var (bone, d) in restDelta) _hand[bone] = _hand.GetValueOrDefault(bone) + d / scale;
-        ApplyHand();
-    }
-
-    /// Puts back the last hand move (or Reset). False when there was nothing to undo.
-    public bool UndoHand()
-    {
-        if (_handUndo.Count == 0) return false;
-        _hand.Clear();
-        foreach (var (k, v) in _handUndo.Pop()) _hand[k] = v;
+        foreach (var (bone, q) in turns ?? new Dictionary<string, Quaternion>())
+        {
+            var now = Quaternion.Normalize(_turns.GetValueOrDefault(bone, Quaternion.Identity) * q);
+            if (MathF.Abs(now.W) < 1 - 1e-9f) _turns[bone] = now; else _turns.Remove(bone);
+        }
         ApplyHand();
         return true;
     }
 
-    /// Puts every joint moved by hand back where the fit put it (one undo step). False when none was moved.
-    public bool ResetHand()
+    /// Puts the joints moved or turned by hand back as the fit has them (one undo step): all of them, or only
+    /// <paramref name="bones"/>. False when none was.
+    public bool ResetHand(IReadOnlyCollection<string>? bones = null)
     {
-        if (_hand.Count == 0) return false;
-        _handUndo.Push(new Dictionary<string, Vector3>(_hand, StringComparer.Ordinal));
-        _hand.Clear();
+        var back = _hand.Keys.Concat(_turns.Keys).Where(b => bones == null || bones.Contains(b)).ToList();
+        if (back.Count == 0 || Building) return false;
+        Remember(); Unsaved = true;
+        foreach (var b in back) { _hand.Remove(b); _turns.Remove(b); }
         ApplyHand();
         return true;
     }
 
-    void ApplyHand() { if (Plan is { } p) PlaceHandJoints(p, _hand); }
+    void ApplyHand() { if (Plan is { } p) PlaceHandJoints(p, _hand, _turns); }
 
     /// Sets the plan's hand moves (<see cref="ImportPlan.HandOffsets"/>, the file's units) and places them:
     /// <see cref="ImportPlan.HandJoints"/> = the fitted joint (corrections included) + offset × the fit's scale. A bone
     /// the target lacks keeps its offset for a later fit but isn't placed. Also used by a rebuild from the record.
-    public static void PlaceHandJoints(ImportPlan p, IReadOnlyDictionary<string, Vector3> offsets)
+    public static void PlaceHandJoints(ImportPlan p, IReadOnlyDictionary<string, Vector3> offsets, IReadOnlyDictionary<string, Quaternion>? turns = null)
     {
+        if (turns != null) { p.HandTurns.Clear(); foreach (var (k, v) in turns) p.HandTurns[k] = v; }
         var keep = new Dictionary<string, Vector3>(offsets, StringComparer.Ordinal);
         p.HandOffsets.Clear(); p.HandJoints.Clear();
         foreach (var (k, v) in keep) p.HandOffsets[k] = v;
@@ -303,24 +397,45 @@ public sealed class ImportSession
     }
 
     /// A window that closes stops what is still running for it.
-    public void Close() { _fits.Drop(); _builts.Drop(); _checks.Drop(); _checkCts?.Cancel(); }
+    public void Close() { _fits.Drop(); _builts.Drop(); _checks.Drop(); _checkCts?.Cancel(); _fitCts?.Cancel(); _saveCts?.Cancel(); }
 
-    // ------------------------------------------------------------------ build
+    // ------------------------------------------------------------------ save
 
-    /// Builds the game file into a mod's romfs folder. One build at a time: while it runs the plan must not be
-    /// changed (the screen locks its choices), and a second call throws.
-    public async Task<ImportOutput> Build(int triangles, string modRomfs, bool keepGameHead, bool gameWeights, IProgress<(double, string)>? progress = null)
+    /// A file saved while a save ran: read it again when the save is done.
+    public bool ReadAgain { get; set; }
+
+    /// Saves the model into a mod: one write session for as long as the save runs (<paramref name="open"/> opens it), one
+    /// change in the mod (a save that fails or is cancelled leaves the mod as it was). One at a time; while it runs the
+    /// choices, the joints and the parts don't change. <paramref name="after"/> runs inside the same session once the
+    /// model is written (the voice). Throws what the save throws, OperationCanceledException after <see cref="CancelSave"/>.
+    public async Task<ImportOutput> Save(Mods.ModTarget mod, Func<Task<Mods.ModWriteSession>> open, IProgress<(double, string)>? progress = null, Func<ImportOutput, CancellationToken, Task>? after = null)
     {
-        var plan = Plan ?? throw new InvalidOperationException("Fit the model to a character before building.");
-        if (Building) throw new InvalidOperationException("This model is already being built.");
+        var plan = Plan ?? throw new InvalidOperationException("Fit the model to a character before saving.");
+        if (Building) throw new InvalidOperationException("This model is already being saved.");
         Building = true;
+        using var cts = _saveCts = new CancellationTokenSource();
         try
         {
+            var settings = Settings with { };
+            settings = settings with { Triangles = settings.TrianglesFor(plan) };
             var built = ReferenceEquals(Built?.Plan, plan) ? Built : null;   // the one the preview showed, when it is of this plan
-            return await Task.Run(() => _stages.Build(plan, built, triangles, modRomfs, keepGameHead, gameWeights, progress));
+            using var writing = await open();   // not committed: ended as failed
+            cts.Token.ThrowIfCancellationRequested();
+            var output = await Task.Run(() => _stages.Build(plan, built, settings, mod.Romfs, progress, cts.Token));
+            Saved = settings.ToRecord(plan, built?.GameWeights ?? GameWeights);
+            Unsaved = false;
+            if (after != null) await after(output, cts.Token);
+            writing.Commit();
+            return output;
         }
-        finally { Building = false; }
+        finally { Building = false; _saveCts = null; }
     }
+
+    /// The record of the last save made here; null: none yet.
+    public BuildSettings? Saved { get; private set; }
+
+    /// Stops the save at its next step. Nothing happens once it is writing the files (that takes a moment and is whole).
+    public void CancelSave() => _saveCts?.Cancel();
 }
 
 /// The copy of a source model a mod keeps (&lt;mod&gt;/source/…) and the user's own file it was copied from.

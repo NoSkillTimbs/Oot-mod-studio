@@ -193,6 +193,7 @@ public sealed partial class MainForm
         public readonly Label EquipNote = new() { Dock = DockStyle.Top, Height = 30, Tag = "muted", AutoEllipsis = true };
         // modded models: the selected entry as the enabled mods change it (first in the load order wins)
         public required ToggleField ShowMods { get; init; }
+        public string? ShownKey;             // the file the shown model was read from, and when it was written (ResolveCatalogModel)
         public string? ModName;              // the mod the shown model comes from
         public override bool UseMods => ShowMods.Checked;
         // the Swap panel (right panel › Swap model: characters' and, with item sources only, items' (MainForm.ItemSwap.cs))
@@ -458,7 +459,14 @@ public sealed partial class MainForm
 
     /// An entry's model: the copy the game loads from the enabled mods when <paramref name="useMods"/> and a mod
     /// replaces it (<c>From</c> says which), else the game's.
-    async Task<(PreviewModel? Model, LoadOrderFiles.Hit? From)> LoadCatalogModel(CatalogEntry e, bool useMods = false)
+    async Task<(PreviewModel? Model, LoadOrderFiles.Hit? From)> LoadCatalogModel(CatalogEntry e, bool useMods = false) =>
+        await LoadCatalogModel(e, await ResolveCatalogModel(e, useMods));
+
+    /// Where an entry's model is read from: its romfs path, whose copy (null: the game's), and a key that changes
+    /// when that does or the file is written again. Reads no model.
+    sealed record ShownSource(string Path, LoadOrderFiles.Hit? From, bool IsSwap, string Key);
+
+    async Task<ShownSource> ResolveCatalogModel(CatalogEntry e, bool useMods)
     {
         var path = CatalogRules.ModelPath(e)!;
         LoadOrderFiles.Hit? from = null;
@@ -475,6 +483,12 @@ public sealed partial class MainForm
         }
         // the cache knows the mod file by its time and size, so a rebuilt mod shows its new model
         string key = (from == null ? e.Id : $"{e.Id}|{LoadOrderFiles.StampOf(from.File)}") + (path == CatalogRules.ModelPath(e) ? "" : "|" + path);
+        return new(path, from, isSwap, key);
+    }
+
+    async Task<(PreviewModel? Model, LoadOrderFiles.Hit? From)> LoadCatalogModel(CatalogEntry e, ShownSource at)
+    {
+        var (path, from, isSwap, key) = at;
         if (!_modelCache.TryGet(key, out var model))
         {
             byte[]? raw;
@@ -487,8 +501,9 @@ public sealed partial class MainForm
             _modelCache.Add(key, model);   // the least recently shown go first once the models pass the budget
         }
         // a swap plays the character's clips the way the game retargets them (ClipPlayback), measured against the
-        // character's own game model
+        // character's own game model; an import's sets come fitted to it and play as they are
         if (isSwap && ClipPlayback.For(model, null, false).Mode != ClipPlayback.Kind.Swapped
+            && !(from != null && await Task.Run(() => Import.Swap.SwapFacts.PlaysFitted(from.Mod.Root, path, model, _studio.Game.Decompress)))
             && (await LoadCatalogModel(e, useMods: false)).Model is { } game)
             ClipPlayback.MarkSwapped(model, ClipPlayback.Swap(game, model, ClipPlayback.IsPlayer(e)));
         return (model, from);
@@ -557,7 +572,10 @@ public sealed partial class MainForm
         if (v.Viewport == null) return;
         v.Player.Attach(v.Viewport);
         bool mods = v.ShowMods.Checked;
-        var (model, from) = await LoadCatalogModel(e, mods);
+        var at = await ResolveCatalogModel(e, mods);
+        if (v.Selected != e) return;
+        v.ShownKey = at.Key;
+        var (model, from) = await LoadCatalogModel(e, at);
         if (v.Characters) model = await WithLinkCap(v, e, model, from);
         if (v.Selected != e) return;   // the selection moved on while it loaded
         v.ModName = from?.Mod.Name;
@@ -566,13 +584,28 @@ public sealed partial class MainForm
         var target = v.PlayOnId.Length > 0 && v.PlayOnModel != null && model != null ? await PlayOnBody(v.PlayOnId, v.PlayOnModel, model) : model;
         if (v.Selected != e) return;
         // with modded models shown, textures are the ones the game would load too (the load order's)
-        await ShowInViewport(v.Viewport, target, null, () => v.Selected == e, loadOrderTextures: mods && target == model);
+        await ShowInViewport(v.Viewport, target, null, () => v.Selected == e, loadOrderTextures: mods && target == model, of: e);
         if (v.Selected != e) return;
         v.Player.Show(target, model);
         v.Clips.Show(e, target, model, mods);
         if (v.Characters) FillEquipment(v);
         if (target != null)
             v.Frame.Description = $"{target.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles · {target.Bones.Count} bones · {e.Id}" + (v.ModName != null && target == model ? $" · from mod {v.ModName}" : "");
+    }
+
+    /// The character on screen is loaded again (its files or which mods count changed); the animation it was playing goes
+    /// on, paused if it was paused.
+    async Task ReloadShown(CatalogView v)
+    {
+        if (v.Selected is not { } e) return;
+        var clip = v.Player.Current; bool playing = v.Player.Playing; float frame = v.Player.Frame;
+        if (v.Viewport is { Model: not null } vp) vp.KeepView = true;   // the same one, seen from the same place
+        try { await SelectCatalogEntry(v, e); }
+        finally { if (v.Viewport is { } shown) shown.KeepView = false; }
+        if (clip == null || v.Selected != e || v.Player.Current != null) return;
+        await ReplayClip(v, clip);
+        if (v.Player.Current == null && !await v.Player.Play(clip, v.UseMods)) return;   // (a row only just highlighted is still loading)
+        if (!playing) v.Player.PauseAt(frame);
     }
 
     // ------------------------------------------------------------------ animation sets
@@ -661,7 +694,7 @@ public sealed partial class MainForm
         if (target == null || mine != v.PlayOnGeneration || v.Selected != selected) return;
         if (v.Viewport != null)
         {
-            await ShowInViewport(v.Viewport, target, null, () => mine == v.PlayOnGeneration && v.Selected == selected, loadOrderTextures: other == null && v.ShowMods.Checked);
+            await ShowInViewport(v.Viewport, target, null, () => mine == v.PlayOnGeneration && v.Selected == selected, loadOrderTextures: other == null && v.ShowMods.Checked, of: selected);
             if (mine != v.PlayOnGeneration || v.Selected != selected) return;
         }
         v.Player.Show(target, v.SourceModel);

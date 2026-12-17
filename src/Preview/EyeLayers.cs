@@ -54,6 +54,103 @@ public static class EyeLayers
     /// The texture an eye-shadow layer masks with: the one the shader's albedo sampler reads, else the albedo.
     public static string? MaskTexture(PreviewMaterial m) => m.AlbedoSlotTexture ?? m.Albedo;
 
+    /// The images the game's eyeball is made of (nearly every character's Mt_Eye_Inner): the iris (_a0), the white
+    /// (_a1) and the mask that says where the iris is (_gn3); null for an eye drawn with one image, or not an eye.
+    public static (string Iris, string White, string Mask)? Eyeball(string name, Func<string, string?> texture) =>
+        IsEyeName(name) && !IsShadowName(name) && !IsCorneaName(name)
+        && texture("_a0") is { } iris && texture("_a1") is { } white && texture("_gn3") is { } mask ? (iris, white, mask) : null;
+
+    /// The material parameters that make a character's eyes theirs: most share one blue iris texture. LookParam turns its
+    /// hue (x) and scales its saturation (y) and brightness (z), 0.5 leaving each as it is, and is the size of the iris on
+    /// the eyeball (w); TintParam is a warm colour over the iris. Read off the game's 88 eye materials and its official
+    /// screenshots: with both, Zelda's (0.4) come out green as in the game and Sheik's (0.89) red; a size of 0.5 leaves
+    /// the white around the iris seen there.
+    public const string LookParam = "ns_param_color2", TintParam = "ns_param_color1";
+
+    /// An eyeball's <see cref="LookParam"/> and <see cref="TintParam"/>.
+    public sealed record EyeLook(System.Numerics.Vector4 Iris, System.Numerics.Vector3 Tint)
+    {
+        /// The iris image as it is, over the whole eyeball: what a picture of the finished eye needs.
+        public static readonly EyeLook Plain = new(new(0.5f, 0.5f, 0.5f, 1), System.Numerics.Vector3.One);
+        /// The parameter's four numbers, as the game's file holds them.
+        public static byte[] Bytes(System.Numerics.Vector4 v) => System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>([v.X, v.Y, v.Z, v.W]).ToArray();
+        /// From a material's parameters by name; null without them.
+        public static EyeLook? From(Func<string, byte[]?> param)
+        {
+            static System.Numerics.Vector4? V(byte[]? b) => b is { Length: >= 16 } ? new(BitConverter.ToSingle(b, 0), BitConverter.ToSingle(b, 4), BitConverter.ToSingle(b, 8), BitConverter.ToSingle(b, 12)) : null;
+            return V(param(LookParam)) is { } look ? new(look, V(param(TintParam)) is { } t ? new(t.X, t.Y, t.Z) : System.Numerics.Vector3.One) : null;
+        }
+    }
+
+    /// The eyeball as one image: the iris, in the character's colour and size, on the white where the mask is white.
+    /// (The game also moves the iris with the view, for depth; that can't be in an image.)
+    public static (int W, int H, byte[] Rgba) ComposeEyeball((int W, int H, byte[] Rgba) iris, (int W, int H, byte[] Rgba) white, (int W, int H, byte[] Rgba) mask, EyeLook? look)
+    {
+        var l = (look ?? EyeLook.Plain).Iris;
+        float size = Math.Clamp(l.W, 0.1f, 2f);
+        iris = (iris.W, iris.H, Recoloured(iris.Rgba, l.X - 0.5f, l.Y * 2, l.Z * 2, (look ?? EyeLook.Plain).Tint));
+        int w = Math.Max(iris.W, Math.Max(white.W, mask.W)), h = Math.Max(iris.H, Math.Max(white.H, mask.H));
+        var px = new byte[w * h * 4];
+        Parallel.For(0, h, y =>
+        {
+            float v = ((y + 0.5f) / h - 0.5f) / size + 0.5f;
+            for (int x = 0; x < w; x++)
+            {
+                int at = (y * w + x) * 4;
+                float u = ((x + 0.5f) / w - 0.5f) / size + 0.5f;
+                float k = u is < 0 or > 1 || v is < 0 or > 1 ? 0 : SampleAt(mask, u, v, 0) / 255f;
+                for (int c = 0; c < 3; c++) px[at + c] = (byte)MathF.Round(Sample(white, x, y, w, h, c) * (1 - k) + (k > 0 ? SampleAt(iris, u, v, c) * k : 0));
+                px[at + 3] = 255;
+            }
+        });
+        return (w, h, px);
+    }
+
+    /// A channel of <paramref name="t"/> where pixel x, y of a w by h image falls, blended between its pixels.
+    internal static float Sample((int W, int H, byte[] Rgba) t, int x, int y, int w, int h, int c)
+    {
+        if (t.W == w && t.H == h) return t.Rgba[(y * w + x) * 4 + c];
+        return SampleAt(t, (x + 0.5f) / w, (y + 0.5f) / h, c);
+    }
+
+    static float SampleAt((int W, int H, byte[] Rgba) t, float atU, float atV, int c)
+    {
+        float u = Math.Clamp(atU * t.W - 0.5f, 0, t.W - 1), v = Math.Clamp(atV * t.H - 0.5f, 0, t.H - 1);
+        int x0 = (int)u, y0 = (int)v, x1 = Math.Min(x0 + 1, t.W - 1), y1 = Math.Min(y0 + 1, t.H - 1);
+        float fx = u - x0, fy = v - y0;
+        float P(int i, int j) => t.Rgba[(j * t.W + i) * 4 + c];
+        return (P(x0, y0) * (1 - fx) + P(x1, y0) * fx) * (1 - fy) + (P(x0, y1) * (1 - fx) + P(x1, y1) * fx) * fy;
+    }
+
+    static float Linear(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
+    static byte Srgb(float l) => (byte)MathF.Round(255 * Math.Clamp(l <= 0.0031308f ? l * 12.92f : 1.055f * MathF.Pow(l, 1 / 2.4f) - 0.055f, 0, 1));
+
+    /// The picture with its hue turned (1 = all the way round), its saturation and brightness scaled, then tinted (linear).
+    static byte[] Recoloured(byte[] rgba, float turn, float saturation, float brightness, System.Numerics.Vector3 tint)
+    {
+        var px = (byte[])rgba.Clone();
+        Parallel.For(0, px.Length / 4, i =>
+        {
+            float r = px[i * 4] / 255f, g = px[i * 4 + 1] / 255f, b = px[i * 4 + 2] / 255f;
+            float max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
+            float hue = d <= 0 ? 0 : max == r ? (g - b) / d : max == g ? 2 + (b - r) / d : 4 + (r - g) / d;
+            float s = Math.Clamp((max <= 0 ? 0 : d / max) * saturation, 0, 1), v = Math.Clamp(max * brightness, 0, 1);
+            hue = (hue / 6 + turn) % 1; if (hue < 0) hue++;
+            float Channel(float n) { float k = (n + hue * 6) % 6; return v - v * s * Math.Max(0, Math.Min(k, Math.Min(4 - k, 1))); }
+            px[i * 4] = Srgb(Linear(Channel(5)) * tint.X); px[i * 4 + 1] = Srgb(Linear(Channel(3)) * tint.Y); px[i * 4 + 2] = Srgb(Linear(Channel(1)) * tint.Z);
+        });
+        return px;
+    }
+
+    /// The lid's shadow as an image: near black, as see-through as the preview draws it.
+    public static byte[] ShadowImage(byte[] mask)
+    {
+        byte r = Srgb(ShadowColour.X), g = Srgb(ShadowColour.Y), b = Srgb(ShadowColour.Z);
+        var px = new byte[mask.Length];
+        for (int i = 0; i + 3 < px.Length; i += 4) { px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = (byte)MathF.Round(mask[i] * ShadowStrength); }
+        return px;
+    }
+
     /// Which eye layer <paramref name="m"/> is. <paramref name="mask"/>: the decoded <see cref="MaskTexture"/> (null when
     /// there is none or it can't be had).
     /// Shadow: an eye-shadow-named, blended (translucent render state) material whose albedo-slot texture is a red mask

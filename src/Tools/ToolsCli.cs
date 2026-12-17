@@ -34,8 +34,21 @@ public static class ToolsCli
                     foreach (var t in new[] { tb, rc }) Console.WriteLine(t.Ready ? $"{t.Name}: ready ({t.Path})" : $"{t.Name}: {t.Problem}");
                     return tb.Ready && rc.Ready ? 0 : 1;
                 }
+                case "repairs":
+                {
+                    var list = Repair.RepairLog.All().Where(e => e.Open || !e.NeedsYou).OrderByDescending(e => e.Utc).Take(30).ToList();
+                    foreach (var e in list) Console.WriteLine($"{e.Id}  {e.Utc.ToLocalTime():yyyy-MM-dd HH:mm}  {(e.NeedsYou ? "needs you" : e.UndoneUtc != null ? "undone" : e.CanUndo ? "repaired" : "repaired (no undo)")}: {e.Text()}");
+                    if (list.Count == 0) Console.WriteLine("Nothing has needed a repair.");
+                    return 0;
+                }
+                case "undo" when a.ElementAtOrDefault(1) is { } id:
+                {
+                    bool done = Repair.RepairLog.Undo(id, studio.Config, out var said);
+                    Console.WriteLine(said);
+                    return done ? 0 : 1;
+                }
                 default:
-                    Console.Error.WriteLine("tools install | tools scan | tools update toolbox|restbl|restbl-data|all");
+                    Console.Error.WriteLine("tools repairs | tools undo <id> | tools install | tools scan | tools update toolbox|restbl|restbl-data|all");
                     return 2;
             }
         }

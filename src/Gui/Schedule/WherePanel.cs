@@ -18,7 +18,6 @@ namespace OotModStudio.Gui.Schedule;
 /// read again for another mod there are no cards and no edits. The engine's names are in the tooltips.
 public sealed class WherePanel : UserControl
 {
-    readonly Studio _studio;
     readonly ScheduleSession _session;
     readonly Action<EditOutcome> _reported;
     readonly Action _undo;
@@ -78,9 +77,9 @@ public sealed class WherePanel : UserControl
 
     /// <paramref name="reported"/>: called after an edit was made (or refused) with what it did (the status line).
     /// <paramref name="undo"/>: the Schedules tab's undo (one history for every schedule and place edit).
-    public WherePanel(Studio studio, ScheduleSession session, Action<EditOutcome> reported, Action undo)
+    public WherePanel(ScheduleSession session, Action<EditOutcome> reported, Action undo)
     {
-        _studio = studio; _session = session; _reported = reported; _undo = undo;
+        _session = session; _reported = reported; _undo = undo;
         AutoScroll = true;
 
         // ---- left: now at

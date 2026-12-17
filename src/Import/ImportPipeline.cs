@@ -31,6 +31,9 @@ public sealed class ImportPlan
     /// <see cref="FittedModel.Scale"/>), so they survive a re-fit and scale with the model ("Real height" and the
     /// other size rules change the fit's scale). Saved in the build record.
     public Dictionary<string, System.Numerics.Vector3> HandOffsets { get; } = new(StringComparer.Ordinal);
+    /// Joints turned by hand in the import preview, about their own axes (by game bone name): every animation the build
+    /// ships is written with them (<see cref="ClipsBaked"/>), a build that plays the game's own gets them in its shape at rest.
+    public Dictionary<string, System.Numerics.Quaternion> HandTurns { get; } = new(StringComparer.Ordinal);
     /// The made-from character's model (romfs path), or null for "Nothing (made from scratch)". The one choice the
     /// material resolver and the voice swap read.
     public string? MadeFrom { get; init; }
@@ -43,8 +46,8 @@ public sealed class ImportPlan
     public HashSet<string> LeftOut { get; } = new(StringComparer.Ordinal);
     public bool Included(MeshData m) => !LeftOut.Contains(Source.ObjectOf(m.Name));
     /// The file's objects in file order: name, triangles, hidden in the file.
-    public IReadOnlyList<(string Object, int Triangles, bool HiddenInFile)> Parts =>
-        Fitted.Meshes.GroupBy(m => Source.ObjectOf(m.Name)).Select(g => (g.Key, g.Sum(m => m.TriangleCount), Source.HiddenInFile.Contains(g.Key))).ToList();
+    public IReadOnlyList<(string Object, int Triangles, bool StartsLeftOut)> Parts =>
+        Fitted.Meshes.GroupBy(m => Source.ObjectOf(m.Name)).Select(g => (g.Key, g.Sum(m => m.TriangleCount), Source.WhyLeftOut(g.Key) != null)).ToList();
     /// What the face step did (face joints moved to the target's layout, eyes/mouth kept still); null = no face rig.
     public Face.FaceResult? Face { get; set; }
     /// The file's vertex colours were kept (an option of Prepare), saved with the build record.
@@ -63,6 +66,8 @@ public sealed class ImportPlan
     /// A 3D file made into an item (Item.ItemImport): its placement and weighting, kept in the build record so a rebuild
     /// and the dialog repeat them; null for a character import.
     public Item.ItemPlacement? Item { get; init; }
+    /// The first look at the model's shape (null: a game model or an item).
+    public ShapeReview? Shape { get; init; }
     /// The own-shape fit's joint-by-joint report (<see cref="Rig.FitReport"/>); null for any other fit.
     public FitReport.Result? FitReport { get; init; }
     /// The build onto the player is written like a player swap: the model keeps its own skeleton.
@@ -126,8 +131,9 @@ public static class ImportPipeline
     {
         var names = new HashSet<string>(src.Bones.Select(b => b.Name), StringComparer.Ordinal);
         var best = candidates.Where(c => c.Bones.Count > 0)
-            .Select(c => (c.Romfs, Share: c.Bones.Count(names.Contains) / (double)c.Bones.Count, c.Bones.Count))
-            .Where(x => x.Share >= 0.6).OrderByDescending(x => x.Share).ThenByDescending(x => x.Count).FirstOrDefault();
+            .Select(c => (c.Romfs, Hit: c.Bones.Count(names.Contains), c.Bones.Count)).Select(c => (c.Romfs, c.Hit, Share: c.Hit / (double)c.Count, c.Count))
+            .Where(x => x.Share >= 0.6 && x.Hit >= 0.25 * names.Count)   // a creature with five bones shares them all with any file: that says nothing
+            .OrderByDescending(x => x.Share).ThenByDescending(x => x.Count).FirstOrDefault();
         return best.Romfs != null ? (best.Romfs, best.Share) : null;
     }
 
@@ -136,6 +142,16 @@ public static class ImportPipeline
     /// shortened a tall model's torso to Link's and sank its eyes into the head; the round-5 reshape stays an option.
     public static RigFitter.Options DefaultFit(SourceModel src, string targetName, SizeRule? size = null) =>
         ImportFit.OwnShape(size ?? ImportFit.DefaultSize);
+
+    /// Fits the source to the settings' character, with its parts, corrections and hand-moved joints as chosen.
+    public static ImportPlan Prepare(Studio studio, SourceModel? source, string sourceFile, ImportSettings s, IProgress<(double, string)>? progress = null,
+                                     bool keepProportions = false, RigFitter.Options? fitOptions = null)
+    {
+        if (source != null) source.BoneChoice = s.Bones;
+        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size);
+        s.ApplyTo(plan);
+        return plan;
+    }
 
     /// Same, reusing an already-read source (switching the target character doesn't re-read the file).
     /// <param name="madeFrom">the made-from character's model (romfs path), or null for made from scratch</param>
@@ -191,15 +207,35 @@ public static class ImportPipeline
         RigMapping map;
         FittedModel fit;
         RigFitter.Options? opt = null;
+        // the shape first: what the model is and where its joints must be; the bones are matched to that
+        ShapeReview? shape = null;
+        if (rigidFit == null && src.Bones.Count == 0 && !src.FromN64) PropParts.Wielded(src);
+        if (rigidFit == null && !RigFitter.IsGameModel(src) && !src.FromN64)
+            using (ImportTimer.Time("fit/shape review")) shape = ShapeReview.Of(src);
         if (rigidFit != null)
         {
             map = new RigMapping { SourceToTarget = new int[src.Bones.Count] };
             progress?.Report((0.70, "placing the model on the item"));
             fit = rigidFit(src, target, plain);
         }
+        else if (RoundBody.Suits(target) && (!RigFitter.IsGameModel(src) || src.Bones.All(b => b.Name != "Wing_Up_1_L")))
+        {
+            progress?.Report((0.70, "fitting to the body and its wings"));
+            fit = RoundBody.Fit(src, target, targetName, out map);
+            opt = ImportFit.OwnShape(SizeRule.StandingHeight);   // its own joints, as any own-shape import
+        }
         else
         {
-        using (ImportTimer.Time("fit/bone map")) map = BoneMapper.Map(src, target);
+        // a figure without a skeleton gets one, for a character with arms and legs to move it by
+        if (src.Bones.Count == 0 && target.Bone("Arm_1_L") >= 0 && target.Bone("Leg_1_L") >= 0)
+            using (ImportTimer.Time("fit/auto rig")) AutoRig.Apply(src);
+        using (ImportTimer.Time("fit/bone map")) map = BoneMapper.Map(src, target, shape);
+        shape?.Settle(map, target);
+        // what isn't the body's (a guitar at its feet, a basket in its hand): rides where it sits, or starts left out
+        List<string> props = [];
+        if (!RigFitter.IsGameModel(src) && !src.FromN64)
+            using (ImportTimer.Time("fit/props"))
+                props = PropParts.Settle(src, map, target, Swap.ModelSwap.IsPlayer(targetName) || targetName.StartsWith("Enemy_", StringComparison.Ordinal));
         progress?.Report((0.70, "fitting to the game skeleton"));
         // a game character's model keeps its own size and joints (a swap); an imported file keeps its own shape when
         // asked or by default (an N64 model onto the player: the game's joints move to it, nothing stretched to fit Link,
@@ -212,8 +248,11 @@ public static class ImportPipeline
                            : src.FromN64 && Swap.ModelSwap.IsPlayer(targetName) ? DefaultFit(src, targetName, size)
                            : n64Proportions is { } np0 ? new RigFitter.Options { MatchN64Proportions = np0 } : DefaultFit(src, targetName, size));
         using (ImportTimer.Time("fit/rig fit"))
-            fit = RigFitter.Fit(src, map, target, targetName, opt);
+            fit = RigFitter.Fit(src, map, target, targetName, opt, shape);
+        fit.Warnings.AddRange(props);
+        if (target.Bone("Arm_1_L") >= 0 && !src.FromN64 && shape?.Kind == BodyKind.Round) fit.Warnings.Insert(0, RoundBody.Advice);
         }
+        if (shape != null) { fit.Notes.Insert(0, shape.Summary); if (shape.Kind == BodyKind.Other && target.Bone("Arm_1_L") >= 0) fit.Warnings.Insert(0, shape.Summary); }
         bool ownShape = opt is { SnapJoints: false, KeepSourceSize: false };
         FitReport.Result? report = null;
         if (ownShape)
@@ -315,9 +354,9 @@ public static class ImportPipeline
             // the reshape's strength only when the fit snapped an N64 model and reshaped it (a rebuild then asks for it again)
             N64Proportions = opt is { SnapJoints: true, MatchN64Proportions: > 0 } && src.FromN64 && (fitOptions != null || n64Proportions is > 0) ? opt.MatchN64Proportions : opt is { SnapJoints: true } && n64Proportions is { } given ? given : null,
             OwnShape = ownShape, Size = ownShape ? opt!.Size ?? SizeRule.OotRelative : null, FitReport = report,
-            Reresolve = Resolve, Item = item,
+            Reresolve = Resolve, Item = item, Shape = shape,
         };
-        foreach (var h in src.HiddenInFile)   // hidden in Blender: left out unless ticked
+        foreach (var h in src.HiddenInFile.Concat(src.LooseParts.Keys))   // hidden in Blender, or a prop: left out unless ticked
             if (src.Meshes.Any(m => src.ObjectOf(m.Name) == h)) plan.LeftOut.Add(h);
         // the face: her face joints in the target's face layout, then eyes/mouth that still can't follow kept still
         progress?.Report((0.95, "fitting the face to the target's expressions"));
@@ -376,12 +415,10 @@ public static class ImportPipeline
     }
 
     /// The joint corrections the user chose (the face step's joints are worked out again on every Prepare).
-    static Dictionary<string, float[]>? UserJointOverrides(ImportPlan plan)
+    internal static Dictionary<string, System.Numerics.Vector3> UserCorrections(ImportPlan plan)
     {
         var face = plan.Face != null ? Face.FaceFix.TargetLayoutJoints(plan.Target, Check.SwapCheck.BuildJoints(plan)) : null;
-        var d = plan.JointOverrides.Where(kv => face == null || !face.ContainsKey(kv.Key))
-                    .ToDictionary(kv => kv.Key, kv => new[] { kv.Value.X, kv.Value.Y, kv.Value.Z });
-        return d.Count > 0 ? d : null;
+        return plan.JointOverrides.Where(kv => face == null || !face.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
     }
 
     static readonly System.Text.RegularExpressions.Regex FaceDetailName = new(@"Eyelash|Eyebrow|Eye_Inner|Eye_Outer|Eye_Shadow|EyeShadow|Eyelid_Down|Teeth|Tongue|lash|brow", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -407,12 +444,34 @@ public static class ImportPipeline
         return c;
     }
 
-    /// Reduces to <paramref name="triangles"/> (LOD0), builds the LOD chain like the character's own, writes the game
-    /// file and new textures into <paramref name="modRomfs"/> (backing up anything it overwrites).
+    /// The choices a plan was made with, read back from it, with the ones only the save takes. For a plan made without
+    /// an <see cref="ImportSettings"/> (the command line, an item).
+    static ImportSettings Chosen(ImportPlan plan, int triangles, bool keepHead, bool gameWeights, bool physics) => new()
+    {
+        Target = plan.RomfsPath, MadeFrom = plan.MadeFrom, Triangles = triangles, KeepHead = keepHead, GameWeights = gameWeights, Physics = physics,
+        KeepColours = plan.KeepFileColours, PlayAsColours = plan.PlayAsColours, N64Proportions = plan.N64Proportions, Size = plan.Size,
+        Bones = new Dictionary<string, string>(plan.Source.BoneChoice), Corrections = UserCorrections(plan), HandOffsets = new Dictionary<string, System.Numerics.Vector3>(plan.HandOffsets), HandTurns = new Dictionary<string, System.Numerics.Quaternion>(plan.HandTurns),
+    };
+
     public static ImportOutput Build(Studio studio, ImportPlan plan, int triangles, string modRomfs, bool keepGameHead = false,
                                      IProgress<(double, string)>? progress = null, bool gameWeights = false, bool physics = true, OotModStudio.Import.Build.BuiltModel? built = null,
-                                     Swap.FitPolicy? policy = null, bool cutscenes = true, Func<string, bool>? cutsceneFilter = null)
+                                     Swap.FitPolicy? policy = null, bool cutscenes = true, Func<string, bool>? cutsceneFilter = null) =>
+        Build(studio, plan, Chosen(plan, triangles, keepGameHead, gameWeights, physics), modRomfs, progress, built, policy, cutscenes, cutsceneFilter);
+
+    /// Reduces to the settings' triangles (LOD0), builds the LOD chain like the character's own, and writes the game file,
+    /// its textures and everything that goes with it into <paramref name="modRomfs"/> as one change: what it replaces is
+    /// backed up, and a build that fails or is cancelled leaves the mod as it was.
+    public static ImportOutput Build(Studio studio, ImportPlan plan, ImportSettings chosen, string modRomfs, IProgress<(double, string)>? progress = null,
+                                     OotModStudio.Import.Build.BuiltModel? built = null, Swap.FitPolicy? policy = null, bool cutscenes = true,
+                                     Func<string, bool>? cutsceneFilter = null, CancellationToken cancel = default)
     {
+        int triangles = chosen.Triangles > 0 ? chosen.Triangles : plan.Tiers.FirstOrDefault().Triangles is > 0 and var t ? t : plan.Budget.RecommendedTriangles;
+        bool keepGameHead = chosen.KeepHead, gameWeights = chosen.GameWeights ?? LooksLikeGameEdit(plan), physics = chosen.Physics;
+        chosen = chosen with { Triangles = triangles };
+        var told = progress;
+        progress = CancelProgress.Over(progress, cancel);   // stops at the next step it reports; once files are written it runs to the end
+        // a record that can't be read stops the build before anything is written
+        if (BuildRecords.Read(BuildRecords.PathFor(modRomfs)) is { Unreadable: true } unreadable) throw new Workspace.LibraryFileUnreadableException(unreadable);
         // an own-shape import onto the player: its cutscene re-fit (all of Link's cutscene archives by default)
         var swapOptions = new Swap.ModelSwap.ImportSwapOptions { Cutscenes = cutscenes, CutsceneFilter = cutsceneFilter };
         // 0) the built model (GLOSSARY): the skeleton and weights the game file gets - the same result the preview and the
@@ -497,6 +556,8 @@ public static class ImportPipeline
             req.Meshes.Add(s.Mesh);
             physicsNotes.Add($"kept game part {s.Name}: written again with wide bone indices (its 8-bit ones couldn't take the added skinning slots)");
         }
+        // a Moblin's spear, a Stalfos's sword and shield: the old character's weapon stays, in the new model's hand
+        if (plan.Item == null && !Swap.ModelSwap.IsPlayer(plan.TargetName)) Swap.HeldWeapon.Onto(req, plan.TemplatePlain, physicsNotes);
         var nameNotes = new List<string>();
         if (studio.Vanilla is { } van)
         {
@@ -554,7 +615,18 @@ public static class ImportPipeline
         bool asSwap = plan.WritesAsSwap;
         string modelRel = asSwap ? Swap.ModelSwap.ImportModelPath(plan.TargetName) : plan.RomfsPath;
         string modelRoot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!;
-        byte[] modelPlain = asSwap ? Swap.BfresNames.Rename(result.Bfres, $"{plan.TargetName}.{Swap.ModelSwap.ImportFmdb(plan.TargetName)}", Swap.ModelSwap.ImportFmdb(plan.TargetName)) : result.Bfres;
+        byte[] bfres = result.Bfres;
+        if (plan.HandTurns.Count > 0 && !plan.ClipsBaked)
+        {
+            // the game's own animations play on this build, so the hand turns go into the model's shape at rest
+            var own = PreviewModelLoader.Load(bfres, plan.TargetName);
+            var turns = new Preview.Render.JointOffsets();
+            foreach (var (name, turn) in plan.HandTurns) if (own.Bone(name) is var b and >= 0) turns.Turn(b, turn, null);
+            var said = new List<string>();
+            if (!turns.IsEmpty) bfres = JointModelBake.Bake(bfres, own, turns, said) ?? bfres;
+            physicsNotes.AddRange(said.Select(n => "joints turned by hand: " + n));
+        }
+        byte[] modelPlain = asSwap ? Swap.BfresNames.Rename(bfres, $"{plan.TargetName}.{Swap.ModelSwap.ImportFmdb(plan.TargetName)}", Swap.ModelSwap.ImportFmdb(plan.TargetName)) : bfres;
         byte[]? clothBytes = clothMade?.Bphcl;
         string packRel = clothPack?.PackRomfsPath ?? Mods.ResourcePaths.ActorPack(plan.TargetName);
         byte[]? packPlain = clothPack?.PlainPack;
@@ -597,17 +669,18 @@ public static class ImportPipeline
             if (asPlayerSwap != null)
             {
                 // the set copies for the finished model: a turned attach point's tracks left out (its turn holds in game)
-                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(done.Turns.ContainsKey).Order(StringComparer.Ordinal).ToList();
+                (modelPlain, var turnedByHand) = Swap.ImportEquipment.OnRebuild(modelPlain, modelRoot, asPlayerSwap.Fmdb);
+                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => done.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Order(StringComparer.Ordinal).ToList();
                 // the cutscene re-fit (+30 s for Link's 96 archives) is skipped when everything it is made from is what
                 // the previous build of this model had and its files are still there as written (CutsceneKey)
                 cutArchives = Swap.ModelSwap.ImportCutscenes(studio, asPlayerSwap);
                 if (cutArchives.Count > 0)
                 {
-                    cutKey = Swap.ModelSwap.CutsceneKey(studio, cutArchives, modelPlain, asPlayerSwap.Options.CutsceneSize);
+                    cutKey = Swap.ModelSwap.CutsceneKey(studio, cutArchives, modelPlain, asPlayerSwap.Options.CutsceneSize, plan.HandTurns);
                     cutHash = KeptCutscenes(modelRoot, modRomfs, plan.RomfsPath, cutKey, cutArchives);
                 }
                 using (ImportTimer.Time("build/player swap: animation sets + cutscenes"))
-                    swapFiles.AddRange(Swap.ModelSwap.ImportFiles(studio, asPlayerSwap, modelPlain, leaveOut, Sub(progress, 0.72, 0.84), keepCutscenes: cutHash != null));
+                    swapFiles.AddRange(Swap.ModelSwap.ImportFiles(studio, asPlayerSwap, modelPlain, leaveOut, Sub(progress, 0.72, 0.84), keepCutscenes: cutHash != null, turns: plan.HandTurns));
                 physicsNotes.AddRange(asPlayerSwap.Notes);
                 physicsWarnings.AddRange(asPlayerSwap.Warnings);
             }
@@ -630,7 +703,7 @@ public static class ImportPipeline
             using (ImportTimer.Time("build/character: animation sets + cutscenes"))
             {
                 var npc = Swap.NpcAnimBake.Make(studio, modelRel, modelPlain, swapOptions.Cutscenes, Sub(progress, 0.72, 0.84),
-                                                packOf: p => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? InMod(p) ?? InGame(p));
+                                                packOf: p => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? InMod(p) ?? InGame(p), turns: plan.HandTurns);
                 swapFiles.AddRange(npc.Files);
                 foreach (var (p, b) in npc.Packs)
                     if (p.Equals(packRel, StringComparison.OrdinalIgnoreCase)) packPlain = b; else swapFiles.Add((p, b));
@@ -639,47 +712,39 @@ public static class ImportPipeline
             }
         }
 
+        // the animations changed by hand since the last build stay (swapped, imported, joints edited)
+        for (int i = 0; i < swapFiles.Count; i++)
+            swapFiles[i] = (swapFiles[i].Rel, Anim.PlayedSets.KeepChanged(modelRoot, swapFiles[i].Rel, swapFiles[i].Plain, InMod, physicsNotes));
+
         // 4) into the mod, compressed with the game's dictionary
         progress?.Report((0.85, "compressing"));
-        string modelFile = System.IO.Path.Combine(modRomfs, modelRel.Replace('/', System.IO.Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(modelFile)!);
-        if (File.Exists(modelFile)) Mods.Backups.Save(modelFile);
-        // the model and every texture are compressed at the same time (one compressor per thread, same bytes as one
-        // after the other); the model check runs meanwhile, and the files are written in the same order as before
+        // every file's bytes are made first (the model check runs meanwhile), then all of them are written as one change
+        // (ModWrites.WriteAll): a build that fails or is cancelled leaves the mod as it was
+        var into = new Mods.ModTarget(System.IO.Path.GetFileName(modelRoot), modelRoot);
+        string modelFile = into.FileFor(modelRel);
+        var files = new List<(string Rel, Task<byte[]> Bytes)>();
+        string Add(string rel, Task<byte[]> bytes)
+        {
+            files.RemoveAll(f => f.Rel.Equals(rel, StringComparison.OrdinalIgnoreCase));   // the later one counts
+            files.Add((rel, bytes));
+            return into.FileFor(rel);
+        }
         var tZs = ImportTimer.Time("build/compress (model + textures, parallel)");
-        var modelZs = Task.Run(() => studio.Game.Compress(modelPlain, modelRel));
-        var textureZs = result.Textures.ToDictionary(kv => kv.Key, kv => Task.Run(() => studio.Game.Compress(kv.Value, kv.Key)), StringComparer.Ordinal);
+        Task<byte[]> Pack(byte[] plain, string rel) => Task.Run(() => studio.Game.Compress(plain, rel), cancel);
+        Add(modelRel, Pack(modelPlain, modelRel));
         var output = new ImportOutput { ModelFile = modelFile, Clips = clipsChecked };
         if (finished != null) { foreach (var (k, v) in finished.Moves) output.AttachMoves[k] = v; foreach (var (k, v) in finished.Turns) output.AttachTurns[k] = v; }
         // the built file against what is known to break a model in game (it should come out clean: say so when not)
         using (ImportTimer.Time("build/model health check"))
             foreach (var h in ModelHealth.Check(modelPlain, plan.TemplatePlain).Where(h => h.Severity != Mods.SwapSeverity.Info))
                 physicsWarnings.Add("model check: " + h.Text);
-        File.WriteAllBytes(modelFile, modelZs.GetAwaiter().GetResult());
-        foreach (var (rel, _) in result.Textures)
-        {
-            string tf = System.IO.Path.Combine(modRomfs, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(tf)!);
-            if (File.Exists(tf)) Mods.Backups.Save(tf);
-            File.WriteAllBytes(tf, textureZs[rel].GetAwaiter().GetResult());
-            output.TextureFiles.Add(tf);
-        }
+        foreach (var (rel, plainTex) in result.Textures) output.TextureFiles.Add(Add(rel, Pack(plainTex, rel)));
         tZs.Dispose();
-        var written = new List<string> { modelFile };
-        written.AddRange(output.TextureFiles);
-        string WriteRomfs(string rel, byte[] bytes)
-        {
-            string file = System.IO.Path.Combine(modRomfs, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
-            if (File.Exists(file)) Mods.Backups.Save(file);
-            File.WriteAllBytes(file, bytes);
-            if (!written.Contains(file)) written.Add(file);
-            return file;
-        }
+        var keptFiles = new List<string>();   // files of the previous build that are this one's too
         if (clothMade is { } cloth)
         {
             // her cloth file under the target's name (raw .bphcl, as the game ships them); the previous copy is backed up
-            output.ClothFile = WriteRomfs(cloth.RomfsPath, clothBytes ?? cloth.Bphcl);   // raw, as its name says (never compressed)
+            output.ClothFile = Add(cloth.RomfsPath, Task.FromResult(clothBytes ?? cloth.Bphcl));   // raw, as its name says (never compressed)
             physicsNotes.Add($"physics: her cloth file installed as {cloth.RomfsPath}{(cloth.Renamed > 0 ? $" ({cloth.Renamed} of her bones renamed ..._MF where {plan.TargetName} uses the name)" : "")}");
             physicsWarnings.AddRange(cloth.Warnings);
             if (skelReport.Smooth > 281) physicsWarnings.Add($"physics: the model uses {skelReport.Smooth} skinning matrices, more than any game model checked (about 281); if the game shows it broken, build with the physics transplant off.");
@@ -694,57 +759,46 @@ public static class ImportPipeline
         // the player's pack once, as every step left it (the cloth list, the hair's shapes, the tunics' G_Body)
         if (packPlain != null)
         {
-            string pf = WriteRomfs(packRel, studio.Game.Compress(packPlain, packRel));
+            string pf = Add(packRel, Pack(packPlain, packRel));
             if (finishedOthers.Count > 0) output.TunicFiles.Add(pf);
         }
-        foreach (var (rel, plainFile) in finishedOthers) output.TunicFiles.Add(WriteRomfs(rel, studio.Game.Compress(plainFile, rel)));
+        foreach (var (rel, plainFile) in finishedOthers) output.TunicFiles.Add(Add(rel, Pack(plainFile, rel)));
+        foreach (var (rel, plainFile) in swapFiles) output.AnimationFiles.Add(Add(rel, Pack(plainFile, rel)));
+        List<(string RomfsPath, byte[] Bytes)> ready;
+        using (ImportTimer.Time("build/compress every file"))
+        {
+            try { Task.WhenAll(files.Select(f => f.Bytes)).GetAwaiter().GetResult(); } catch (OperationCanceledException) { cancel.ThrowIfCancellationRequested(); throw; }
+            ready = files.Select(f => (f.Rel, f.Bytes.Result)).ToList();
+        }
         var cutWritten = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-        if (swapFiles.Count > 0)
-            using (ImportTimer.Time("build/player swap: compress + write"))
-            {
-                var zs = swapFiles.Select(f => (f.Rel, Bytes: Task.Run(() => studio.Game.Compress(f.Plain, f.Rel)))).ToList();
-                foreach (var (rel, bytes) in zs)
-                {
-                    var b = bytes.GetAwaiter().GetResult();
-                    output.AnimationFiles.Add(WriteRomfs(rel, b));
-                    if (cutKey != null && cutArchives.Contains(rel)) cutWritten[rel] = b;
-                }
-            }
+        if (cutKey != null) foreach (var (rel, b) in ready) if (cutArchives.Contains(rel)) cutWritten[rel] = b;
         // the kept cutscene files are this build's too (the record lists them; nothing removes them)
         if (cutHash != null)
             foreach (var rel in cutArchives)
             {
                 string file = System.IO.Path.Combine(modRomfs, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
                 output.AnimationFiles.Add(file);
-                if (!written.Contains(file)) written.Add(file);
+                keptFiles.Add(file);
             }
         else if (cutKey != null) cutHash = cutWritten.Count == cutArchives.Count ? HashOf(cutWritten.Values) : null;
         tCloth.Dispose();
         output.Notes.AddRange(physicsNotes);
         output.Warnings.AddRange(physicsWarnings);
-        var settings = new BuildSettings
-        {
-            Importer = ImporterVersion,
-            Source = plan.Item != null ? plan.SourceFile : plan.Source.File,   // the file read (a mod's source copy), or a game model's romfs path; an item: the file given
-            MadeFrom = plan.MadeFrom, Nothing = plan.MadeFrom == null, Triangles = triangles, KeepHead = keepGameHead,
-            GameWeights = built.GameWeights, KeepColours = plan.KeepFileColours, PlayAsColours = plan.PlayAsColours ? true : null, N64Proportions = plan.N64Proportions,
-            FlatDetail = plan.Materials.SameCharacter ? plan.Materials.DetailSwitches.ToDictionary(kv => kv.Key, kv => kv.Value.Flat) : null,
-            LeftOut = plan.LeftOut.Count > 0 ? plan.LeftOut.OrderBy(x => x, StringComparer.Ordinal).ToList() : null,
-            Parts = plan.Parts.Select(p => p.Object).ToList(),
-            Physics = physics,
-            BoneChoice = plan.Source.BoneChoice.Count > 0 ? new(plan.Source.BoneChoice) : null,
-            JointOverrides = UserJointOverrides(plan),
-            HandJointOffsets = plan.HandOffsets.Count > 0 ? plan.HandOffsets.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.X, kv.Value.Y, kv.Value.Z }) : null,
-            Fit = plan.Item != null ? Item.ItemImport.FitWord : RigFitter.IsGameModel(plan.Source) ? null : plan.OwnShape ? "own shape" : "onto the game's joints",
-            Item = plan.Item?.Clone(),
-            Size = plan.Size is { } sz ? ImportFit.Word(sz) : null,
-            Model = asSwap ? modelRel : null,
-            CutsceneKey = cutHash != null ? cutKey : null, CutsceneHash = cutHash,
-        };
+        var settings = chosen.ToRecord(plan, built.GameWeights);
+        settings.Model = asSwap ? modelRel : null;
+        settings.CutsceneKey = cutHash != null ? cutKey : null; settings.CutsceneHash = cutHash;
         // what the fit did, where the import screen and the command line print a build's notes
         output.Notes.AddRange(plan.Fitted.Notes.Where(n => n.StartsWith("size:", StringComparison.Ordinal) || n.StartsWith("fit report", StringComparison.Ordinal) || n.StartsWith("N64 model reshaped", StringComparison.Ordinal)));
         if (plan.LeftOut.Count > 0) output.Notes.Add($"left out: {string.Join(", ", plan.LeftOut.OrderBy(x => x, StringComparer.Ordinal))}");
-        using (ImportTimer.Time("build/record + previous build")) output.Removed.AddRange(ReplacePreviousBuild(modRomfs, plan, written, settings));
+        cancel.ThrowIfCancellationRequested();
+        progress = told;
+        progress?.Report((0.95, "writing into the mod"));
+        using (ImportTimer.Time("build/write + record + previous build"))
+        {
+            var writes = Mods.ModWrites.WriteAll(into, ready);
+            try { output.Removed.AddRange(ReplacePreviousBuild(modRomfs, plan, writes.Select(w => w.File).Concat(keptFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), settings)); }
+            catch { Mods.ModWrites.UndoAll(writes); throw; }
+        }
         output.Warnings.AddRange(plan.Fitted.Warnings);
         output.Notes.AddRange(nameNotes);
         output.Warnings.AddRange(result.Warnings);

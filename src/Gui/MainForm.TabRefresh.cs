@@ -46,6 +46,7 @@ public sealed partial class MainForm
         tabs.HandleCreated += (_, _) => SyncRefreshPill();
         AddShortcut(Keys.F5, RefreshShownTab);
         OnTheme(pill.Invalidate);
+        InitFreshness(tabs);   // and each tab follows changes by itself (MainForm.Freshness.cs)
         SyncRefreshPill();
     }
 

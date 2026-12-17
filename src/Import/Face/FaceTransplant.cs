@@ -792,8 +792,6 @@ public static class FaceTransplant
         return res;
     }
 
-    static float SmoothStep(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
-
     /// Edge-length and angle change of triangles, after the set's own size change (the median edge ratio) is taken out.
     static (float, float, float, float) Distortion(List<(Vector3 A, Vector3 B, Vector3 C, Vector3 A2, Vector3 B2, Vector3 C2)> tris)
     {

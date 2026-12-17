@@ -110,6 +110,10 @@ internal abstract record SwapSource
     public sealed record TunicModel(PlayerTunics.Tunic Tunic) : SwapSource;
     /// A cutscene clip archive (the game's copy) retargeted onto the new model (<see cref="CutsceneRetarget"/>).
     public sealed record Cutscene(string From) : SwapSource;
+    /// An animation set of a winged ball's (Navi) as a person flies it (<see cref="Floating"/>), under a new name.
+    public sealed record Flown(string From, string NewName) : SwapSource;
+    /// The new model as the skeleton of a set made for it.
+    public sealed record NewModelAsSkeleton(string NewFileName) : SwapSource;
     /// A model (the game's copy) under a new file name and model name: a retarget skeleton for an animation set the
     /// game ships without one.
     public sealed record ModelAsSkeleton(string From, string NewFileName) : SwapSource;
@@ -215,6 +219,13 @@ public sealed class SwapPlan
     public List<ReparentedBone> Reparented { get; } = [];
     /// The source's skinning matrices (the new model keeps exactly these).
     public int SourceMatrices { get; set; }
+    /// The source's bones its own weapon is skinned to (<see cref="HeldWeapon"/>); empty: it holds nothing. That weapon
+    /// is left out unless the Parts list keeps it, and its bones are then free to take the player's equipment.
+    public IReadOnlySet<string> SourceHolds { get; internal set; } = new HashSet<string>(StringComparer.Ordinal);
+    /// The target's bones its weapon is skinned to, when it isn't the player and holds one: the new model gets the weapon.
+    /// (<see cref="WeaponMatrices"/>: the skinning matrices that adds.)
+    public int WeaponMatrices { get; internal set; }
+    public IReadOnlySet<string> WeaponBones { get; internal set; } = new HashSet<string>(StringComparer.Ordinal);
     /// The new model's size against the target's animation skeleton (<see cref="SwapSize"/>).
     public SwapSize.Check? Size { get; set; }
     public List<PlannedFile> Files { get; } = [];
@@ -235,6 +246,7 @@ public sealed class SwapPlan
             TargetActor = TargetActor, SourceActor = SourceActor, ModRoot = ModRoot, Options = options, Name = Name, ModelProject = ModelProject,
             Fmdb = Fmdb, SourceModel = SourceModel, TargetModel = TargetModel,
             AxisFrames = AxisFrames, SourcePreview = SourcePreview, SourceMatrices = SourceMatrices, Size = Size, LeftOut = LeftOut,
+            SourceHolds = SourceHolds, WeaponBones = WeaponBones, WeaponMatrices = WeaponMatrices,
         };
         p.AddedBones.AddRange(AddedBones);
         p.PlacedBones.AddRange(PlacedBones);

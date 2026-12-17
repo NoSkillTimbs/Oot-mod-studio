@@ -263,10 +263,7 @@ public static partial class ModelSwap
     static byte[] CarryClipSwaps(PlannedFile f, byte[] plain, SwapBaseline B, string modRoot, SwapResult res)
     {
         if (f.Source is not SwapSource.Renamed || !f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) return plain;
-        if (Anim.ClipSwap.Recorded(modRoot).GetValueOrDefault(f.RomfsPath) is not { Count: > 0 } said) return plain;
-        var made = Anim.PlayedSets.CarryOver(plain, B.Files.Mod(f.RomfsPath), said, out var carried);
-        if (carried.Count > 0) res.Notes.Add($"{f.RomfsPath}: {carried.Count} swapped clip(s) kept from the mod's copy ({string.Join(", ", carried)}), as recorded for it");
-        return made;
+        return Anim.PlayedSets.KeepChanged(modRoot, f.RomfsPath, plain, B.Files.Mod, res.Notes);
     }
     /// The write stopped at a Cancel before the end of its plan (its Warnings say how far it got).
     public static bool WasCancelled(SwapResult result) => CancelledWrites.TryGetValue(result, out _);
@@ -295,6 +292,8 @@ public static partial class ModelSwap
             SwapSource.TunicTexture t => TunicTexture(t),
             SwapSource.TunicModel t => TunicModel(t),
             SwapSource.Cutscene c => Cutscene(c),
+            SwapSource.Flown f => Flown(f),
+            SwapSource.NewModelAsSkeleton m => BfresNames.Rename(Model(), m.NewFileName, "Skeleton"),
             _ => throw new NotSupportedException(source.GetType().Name),
         };
 
@@ -380,7 +379,9 @@ public static partial class ModelSwap
             var source = B.Current(plan.SourceModel) ?? throw new FileNotFoundException(plan.SourceModel);
             var donor = B.Game(plan.TargetModel) ?? throw new FileNotFoundException(plan.TargetModel);
             var added = plan.AddedBones.Select(b => b.Bone).ToList();
-            var placed = plan.PlacedBones.Select(b => b.Bone).ToList();
+            // a bone the source's weapon is still on (kept in the Parts list) stays where it is
+            bool unarmed = plan.LeftOut.Contains(HeldWeapon.Part);
+            var placed = plan.PlacedBones.Select(b => b.Bone).Where(b => unarmed || !plan.SourceHolds.Contains(b)).ToList();
             string key = new SwapMemory.Key().Add("model").Add(source).Add(donor).Add(added).Add(placed).Add(plan.ModelProject).Add(plan.Fmdb).Add(plan.NewModel)
                 .Add(plan.MaterialRenames).Add(offsets).Add(turns).Add(plan.AxisTurns.Select(t => t.ToString())).Add(plan.LeftOut.Order(StringComparer.Ordinal)).Add(plan.Reparented.Select(r => r.ToString())).ToString();
             return SwapMemory.ModelBytes(key, notes =>
@@ -399,8 +400,16 @@ public static partial class ModelSwap
                 model = SwapParents.Apply(model, plan.Reparented);
                 if (rep.Moved.Count > 0) notes.Add($"model: equipment attach bone(s) moved: {string.Join("; ", rep.Moved.Select(b => $"{b} {EquipmentOffsets.Cm(offsets.GetValueOrDefault(b))}{(turns.TryGetValue(b, out var r) ? " turned " + EquipmentOffsets.Deg(r) : "")}"))}");
                 foreach (var n in rep.NotMoved) notes.Add("model: equipment offset left out: " + n);
-                return model;
+                return plan.WeaponBones.Count > 0 ? HeldWeapon.Give(model, donor, plan.NewModel, notes) : model;
             }, res.Notes);
+        }
+
+        byte[]? Flown(SwapSource.Flown f)
+        {
+            if (B.Game(f.From) is not { } src) return Missing($"{f.From} not found: the model plays none of its clips");
+            _from ??= Preview.PreviewModelLoader.Load(B.Game(plan.TargetModel)!);
+            _to ??= Preview.PreviewModelLoader.Load(Model());
+            return CutsceneRetarget.Bake(BfresNames.Rename(src, f.NewName), _from, _to, out _);
         }
 
         byte[]? Cutscene(SwapSource.Cutscene c)
@@ -478,7 +487,7 @@ public static partial class ModelSwap
             var plain = files.Mod(plan.NewModel)!;
             var m = Preview.ResLoader.Load(plain).Models[0];
             int mats = m.Skeleton.Bones.Count(b => b.SmoothMatrixIndex >= 0) + m.Skeleton.Bones.Count(b => b.RigidMatrixIndex >= 0);
-            if (mats != plan.SourceMatrices) problems.Add($"model: {mats} skinning matrices, the source has {plan.SourceMatrices}");
+            if (mats != plan.SourceMatrices + plan.WeaponMatrices) problems.Add($"model: {mats} skinning matrices, the source has {plan.SourceMatrices}");
             if (m.Name != plan.Fmdb) problems.Add($"model: named {m.Name}, expected {plan.Fmdb}");
             foreach (var (_, to) in plan.MaterialRenames) if (!m.Materials.Any(x => x.Name == to)) problems.Add($"model: no material {to}");
             foreach (var h in OotModStudio.Import.Write.ModelHealth.Check(plain, files.Game(plan.SourceModel)).Where(h => h.Severity == SwapSeverity.Problem))

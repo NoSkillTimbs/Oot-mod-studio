@@ -17,6 +17,32 @@ public static class ModelImporter
     /// <param name="playAsColours">an N64 play-as model: its tunic parts in the mod's own colours (<see cref="N64.PlayAsMod.OptionWords"/>)</param>
     public static SourceModel Load(string file, IProgress<(double frac, string step)>? progress = null, bool playAsColours = false)
     {
+        try { return Read(file, progress, playAsColours); }
+        catch (InvalidDataException e) when (CopyOf(file) is { } copy)
+        {
+            SourceModel m;
+            try { m = Read(copy, progress, playAsColours); } catch (InvalidDataException) { throw e; }
+            m.Warnings.Insert(0, $"{Path.GetFileName(file)} can't be read ({(e.Message.Contains("old format", StringComparison.Ordinal) ? "a format from before 2011" : "damaged or an unknown version")}); {Path.GetFileName(copy)} beside it, the same model, is used instead");
+            return m;
+        }
+    }
+
+    /// The same model in another format beside the file ("May.FBX" and "May_ColladaMax.DAE"); those with a skeleton first.
+    static string? CopyOf(string file)
+    {
+        string stem = Path.GetFileNameWithoutExtension(file), ext = Path.GetExtension(file); string[] order = [".glb", ".gltf", ".dae", ".fbx", ".pmx", ".smd", ".obj"];
+        try
+        {
+            return Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(file))!)
+                .Where(f => order.Contains(Path.GetExtension(f).ToLowerInvariant()) && !f.Equals(Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)
+                            && Path.GetFileNameWithoutExtension(f) is var s && (s.StartsWith(stem, StringComparison.OrdinalIgnoreCase) || stem.StartsWith(s, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(f => Array.IndexOf(order, Path.GetExtension(f).ToLowerInvariant())).FirstOrDefault();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static SourceModel Read(string file, IProgress<(double frac, string step)>? progress, bool playAsColours)
+    {
         file = Path.GetFullPath(file);
         if (!File.Exists(file)) throw new FileNotFoundException("Model file not found", file);
         // N64 object files (ModLoader64 playas .zobj) and Ship of Harkinian packs (.o2r / .otr): their own readers
@@ -58,11 +84,12 @@ public static class ModelImporter
             ctx.SetConfig(new A.Configs.FBXPreservePivotsConfig(false));      // no $AssimpFbx$ helper nodes
             ctx.SetConfig(new A.Configs.RemoveEmptyBonesConfig(false));       // keep zero-weight joints: their inverse bind is the rest pose
             ctx.SetConfig(new A.Configs.FBXImportEmbeddedTexturesConfig(true));
+            ctx.SetConfig(new A.Configs.NormalSmoothingAngleConfig(75));      // a file without normals: round over gentle bends only (a low-poly cheek smoothed over its edge went grey)
             ctx.SetConfig(new A.Configs.SortByPrimitiveTypeConfig(A.PrimitiveType.Point | A.PrimitiveType.Line));
             var steps = A.PostProcessSteps.Triangulate | A.PostProcessSteps.JoinIdenticalVertices | A.PostProcessSteps.SortByPrimitiveType
                       | A.PostProcessSteps.GenerateSmoothNormals | A.PostProcessSteps.CalculateTangentSpace | A.PostProcessSteps.FlipUVs
                       | A.PostProcessSteps.FindInvalidData | A.PostProcessSteps.ValidateDataStructure;
-            try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(AsciiReadable(file), steps); }
+            try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(AsciiReadable(ext == ".dae" ? ColladaReadable(file) : file), steps); }
             catch (A.AssimpException e) { throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)}: {e.Message}", e); }
         }
         if (scene == null || scene.RootNode == null) throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)} (no scene).");
@@ -183,7 +210,7 @@ public static class ModelImporter
 
         // ------------------------------------------------------------------ materials
         var tMats = ImportTimer.Time("read/materials + texture files");
-        var texIndex = new TextureFinder(file, model.Warnings);
+        var texIndex = new TextureFinder(file, model.Warnings); var stoodIn = new HashSet<int>(); var mirrored = new Dictionary<int, (bool U, bool V)>(); var daeMirrors = ext == ".dae" ? DaeMirrors(file) : [];
         var gltfAlpha = ext is ".glb" or ".gltf" ? GltfAlphaModes(file) : [];
         // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
@@ -201,7 +228,11 @@ public static class ModelImporter
             {
                 if (Emb(alb) is { } emb) sm.EmbeddedAlbedo = emb;
                 else sm.AlbedoFile = texIndex.Find(alb, sm.Name, "albedo");
+                // found beside a model whose converter wrote a stand-in material: its tint and transparency are made up too
+                if (sm.AlbedoFile != null && texIndex.StoodIn(alb)) { stoodIn.Add(model.Materials.Count); sm.BaseColor = Vector4.One; sm.FileTransparency = Preview.Transparency.Solid; sm.FileCutoff = null; }
             }
+            // an .obj's colour doesn't tint its texture (Blender and the rippers' own viewers don't): some carry random ones
+            if (ext == ".obj" && alb != null && (sm.AlbedoFile != null || sm.EmbeddedAlbedo != null)) sm.BaseColor = Vector4.One;
             if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
             // no colour texture linked (an FBX whose texture isn't wired to the material's colour, or an export without
             // one): an image the file names, else one named like the material or the model, else the folder's only image
@@ -209,6 +240,7 @@ public static class ModelImporter
             {
                 sm.AlbedoFile = guess.Path;
                 model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
+                if (nrm == null) sm.NormalFile ??= texIndex.GuessNormal(sm.Name);
             }
             // glow (IMP-EMISSIVE): read so the material resolver can carry it or say it can't; black is no glow
             if (m.HasColorEmissive && (m.ColorEmissive.R > 0.004f || m.ColorEmissive.G > 0.004f || m.ColorEmissive.B > 0.004f))
@@ -220,6 +252,11 @@ public static class ModelImporter
                 // a glow image with a black factor is no glow (glTF multiplies them); Assimp reports glTF's default (1,1,1)
                 // or leaves it out, so only an explicit black factor turns the image off
                 if (m.HasColorEmissive && sm.EmissiveColor == null) { sm.EmbeddedEmissive = null; sm.EmissiveFile = null; }
+            }
+            if (alb != null)
+            {
+                var (mu, mv) = Mirrors(m); if (daeMirrors.TryGetValue(sm.Name, out var dm)) (mu, mv) = dm;
+                if (mu || mv) mirrored[model.Materials.Count] = (mu, mv);
             }
             model.Materials.Add(sm);
         }
@@ -259,6 +296,7 @@ public static class ModelImporter
             model.Meshes.Add(md);
         }
         tMeshes.Dispose();
+        Unfold(model, mirrored);
         // parts the source game keeps invisible ("…_Alpha0" pieces, e.g. a flat helper plane on the floor):
         // hidden, so left out unless ticked on the import screen
         foreach (var obj in model.Meshes.Select(x => model.ObjectOf(x.Name)).Distinct().Where(IsInvisibleInSource).ToList())
@@ -271,6 +309,11 @@ public static class ModelImporter
             if (scene.AnimationCount > 0) throw AnimationOnly(model.File);
             throw new InvalidDataException($"{Path.GetFileName(file)} has no triangle meshes.");
         }
+
+        // ------------------------------------------------------------------ what exporters get wrong about a skeleton
+        var nodePose = new Matrix4x4?[model.Bones.Count];
+        foreach (var (node, i) in boneIndex) if (joints.Contains(node) && meshShift.Count == 0) nodePose[i] = Rigid(ConvertMatrix(global[node], axes, unit));
+        SourceRepair.Run(model, nodePose);
 
         // ------------------------------------------------------------------ unit sanity (files without reliable units)
         var (min, max) = Bounds(model);
@@ -299,6 +342,8 @@ public static class ModelImporter
         else AddUnweightedWarnings(model);
         progress?.Report((1, "Done"));
         // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
+        if (texIndex.AnyStoodIn) MarkLayers.Apply(model, texIndex.MarkSheet(), stoodIn);
+        if (!model.FromN64) ShadeNormals.Apply(model);
         return model;
     }
 
@@ -430,6 +475,23 @@ public static class ModelImporter
     /// outside it ("刻晴/刻晴.pmx", an MMD download) becomes "??" and can't be opened. Such a file is read from a copy
     /// under an ASCII path, with the files it opens itself beside it (an OBJ's .mtl, a glTF's .bin, by their own names);
     /// textures are still found from the original folder (<see cref="TextureFinder"/> is given the real path).
+    /// A .dae with two slips some exporters make, put right in a copy: an accessor that names its array without the "#", and
+    /// an image path in a &lt;ref&gt; of its own (Collada 1.5 in a 1.4 file).
+    static string ColladaReadable(string file)
+    {
+        var text = File.ReadAllText(file);
+        var s = System.Text.RegularExpressions.Regex.Replace(text, "(<accessor\\b[^>]*\\bsource=\")(?=[^\"#:/]+\")", "$1#");
+        // a 1.5 file (BrawlCrate) that says it all the 1.4 way as well: read as 1.4
+        if (System.Text.RegularExpressions.Regex.IsMatch(s, @"<source>[^<]*</source>\s*<instance_image\b"))
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"<instance_image\b[^>]*/>", "").Replace("COLLADA version=\"1.5.0\"", "COLLADA version=\"1.4.1\"").Replace("http://www.collada.org/2008/03/COLLADASchema", "http://www.collada.org/2005/11/COLLADASchema");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<init_from>\s*<ref>([^<]*)</ref>\s*</init_from>", "<init_from>$1</init_from>");
+        if (s == text) return file;
+        string dir = Path.Combine(AppPaths.Local, "unicode_read", Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16]);
+        Directory.CreateDirectory(dir);
+        string copy = Path.Combine(dir, "fixed.dae"); File.WriteAllText(copy, s);
+        return copy;
+    }
+
     internal static string AsciiReadable(string file)
     {
         static bool Ascii(string s) => s.All(c => c < 128);
@@ -686,6 +748,50 @@ public static class ModelImporter
         catch { return null; }
     }
 
+    /// The file says its colour texture turns back at its edges (a face drawn once for both halves).
+    static (bool U, bool V) Mirrors(A.Material m)
+    {
+        foreach (var t in new[] { A.TextureType.BaseColor, A.TextureType.Diffuse })
+            try { if (m.GetMaterialTextureCount(t) > 0 && m.GetMaterialTexture(t, 0, out var s)) return (s.WrapModeU == A.TextureWrapMode.Mirror, s.WrapModeV == A.TextureWrapMode.Mirror); } catch { }
+        return default;
+    }
+
+    /// The same, read from a Collada file itself (Assimp leaves its samplers' wrap modes out): by material name and id.
+    static Dictionary<string, (bool U, bool V)> DaeMirrors(string file)
+    {
+        var res = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
+        try
+        {
+            var d = System.Xml.Linq.XDocument.Load(file); var effects = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
+            foreach (var e in d.Descendants().Where(x => x.Name.LocalName == "effect"))
+            {
+                bool On(string wrap) => e.Descendants().Any(x => x.Name.LocalName == wrap && x.Value.Trim() == "MIRROR");
+                if (e.Attribute("id")?.Value is { } id && (On("wrap_s"), On("wrap_t")) is var w && (w.Item1 || w.Item2)) effects[id] = w;
+            }
+            if (effects.Count == 0) return res;
+            foreach (var m in d.Descendants().Where(x => x.Name.LocalName == "material"))
+                if (m.Elements().FirstOrDefault(x => x.Name.LocalName == "instance_effect")?.Attribute("url")?.Value.TrimStart('#') is { } url && effects.TryGetValue(url, out var w))
+                    foreach (var n in new[] { m.Attribute("name")?.Value, m.Attribute("id")?.Value }) if (!string.IsNullOrEmpty(n)) res[n] = w;
+        }
+        catch (Exception e) when (e is System.Xml.XmlException or IOException or UnauthorizedAccessException) { }
+        return res;
+    }
+
+    /// The game's textures only repeat: one that turns back at its edges, on parts that reach past them, is written out with
+    /// its mirror image beside it, and the parts' UVs shrink to match.
+    internal static void Unfold(SourceModel model, Dictionary<int, (bool U, bool V)> mirrored)
+    {
+        foreach (var (i, (mu, mv)) in mirrored)
+        {
+            var on = model.Meshes.Where(m => m.Material == i && m.Uv0.Length > 0).ToList(); var sm = model.Materials[i]; if (on.Count == 0) continue;
+            bool u = mu && on.Any(m => m.Uv0.Any(p => p.X is < -0.01f or > 1.01f)), v = mv && on.Any(m => m.Uv0.Any(p => p.Y is < -0.01f or > 1.01f)); if (!u && !v) continue;
+            var img = sm.EmbeddedAlbedo ?? (sm.AlbedoFile != null && Materials.ImageFiles.Load(sm.AlbedoFile, out _) is { } f ? (f.W, f.H, f.Rgba) : ((int W, int H, byte[] Rgba)?)null);
+            if (img is not { } a || a.W * (u ? 2 : 1) > 8192 || a.H * (v ? 2 : 1) > 8192) continue;
+            sm.EmbeddedAlbedo = N64.N64Texture.Mirror(a, u, v); sm.NormalFile = null;
+            foreach (var m in on) for (int k = 0; k < m.Uv0.Length; k++) m.Uv0[k] = new(u ? m.Uv0[k].X / 2 : m.Uv0[k].X, v ? m.Uv0[k].Y / 2 : m.Uv0[k].Y);
+        }
+    }
+
     static (int W, int H, byte[] Rgba)? Embedded(A.Scene scene, string path)
     {
         A.EmbeddedTexture? t = null;
@@ -726,6 +832,7 @@ public static class ModelImporter
         public (string Path, string Why)? Guess(string material)
         {
             var idx = Index();
+            if (Sheet(material, ColourWords) is { } sheet) return (sheet, "named like the material");
             string? One(string stem) => idx.TryGetValue(stem.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
             foreach (var named in NamedInFile())
                 if (One(Path.GetFileNameWithoutExtension(named)) is { } f) return (f, "named in the file");
@@ -733,6 +840,31 @@ public static class ModelImporter
             if (One(Path.GetFileNameWithoutExtension(modelFile)) is { } mf) return (mf, "named like the model");
             var near = Directory.Exists(_dir) ? Directory.EnumerateFiles(_dir).Where(f => ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant())).Take(2).ToList() : [];
             return near.Count == 1 ? (near[0], "the only image next to the model") : null;
+        }
+
+        static readonly string[] ColourWords = ["co", "col", "color", "colour", "alb", "albedo", "diff", "diffuse", "dif", "base", "basecolor", "bc", "d", "c"];
+        static readonly string[] NormalWords = ["nrm", "nor", "norm", "normal", "nml", "n"];
+
+        /// A normal map named like the material, as <see cref="Guess"/> finds its colours.
+        public string? GuessNormal(string material) => Sheet(material, NormalWords);
+
+        /// The image whose name is all words of the material's plus what kind of map it is, with the most words in common:
+        /// "ch0000_00_red_face_co" for "M_ch0000_00_red_face", "ch0000_00_red_co" for its hair.
+        string? Sheet(string material, string[] kind)
+        {
+            var images = Index().Select(e => (e.Key, e.Value.OrderBy(f => f.Length).First())).ToList();
+            // a second costume's materials keep the first one's names ("M_ch0004_00_toko_body" in ch0004_00_toko_01.fbx, whose
+            // sheet is ch0004_00_toko_01_co): the file's own name completes them
+            return Best(images, material, kind) ?? Best(images, material + "_" + Path.GetFileNameWithoutExtension(modelFile), kind);
+        }
+
+        static string? Best(IEnumerable<(string Name, string File)> images, string material, string[] kind)
+        {
+            static List<string> Words(string s) => s.ToLowerInvariant().Split(['_', '-', ' ', '.'], StringSplitOptions.RemoveEmptyEntries).ToList();
+            var want = Words(material);
+            return images.Select(e => (Words: Words(e.Name), e.File))
+                .Where(e => e.Words.Count > 1 && kind.Contains(e.Words[^1]) && e.Words.SkipLast(1).All(want.Contains) && e.Words.SkipLast(1).Any(w => w.Any(char.IsLetter) && w.Length > 2))
+                .OrderByDescending(e => e.Words.Count).Select(e => e.File).FirstOrDefault();
         }
 
         List<string>? _named;
@@ -760,13 +892,41 @@ public static class ModelImporter
 
         public string? Find(string reference, string material, string what)
         {
-            if (!_cache.TryGetValue(reference, out var hit)) _cache[reference] = hit = Resolve(reference);
+            if (!_cache.TryGetValue(reference, out var hit)) _cache[reference] = hit = Resolve(reference) ?? (what == "albedo" ? StandIn(reference) : null);
             if (hit == null)
             {
                 if (!_missing.TryGetValue(reference, out var users)) _missing[reference] = users = [];
                 users.Add($"{material} {what}");
             }
             return hit;
+        }
+
+        readonly HashSet<string> _stoodIn = new(StringComparer.OrdinalIgnoreCase);
+        /// The sheet of marks drawn over the skin ("KRN_decal"), where the colours were found (<see cref="MarkLayers"/>).
+        public string? MarkSheet() => _stoodIn.Count == 0 ? null : Beside(["decal", "decals"]);
+        public bool AnyStoodIn => _stoodIn.Count > 0;
+        public bool StoodIn(string reference) => _stoodIn.Contains(reference);
+        string? StandIn(string reference) { var f = Beside(ColourWords); if (f != null) _stoodIn.Add(reference); return f; }
+
+        static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// The colour sheet in a Material or Texture folder beside the model's own folder, named like the model ("BLN_base"
+        /// for Mesh\BLN_body.fbx): rips whose converter wrote placeholder names into the model. The first colour set.
+        string? Beside(string[] kind)
+        {
+            try
+            {
+                var up = Directory.GetParent(_dir);
+                for (int n = 0; n < 2 && up?.Parent != null; n++, up = up.Parent)
+                {
+                    var folders = up.EnumerateDirectories().Where(d => ImageFolder.IsMatch(d.Name)).ToList();
+                    if (folders.Count == 0) continue;
+                    var images = folders.SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).Where(f => ImageExt.Contains(f.Extension.ToLowerInvariant())).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase);
+                    return Best(images.Select(f => (Path.GetFileNameWithoutExtension(f.Name), f.FullName)), Path.GetFileNameWithoutExtension(modelFile), kind);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return null;
         }
 
         /// One warning per missing file, naming the materials that use it.
@@ -790,7 +950,13 @@ public static class ModelImporter
                 var best = hits.OrderBy(h => Path.GetExtension(h).Equals(ext, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(h => h.Length).First();
                 return best;
             }
-            return null;
+            // "face.png" when the folder only holds "face1.png": the one image named the same but for its number
+            static string Plain(string s) => s.TrimEnd("0123456789_- ".ToCharArray());
+            var near = Index().Where(e => Plain(stem).Length > 0 && Plain(e.Key) == Plain(stem)).ToList();
+            if (near is not [var (_, files)]) return null;
+            string used = files.OrderBy(f => f.Length).First();
+            warnings.Add($"texture '{reference}' not found; {Path.GetFileName(used)} is used for it");
+            return used;
         }
 
         IEnumerable<string> Candidates(string r)

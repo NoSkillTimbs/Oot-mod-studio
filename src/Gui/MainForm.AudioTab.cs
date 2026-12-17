@@ -94,30 +94,6 @@ public sealed partial class MainForm
         header.SetItems(tabs.TabPages.Cast<TabPage>().Select(t => t.Text));
         header.Selected = tabs.SelectedIndex;
         tabs.SelectedIndexChanged += (_, _) => AudioTabShown(tabs.SelectedTab == page);
-        // Characters left for another tab: its audio deck stops (review AUD-P1: it stayed "shown", its tick and
-        // player running, and its edits' origin set to Characters while the Audio tab was open); back, it resumes
-        tabs.SelectedIndexChanged += (_, _) => CharactersAudioOnScreen(tabs.SelectedTab?.Text == "Models");
-    }
-
-    /// The Characters tab came into view or went: Characters › Audio resumes or stops with it (when it is the sub-tab shown).
-    void CharactersAudioOnScreen(bool characters)
-    {
-        if (_charAudio is not { } d || !d.SubTabOn) return;   // another sub-tab: ShowAudio does the rest
-        if (characters == d.Shown) return;
-        d.Shown = characters;
-        if (characters)
-        {
-            d.Tick.Start();
-            if (d.Panel.Model is { } m) m.EditOrigin = d.Origin;
-            _ = LoadAudio();
-        }
-        else
-        {
-            d.Tick.Stop();
-            d.Wave.Stop();
-            d.Bar.Playing = false;
-            d.View?.Player.SetPlaying(false);
-        }
     }
 
     /// The Audio tab came into view or went: built the first time; the editor read; the player stops when it goes.
@@ -155,7 +131,8 @@ public sealed partial class MainForm
         page.SuspendLayout();
         var left = new SidePanel("Every sound", 30f, DockStyle.Left);
         var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Origin = AudioOrigin.AudioTab, ShowsAnimations = false };
-        SetUpVoiceLanguages(panel);
+        panel.Languages.SetExtra(_cfg.AudioLanguages);
+        panel.Languages.ExtraChanged += extra => { _cfg.AudioLanguages = extra.Count == 0 ? null : extra.Order(StringComparer.Ordinal).ToList(); _cfg.Save(); };
         left.Body.Controls.Add(panel);
         left.Body.AutoScroll = false;
         var frame = _audioTabFrame = new PreviewFrame { Title = "Audio", Description = "Every sound of the game: music, fanfares, effects, voices, instruments" };
@@ -174,7 +151,7 @@ public sealed partial class MainForm
         frame.TabIndex = 1;
         page.ResumeLayout(true);
         Theme.Apply(page);
-        _tabAudio = NewAudioDeck(panel, bar, null);
+        _tabAudio = NewAudioDeck(panel, bar);
         ShowAudioForGame(_audioGame ?? _game);
     }
 
@@ -211,106 +188,6 @@ public sealed partial class MainForm
         else if (take != null && !pick.IsOriginal) now = $"{take}, from the voice swap (a save here changes it)";
         else if (!pick.IsOriginal) now = "its own sound (a save here changes it)";
         return $"Plays: {plays}" + (now != null ? $"\r\nIn the mod now: {now}." : "");
-    }
-
-    // ------------------------------------------------------------------ Characters › Audio: the characters in the swap
-
-    long _audioScopeChanges;
-    (string? Id, string? Root, AudioCatalog? Cat, long Changes)? _audioScopeKey;
-    int _audioScopeTurn;
-
-    /// The switch on Characters › Audio: on by default and remembered (StudioConfig.AudioOnlyInvolved); the scope is
-    /// worked out again when the character, the working mod or the mod's files change.
-    void SetUpAudioScope(AudioDeck d, CatalogView v)
-    {
-        d.Panel.SetOnlyInvolved(_cfg.AudioOnlyInvolved);
-        var saveSoon = Ui.Debounce(this, 2000, _cfg.Save);
-        d.Panel.OnlyInvolvedChanged += on => { if (_cfg.AudioOnlyInvolved == on) return; _cfg.AudioOnlyInvolved = on; saveSoon(); };
-        // only the working mod's own writes and folder changes count (review AUD-P1: every write to any mod rescanned)
-        Action<ModWrite> write = w => { if (IsWorkingModFolder(w.Mod.Root)) ScopeChanged(); };
-        Action<string> folder = f => { if (IsWorkingModFolder(f)) ScopeChanged(); };
-        ModWrites.Changed += write;
-        ModFacts.Changed += folder;
-        Disposed += (_, _) => { ModWrites.Changed -= write; ModFacts.Changed -= folder; };
-    }
-
-    long _audioScopeQuietAt;
-
-    /// A change to the working mod's files: the scope is worked out again once they have been quiet for 500 ms (a
-    /// swap writes hundreds of files; review AUD-P1).
-    void ScopeChanged()
-    {
-        Interlocked.Increment(ref _audioScopeChanges);
-        Interlocked.Exchange(ref _audioScopeQuietAt, Environment.TickCount64 + ScopeQuietMs);
-    }
-
-    internal const int ScopeQuietMs = 500;
-
-    /// The folder is the working mod's (any thread).
-    bool IsWorkingModFolder(string folder)
-    {
-        string? root = _cfg.ModRoot;
-        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(folder)) return false;
-        try { return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
-    }
-
-    /// Every tick while Characters › Audio shows: the scope is worked out again when what it is made of changed (the
-    /// mod's files: once they are quiet).
-    void AudioScopeTick(AudioDeck d, CatalogView v)
-    {
-        if (!d.Shown || d.Panel.Model is not { } m) return;
-        long changes = Interlocked.Read(ref _audioScopeChanges);
-        if (_audioScopeKey is { } had && had.Changes != changes && Environment.TickCount64 < Interlocked.Read(ref _audioScopeQuietAt)
-            && had.Id == v.Selected?.Id && had.Root == _cfg.ModRoot && ReferenceEquals(had.Cat, m.Catalog)) return;
-        var key = (v.Selected?.Id, _cfg.ModRoot, m.Catalog, changes);
-        if (_audioScopeKey == key) return;
-        _audioScopeKey = key;
-        _ = RefreshAudioScope(d, v.Selected, m.Catalog);
-    }
-
-    /// Works out, off the window's thread, who is in the swap and which sounds are theirs; shows it when still wanted.
-    async Task RefreshAudioScope(AudioDeck d, CatalogEntry? selected, AudioCatalog cat)
-    {
-        int turn = ++_audioScopeTurn;
-        if (selected == null) { d.Panel.SetScope(null, "Pick a character on the left: their sounds show here"); return; }
-        string? root = PeekWorkingMod()?.Root;
-        var entries = _catalog?.Entries.ToList() ?? [];
-        AudioScope? scope;
-        try { scope = await Workspace.Throttle.Background(() => AudioScopeFor(selected, root, cat, entries)).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OutOfMemoryException) { UI(() => Log($"Audio: couldn't work out the characters in the swap ({e.Message})")); scope = null; }
-        await AudioUi();
-        if (turn != _audioScopeTurn) return;
-        d.Panel.SetScope(scope, scope == null ? $"{selected.DisplayName}'s sounds couldn't be worked out: every sound shows" : null);
-    }
-
-    /// The characters involved with <paramref name="selected"/> in the mod at <paramref name="root"/> and their sounds.
-    AudioScope AudioScopeFor(CatalogEntry selected, string? root, AudioCatalog cat, IReadOnlyList<CatalogEntry> entries)
-    {
-        var swaps = AudioInvolved.SwapsIn(_studio, root);
-        var mine = selected.Actors.Append(selected.Id).ToHashSet(StringComparer.Ordinal);
-        var partners = AudioInvolved.Partners(mine, swaps);
-        var stems = cat.Entries.SelectMany(e => e.Banks).Select(AudioCatalog.BankName).ToHashSet(StringComparer.Ordinal);
-        var names = new List<string> { selected.DisplayName };
-        var banks = new HashSet<string>(CharacterBanks(selected.Id, selected.Actors, stems), StringComparer.Ordinal);
-        foreach (var actor in partners)
-        {
-            var who = entries.Where(e => e.Kind == CatalogKind.Character && (e.Actors.Contains(actor) || e.Id == actor)).OrderBy(e => e.Id.Length).FirstOrDefault();
-            string name = who?.DisplayName ?? ModelSwap.NameOf(actor);
-            if (!names.Contains(name)) names.Add(name);
-            banks.UnionWith(CharacterBanks(who?.Id ?? actor, who?.Actors ?? [actor], stems));
-        }
-        return new AudioScope(names, AudioInvolved.CuesIn(cat, banks));
-    }
-
-    /// A character's banks: by name (<see cref="AudioInvolved.BanksOf"/>), and its voice bank as the voice swap finds it.
-    IEnumerable<string> CharacterBanks(string id, IReadOnlyCollection<string> actors, IReadOnlySet<string> stems)
-    {
-        var res = AudioInvolved.BanksOf(id, actors, stems);
-        if (!ModelSwap.IsPlayer(id))
-            try { if (VoiceSwap.VoiceBankFor(_studio, id, VoiceSwap.DefaultLanguage, actors) is { } vb && stems.Contains(vb.Name)) res.Add(vb.Name); }
-            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { }
-        return res;
     }
 
     // ------------------------------------------------------------------ the warning
@@ -350,7 +227,7 @@ public sealed partial class MainForm
             {
                 m.ReloadApplied();   // raises Changed: the Audio tab's centre is written again
                 // the bar holds the sound as it was before the voice changed: Play reads it again
-                foreach (var d in AudioDecks) if (!d.Bar.Playing) d.Loaded = null;
+                if (_tabAudio is { Bar.Playing: false } d) d.Loaded = null;
             }
         });
     }

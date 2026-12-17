@@ -72,6 +72,34 @@ public sealed class TextureLibrary : ITextureSource
     /// Why the last attempt to load this texture failed, or null.
     public string? GetError(string textureName) => _errors.TryGetValue(textureName, out var e) ? e : null;
 
+    /// Says what a romfs path's file is now, without reading it (its place, time and size; "" when only the game has it).
+    /// Set for places that can change while the app runs (a mod, the load order): <see cref="Freshen"/> needs it.
+    public Func<string, string>? StampOf { get; init; }
+
+    readonly ConcurrentDictionary<string, string> _stamps = new(StringComparer.Ordinal);   // as each texture's file was when it was read
+
+    string Stamp(string name) => StampOf!("Tex/" + name + ".bntx.zs") + "|" + StampOf("Tex/" + name + ".bntx");
+
+    /// Forgets the textures (and remembered failures) whose file is not the one they were read from, so the next
+    /// <see cref="Get"/> reads it. Returns what each name's file is now. Reads no texture; any thread.
+    public Dictionary<string, string> Freshen(IEnumerable<string> names)
+    {
+        var res = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (StampOf == null) return res;
+        foreach (var n in names)
+        {
+            if (string.IsNullOrEmpty(n) || res.ContainsKey(n)) continue;
+            string now = Stamp(n);
+            res[n] = now;
+            // (a texture still being read while its file changes is kept without a stamp of its own: forgotten here next time)
+            if (_stamps.TryGetValue(n, out var was) && was == now) continue;
+            _stamps.TryRemove(n, out _);
+            _errors.TryRemove(n, out _);
+            lock (_budget.Lock) if (_cache.TryGetValue(n, out var node)) EvictLocked(node);
+        }
+        return res;
+    }
+
     /// Returns the decoded texture, or null if it is missing or cannot be decoded (see <see cref="GetError"/>). Never throws.
     public DecodedTexture? Get(string textureName)
     {
@@ -102,7 +130,7 @@ public sealed class TextureLibrary : ITextureSource
             foreach (var node in _cache.Values) { _budget.Lru.Remove(node); _budget.UsedBytes -= node.Value.Texture.Rgba.LongLength; }
             _cache.Clear(); _bytes = 0;
         }
-        _errors.Clear();
+        _errors.Clear(); _stamps.Clear();
     }
 
     // ------------------------------------------------------------------
@@ -148,6 +176,7 @@ public sealed class TextureLibrary : ITextureSource
         if (TryCached(name, out var hit)) return hit;
         string? error;
         DecodedTexture? tex;
+        if (StampOf != null) _stamps[name] = Stamp(name);   // before it is read: a change meanwhile is noticed
         try { tex = Load(name, out error); }
         catch (Exception ex) { tex = null; error = $"{ex.GetType().Name}: {ex.Message}"; }
         if (tex == null)

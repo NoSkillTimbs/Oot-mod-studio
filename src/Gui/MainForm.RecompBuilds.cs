@@ -99,9 +99,11 @@ public sealed partial class MainForm
         bool moved = false;
         foreach (var (saved, now) in check.Moves)
         {
-            if (PathsEqual.Same(saved.Path, now.Path)) continue;
+            if (PathsEqual.Same(saved.Path, now.Path) || Repair.RepairLog.WasUndone("target:" + saved.Path, saved.Path + ">" + now.Path)) continue;
+            string from = saved.Path;
             Log($"{RecompTargets.NewBuildNote(now)} (was {RecompTargets.BuildOf(saved)}; its mods folder is left as it is)", Tone.Info);
             saved.Path = now.Path;
+            Repair.TargetRepair.NoteMove(saved, from);
             moved = true;
         }
         if (moved) { _cfg.Save(); RefreshTargets(); }

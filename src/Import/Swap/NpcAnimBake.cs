@@ -102,7 +102,8 @@ public static class NpcAnimBake
     /// The baked set archives, their skeleton files (the model itself) and the baked cutscene archives for the NPC's
     /// new <paramref name="model"/> (plain, as it will be written) at <paramref name="modelRomfs"/>.
     /// <param name="packOf">an actor pack as this build has it so far (null: the mod's, else the game's)</param>
-    public static Result Make(Studio studio, string modelRomfs, byte[] model, bool cutscenes = true, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, Func<string, byte[]?>? packOf = null)
+    public static Result Make(Studio studio, string modelRomfs, byte[] model, bool cutscenes = true, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, Func<string, byte[]?>? packOf = null,
+        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null)
     {
         var res = new Result();
         if (studio.Vanilla == null) { res.Warnings.Add("animations: no game dump, the character's clips aren't fitted to the model"); return res; }
@@ -160,7 +161,7 @@ public static class NpcAnimBake
             try
             {
                 var f = from != null && skeletons[from] is { } skp ? PreviewModelLoader.Load(skp) : fromGame.Value;
-                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true));
+                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns));
             }
             catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
             lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
@@ -171,7 +172,7 @@ public static class NpcAnimBake
         res.Warnings.AddRange(warn.Order(StringComparer.Ordinal));
         int setsDone = res.Files.Count(f => jobs.Take(nSets).Any(j => j.Archive == f.RomfsPath));
         res.Notes.Add($"animations: {setsDone} of the character's {nSets} own animation set(s) fitted to the model's bone lengths{(jobs.Take(nSets).Any(j => j.WriteSkeleton != null) ? ", with the model as their retarget skeleton" : "")}");
-        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel);
+        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns);
         if (cutscenes) res.Notes.Add($"cutscenes: {res.Files.Count(f => cuts.Contains(f.RomfsPath))} of {cuts.Count} cutscene clip archive(s) fitted to the model (made for {string.Join(", ", names)})");
         else res.Warnings.Add("cutscenes: left out (asked): the character's cutscene clips will pull the model to the old lengths");
         return res;
@@ -180,9 +181,9 @@ public static class NpcAnimBake
     /// The copy of a shared set for the model at <paramref name="modelRomfs"/>: Npc_Hylia_MF_Animation_As_Import_Npc_Hylia_MF_004.
     public static string SharedCopyName(string set, string modelRomfs) => ModelSwap.AnimProjectFor(set, "Import_" + ProjectOf(modelRomfs));
 
-    /// Sets other characters also play, written as a swap writes them: a renamed copy baked onto the model with the model
-    /// as its skeleton, and every actor showing the model pointed at the copy (the other characters keep the game's set).
-    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel)
+    /// Sets other characters also play, written as a swap writes them: a renamed copy baked onto the model, played as stored,
+    /// and every actor showing the model pointed at the copy (the other characters keep the game's set).
+    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns)
     {
         byte[]? Game(string p) => studio.Vanilla!.Read(p) is { } z ? studio.Game.Decompress(z, p) : null;
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -193,9 +194,8 @@ public static class NpcAnimBake
             try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
             string copy = SharedCopyName(set, modelRomfs);
             var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
-            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true))); }
+            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns))); }
             catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
-            res.Files.Add((ResourcePaths.Skeleton(copy), BfresNames.Rename(model, copy + ".Skeleton", "Skeleton")));
             if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));
             copies[set] = copy;
         }
@@ -216,14 +216,15 @@ public static class NpcAnimBake
             {
                 if (e is Dictionary<string, object?> d && d.GetValueOrDefault("ModelProjectName") is string mp && copies.TryGetValue(mp, out var copy))
                 {
-                    var ne = ActorPacks.Clone(d); ne["ModelProjectName"] = copy; ne["IsRetarget"] = true; ne["RetargetModel"] = "Skeleton";
+                    var ne = ActorPacks.Clone(d); ne["ModelProjectName"] = copy; ModelSwap.AsStored(ne);
                     list.Add(ne); changed = true;
                 }
                 else
                 {
-                    list.Add(e is Dictionary<string, object?> d2 ? ActorPacks.Clone(d2) : e);
+                    var kept = e is Dictionary<string, object?> d2 ? ActorPacks.Clone(d2) : null;
+                    list.Add(kept ?? e);
                     // a rebuild: the pack already names the copy, and is written again (left out, it went as a leftover)
-                    if (e is Dictionary<string, object?> d3 && d3.GetValueOrDefault("ModelProjectName") is string named && copies.ContainsValue(named)) changed = true;
+                    if (kept?.GetValueOrDefault("ModelProjectName") is string named && copies.ContainsValue(named)) { ModelSwap.AsStored(kept); changed = true; }
                 }
             }
             if (!changed) continue;
@@ -232,7 +233,7 @@ public static class NpcAnimBake
             res.Packs[packPath] = pack.Write();
             pointed++;
         }
-        res.Notes.Add($"animations: {copies.Count} set(s) other characters also play copied onto the model ({string.Join(", ", copies.Values)}), each with the model as its skeleton; {pointed} actor(s) showing the model play the copies, the other characters keep the game's");
+        res.Notes.Add($"animations: {copies.Count} set(s) other characters also play copied onto the model ({string.Join(", ", copies.Values)}), played as stored; {pointed} actor(s) showing the model play the copies, the other characters keep the game's");
     }
 
     /// The model with its eyeball bones renamed (Eyeball_L/R -> Eyeball_Q/W) when its own eye meshes hang on them: the

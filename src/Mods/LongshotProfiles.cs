@@ -55,14 +55,28 @@ public static class LongshotProfiles
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }
 
-    /// What <see cref="SyncList"/> did.
-    public sealed record Sync(bool Changed, string? Note);
+    /// What <see cref="SyncList"/> did. <paramref name="Backup"/>: the copy of profile.json made before it was changed.
+    public sealed record Sync(bool Changed, string? Note, string? Backup = null);
+
+    /// The folders a profile.json lists (switched on or off), by name; null when it can't be read or its list isn't one
+    /// the app knows.
+    internal static HashSet<string>? Listed(string profileJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(profileJson)) is not JsonObject root || root["mods"] is not (null or JsonArray)) return null;
+            return (root["mods"] as JsonArray ?? []).OfType<JsonObject>().Where(o => o["id"]?.GetValueKind() == JsonValueKind.String)
+                .Select(o => (string)o["id"]!).Where(id => id.StartsWith("local/", StringComparison.Ordinal)).Select(id => id["local/".Length..]).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
+    }
 
     /// Puts the studio's folders in the profile's list: each of <paramref name="ours"/> (in this order, the "~" ones
     /// last) listed and on, after every mod that is not the studio's; <paramref name="removed"/> (folders the studio took
     /// out) leave the list. Other entries, their order and switches and every other key are kept. Nothing is written
-    /// while the game or launcher runs from the profile (its .longshot.pid is a live process).
-    public static Sync SyncList(DeployTarget t, IReadOnlyList<string> ours, IReadOnlyCollection<string> removed, Func<int, bool>? pidAlive = null)
+    /// while the game or launcher runs from the profile (its .longshot.pid is a live process), or when "mods" isn't a list.
+    /// <paramref name="switchOn"/> false: an entry that is off stays off (a repair, not an install).
+    public static Sync SyncList(DeployTarget t, IReadOnlyList<string> ours, IReadOnlyCollection<string> removed, Func<int, bool>? pidAlive = null, bool switchOn = true)
     {
         string dir = RecompTargets.BuildOf(t), file = Path.Combine(dir, "profile.json");
         pidAlive ??= Alive;
@@ -72,6 +86,8 @@ public static class LongshotProfiles
                 return new Sync(false, "Longshot is running, so its mod list is set up at the next install after it closes.");
             string text = File.ReadAllText(file);
             if (JsonNode.Parse(text) is not JsonObject root) return new Sync(false, "Longshot's profile.json isn't a JSON object, so its mod list was left as it is.");
+            // a Longshot update that keeps its list another way: writing ours over it would lose the player's
+            if (root["mods"] is not (null or JsonArray)) return new Sync(false, "Longshot's profile.json keeps its mod list in a way this version of the app doesn't know, so it was left as it is. Switch the mods on in the Longshot launcher.");
             var list = root["mods"] as JsonArray ?? [];
             static string Id(string folder) => "local/" + folder;
             var ourIds = new HashSet<string>(ours.Select(Id), StringComparer.Ordinal);
@@ -93,20 +109,21 @@ public static class LongshotProfiles
                 string id = Id(f);
                 if (mine.TryGetValue(id, out var o))
                 {
-                    if (o["on"]?.GetValueKind() == JsonValueKind.False) { o["on"] = true; switchedOn.Add(f); }
+                    if (switchOn && o["on"]?.GetValueKind() == JsonValueKind.False) { o["on"] = true; switchedOn.Add(f); }
                     res.Add(o);
                 }
                 else res.Add(new JsonObject { ["id"] = id, ["on"] = true, ["path"] = "mods/" + f });
             }
             var opts = new JsonSerializerOptions { WriteIndented = true };
             if (JsonNode.DeepEquals(list, res)) return new Sync(false, null);
+            string? backup = Repair.RepairLog.Backup(file);
             root["mods"] = res;
             string tmp = file + ".oot-mod-studio.tmp";
             File.WriteAllText(tmp, root.ToJsonString(opts));
             File.Move(tmp, file, overwrite: true);
             string note = "Longshot's mod list: the studio's mods are on, its merged folders load last";
             if (switchedOn.Count > 0) note += $"; switched on {string.Join(", ", switchedOn)}";
-            return new Sync(true, note + ".");
+            return new Sync(true, note + ".", backup);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {

@@ -69,9 +69,12 @@ public sealed record RgbaImage(int W, int H, byte[] Rgba)
         return (pick / 255f, best);
     }
 
-    /// True when some texels are clearly transparent (more than 0.2 % below half alpha): a cut-out image.
+    /// True when some texels are clearly transparent (more than 0.2 % below half alpha): a cut-out image. One that is solid
+    /// nowhere keeps something else in its alpha (how the skin shines, on Pokémon Masters' sheets): cut by it, the body was gone.
     public bool HasTransparency()
     {
+        int solid = 0, clear = 0; for (int i = 3; i < Rgba.Length; i += 4) if (Rgba[i] >= 250) solid++; else if (Rgba[i] < 5) clear++;
+        if (clear > 0 && solid < W * H / 200) return false;
         int n = 0, total = W * H;
         for (int i = 3; i < Rgba.Length; i += 4) if (Rgba[i] < 128 && ++n > total / 500) return true;
         return false;
@@ -362,8 +365,7 @@ public static class ImageFiles
     static string? ConvertWithBlender(string file, out string? error)
     {
         error = null;
-        var exe = Source.BlendConverter.FindBlender();
-        if (exe == null) { error = $"{Path.GetExtension(file).TrimStart('.').ToUpperInvariant()} images are converted by Blender, which wasn't found (save it as PNG instead)"; return null; }
+        if (Source.BlendConverter.FindBlender() == null) { error = $"{Path.GetExtension(file).TrimStart('.').ToUpperInvariant()} images are converted by Blender, which wasn't found (save it as PNG instead)"; return null; }
         var fi = new FileInfo(file);
         string dir = Path.Combine(AppPaths.Local, "image_cache");
         Directory.CreateDirectory(dir);
@@ -372,15 +374,9 @@ public static class ImageFiles
         if (File.Exists(png) && new FileInfo(png).Length > 0) return png;
         string script = Path.Combine(dir, "convert_image.py");
         File.WriteAllText(script, ConvertScript.Replace("\r\n", "\n"));
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-b", "--factory-startup", "--python", script, "--", fi.FullName, png }) psi.ArgumentList.Add(a);
         try
         {
-            using var p = Process.Start(psi);
-            if (p == null) { error = "couldn't start Blender"; return null; }
-            var so = p.StandardOutput.ReadToEndAsync(); var se = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(TimeSpan.FromMinutes(2))) { try { p.Kill(true); } catch { } error = "Blender took too long to convert the image"; return null; }
-            if (!(so.Result + se.Result).Contains("OOT_IMAGE_OK") || !File.Exists(png)) { error = "Blender couldn't convert the image"; return null; }
+            Repair.BlenderRuns.Run(["-b", "--factory-startup", "--python", script, "--", fi.FullName, png], "OOT_IMAGE_OK", png, "Blender couldn't convert the image", TimeSpan.FromMinutes(2));
             return png;
         }
         catch (Exception e) { error = e.Message; return null; }

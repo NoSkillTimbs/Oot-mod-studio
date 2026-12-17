@@ -41,7 +41,16 @@ public static class SwapBuild
     public static bool IsSwap(BuildSettings? s) => s is { Fit: FitWord };
 
     /// The parts the mod's swap record of <paramref name="modelPath"/> leaves out; null when there is no such record.
-    public static IReadOnlyCollection<string>? LeftOutIn(string modRoot, string modelPath) => Find(modRoot, modelPath) is { } s ? s.LeftOut ?? [] : null;
+    /// <param name="holds">the source holds a weapon: a record from before it was a part of its own leaves it out too</param>
+    public static IReadOnlyCollection<string>? LeftOutIn(string modRoot, string modelPath, bool holds = false) => Find(modRoot, modelPath) is { } s ? LeftOutOf(s, holds) : null;
+
+    static IReadOnlyCollection<string> LeftOutOf(BuildSettings s, bool holds) =>
+        holds && s.Parts is { } p && !p.Contains(HeldWeapon.Part) ? [.. s.LeftOut ?? [], HeldWeapon.Part] : s.LeftOut ?? [];
+
+    /// The parts a rebuild with nothing chosen leaves out: the record's, and what the source holds when the record is
+    /// from before that was a part of its own (the spear a Moblin as Link wore on his arm).
+    internal static IReadOnlyCollection<string> LeftOutOf(Studio studio, BuildSettings s) =>
+        LeftOutOf(s, !IsItem(s) && s.Source is { } m && ModelSwap.IsCharacter(m) && Mods.ModdedRomfs.ReadGame(studio, m)?.Plain is { } plain && HeldWeapon.BonesOf(plain).Count > 0);
 
     /// The choices as records written before the Swap section kept them (FlatDetail under "swap:" names): kept to
     /// read those records (and for the tests that write one).
@@ -157,7 +166,7 @@ public static class SwapBuild
         if (!IsSwap(s)) throw new ArgumentException($"{modelPath}'s build record isn't a swap's: rebuild it from its source with the importer.");
         string target = TargetOf(modelPath) ?? throw new InvalidDataException($"{modelPath} isn't named as a swap's model (…Player_<Name>_<Age> or …Swap_<actor>).");
         string source = SourceOf(studio, into.Root, modelPath, s, target) ?? throw new InvalidDataException($"No game character or item uses {s.Source}, so the swap in “{into.Name}” can't be made again.");
-        var options = OptionsOf(s, leftOut ?? s.LeftOut ?? []);
+        var options = OptionsOf(s, leftOut ?? LeftOutOf(studio, s));
         string fmdb = Path.GetFileName(modelPath).Split('.')[1];
         string? shownAs = SwapRestore.Load(into.Root).Swaps.LastOrDefault(e => e.Keys.Contains(fmdb, StringComparer.Ordinal))?.SourceName;
         var point = SwapRestore.Begin(into);

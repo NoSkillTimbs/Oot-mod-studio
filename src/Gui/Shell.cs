@@ -157,7 +157,7 @@ public sealed class HeaderTabs : Control
     {
         public override AccessibleObject Parent => parent;
         public override AccessibleRole Role => AccessibleRole.PageTab;
-        public override string Name => owner._items[index];
+        public override string Name => Loc.T(owner._items[index]);
         public override string? Description => owner.TipOf(index);
         public override string DefaultAction => "Switch";
         public override string? KeyboardShortcut => index < 9 ? $"Ctrl+{index + 1}" : null;
@@ -294,6 +294,16 @@ public sealed class HeaderTabs : Control
     /// The brand without its name (the app icon alone), for a banner too narrow for every section's name.
     int BrandIconWidth => 2 * Metrics.S(this) + IconSide + 2 * Metrics.S(this) + LangRoom;
 
+    /// How the sections fit (every section always shows, there is no overflow):
+    /// Names: every name; NamesNoBrand: every name, the brand's text left out; IconsAndPicked: icons, the picked
+    /// section's name beside its icon; Icons: icons only. The tooltips name each section and its Ctrl+N key.
+    public enum TabFit { Names, NamesNoBrand, IconsAndPicked, Icons }
+
+    /// How the sections fit now.
+    public TabFit Fitted { get; private set; }
+
+    bool BrandNameShown => Fitted == TabFit.Names;
+
     /// The language button (Loc.cs), just right of the brand's name; the sections start after it.
     public LanguageButton? Language
     {
@@ -314,16 +324,6 @@ public sealed class HeaderTabs : Control
         Language.Location = new Point(brandEnd, Math.Max(0, (Height - Language.Height) / 2));
         Language.Visible = true;
     }
-
-    /// How the sections fit (review 3, GUI-UI1: every section always shows, there is no overflow):
-    /// Names: every name; NamesNoBrand: every name, the brand's text left out; IconsAndPicked: icons, the picked
-    /// section's name beside its icon; Icons: icons only. The tooltips name each section and its Ctrl+N key.
-    public enum TabFit { Names, NamesNoBrand, IconsAndPicked, Icons }
-
-    /// How the sections fit now.
-    public TabFit Fitted { get; private set; }
-
-    bool BrandNameShown => Fitted == TabFit.Names;
 
     /// The section's icon (Segoe Fluent Icons / Segoe MDL2 Assets), or null for one with none.
     internal static string? IconOf(string section) => section switch
@@ -413,13 +413,13 @@ public sealed class HeaderTabs : Control
     public override Size GetPreferredSize(Size proposedSize)
     {
         int s = Metrics.S(this);
-        int text = _items.Sum(t => TextRenderer.MeasureText(t, Font).Width + Gap);
+        int text = _items.Sum(t => TextRenderer.MeasureText(Loc.T(t), Font).Width + Gap);
         return new Size(s + BrandWidth + text + RightReserve + CaptionReserve + s, Height);
     }
 
     void Arrange()
     {
-        var text = _items.Select(t => TextRenderer.MeasureText(t, BoldFont).Width).ToArray();
+        var text = _items.Select(t => TextRenderer.MeasureText(Loc.T(t), BoldFont).Width).ToArray();
         int s = Metrics.S(this);
         if (Search != null && !Search.Visible) Search.Visible = true;   // the command palette (Ctrl+K)
         int icon = IconTabWidth;
@@ -496,7 +496,7 @@ public sealed class HeaderTabs : Control
     }
 
     /// A section's tooltip: its name and its key ("Characters (Ctrl+2)"); an icon-only section is known by it.
-    internal string TipOf(int i) => i < 9 ? $"{_items[i]} (Ctrl+{i + 1})" : _items[i];
+    internal string TipOf(int i) => i < 9 ? $"{Loc.T(_items[i])} (Ctrl+{i + 1})" : Loc.T(_items[i]);
 
     protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); }
     protected override void OnMouseDown(MouseEventArgs e)
@@ -559,8 +559,8 @@ public sealed class HeaderTabs : Control
                 PaintIconTab(g, i, r, sel);
                 continue;
             }
-            if (sel) TextRenderer.DrawText(g, _items[i], BoldFont, r, Theme.Gold, flags);
-            else Theme.BandText(g, _items[i], Font, r, Theme.BandInk, flags);
+            if (sel) TextRenderer.DrawText(g, Loc.T(_items[i]), BoldFont, r, Theme.Gold, flags);
+            else Theme.BandText(g, Loc.T(_items[i]), Font, r, Theme.BandInk, flags);
         }
         if (Focused && _selected < _rects.Length)
         {
@@ -583,13 +583,13 @@ public sealed class HeaderTabs : Control
         var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         bool both = IconAndName(i);
         int iconW = both ? icon : r.Width;
-        var ir = new Rectangle(both ? r.X + (r.Width - (icon + TextRenderer.MeasureText(_items[i], BoldFont).Width + s)) / 2 : r.X, r.Y, iconW, r.Height);
+        var ir = new Rectangle(both ? r.X + (r.Width - (icon + TextRenderer.MeasureText(Loc.T(_items[i]), BoldFont).Width + s)) / 2 : r.X, r.Y, iconW, r.Height);
         if (!sel) Theme.BandText(g, glyph, font, ir, color, flags);
         else TextRenderer.DrawText(g, glyph, font, ir, color, flags);
         if (!both) return;
         var tr = new Rectangle(ir.Right, r.Y, r.Right - ir.Right, r.Height);
         var tf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        TextRenderer.DrawText(g, _items[i], BoldFont, tr, color, tf);
+        TextRenderer.DrawText(g, Loc.T(_items[i]), BoldFont, tr, color, tf);
     }
 
     /// The settings icon: a toothed ring around a hole (outlined in the band's style when it sits on the band).
@@ -740,7 +740,7 @@ public sealed class GameButton : Control
 /// an ornamented divider and a short description under it, and control hints along the bottom.
 /// The caption and hint heights follow their fonts' lines (Shell2.Metrics), not fixed pixels; when the frame is
 /// short, parts are left out rather than drawn over each other (<see cref="Parts"/>).
-public sealed class PreviewFrame : Panel
+public sealed partial class PreviewFrame : Panel
 {
     readonly Panel _stage = new() { BackColor = Color.Transparent };
     string _title = "", _description = "", _hints = "";
@@ -751,6 +751,8 @@ public sealed class PreviewFrame : Panel
         Dock = DockStyle.Fill;
         Controls.Add(_stage);
         Padding = new Padding(8);
+        StageSizeChanged += OnStageSize;
+        Disposed += (_, _) => StageSizeChanged -= OnStageSize;
     }
 
     /// Where the viewport (or a placeholder) goes.
@@ -759,6 +761,8 @@ public sealed class PreviewFrame : Panel
     public string Title { get => _title; set { _title = value; Invalidate(); } }
     public string Description { get => _description; set { _description = value; Invalidate(); } }
     public string Hints { get => _hints; set { _hints = value; Invalidate(); } }
+    /// False: the glass takes the room of the title, its rule and the description (the window says them elsewhere).
+    public bool Captioned { get; init; } = true;
     /// Extra space kept free at the bottom, in pixels. A control docked at the bottom inside the frame (the player bar)
     /// is kept free anyway, at its own height.
     public int BottomReserve { get; set; }
@@ -781,6 +785,7 @@ public sealed class PreviewFrame : Panel
 
     protected override void OnLayout(LayoutEventArgs e)
     {
+        FitRows();
         base.OnLayout(e);
         var r = Oval;
         if (r.Width <= 0 || r.Height <= 0) { _stage.Bounds = Rectangle.Empty; return; }
@@ -792,10 +797,12 @@ public sealed class PreviewFrame : Panel
     internal readonly record struct Areas(Rectangle Oval, Rectangle Title, Rectangle Rule, Rectangle Description, Rectangle Hint);
 
     Rectangle Oval => Parts.Oval;
+    int Vine => Ornaments.Carves ? Metrics.Px(this, 30) : 0;   // room kept above the glass for the carved vine
 
     /// The parts, from the lines of their fonts: a gap, the oval, a gap, the title, the rule, up to three lines of
     /// description, a gap, the hint line, then what is docked at the bottom. The oval gets what the rest leaves, at
-    /// least 5 lines of the description's font when there is room for that. When the frame is too short, parts are
+    /// least the height asked for (Wanted: more than half the frame, or the dragged height) as far as leaving out the
+    /// description gives it, and at least 5 lines of the description's font when there is room for that. When the frame is too short, parts are
     /// left out rather than drawn over each other: the description's lines first, then the hint, then the title with
     /// its rule; at the very end the oval shrinks to what is left.
     internal Areas Parts
@@ -805,27 +812,29 @@ public sealed class PreviewFrame : Panel
             int gap = Gap, title = TitleLine, line = Metrics.L(BodyFont), hint = HintHeight;
             int d = Metrics.Px(this, 6);   // half the rule's height
             int above = Math.Max(gap / 2, d), below = Math.Max(gap, d + 1);
-            int bottom = Height - Reserve, room = bottom - 2 * gap;
+            int vine = Vine, from = gap + vine + TopFree;   // the glass starts here
+            int bottom = Height - Reserve, room = bottom - gap - from;
             int lines = 3;
-            bool withTitle = true, withHint = hint > 0;
+            bool withTitle = Captioned, withHint = hint > 0;
             int Caption() => withTitle ? gap + title + above + below + lines * line : 0;
             int Need() => 5 * line + Caption() + (withHint ? hint : 0);
-            while (Need() > room && lines > 0) lines--;
+            while ((Need() > room || Wanted + Caption() + (withHint ? hint : 0) > room) && lines > 0) lines--;
+            if (_share > 0 && Wanted + Caption() > room) withTitle = false;   // dragged over it
             if (Need() > room) withHint = false;
             if (Need() > room) withTitle = false;
             int ovalH = Math.Max(0, room - Caption() - (withHint ? hint : 0));
+            if (_share > 0) ovalH = Math.Min(ovalH, Wanted);
             // the glass rectangle takes the whole width, with room kept round it for the carved vine (Hyrule)
             int w = Math.Max(0, Width - 2 * gap);
-            int vine = Ornaments.Carves ? Metrics.Px(this, 30) : 0;
-            if (vine > 0) { w = Math.Max(0, w - 2 * vine); ovalH = Math.Max(0, ovalH - vine); }
-            var oval = w > 0 && ovalH > 0 ? new Rectangle((Width - w) / 2, gap + vine, w, ovalH) : Rectangle.Empty;
+            if (vine > 0) w = Math.Max(0, w - 2 * vine);
+            var oval = w > 0 && ovalH > 0 ? new Rectangle((Width - w) / 2, from, w, ovalH) : Rectangle.Empty;
             int cx = Width / 2;
             int blockW = Math.Max(0, Math.Min(Width - 4 * gap, Math.Max(w + 7 * line, 20 * line)));
             int x = cx - blockW / 2;
             Rectangle titleRect = Rectangle.Empty, rule = Rectangle.Empty, description = Rectangle.Empty, hintRect = Rectangle.Empty;
             if (withTitle && blockW > 0)
             {
-                int y = gap + vine + ovalH + gap;   // under the glass (and its vine room)
+                int y = from + ovalH + gap;   // under the glass (and its vine room)
                 titleRect = new Rectangle(x, y, blockW, title);
                 y += title + above;   // the rule's middle
                 int half = Math.Max(0, Math.Min(blockW / 2 - 2 * gap, 13 * line));
@@ -875,6 +884,7 @@ public sealed class PreviewFrame : Panel
         {
             Ornaments.DrawConvergingVine(g, oval, ClientRectangle, DeviceDpi / 96f);
             if (DrawsOval) Glass.Paint(g, oval, GlassRadius, GlassWidth);
+            PaintGrips(g, oval);
         }
         if (a.Rule.Width > 0)
         {
@@ -1099,8 +1109,12 @@ public sealed class SubTabs : Control
 
     public event Action<int>? SelectedChanged;
 
+    void Relang() { if (!IsDisposed) { PerformLayout(); Invalidate(); } }
+    protected override void Dispose(bool disposing) { if (disposing) Loc.Changed -= Relang; base.Dispose(disposing); }
+
     public SubTabs(params string[] items)
     {
+        Loc.Changed += Relang;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         Dock = DockStyle.Top;
         Font = Theme.UiFont(9f, FontStyle.Bold);
@@ -1149,7 +1163,7 @@ public sealed class SubTabs : Control
     {
         _rects = new Rectangle[_items.Count];
         int x = 0, pad = 3 * Metrics.S(this), top = Metrics.Px(this, 2);
-        for (int i = 0; i < _items.Count; i++) { int w = TextRenderer.MeasureText(_items[i], Font).Width + pad; _rects[i] = new Rectangle(x, top, w, Height - top); x += w - 1; }
+        for (int i = 0; i < _items.Count; i++) { int w = TextRenderer.MeasureText(Loc.T(_items[i]), Font).Width + pad; _rects[i] = new Rectangle(x, top, w, Height - top); x += w - 1; }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1180,9 +1194,9 @@ public sealed class SubTabs : Control
         {
             var r = _rects[i];
             bool sel = i == _selected;
-            TextRenderer.DrawText(g, _items[i], Font, r, sel || i == _hover ? Theme.Text : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, Loc.T(_items[i]), Font, r, sel || i == _hover ? Theme.Text : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (!sel) continue;
-            int tw = TextRenderer.MeasureText(_items[i], Font).Width;
+            int tw = TextRenderer.MeasureText(Loc.T(_items[i]), Font).Width;
             using var a = new SolidBrush(Theme.GoldSolid);
             g.FillRectangle(a, r.X + (r.Width - tw) / 2, Height - line, tw, line);
             if (Focused)

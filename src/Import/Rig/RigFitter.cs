@@ -79,7 +79,7 @@ public static class RigFitter
 
     /// <param name="opt">Null: <see cref="Options.Swap"/> for game models (they keep their own size), else the defaults
     /// (imported files are scaled to the target character's size).</param>
-    public static FittedModel Fit(SourceModel src, RigMapping map, PreviewModel target, string targetName, Options? opt)
+    public static FittedModel Fit(SourceModel src, RigMapping map, PreviewModel target, string targetName, Options? opt, ShapeReview? shape = null)
     {
         opt ??= IsGameModel(src) ? Options.Swap : new Options();
         int K = Math.Clamp(opt.MaxInfluences, 1, MeshData.MaxInfluences);
@@ -281,9 +281,14 @@ public static class RigFitter
         // the head, so the rest face is the import's own and an expression turns its lids and lips about its own points.
         // A game pivot sitting on a mapped face bone (the eyelid pivots on Eyeball_Root, a Ph_ helper on its brow) goes
         // with it: the lids then close about the import's eye centre, not the target's
+        var lidRows = opt.KeepSourceSize || opt.SnapJoints ? null : FaceBoneMap.Lids(src, s2t, target);
+        var face = opt.KeepSourceSize || opt.SnapJoints || IsGameModel(src) ? null : FaceShape.Of(src, s2t, target, lidRows);
+        if (face != null) fit.Notes.Add(face.Summary);
         if (!opt.KeepSourceSize && !opt.SnapJoints)
         {
             var faceAt = new List<(int T, Vector3 P)>();
+            if (face != null) foreach (var (bone, p) in face.Joints) fit.Joints[bone] = Vector3.Transform(Vector3.Transform(p, G), D[face.Head]);
+            if (lidRows != null) foreach (var (lid, p) in lidRows.Joints) fit.Joints[lid] = Vector3.Transform(Vector3.Transform(p, G), D[lidRows.Head]);
             for (int i = 0; i < nb; i++)
                 if (s2t[i] is int ft and >= 0 && FaceBoneMap.IsFaceTarget(target, ft) && fit.Joints.TryAdd(target.Bones[ft].Name, Vector3.Transform(bind[i].Translation, D[i])))
                     faceAt.Add((ft, fit.Joints[target.Bones[ft].Name]));
@@ -294,6 +299,23 @@ public static class RigFitter
                     if (Vector3.Distance(tpos[t], tpos[ft]) < 1e-3f) { fit.Joints[target.Bones[t].Name] = p; break; }
             }
         }
+        // palm bones the file has none of (most rigs): between its own wrist and knuckle, as far along as the game's. Left
+        // at the game's distance they sat outside a smaller hand (Darunia's 18 cm from the wrist of a 10 cm hand) and
+        // swung its fingers into spikes
+        if (!opt.KeepSourceSize && !opt.SnapJoints)
+            foreach (var side in new[] { "_L", "_R" })
+                foreach (char f in "BCDE")
+                {
+                    string wn = "Wrist" + side, pn = $"Wrist_Finger_{f}{side}", kn = $"Finger_{f}_1{side}";
+                    int w = target.Bone(wn), p = target.Bone(pn), k = target.Bone(kn);
+                    if (w < 0 || p < 0 || k < 0 || fit.Joints.ContainsKey(pn) || !fit.Joints.TryGetValue(wn, out var wrist) || !fit.Joints.TryGetValue(kn, out var knuckle)) continue;
+                    var palm = tpos[k] - tpos[w];
+                    float along = palm.LengthSquared() < 1e-8f ? 0 : Math.Clamp(Vector3.Dot(tpos[p] - tpos[w], palm) / palm.LengthSquared(), 0, 1);
+                    fit.Joints[pn] = Vector3.Lerp(wrist, knuckle, along);
+                }
+        // an elbow, wrist, knee or ankle the file has no bone for: where the shape bends
+        if (shape != null && !opt.KeepSourceSize && !opt.SnapJoints && shape.Place(s2t, src, target, fit.Joints, (p, b) => Vector3.Transform(Vector3.Transform(p, G), D[b])) is > 0 and var placed)
+            fit.Notes.Add($"{placed} joints the file has no bones for were placed where the shape bends");
         if (!opt.KeepSourceSize && !opt.SnapJoints && fit.Joints.Count > 0)
             fit.Notes.Add($"kept the model's own proportions: {fit.Joints.Count} of the game's joints go to the model's (no limb stretched)");
         if (!opt.KeepSourceSize && maxSnap > 0.08f * align.TargetHeight) fit.Warnings.Add($"joints moved up to {maxSnap * 100:0} cm onto the game skeleton (at {maxSnapBone}): the proportions differ a lot, expect stretching near that joint");
@@ -345,7 +367,19 @@ public static class RigFitter
                     br += qr * w; bd += qd * w;
                     sp += (stH[b] + Vector3.Transform(p - stH[b], stM[b])) * w;
                     wsum += w;
+                    if (lidRows != null && lidRows.To[b] is >= 0 and var lidTo)
+                    {
+                        // a lid near the eye's corner closes less than its middle; the rest stays on the head
+                        float part = w * lidRows.Share[b]; if (part > 0) acc[lidTo] = acc.GetValueOrDefault(lidTo) + part;
+                        if (w > part) acc[toTarget[lidRows.Head]] = acc.GetValueOrDefault(toTarget[lidRows.Head]) + w - part;
+                        continue;
+                    }
                     acc[toTarget[b]] = acc.GetValueOrDefault(toTarget[b]) + w;
+                }
+                if (face != null && face.Takes(m.Positions[v], out int eyeLid, out float eyeShare))
+                {
+                    acc.Clear(); if (eyeShare > 0) acc[eyeLid] = eyeShare;
+                    if (eyeShare < 1) acc[toTarget[face.Head]] = 1 - eyeShare;
                 }
                 if (wsum > 0 && br.Length() > 1e-6f)
                 {
@@ -418,7 +452,7 @@ public static class RigFitter
             }
             // the one uniform scale matched to the game character (design E1: hip height by default), about the point on
             // the floor under the hips, so the soles stay on the floor and only the size changes
-            if (opt.Size is { } rule && rule != SizeRule.OotRelative && SizeTo(rule, fit, target) is { } sized) fit.Notes.Add(sized);
+            if (!src.FromN64 && SizeTo(opt.Size ?? SizeRule.OotRelative, fit, target) is { } sized || src.FromN64 && opt.Size is { } rule && (sized = SizeTo(rule, fit, target)!) != null) fit.Notes.Add(sized);
         }
         // an N64 Link model's head, sized to the game's head: OoT's adult Link carries a smaller head on the same body
         // than this game's Link (one model: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
@@ -501,10 +535,12 @@ public static class RigFitter
     /// Scales an own-shape fit evenly (meshes and the model's joints) so its hips (<see cref="SizeRule.HipHeight"/>) or its
     /// head top (<see cref="SizeRule.StandingHeight"/>) are at the game character's height above the floor, about the
     /// point on the floor under its Waist. Returns the note, or why it kept the size it had.
-    static string? SizeTo(SizeRule rule, FittedModel fit, PreviewModel target)
+    internal static string? SizeTo(SizeRule rule, FittedModel fit, PreviewModel target, bool anyScale = false)
     {
         if (fit.Meshes.Count == 0 || target.Meshes.Count == 0) return null;
-        float floor = target.Bounds().Min.Y, want = 0, have = 0;
+        float floor = target.Bounds().Min.Y, want = 0, have = 0; bool giant = anyScale;
+        if (rule is SizeRule.HipHeight or SizeRule.OotRelative && TooTall(fit, target, floor, rule == SizeRule.HipHeight)) { rule = SizeRule.StandingHeight; giant = true; }
+        if (rule == SizeRule.OotRelative) return null;
         if (rule == SizeRule.HipHeight)
         {
             string[] hips = ["Leg_1_L", "Leg_1_R"];
@@ -530,12 +566,16 @@ public static class RigFitter
                 }
             if (mt == float.MinValue) return "size: kept the fit's scale: no part of the model follows its head, so it couldn't be matched to the game character's height";
             have = mt - floor;
+            // a round body whose whole skeleton sits at its feet: its head joint says nothing about its height
+            if (BodyTop(fit) - floor > 1.4f * have) { have = BodyTop(fit) - floor; giant = true; }
         }
         // real height: the head top where the file puts it, in metres (the fit's scale undone; the game's units are metres)
         if (rule == SizeRule.RealHeight) want = fit.Scale > 1e-6f ? have / fit.Scale : 0;
         if (have < 0.05f || want < 0.05f) return null;
         float s = want / have;
-        if (s < 0.5f || s > 2f) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
+        // neither its file's size nor the fit's is one a character can have here (a cat whose stub legs were stretched to Link's)
+        if (rule == SizeRule.RealHeight && (s < 0.5f || s > 2f) && TooTall(fit, target, floor, false, 1.2f)) return SizeTo(SizeRule.StandingHeight, fit, target, true);
+        if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
         if (MathF.Abs(s - 1) < 1e-4f) return null;
         var w = fit.Joints.TryGetValue("Waist", out var wj) ? wj : target.Bone("Waist") is int tw and >= 0 ? target.Bones[tw].BindWorld.Translation : Vector3.Zero;
         var pivot = new Vector3(w.X, floor, w.Z);
@@ -544,6 +584,24 @@ public static class RigFitter
         float before = fit.Scale;
         fit.Scale *= s;
         return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
+    }
+
+    /// A big head on tiny legs (a cartoon cat): with its hips at the game character's it would stand far over everybody.
+    static bool TooTall(FittedModel fit, PreviewModel target, float floor, bool byHips, float over = 1.4f)
+    {
+        if (HeadTop(target, target.Bone("Head")) is not { } top) return false;
+        string[] hips = ["Leg_1_L", "Leg_1_R"];
+        var t = hips.Select(target.Bone).Where(b => b >= 0).Select(b => target.Bones[b].BindWorld.Translation.Y).ToList(); var m = hips.Where(fit.Joints.ContainsKey).Select(n => fit.Joints[n].Y).ToList();
+        float s = t.Count > 0 && m.Count > 0 && m.Average() - floor > 0.01f ? (t.Average() - floor) / (m.Average() - floor) : 1;
+        if (!byHips || s is < 0.5f or > 2) s = 1;   // the scale it would keep
+        return s * (BodyTop(fit) - floor) > over * (top - floor);
+    }
+
+    /// How high the body reaches: the middle of what reaches highest, not a horn or a flag pole.
+    static float BodyTop(FittedModel fit)
+    {
+        var ys = fit.Meshes.SelectMany(x => x.Positions).Select(p => p.Y).Order().ToList();
+        return ys.Count == 0 ? 0 : ys[(int)(0.97f * (ys.Count - 1))];
     }
 
     /// The most an N64 head is scaled to meet the game's head (either way): past this the model isn't Link-shaped.

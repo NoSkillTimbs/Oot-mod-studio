@@ -16,7 +16,7 @@ public sealed class AnimationArchive
     {
         Name = name;
         Res = res;
-        Skeletal = (res.SkeletalAnims ?? []).Select(a => new SkeletalClip(a, raw)).ToArray();
+        Skeletal = (res.SkeletalAnims ?? []).Select((a, i) => new SkeletalClip(a, raw, i)).ToArray();
         Material = (res.MaterialAnims ?? []).Select(a => new MaterialClip(a, raw)).ToArray();
         Visibility = (res.BoneVisibilityAnims ?? []).Select(a => new VisibilityClip(a, raw)).ToArray();
     }

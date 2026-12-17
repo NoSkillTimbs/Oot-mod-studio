@@ -9,9 +9,9 @@ public sealed partial class ImportScreen
 
     Control[] Of(Part p) => p switch
     {
-        Part.Replaces => [_targetPick, _targetNote],
+        Part.Replaces => [_whoTile],
         Part.MadeFrom => [_madeFrom.Pick, _madeFrom.Note],
-        Part.Quality => [_tierPick, _triLabel],
+        Part.Quality => [_tierPick],
         Part.Head => [_keepHead],
         Part.Weights => [_gameWeights, _gameWeightsHelp],
         Part.Colours => [_keepColors],
@@ -23,27 +23,32 @@ public sealed partial class ImportScreen
         Part.Bones => [_rigText],
         Part.Checks => [_fileProblems, _checksStatus],
         Part.Animation => [_clipPick],
-        _ => [_build],
+        _ => [SaveButton],
     };
 
     /// The column of settings.
-    internal GuideSpot? Column => GuideSpot.Of(_flow.Parent is ScrollableControl { AutoScroll: true } p ? p : _flow);
-    /// What is in Advanced counts while that is closed: <see cref="Reveal"/> opens it.
+    internal GuideSpot? Column => GuideSpot.Of(Side);
+    /// Whether the window has the setting for this file; a part of the column that is closed counts:
+    /// <see cref="Reveal"/> opens them.
     internal bool Has(Part p) => p switch
     {
-        Part.MadeFrom or Part.Weights or Part.Colours or Part.Parts or Part.Materials or Part.Bones => true,
+        Part.N64 => _forN64,
+        Part.Voice => _voiceOffered,
         Part.Watch => _canWatch,
-        _ => Of(p).Any(c => c.Visible),
+        _ => true,
     };
     internal GuideSpot? Spot(Part p) => GuideSpot.Around(Of(p));
 
-    /// Scrolls the column until the setting shows (its top, when it is taller than the column).
+    /// Opens the part of the column the setting is in and scrolls until it shows (its top, when it is taller).
     internal void Reveal(Part p)
     {
+        if (!Of(p).Any(Side.Contains)) return;   // across the top or under the preview
+        if (p == Part.Parts) _parts.Open = true;
         if (Of(p).Any(_advanced.Contains)) AdvancedOpen = true;
-        var shown = Of(p).Where(c => c.Visible && _flow.Contains(c)).ToList();
+        if (Of(p).Any(_details.Contains)) DetailsOpen = true;
+        var shown = Of(p).Where(c => c.Visible && Side.Contains(c)).ToList();
         if (shown.Count == 0) return;
-        _flow.ScrollControlIntoView(shown[^1]);
-        _flow.ScrollControlIntoView(shown[0]);
+        Side.ScrollControlIntoView(shown[^1]);
+        Side.ScrollControlIntoView(shown[0]);
     }
 }

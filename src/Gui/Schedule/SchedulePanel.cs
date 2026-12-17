@@ -37,7 +37,7 @@ public sealed partial class SchedulePanel : UserControl
     readonly Button _moveBtn = new() { Dock = DockStyle.Bottom, Text = "List it under… ▾", Height = 28, Enabled = false };
     /// The search and replace page (a term in quotes in the Characters box, Ctrl+K "Search all dialogue…").
     readonly SearchReplacePanel _searchPage;
-    Panel? _right, _bottom;
+    Panel? _bottom;
     /// The toolbar's buttons that work on the timeline: shown on the Day and Places pages, not on Lines.
     List<Control> _dayOnly = [];
     readonly ToggleField _flat = new("Characters without a day cycle") { Dock = DockStyle.Top };
@@ -209,7 +209,7 @@ public sealed partial class SchedulePanel : UserControl
         _tags = new TagsPanel(studio, () => _dialogue.TextSource, s => _status.Text = s) { Dock = DockStyle.Fill, Language = _dialogue.Language };
         _dialogue.TextSourceChanged += () => { if (_pages[3].Visible) _tags.ShowCharacter(_current?.Character); };
         _dialogue.LanguageChanged += () => { _tags.Language = _dialogue.Language; if (_pages[3].Visible) _tags.ShowCharacter(_current?.Character); };
-        _where = new WherePanel(studio, _session, PlacesReported, Undo) { Dock = DockStyle.Fill };
+        _where = new WherePanel(_session, PlacesReported, Undo) { Dock = DockStyle.Fill };
         // the Talk list's two line sources (D4): the text, and the lines said at places (the session's, by place key);
         // both record their edits in the tab's one list of pending changes (D3)
         _dialogue.UseSources(new PlaceLineSource(_session, PlaceGroupsOf), _session.Pending);
@@ -300,7 +300,7 @@ public sealed partial class SchedulePanel : UserControl
         bottom.Controls.Add(_rail);
 
         var right = new Panel { Dock = DockStyle.Fill };
-        _right = right; _bottom = bottom;
+        _bottom = bottom;
         right.Controls.Add(_searchPage);
         right.Controls.Add(bottom);
         right.Controls.Add(_hint);
@@ -1249,7 +1249,6 @@ public sealed partial class SchedulePanel : UserControl
 
     // ------------------------------------------------------------------ the selected node
 
-    Panel? _saysBox;
 
     /// The inspector's lines: the selected step's row (nothing selected: the character's Default row).
     void FillSays(CharacterSchedule? s, int? table)
@@ -1949,7 +1948,7 @@ public sealed partial class SchedulePanel : UserControl
         if (!_session.Pending.CanUndo) return "nothing";
         string before = _status.Text;
         Undo();
-        return _status.Text.StartsWith("Undone", StringComparison.Ordinal) ? "undone" : _status.Text == before ? "nothing" : "refused";
+        return Loc.En(_status).StartsWith("Undone", StringComparison.Ordinal) ? "undone" : _status.Text == before ? "nothing" : "refused";
     }
 
     static Control? FindFocus(Control c)

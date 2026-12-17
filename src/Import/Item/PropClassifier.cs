@@ -24,16 +24,18 @@ public static class PropClassifier
         float[] s = [size.X, size.Y, size.Z];
         Array.Sort(s);
         float longest = s[2], next = s[1], thinnest = s[0];
-        bool rigged = m.Bones.Count >= 2 && used.Count >= 2;
+        int own = m.AutoRigged ? 0 : m.Bones.Count;   // a skeleton the app made says nothing about the file
+        bool rigged = own >= 2 && used.Count >= 2;
         bool longThin = longest > 0 && next > 0 && longest >= 3 * next;
         bool flat = longest > 0 && thinnest <= 0.15f * longest;
         bool small = longest > 0 && longest < 1.2f;
         bool prop = !rigged && (longThin || flat || small);
+        if (Headwear.Is(m)) return new(true, own, own == 0 ? 0 : used.Count, size, "its name says it is worn on the head, and it has no arms or legs; it can take the place of one of the masks");
         string shape = longThin ? "long and thin" : flat ? "flat" : small ? "small" : "body-sized";
         string why = rigged
             ? $"it has a skeleton ({m.Bones.Count} bones) with skin weights on {used.Count} of them, like a character"
-            : $"it has {(m.Bones.Count <= 1 ? (m.Bones.Count == 0 ? "no skeleton" : "only one bone") : "bones but no skin weights")} and is {shape}";
-        return new(prop, m.Bones.Count, used.Count, size, why);
+            : $"it has {(own <= 1 ? (own == 0 ? "no skeleton" : "only one bone") : "bones but no skin weights")} and is {shape}";
+        return new(prop, own, own == 0 ? 0 : used.Count, size, why);
     }
 
     public static Vector3 Size(SourceModel m)

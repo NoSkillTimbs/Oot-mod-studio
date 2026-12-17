@@ -19,8 +19,9 @@ public static class EmulatorUpdates
     /// The game's title id as the yuzu family writes it in its settings (decimal).
     public static readonly string TitleIdDecimal = Convert.ToUInt64(DeployTarget.TitleId, 16).ToString();
 
-    /// What an emulator's user folder says now.
-    public sealed record Facts(string? Version, string? LoadDirectory, IReadOnlyList<string> Disabled);
+    /// What an emulator's user folder says now. <paramref name="SettingsRead"/>: its settings file was there and names
+    /// the load folder the way the app knows; false, and what it says (a default load folder) is not to be trusted.
+    public sealed record Facts(string? Version, string? LoadDirectory, IReadOnlyList<string> Disabled, bool SettingsRead = true);
 
     /// What was seen last for a target (by its path).
     public sealed record Seen(string? Version, string? LoadDirectory);
@@ -53,7 +54,7 @@ public static class EmulatorUpdates
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
 
-        string? load = null; var disabled = new List<string>();
+        string? load = null; var disabled = new List<string>(); bool read = false;
         string ini = Path.Combine(userFolder, "config", "qt-config.ini");
         try
         {
@@ -70,6 +71,7 @@ public static class EmulatorUpdates
                     string key = line[..eq].Trim(), val = line[(eq + 1)..].Trim();
                     if (section == "[Data%20Storage]")
                     {
+                        if (key is @"load_directory\default" or "load_directory") read = true;
                         if (key == @"load_directory\default") loadDefault = val == "true";
                         else if (key == "load_directory") loadValue = val;
                     }
@@ -85,7 +87,7 @@ public static class EmulatorUpdates
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new Facts(version, load, disabled);
+        return new Facts(version, load, disabled, read);
     }
 
     /// The user folder of an emulator target: two levels above a default load path (&lt;user&gt;\load\&lt;title&gt;),
@@ -112,6 +114,8 @@ public static class EmulatorUpdates
     {
         string key = t.Path;
         seen.TryGetValue(key, out var before);
+        // a settings file that is gone or has another layout doesn't say "default": the load folder seen last stays
+        if (!now.SettingsRead && before?.LoadDirectory is { } last) now = now with { LoadDirectory = last };
         (string?, string)? updated = before != null && now.Version != null && before.Version != now.Version ? (before.Version, now.Version) : null;
 
         string? moveTo = null;

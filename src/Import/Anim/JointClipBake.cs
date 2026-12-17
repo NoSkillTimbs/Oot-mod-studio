@@ -7,8 +7,7 @@ namespace OotModStudio.Import.Anim;
 
 /// Writes the skeleton editor's joint edits into an animation as the game stores it: every frame of the edited joints is
 /// worked out as the preview showed it (JointOffsets.Apply on the clip's own pose) and only those joints' tracks are
-/// keyed again; every other track keeps its bytes. (Re-encoding the whole clip would also have lost the collarbones'
-/// movement in the player's clips: their quaternion curve isn't decoded, see BoneTrack.QuaternionRotation.)
+/// keyed again; every other track keeps its bytes.
 public static class JointClipBake
 {
     /// <param name="Tracks">bone tracks changed</param>
@@ -57,12 +56,6 @@ public static class JointClipBake
             if (!moves && !turns) continue;
             string name = skeleton.Bones[b].Name;
             if (unbound?.Contains(name) == true) { if (bones.Contains(b)) skipped.Add($"{JointNames.Words(name)}: this mod's copy of the set leaves the joint out"); continue; }
-            if (turns && tracks[b] is { QuaternionRotation: true, AnimatesRotation: true })
-            {
-                skipped.Add($"{JointNames.Words(name)}'s turn: this animation moves that joint with a kind of key the app can't change");
-                turns = false;
-                if (!moves) continue;
-            }
             var fb = raw.Bones.FirstOrDefault(x => x.Name == name);
             if (fb == null && onlyItsTracks) continue;
             if (fb == null) raw.Bones.Add(fb = new FskaBone { Name = name });

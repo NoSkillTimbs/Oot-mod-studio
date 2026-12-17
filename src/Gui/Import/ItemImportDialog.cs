@@ -13,7 +13,7 @@ public static class ItemPreview
 {
     public static readonly Vector3 GhostColour = new(0.55f, 0.78f, 0.85f);
 
-    public static PreviewModel Compose(PreviewModel? game, SourceModel src, Placement placed, float gameLength)
+    public static PreviewModel Compose(PreviewModel? game, SourceModel src, Placement placed, float gameLength, IReadOnlyList<MeshData>? parts = null)
     {
         var pm = new PreviewModel { Name = "ItemImportPreview" };
         pm.Bones.Add(new PreviewBone { Name = "Root", Parent = -1, Scale = Vector3.One, Rotation = Quaternion.Identity, Translation = Vector3.Zero, BindWorld = Matrix4x4.Identity, InverseBind = Matrix4x4.Identity });
@@ -27,7 +27,7 @@ public static class ItemPreview
         foreach (var m in src.Materials) pm.Materials.Add(new PreviewMaterial { Name = "Import_" + m.Name, ConstantAlbedo = new Vector3(m.BaseColor.X, m.BaseColor.Y, m.BaseColor.Z) });
         if (src.Materials.Count == 0) pm.Materials.Add(new PreviewMaterial { Name = "Import", ConstantAlbedo = new Vector3(0.8f) });
         var turn = placed.Transform; turn.Translation = Vector3.Zero;
-        foreach (var m in src.Meshes)
+        foreach (var m in parts ?? src.Meshes)
         {
             var pos = m.Positions.Select(p => Vector3.Transform(p, placed.Transform)).ToArray();
             var nrm = m.Normals.Length == m.Positions.Length ? m.Normals.Select(n => Norm(Vector3.TransformNormal(n, turn))).ToArray() : Enumerable.Repeat(Vector3.UnitY, pos.Length).ToArray();
@@ -108,7 +108,7 @@ public sealed class ItemImportDialog : FooterDialog
     readonly GameItemShape _game;
     readonly PreviewModel? _gameModel;
     SourceModel _src;
-    readonly ToggleSwitch _auto = new(), _length = new(), _flip = new(), _colours = new(), _nearest = new();
+    readonly ToggleSwitch _auto = new(), _length = new(), _flip = new(), _colours = new(), _nearest = new(), _worn = new();
     readonly List<(NumericUpDown Box, Func<ItemPlacement, float> Get, Action<ItemPlacement, float> Set, float Factor)> _numbers = [];
     readonly Label _fileLabel = new() { AutoSize = true, UseMnemonic = false };
     bool _filling;
@@ -141,6 +141,7 @@ public sealed class ItemImportDialog : FooterDialog
             if (get != null) sw.Checked = get(Placement);
             sw.CheckedChanged += (_, _) => { if (_filling) return; set?.Invoke(Placement, sw.Checked); Refresh3D(); };
         }
+        if (game.MainBoneName == "Head_2") Switch("Wear it on the head, like a hat", _worn, p => p.Worn, (p, v) => p.Worn = v);
         Switch("Place it on the item automatically", _auto, p => p.Auto, (p, v) => p.Auto = v);
         Switch("Make it as long as the game's item", _length, p => p.MatchLength, (p, v) => p.MatchLength = v);
         Switch("Turn it end for end", _flip, p => p.Flip, (p, v) => p.Flip = v);
@@ -165,7 +166,7 @@ public sealed class ItemImportDialog : FooterDialog
         Number("Tip up / down (°)", -180, 180, 0, 1, p => p.TipUpDown, (p, v) => p.TipUpDown = v);
         Number("Tip left / right (°)", -180, 180, 0, 1, p => p.TipLeftRight, (p, v) => p.TipLeftRight = v);
         var resetAll = new Button { Text = "Reset everything", AutoSize = true, UseMnemonic = false };
-        resetAll.Click += (_, _) => { Placement = new ItemPlacement(); Fill(); Refresh3D(); };
+        resetAll.Click += (_, _) => { Placement = new ItemPlacement { Worn = _start.Worn }; Fill(); Refresh3D(); };
         controls.Controls.Add(resetAll);
         controls.SetColumnSpan(resetAll, 3);
 
@@ -214,7 +215,7 @@ public sealed class ItemImportDialog : FooterDialog
         _filling = true;
         try
         {
-            _auto.Checked = Placement.Auto; _length.Checked = Placement.MatchLength; _flip.Checked = Placement.Flip; _nearest.Checked = Placement.Weights == "nearest";
+            _worn.Checked = Placement.Worn; _auto.Checked = Placement.Auto; _length.Checked = Placement.MatchLength; _flip.Checked = Placement.Flip; _nearest.Checked = Placement.Weights == "nearest";
             foreach (var (box, get, _, f) in _numbers) box.Value = Math.Clamp((decimal)MathF.Round(get(Placement) * f, box.DecimalPlaces), box.Minimum, box.Maximum);
         }
         finally { _filling = false; }
@@ -224,7 +225,7 @@ public sealed class ItemImportDialog : FooterDialog
     void Refresh3D()
     {
         _fileLabel.Text = Path.GetFileName(File);
-        var placed = ItemImport.Place(ItemImport.Points(_src).ToList(), _game, Placement);
+        var placed = ItemImport.Place(ItemImport.Points(_src, Placement).ToList(), _game, Placement);
         var kind = PropClassifier.Classify(_src);
         var lines = new List<string>
         {
@@ -239,7 +240,7 @@ public sealed class ItemImportDialog : FooterDialog
         Notes.Text = string.Join("\r\n", lines.Select(l => "• " + l));
         if (Viewport != null)
         {
-            Viewport.Model = ItemPreview.Compose(_gameModel, _src, placed, _game.Length);
+            Viewport.Model = ItemPreview.Compose(_gameModel, _src, placed, _game.Length, Placement.Worn ? Headwear.Parts(_src) : null);
             Viewport.FrameModel();
         }
     }

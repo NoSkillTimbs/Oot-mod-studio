@@ -37,7 +37,7 @@ public sealed class AnimGlb
         try
         {
             string file = Path.Combine(temp, "model.glb");
-            Warnings = GltfExporter.Export(body, textures, file).Warnings;
+            Warnings = GltfExporter.Export(body, textures, file, maps: false).Warnings;
             var b = File.ReadAllBytes(file);
             int json = (int)BitConverter.ToUInt32(b, 12);
             _json = Encoding.UTF8.GetString(b, 20, json);

@@ -22,35 +22,25 @@ namespace OotModStudio.Gui;
 ///
 /// It reads the catalog off the UI thread (once per dump), keeps the editor for the working mod (stored choices
 /// merged), plays the rows' ▶ with <see cref="VoicePreview"/> and the bar with a <see cref="WavePlayer"/> (pause and
-/// seek; one player plays at a time, so either stops the other), shows the selected sound's animation on the right
-/// character (Characters only), imports files, saves, and applies into the working mod (WorkingModOrAsk, as the
-/// voices do).
+/// seek; one player plays at a time, so either stops the other), imports files, saves, and applies into the working
+/// mod (WorkingModOrAsk, as the voices do).
 public sealed partial class MainForm
 {
-    /// One audio editor on screen: the panel, its player bar and player, and (Characters) the preview it drives.
+    /// The audio editor on screen: the panel, its player bar and player.
     sealed class AudioDeck
     {
         public required AudioEditorPanel Panel { get; init; }
         public required AudioPlayerBar Bar { get; init; }
-        /// Characters: the page whose preview plays the sound's animation. Null on the Audio tab.
-        public CatalogView? View { get; init; }
         public readonly WavePlayer Wave = new();
         public System.Windows.Forms.Timer Tick { get; } = new() { Interval = 80 };
         public AudioEntry? Loaded;        // the sound the bar holds
         public AudioPick? LoadedPick;
         public bool Shown;
-        /// Characters › Audio is the sub-tab picked (Shown also needs the Characters tab in view; review AUD-P1).
-        public bool SubTabOn;
         public readonly AudioTurns Turns = new();
         public string Origin => Panel.Origin;
     }
 
-    AudioDeck? _charAudio, _tabAudio;
-    IEnumerable<AudioDeck> AudioDecks => new[] { _charAudio, _tabAudio }.OfType<AudioDeck>();
-
-    /// Characters › Audio's panel and bar (tests and pictures).
-    AudioEditorPanel? _audioPanel => _charAudio?.Panel;
-    AudioPlayerBar? _audioBar => _charAudio?.Bar;
+    AudioDeck? _tabAudio;
 
     Task<AudioCatalog?>? _audioCatalog;
     int _audioCatalogDump = -1;      // the dump the catalog (and the editor shown) was read from (Studio.DumpGeneration)
@@ -61,11 +51,8 @@ public sealed partial class MainForm
     /// method is posted to the window's thread, and dropped once the window has closed (<see cref="UiGate"/>).
     UiGate.Awaiter AudioUi() => _audioGate!.Hop();
 
-    /// The index of the Audio sub-tab in the Characters side panel (SwapPanel.Tabs).
-    internal static int AudioTabIndex => Array.IndexOf(SwapPanel.Tabs, "Audio");
-
     /// The editor both places show (null until read).
-    AudioEditorModel? AudioModel => AudioDecks.Select(d => d.Panel.Model).FirstOrDefault(m => m != null);
+    AudioEditorModel? AudioModel => _tabAudio?.Panel.Model;
 
     /// Shows <paramref name="model"/> (or <paramref name="note"/>) in every place. The same model again keeps each
     /// place's selection and Characters' Animation box (review AUD-B4: every Save or Apply blanked it); another model
@@ -73,13 +60,12 @@ public sealed partial class MainForm
     void SetAudioModel(AudioEditorModel? model, string? note = null)
     {
         var was = AudioModel;
-        foreach (var d in AudioDecks) d.Panel.SetModel(model, note);
-        if (model != null && AudioDecks.FirstOrDefault(d => d.Shown) is { } shown) model.EditOrigin = shown.Origin;
+        _tabAudio?.Panel.SetModel(model, note);
+        if (model != null && _tabAudio is { Shown: true } shown) model.EditOrigin = shown.Origin;
         if (!ReferenceEquals(was, model))
         {
             if (was != null) was.Changed -= AudioModelChanged;
             if (model != null) model.Changed += AudioModelChanged;
-            if (model != null && _charAudio is { View: not null } c && c.Panel.List.Selected is { } sel) _ = AudioSelected(c, sel);
             PaletteChanged("Sound");   // the palette's sounds are this model's catalog (PAL-B1: it stayed empty when opened first)
         }
         AudioTabSelected(_tabAudio?.Panel.List.Selected);
@@ -94,13 +80,12 @@ public sealed partial class MainForm
     }
 
     /// Wires a deck's panel and bar (both places).
-    AudioDeck NewAudioDeck(AudioEditorPanel panel, AudioPlayerBar bar, CatalogView? v)
+    AudioDeck NewAudioDeck(AudioEditorPanel panel, AudioPlayerBar bar)
     {
         _audioGate ??= new UiGate(this);
-        var d = new AudioDeck { Panel = panel, Bar = bar, View = v };
+        var d = new AudioDeck { Panel = panel, Bar = bar };
         panel.PlayRequested += (e, pick) => _ = PlayAudioRow(d, e, pick);
         panel.SelectedChanged += e => _ = AudioSelected(d, e);
-        if (v != null) panel.ClipPicked += c => _ = ShowAudioClip(v, d, c);
         panel.ImportRequested += e => _ = ImportAudio(d, e);
         panel.ExportRequested += e => _ = ExportAudioWav(e);
         panel.ExportAllRequested += sounds => _ = ExportAllAudio(sounds);
@@ -113,70 +98,11 @@ public sealed partial class MainForm
         bar.RepeatChanged += on => d.Wave.Repeat = on;
         bar.Seeked += t => AudioSeek(d, t);
         d.Tick.Tick += (_, _) => AudioTick(d);
+        // another working mod: the editor is read again for it (a folder watcher can change it from another thread)
+        WorkingModChanged += (Action<ModTarget?>)(mod => UI(() => { if (d.Shown) _ = LoadAudio(); }));
         Disposed += (_, _) => { d.Tick.Dispose(); d.Wave.Dispose(); VoicePreview.Stop(); };
         if (AudioModel is { } m) panel.SetModel(m);
         return d;
-    }
-
-    /// Hooks the Audio sub-tab in (called once from BuildSwapTab).
-    void SetUpAudio(CatalogView v, SidePanel right, SubTabs tabs)
-    {
-        if (AudioTabIndex < 0) return;
-        var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Visible = false, Origin = AudioOrigin.Characters, ScopeShown = true };
-        SetUpVoiceLanguages(panel);
-        right.Body.Controls.Add(panel);
-        right.Body.Controls.SetChildIndex(panel, 0);   // docked last: below the sub-tabs, filling the rest
-        Theme.Apply(panel);
-        var bar = new AudioPlayerBar { Dock = DockStyle.Bottom, Visible = false, AccessibleName = "Sound player (Characters › Audio)" };
-        v.Frame.Controls.Add(bar);
-        var d = _charAudio = NewAudioDeck(panel, bar, v);
-        SetUpAudioScope(d, v);   // the "Only the characters in this swap" switch (MainForm.AudioTab.cs)
-        // the working mod can change from another thread (folder watchers): the editor is read again on the window's
-        WorkingModChanged += mod => UI(() => { if (AudioDecks.Any(x => x.Shown)) _ = LoadAudio(); });
-
-        tabs.SelectedChanged += i => ShowAudio(v, right, i == AudioTabIndex);
-        if (tabs.Selected == AudioTabIndex) ShowAudio(v, right, true);
-    }
-
-    /// The Audio sub-tab shown or left: its panel, and the player bar under the preview in place of the animation bar.
-    void ShowAudio(CatalogView v, SidePanel right, bool show)
-    {
-        if (_charAudio is not { } d) return;
-        d.Shown = show;
-        d.SubTabOn = show;
-        d.Panel.Visible = show;
-        d.Bar.Visible = show;
-        v.Player.Bar.Visible = !show;
-        v.Frame.PerformLayout();   // the frame keeps room for whichever bar is docked at its bottom
-        if (show)
-        {
-            right.Title = "Audio";
-            d.Tick.Start();
-            if (d.Panel.Model is { } m) m.EditOrigin = d.Origin;
-            _ = LoadAudio();
-        }
-        else
-        {
-            d.Tick.Stop();
-            d.Wave.Stop();
-            d.Bar.Playing = false;
-            AudioNoModel(v, null);
-        }
-    }
-
-    string? _audioHeldTitle;
-
-    /// A sound tied to no animation (music, menus): the preview shows no model and says so; null puts the model back.
-    void AudioNoModel(CatalogView v, AudioEntry? untied)
-    {
-        if (v.Viewport is { } vp) vp.Visible = untied == null;
-        if (untied != null)
-        {
-            _audioHeldTitle ??= v.Frame.Title;
-            v.Frame.Title = "Not tied to an animation";
-            v.Player.SetPlaying(false);
-        }
-        else if (_audioHeldTitle != null) { v.Frame.Title = _audioHeldTitle; _audioHeldTitle = null; }
     }
 
     // ------------------------------------------------------------------ the editor
@@ -189,7 +115,7 @@ public sealed partial class MainForm
     async Task<AudioEditorModel?> LoadAudio(string? root = null)
     {
         AudioLoadsForTests++;
-        if (!AudioDecks.Any()) return null;
+        if (_tabAudio == null) return null;
         root ??= PeekWorkingMod()?.Root ?? "";
         // the catalog and the editor belong to one dump: another dump (Settings) reads them again
         int dump = _studio.DumpGeneration;
@@ -263,6 +189,7 @@ public sealed partial class MainForm
     {
         using var dlg = new OpenFileDialog { Title = $"A sound for “{e.Name}”", Filter = AudioImport.DialogFilter };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var origin = d.Origin;
         var model = await AudioFor("the imported sound");
         if (model == null) return;
         try
@@ -270,7 +197,8 @@ public sealed partial class MainForm
             // read once now, so a file that won't play is said at once, not at Apply
             var pcm = await Task.Run(() => AudioImport.Read(dlg.FileName)).ConfigureAwait(false);
             await AudioUi();
-            model.EditOrigin = d.Origin;
+            if (!ReferenceEquals(AudioModel, model)) { Toast(Tone.Warn, $"Another mod's sounds were opened while {Path.GetFileName(dlg.FileName)} was read, so nothing was changed. Import it again."); return; }
+            model.EditOrigin = origin;
             model.Import(e.Cue, dlg.FileName);
             Toast(Tone.Good, $"“{e.Name}” will play {Path.GetFileName(dlg.FileName)} ({pcm.Seconds:0.0} s, made {e.KindText.ToLowerInvariant()}). Save it to your mod to keep it.");
         }
@@ -306,7 +234,7 @@ public sealed partial class MainForm
     /// The other place's pending edits aren't written (AUD-C1): the toast says how many wait for its Apply.
     async Task ApplyAudio(AudioDeck d)
     {
-        var panels = AudioDecks.Select(x => x.Panel).ToList();
+        AudioEditorPanel[] panels = [d.Panel];
         ModWriteSession? writing = null;
         try
         {
@@ -410,10 +338,12 @@ public sealed partial class MainForm
         if (d.Panel.Model is not { } m) return;
         d.Wave.Stop();
         d.Bar.Playing = false;
+        int turn = d.Turns.Row();
         try
         {
             var wav = await Task.Run(() => AudioSounds.Row(_studio, m, e, pick)).ConfigureAwait(false);
             await AudioUi();
+            if (!d.Turns.RowIsCurrent(turn)) return;   // another sound was played meanwhile
             if (wav == null) Toast(Tone.Warn, $"{e.Name}: the sound couldn't be read.");
             else if (!VoicePreview.Play(wav)) Toast(Tone.Warn, $"{e.Name} couldn't be played: is a sound device on?");
         }
@@ -421,13 +351,12 @@ public sealed partial class MainForm
     }
 
     /// The bar's Play/Pause: the selected sound's current choice (its pick, else the original), from where the bar
-    /// stands; the preview's clip plays and pauses with it (Characters).
+    /// stands.
     async Task AudioPlayPause(AudioDeck d)
     {
         if (d.Panel.Model is not { } m) return;
         var bar = d.Bar;
-        var v = d.View;
-        if (bar.Playing) { d.Wave.Pause(); bar.Playing = false; v?.Player.SetPlaying(false); return; }
+        if (bar.Playing) { d.Wave.Pause(); bar.Playing = false; return; }
         if (d.Panel.List.Selected is not { } e)
         {
             if (d.Panel.List.VisibleSounds.FirstOrDefault() is not { } first) { Toast(Tone.Info, "Open a category and pick a sound to play."); return; }
@@ -453,46 +382,23 @@ public sealed partial class MainForm
         if (d.Wave.Paused) d.Wave.Resume(); else d.Wave.Play(bar.Position);
         if (!d.Wave.Ok) { Toast(Tone.Warn, "The sound couldn't be played: is a sound device on?"); return; }
         bar.Playing = true;
-        if (v != null && v.Player.HasClip) { SeekClip(v, bar.Position); v.Player.SetPlaying(true); }
     }
 
     void AudioSeek(AudioDeck d, double t)
     {
         if (d.Wave.Loaded) d.Wave.Seek(t);
-        if (d.View is { } v && v.Player.HasClip) SeekClip(v, t);
-    }
-
-    /// Puts the preview's clip at <paramref name="seconds"/> into it (30 frames a second, wrapping), playing or not
-    /// as it was. The clip player has no seek of its own: it is advanced by the difference.
-    static void SeekClip(CatalogView v, double seconds)
-    {
-        var p = v.Player;
-        if (!p.HasClip || p.FrameCount <= 0) return;
-        bool was = p.Playing;
-        double want = seconds * 30 % p.FrameCount;
-        p.SetPlaying(true);
-        float before = p.Frame;
-        double need = want - before;
-        p.Advance(need / 30.0);
-        // the player's speed setting scales Advance: the rest of the way at the speed it showed
-        double moved = p.Frame - before;
-        if (Math.Abs(moved) > 0.01 && Math.Abs(need - moved) > 0.5) p.Advance((need - moved) / 30.0 * (need / moved));
-        p.SetPlaying(was);
-        p.ApplyFrame();
     }
 
     void AudioTick(AudioDeck d)
     {
-        if (d.View != null) AudioScopeTick(d, d.View);   // the selected character or the working mod changed: the filter follows
         var bar = d.Bar;
-        var v = d.View;
         if (!d.Wave.Loaded) return;
         // another player started (a row's ▶; only one plays at a time): the bar shows it stopped where it was
-        if (bar.Playing && !d.Wave.Playing && !d.Wave.AtEnd && !d.Wave.Paused) { bar.Playing = false; v?.Player.SetPlaying(false); return; }
+        if (bar.Playing && !d.Wave.Playing && !d.Wave.AtEnd && !d.Wave.Paused) { bar.Playing = false; return; }
         if (d.Wave.AtEnd)
         {
-            if (bar.Repeat) { d.Wave.Play(0); if (v != null && v.Player.HasClip) SeekClip(v, 0); }
-            else if (bar.Playing) { bar.Playing = false; bar.Position = bar.Length; v?.Player.SetPlaying(false); d.Wave.Stop(); return; }
+            if (bar.Repeat) d.Wave.Play(0);
+            else if (bar.Playing) { bar.Playing = false; bar.Position = bar.Length; d.Wave.Stop(); return; }
         }
         if (bar.Playing) bar.Position = d.Wave.Position;
     }
@@ -528,8 +434,7 @@ public sealed partial class MainForm
 
     // ------------------------------------------------------------------ the preview
 
-    /// Another sound picked: the bar shows its length; on Characters the panel the animations it goes with, and the
-    /// first one plays on its character in the preview; on the Audio tab the centre says what the sound is.
+    /// Another sound picked: the bar shows its length, and the centre says what the sound is.
     async Task AudioSelected(AudioDeck d, AudioEntry? e)
     {
         if (!_audioGate!.OnUiThread) await AudioUi();
@@ -542,46 +447,7 @@ public sealed partial class MainForm
             bar.Length = e?.Seconds ?? 0;
             d.Loaded = null;
         }
-        var panel = d.Panel;
-        if (d.View is not { } v) { AudioTabSelected(e); return; }
-        if (e == null) { panel.SetClips(null); AudioNoModel(v, null); return; }
-        int turn = d.Turns.Select();
-        panel.SetClips(null);
-        IReadOnlyList<SoundClip> clips;
-        try { clips = await Task.Run(() => AudioAnimations.For(_studio, e)).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { UI(() => { Log($"Audio: couldn't read the animations for {e.Name} ({ex.Message})"); }); clips = []; }
-        await AudioUi();
-        if (!d.Turns.SelectIsCurrent(turn) || !ReferenceEquals(panel.List.Selected, e)) return;
-        string? who = clips.Count > 0 ? CharacterFor(clips[0].Actor)?.DisplayName : null;
-        panel.SetClips(clips, who);
-        AudioNoModel(v, clips.Count == 0 ? e : null);
-        if (clips.Count > 0) panel.PickClip(0);
-    }
-
-    CatalogEntry? CharacterFor(string actor) =>
-        _catalog?.Entries.Where(c => AudioAnimations.ModelIsActor(c.Id, actor)).OrderBy(c => c.Id.Length).FirstOrDefault();
-
-    /// Shows the clip on its character: the character is picked in the list when another is shown, then the clip plays
-    /// (paused at its start unless the bar is playing).
-    async Task ShowAudioClip(CatalogView v, AudioDeck d, SoundClip clip)
-    {
-        if (_catalog is not { } cat || CharacterFor(clip.Actor) is not { } who) { Log($"Audio: no character in the catalog plays {clip.Actor}'s animations."); return; }
-        if (v.Selected != who)
-        {
-            v.Filling = true;
-            try { v.List.SelectedTag = who; } finally { v.Filling = false; }
-            await SelectCatalogEntry(v, who);
-            await AudioUi();
-            if (v.Selected != who) return;
-        }
-        var r = v.Clips.Rows.FirstOrDefault(x => x.Clip.Name == clip.Clip)
-                ?? cat.ArchivesFor(who).SelectMany(a => a.Clips.Select(c => new ClipRef(a, c))).FirstOrDefault(x => x.Clip.Name == clip.Clip);
-        if (r == null) { Log($"Audio: {who.DisplayName} has no clip {clip.Clip} in its animation sets."); return; }
-        bool started = await v.Player.Play(r, v.ShowMods.Checked);
-        await AudioUi();
-        if (!started) return;
-        if (d.Bar.Playing) SeekClip(v, d.Bar.Position);
-        else { v.Player.SetPlaying(false); SeekClip(v, 0); }
+        AudioTabSelected(e);
     }
 
     /// "Export .wav…": the game's own sound as a .wav (more than two channels: a 5.1 WAVE_FORMAT_EXTENSIBLE file).
@@ -624,11 +490,5 @@ public sealed partial class MainForm
         string kept = result.AlreadyThere > 0 ? $", {result.AlreadyThere:N0} were already there" : "";
         if (result.Problems.Count == 0) Toast(Tone.Good, $"Exported {result.Written:N0} sounds{kept}.");
         else Toast(Tone.Warn, $"Exported {result.Written:N0} sounds{kept}; {result.Problems.Count:N0} couldn't be read (see Details).");
-    }
-
-    void SetUpVoiceLanguages(AudioEditorPanel panel)
-    {
-        panel.Languages.SetExtra(_cfg.AudioLanguages);
-        panel.Languages.ExtraChanged += extra => { _cfg.AudioLanguages = extra.Count == 0 ? null : extra.Order(StringComparer.Ordinal).ToList(); _cfg.Save(); };
     }
 }

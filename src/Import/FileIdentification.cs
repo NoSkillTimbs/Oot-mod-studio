@@ -244,7 +244,7 @@ public static class FileIdentification
         {
             if (Head(archive, 2) is [(byte)'P', (byte)'K'])
             {
-                using var z = ZipFile.OpenRead(archive);
+                using var z = Containers.ZipNames.Open(archive);
                 return z.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => (e.FullName.Replace('\\', '/'), e.Length)).ToList();
             }
             return Mods.ModInspector.List7z(archive);
@@ -262,8 +262,25 @@ public static class FileIdentification
                                   || EndsWithAny(e.Name, GameFileExtensions));
         if (mod) return new(full, modKind, null, [], null);
         var models = useful.Where(e => IsSourceModelFile(e.Name) && !IsBlendBackupOfAnother(e.Name, useful)).ToList();
-        if (models.Count == 0) return new(full, modKind, null, [], null);
-        var pick = models.OrderByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
+        if (models.Count == 0)
+        {
+            var packed = useful.Where(e => IsArchiveName(e.Name)).ToList();
+            if (packed.Count > 0 && packed.Count >= 0.5f * useful.Count)
+                return new(full, modKind, $"it holds {packed.Count} more archive{(packed.Count == 1 ? "" : "s")} ({string.Join(", ", packed.Take(3).Select(e => System.IO.Path.GetFileName(e.Name)))}{(packed.Count > 3 ? ", …" : "")}); extract it and pick one of those", [], null);
+            return new(full, modKind, null, [], null);
+        }
+        // a character with its weapons, effects and hats beside it: the character
+        static bool Extra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // of several bodies, one whose textures are there ("GKS_base" for GKS_body, with GKD_body and GKL_body beside it)
+        var images = useful.Select(e => System.IO.Path.GetFileName(e.Name)).Where(n => ImageExtensions.Contains(Ext(n).ToLowerInvariant())).ToList(); long most = models.Max(m => m.Size);
+        bool Dressed((string Name, long Size) m)
+        {
+            string stem = System.IO.Path.GetFileNameWithoutExtension(m.Name), first = stem.Split(['_', '-', ' ', '.'], 2)[0];
+            return first.Length >= 3 && first.Length < stem.Length && m.Size > 0.3 * most && images.Any(n => n.Length > first.Length && n.StartsWith(first, StringComparison.OrdinalIgnoreCase) && n[first.Length] is '_' or '-' or ' ');
+        }
+        // a pack of one hat: the hat, not the fireball beside it
+        bool hat = Item.Headwear.Named(full); bool Hat((string Name, long Size) m) => hat && Item.Headwear.Named(m.Name);
+        var pick = models.OrderByDescending(Hat).ThenBy(m => Extra(m.Name)).ThenByDescending(Dressed).ThenByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
         string inner = inFolder ? System.IO.Path.Combine(full, pick.Name.Replace('/', System.IO.Path.DirectorySeparatorChar)) : pick.Name;
         string where = inFolder ? "folder" : "archive";
         string why = $"the {where} has no romfs/ or exefs/ and holds the model {System.IO.Path.GetFileName(pick.Name)}"

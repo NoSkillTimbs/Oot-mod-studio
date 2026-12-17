@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.RegularExpressions;
 using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Rig;
@@ -22,7 +23,7 @@ namespace OotModStudio.Import.Rig;
 /// step: the face step runs only on a source with no Face_Root of its own.
 public static class FaceBoneMap
 {
-    enum Role { None, UpperLid, LowerLid, Lash, EyeCentre, Eyeball, Brow, UpperLip, LowerLip, Corner, Chin, Nose, Cheek, TeethUp, TeethDown, Tongue, Other }
+    enum Role { None, UpperLid, LowerLid, Lash, EyeCentre, Eyeball, Brow, UpperLip, LowerLip, Corner, Chin, Nose, Cheek, TeethUp, TeethDown, Tongue, Jaw, Lid, Lip, Other }
 
     /// Below this many recognised face bones the source has no face rig worth mapping (a VRM's two eye bones): the
     /// mapper's old rule stays.
@@ -43,10 +44,23 @@ public static class FaceBoneMap
 
     // ==================================================================== roles
 
-    static readonly string[] NotFace = ["hair", "ear", "ribbon", "attach", "tear", "shade", "height", "line", "target", "sp", "he", "acce", "hat", "cloth", "ph", "end", "tip", "nub"];
+    static readonly string[] NotFace = ["hair", "ear", "ribbon", "attach", "tear", "shade", "height", "line", "target", "sp", "he", "acce", "hat", "cloth", "ph", "end", "tip", "nub", "frown", "siwa", "shadow", "miken"];
+
+    static readonly (Regex Was, string Is)[] Spelled =
+    [
+        (new(@"^([LR])FJ"), "$1_"), (new(@"^FJ"), ""), (new(@"(?i)(lip|teeth)L-node$"), "$1_lower"), (new(@"(?i)(lip|teeth)U-node$"), "$1_upper"), (new(@"(?i)LipS-node$"), "lip_side"),   // Melee
+        (new(@"^(GDU|GD|G|J|JNT|DEF|c)_(?=[A-Za-z]{2})"), ""),                                                          // a bone's kind, not its name
+        (new(@"(?i)(^|_)(up|low)(in|mid|out|center)(?=_|$)"), "$1$2_$3"),                                                 // eyelid_upmid
+        (new(@"(?i:mayu(ge)?)(?![a-z]{3})"), "brow"), (new(@"(?i)eyeblow"), "brow"), (new(@"(?i)mabuta|(?<![a-z])eld"), "eyelid"), (new(@"(?i)kuchibiru"), "lip"),
+        (new(@"(?i)(?<![a-z])(kuchi|mou)(?![a-z])"), "mouth"), (new(@"(?i)(?<![a-z])ago(?![a-z])"), "chin"), (new(@"(?i)(?<![a-z])hoho(?![a-z])"), "cheek"),
+    ];
+
+    /// What a source bone's name says it moves, and its side (1 left, -1 right): for the tests.
+    internal static (string, int) RoleOf(string name) { var (r, s) = SourceRole(name); return (r.ToString(), s); }
 
     static (Role Role, int Side) SourceRole(string name)
     {
+        foreach (var (was, now) in Spelled) name = was.Replace(name, now);
         var tokens = NameClassifier.Tokenize(name);
         int side = 0;
         var w = new List<string>();
@@ -57,31 +71,33 @@ public static class FaceBoneMap
             if (t is "c" or "center" or "centre" || t.All(char.IsDigit)) continue;
             w.Add(t);
         }
-        if (w.Count == 0 || w.Any(x => NotFace.Contains(x))) return (Role.None, side);
         string all = string.Concat(w);
         bool Has(params string[] k) => w.Any(k.Contains);
+        bool mouth = all.Contains("lip") || all.Contains("jaw") || all.Contains("chin");
+        if (w.Count == 0 || w.Any(x => NotFace.Contains(x) && !(x == "end" && mouth))) return (Role.None, side);
         bool up = Has("up", "upper", "top"), down = Has("bottom", "down", "low", "lower", "under");
         if (all.Contains("tongue")) return (w.Count == 1 ? Role.Tongue : Role.Other, side);
         if (all.Contains("tooth") || all.Contains("teeth")) return (up ? Role.TeethUp : down ? Role.TeethDown : Role.Other, side);
         if (all.Contains("lash")) return (Role.Lash, side);
-        if (all.Contains("brow")) return (Has("offset", "sub", "root") ? Role.Other : Role.Brow, side);
+        if (all.Contains("brow")) return (Has("offset", "sub", "root") || all.Contains("sub") ? Role.Other : Role.Brow, side);
         if (all.Contains("lid") || all.StartsWith("eye"))
         {
-            if (Has("locator", "loc")) return (Role.EyeCentre, side);
-            if (w.Count == 1 && w[0] is "eye" or "eyeball") return (Role.Eyeball, side);
+            if (Has("locator", "loc") || all == "eyebase" && side != 0) return (Role.EyeCentre, side);
+            if (w.Count == 1 && (w[0] == "eye" || w[0].StartsWith("eyeball", StringComparison.Ordinal))) return (Role.Eyeball, side);
             if (up) return (Role.UpperLid, side);
             if (down) return (Role.LowerLid, side);
-            return (Role.Other, side);
+            return (all.Contains("lid") && side != 0 ? Role.Lid : Role.Other, side);
         }
         if (all.Contains("mouth") || all.Contains("lip"))
         {
-            if (Has("sub", "root", "in", "offset")) return (Role.Other, side);
+            if (Has("sub", "root", "offset")) return (Role.Other, side);
             if (up) return (Role.UpperLip, side);
             if (down) return (Role.LowerLip, side);
-            if (Has("middle", "corner", "end", "side", "mid")) return (Role.Corner, side);
+            if (Has("middle", "corner", "end", "side", "mid") && side != 0) return (Role.Corner, side);
+            if (w.Count == 1 && w[0] == "lip" && side == 0) return (Role.Lip, 0);
             return (Role.Other, side);
         }
-        if (all.Contains("chin") || all.Contains("jaw")) return (w.Count == 1 ? Role.Chin : Role.Other, side);
+        if (all.Contains("chin") || all.Contains("jaw")) return (up ? Role.Other : down && all.Contains("jaw") ? Role.Jaw : w.Count == 1 || w.Count == 2 && w[1] == "end" ? Role.Chin : Role.Other, side);
         if (all.Contains("nose")) return (w.Count == 1 ? Role.Nose : Role.Other, side);
         if (all.Contains("cheek")) return (Has("offset", "root") ? Role.Other : Role.Cheek, side);
         if (all.Contains("smile")) return (Role.Other, side);
@@ -101,6 +117,7 @@ public static class FaceBoneMap
         if (n == "Lip_Up" || n.StartsWith("Lip_Up_", StringComparison.Ordinal)) return (Role.UpperLip, side);
         if (n == "Lip_Down" || n.StartsWith("Lip_Down_", StringComparison.Ordinal)) return (Role.LowerLip, side);
         if (n == "Chin_Point") return (Role.Chin, 0);
+        if (n == "Chin") return (Role.Jaw, 0);
         if (n == "Nose") return (Role.Nose, 0);
         if (n.StartsWith("Cheek_", StringComparison.Ordinal) && side != 0) return (Role.Cheek, side);
         if (n == "Teeth_Up") return (Role.TeethUp, 0);
@@ -129,6 +146,13 @@ public static class FaceBoneMap
             eyeL ??= Avg(b => b.Side == 1 && EyePart(b.Role));
             eyeR ??= Avg(b => b.Side == -1 && EyePart(b.Role));
             mouth ??= Avg(b => b.Role is Role.UpperLip or Role.LowerLip or Role.Corner);
+            // only a mouth, or only eyes: the other is put where a face has it (it places nothing itself)
+            if (mouth is { } only && (eyeL == null || eyeR == null))
+            {
+                float half = bones.Where(b => b.Role is Role.UpperLip or Role.LowerLip or Role.Corner).Select(b => MathF.Abs(b.P.X - only.X)).DefaultIfEmpty(0).Max(); if (half < 1e-4f) half = 0.025f;
+                eyeL = only + new Vector3(1.4f * half, 2.2f * half, 0); eyeR = only + new Vector3(-1.4f * half, 2.2f * half, 0);
+            }
+            else if (eyeL is { } el && eyeR is { } er && mouth == null) mouth = (el + er) / 2 - new Vector3(0, 0.8f * MathF.Abs(el.X - er.X), 0);
             if (eyeL is not { } l || eyeR is not { } r || mouth is not { } m) return null;
             var f = new Frame { EyeL = l, EyeR = r, Mouth = m, HalfGap = MathF.Abs(l.X - r.X) / 2, Height = (l.Y + r.Y) / 2 - m.Y };
             if (f.HalfGap < 1e-4f || f.Height < 1e-4f) return null;
@@ -249,7 +273,36 @@ public static class FaceBoneMap
             reason[i] = $"face bone ({Describe(roles[i].Role)}), best placed for {target.Bones[t].Name}";
             mapped++;
         }
+        if (MouthStill(src, roles))
+            for (int i = 0; i < n; i++)
+                if (s2t[i] >= 0 && IsFaceTarget(target, s2t[i]) && Mouth(roles[i].Role)) { s2t[i] = -1; conf[i] = 0; reason[i] = null; mapped--; }
+        // the game's lids belong to the row's widest place, not to the bone that happens to sit where Link's lid is
+        if (Lids(src, s2t, target) is { } rows)
+        {
+            for (int i = 0; i < n; i++) if (rows.To[i] >= 0 && s2t[i] >= 0) { s2t[i] = -1; conf[i] = 0; reason[i] = null; mapped--; }
+            foreach (var (lid, i) in rows.Middle)
+            {
+                int t = target.Bone(lid); for (int o = 0; o < n; o++) if (s2t[o] == t) { s2t[o] = -1; conf[o] = 0; reason[o] = null; mapped--; }
+                s2t[i] = t; conf[i] = 0.85f; reason[i] = $"the {(lid.Contains("_Up_") ? "upper" : "lower")} lid where the eye is open widest"; mapped++;
+            }
+        }
         return $"face: {mapped} of the target's {tb.Count} face bones took the model's face bones (lids, brows, lips, chin by name and place in the face; {cleared} name/eye matches replaced); other face bones follow the nearest mapped bone of the same part";
+    }
+
+    static bool Mouth(Role r) => r is Role.UpperLip or Role.LowerLip or Role.Corner or Role.Jaw or Role.Chin or Role.TeethUp or Role.TeethDown or Role.Tongue or Role.Lip;
+
+    /// A monster's mouth: a snout far ahead of the eyes, or one single bone for all of it. A person's words would tear it, so
+    /// it stays as it was made.
+    static bool MouthStill(SourceModel src, (Role Role, int Side)[] roles)
+    {
+        var skin = SkinAt(src); Vector3? Mean(Func<(Role Role, int Side), bool> which) { var l = Enumerable.Range(0, roles.Length).Where(i => which(roles[i]) && skin[i] != null).Select(i => skin[i]!.Value).ToList(); return l.Count == 0 ? null : l.Aggregate(Vector3.Zero, (a, b) => a + b) / l.Count; }
+        int bones = Enumerable.Range(0, roles.Length).Count(i => skin[i] != null && Mouth(roles[i].Role) && roles[i].Role is not (Role.TeethUp or Role.TeethDown or Role.Tongue)); if (bones == 0) return false;
+        if (bones < 2) return true;
+        bool Eye(Role r) => r is Role.Eyeball or Role.UpperLid or Role.LowerLid or Role.Lid;
+        if (Mean(r => r.Role is Role.UpperLip or Role.LowerLip or Role.Corner or Role.Lip) is not { } mouth || Mean(r => Eye(r.Role) && r.Side > 0) is not { } l || Mean(r => Eye(r.Role) && r.Side < 0) is not { } r) return false;
+        var across = l - r; float apart = across.Length(); if (apart < 1e-6f) return false;
+        var down = mouth - (l + r) / 2; down -= across * (Vector3.Dot(down, across) / (apart * apart));
+        return MathF.Abs(down.Z) > 0.9f * apart;
     }
 
     static string Describe(Role r) => r switch
@@ -298,6 +351,72 @@ public static class FaceBoneMap
         return r;
     }
 
+    /// How an eye's rows of lid bones close on the game's one upper and one lower lid.
+    public sealed class LidRows
+    {
+        /// Per source bone: the game lid its skin goes to (-1: not a lid of a row), and how much of it; the rest stays on the head.
+        public required int[] To; public required float[] Share;
+        /// Where the game's lid bones sit (the file's space): over and under each other where the eye is open widest.
+        public required Dictionary<string, Vector3> Joints;
+        /// The source bone nearest to each of them.
+        public Dictionary<string, int> Middle = new(StringComparer.Ordinal);
+        public required int Head;
+    }
+
+    /// Most faces have three or four lid bones over the eye and as many under it; the game has one that closes the whole
+    /// lid. Moved alike, the corners (where the eye is hardly open) go as far as the middle: past the other lid, or the
+    /// middle stops half way (a slanted blink, or half a one). Each lid bone takes the share of the
+    /// game's lid that its own distance to the other lid is of the widest one, so the two lids meet along the whole eye.
+    /// Null when no eye has both lids.
+    public static LidRows? Lids(SourceModel src, int[] s2t, PreviewModel target)
+    {
+        int n = src.Bones.Count;
+        if (s2t.Length != n || Analyse(src, s2t, target, mappingDone: true) is not { } a) return null;
+        var skin = SkinAt(src); var rows = new LidRows { To = Enumerable.Repeat(-1, n).ToArray(), Share = new float[n], Joints = new(StringComparer.Ordinal), Head = a.Head };
+        bool any = false;
+        foreach (int side in new[] { 1, -1 })
+        {
+            string s = side > 0 ? "_L" : "_R"; int up = target.Bone("Eyelid_Up_Mid" + s), down = target.Bone("Eyelid_Down_Mid" + s); if (up < 0 || down < 0) continue;
+            var lids = Enumerable.Range(0, n).Where(i => a.Roles[i].Role is Role.UpperLid or Role.LowerLid or Role.Lash && a.Roles[i].Side == side && skin[i] != null).ToList();
+            // a lid bone sits on its lid, or (one pivot for both lids) in the eye's middle: then its skin says where the lid is
+            bool pivots = lids.Any(i => a.Roles[i].Role == Role.UpperLid && lids.Any(j => a.Roles[j].Role == Role.LowerLid && Vector3.Distance(src.Bones[i].BindWorld.Translation, src.Bones[j].BindWorld.Translation) < 0.2f * Vector3.Distance(skin[i]!.Value, skin[j]!.Value)));
+            Vector3 At(int i) => pivots ? skin[i]!.Value : src.Bones[i].BindWorld.Translation;
+            var ups = lids.Where(i => a.Roles[i].Role == Role.UpperLid).OrderBy(i => At(i).X).ToList(); var lows = lids.Where(i => a.Roles[i].Role == Role.LowerLid).OrderBy(i => At(i).X).ToList();
+            if (ups.Count == 0 || lows.Count == 0) continue;
+            Vector3 On(List<int> row, float x)
+            {
+                var p = At(row[0]); if (x <= p.X) return p;
+                foreach (int i in row.Skip(1)) { var q = At(i); if (x <= q.X) return Vector3.Lerp(p, q, (x - p.X) / MathF.Max(1e-6f, q.X - p.X)); p = q; }
+                return p;
+            }
+            // two rows on one lid (the lash's upper edge over its lower one): the lower row says how far it goes and
+            // the upper goes as far, so the lash keeps its thickness instead of folding into the lid's edge
+            float wideX = At(ups[^1]).X - At(ups[0]).X;
+            var rowUp = ups.ToDictionary(i => i, i => ups.Where(u => MathF.Abs(At(u).X - At(i).X) <= 0.07f * wideX).MinBy(u => At(u).Y));
+            if (rowUp.Count(x => x.Key != x.Value) < MathF.Max(3, 0.35f * ups.Count)) rowUp = ups.ToDictionary(i => i, i => i);   // a corner, not a second row
+            ups = [.. ups.Where(i => rowUp[i] == i)]; var upper = rowUp.Keys.Where(i => rowUp[i] != i).ToList();
+            float Gap(int i) { var p = At(i); var o = On(a.Roles[i].Role == Role.LowerLid ? ups : lows, p.X); return MathF.Max(0, a.Roles[i].Role == Role.LowerLid ? o.Y - p.Y : p.Y - o.Y); }
+            int wide = ups.Concat(lows).MaxBy(Gap); float most = Gap(wide); if (most < 1e-5f) continue;
+            float x0 = At(wide).X; rows.Joints["Eyelid_Up_Mid" + s] = On(ups, x0) with { X = x0 }; rows.Joints["Eyelid_Down_Mid" + s] = On(lows, x0) with { X = x0 };
+            rows.Middle["Eyelid_Up_Mid" + s] = ups.MinBy(i => MathF.Abs(At(i).X - x0)); rows.Middle["Eyelid_Down_Mid" + s] = lows.MinBy(i => MathF.Abs(At(i).X - x0));
+            foreach (int i in ups.Concat(lows)) { rows.To[i] = a.Roles[i].Role == Role.UpperLid ? up : down; rows.Share[i] = Gap(i) / most; }
+            foreach (int i in upper) { rows.To[i] = up; rows.Share[i] = rows.Share[ups.MinBy(u => MathF.Abs(At(u).X - At(i).X))]; }
+            // the lashes go with the upper lid above them
+            foreach (int i in lids.Where(i => a.Roles[i].Role == Role.Lash)) { rows.To[i] = up; rows.Share[i] = rows.Share[ups.MinBy(u => MathF.Abs(At(u).X - skin[i]!.Value.X))]; }
+            // small helpers at the edge of the upper lid (the lash's root, the eye's corner) that no name explains: left on the
+            // head, they held the lash's inner end up while the lid went down
+            foreach (int i in Descendants(src, a.Head).Where(i => a.Roles[i].Role is Role.Other or Role.None && rows.To[i] < 0 && skin[i] is { } p && MathF.Sign(p.X - src.Bones[a.Head].BindWorld.Translation.X) == side
+                && src.Bones[i].Name.Contains("eye", StringComparison.OrdinalIgnoreCase) && !src.Bones[i].Name.Contains("ball", StringComparison.OrdinalIgnoreCase) && !src.Bones[i].Name.Contains("brow", StringComparison.OrdinalIgnoreCase)))
+            {
+                var p = skin[i]!.Value; if (p.X < At(ups[0]).X - 0.3f * most || p.X > At(ups[^1]).X + 0.3f * most) continue;
+                float low = On(lows, p.X).Y, over = (p.Y - On(ups, p.X).Y) / most, part = MathF.Min(Math.Clamp((p.Y - low) / most, 0, 1), rows.Share[ups.MinBy(u => MathF.Abs(At(u).X - p.X))]) * Math.Clamp((0.5f - over) / 0.25f, 0, 1);
+                if (p.Y > low && part > 0) { rows.To[i] = up; rows.Share[i] = part; }
+            }
+            any = true;
+        }
+        return any ? rows : null;
+    }
+
     // ==================================================================== helpers
 
     /// The source's head (the first bone mapped to the target's Head) and its face bones' roles; null when the face step
@@ -318,6 +437,29 @@ public static class FaceBoneMap
             roles[i] = SourceRole(src.Bones[i].Name);
             if (roles[i].Item1 is not (Role.None or Role.Other)) count++;
         }
+        // a jaw named as a chin: the lower lip, the teeth or the chin's tip hang from it
+        foreach (int i in Descendants(src, head).ToList())
+            if (roles[i].Item1 == Role.Chin && Descendants(src, i).Any(d => roles[d].Item1 is Role.LowerLip or Role.TeethDown or Role.Chin or Role.Corner)) roles[i].Item1 = Role.Jaw;
+        // lips only numbered (c_lip1, c_lip2): by their skin, over or under the middle of all of it
+        var lips = Enumerable.Range(0, n).Where(i => roles[i].Item1 == Role.Lip).ToList();
+        if (lips.Count > 0)
+        {
+            var skin = SkinAt(src); var known = lips.Where(i => skin[i] != null).ToList(); float mid = known.Count > 1 ? known.Average(i => skin[i]!.Value.Y) : float.NaN;
+            foreach (int i in lips) roles[i].Item1 = skin[i] is { } p && !float.IsNaN(mid) && p.Y != mid ? p.Y > mid ? Role.UpperLip : Role.LowerLip : Role.Other;
+        }
+        // a lid named neither upper nor lower: by its skin, over or under the eye's middle (the eye bone, else all its lids)
+        if (roles.Any(r => r.Item1 == Role.Lid))
+        {
+            var skin = SkinAt(src);
+            foreach (int side in new[] { 1, -1 })
+            {
+                var lids = Enumerable.Range(0, n).Where(i => roles[i].Item1 == Role.Lid && roles[i].Item2 == side).ToList(); if (lids.Count == 0) continue;
+                int eye = Array.FindIndex(roles, r => r.Item1 is Role.Eyeball or Role.EyeCentre && r.Item2 == side);
+                var known = lids.Where(i => skin[i] != null).ToList();
+                float mid = eye >= 0 ? (skin[eye] ?? src.Bones[eye].BindWorld.Translation).Y : known.Count > 1 ? known.Average(i => skin[i]!.Value.Y) : float.NaN;
+                foreach (int i in lids) roles[i].Item1 = skin[i] is { } p && !float.IsNaN(mid) ? p.Y >= mid ? Role.UpperLid : Role.LowerLid : Role.Other;
+            }
+        }
         // once mapped, a face counts when any of its bones took a game face bone
         if (mappingDone ? !Enumerable.Range(0, n).Any(i => s2t[i] >= 0 && IsFaceTarget(target, s2t[i])) : count < MinFaceBones) return null;
         return (head, roles, count);
@@ -333,6 +475,16 @@ public static class FaceBoneMap
     {
         for (int i = 0; i < src.Bones.Count; i++)
             if (i != root && IsAncestor(src, root, i)) yield return i;
+    }
+
+    /// The middle of the skin each bone moves, by weight.
+    static Vector3?[] SkinAt(SourceModel src)
+    {
+        var sum = new Vector3[src.Bones.Count]; var all = new float[src.Bones.Count];
+        foreach (var m in src.Meshes)
+            for (int k = 0; k < m.BoneIndices.Length; k++)
+                if (m.Weights[k] > 0 && m.BoneIndices[k] is >= 0 and var b && b < all.Length) { sum[b] += m.Weights[k] * m.Positions[k / MeshData.MaxInfluences]; all[b] += m.Weights[k]; }
+        return all.Select((w, b) => w > 0 ? sum[b] / w : (Vector3?)null).ToArray();
     }
 
     static bool[] Weighted(SourceModel src)

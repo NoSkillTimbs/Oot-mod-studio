@@ -215,6 +215,15 @@ public sealed class ClipPlayer
         return true;
     }
 
+    /// Pauses the clip on a frame of it.
+    public void PauseAt(float frame)
+    {
+        SetPlaying(false);
+        Frame = Math.Clamp(frame, 0, Math.Max(0, FrameCount));
+        _scrub.Value = Math.Clamp((int)Frame, _scrub.Minimum, _scrub.Maximum);
+        ApplyFrame();
+    }
+
     /// Plays a clip that is in no set yet on the model: the chooser of "Swap animation…" shows a retargeted clip
     /// this way before it is written, bound as the list will play it once it is. False without a model or a preview.
     public bool PlayClip(SkeletalClip clip, string note, bool cutscene = false)

@@ -27,22 +27,17 @@ public static class RebuildFromRecord
         if (s?.Item is { } item) return Item.ItemImport.Build(studio, ModelImporter.Load(source), source, target, item, s.KeepColours, modRomfs, progress).Output;
         var half = progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((p.Item1 * 0.5, p.Item2)));
         SourceModel src = game ? GameModelSource.Load(studio, source) : ModelImporter.Load(source);
-        if (s?.BoneChoice is { } picks) src.BoneChoice = picks;
         string? madeFrom = s is { Nothing: true } ? null : s?.MadeFrom ?? (game ? source : guessMadeFrom?.Invoke(src));
         var (keepOwn, fitOptions) = RecordedFit(s, src, target);
-        var plan = ImportPipeline.Prepare(studio, src, source, target, half, madeFrom, s?.KeepColours ?? false, s?.FlatDetail, keepProportions: keepOwn, playAsColours: s?.PlayAsColours ?? false,
-                                          fitOptions: fitOptions, n64Proportions: s?.N64Proportions, size: Rig.ImportFit.Parse(s?.Size));
+        // GameWeights as built, whoever set it: a rebuild makes the same model
+        var settings = ImportSettings.FromRecord(target, s ?? new BuildSettings()) with { MadeFrom = madeFrom, GameWeights = s?.GameWeights };
+        var plan = ImportPipeline.Prepare(studio, src, source, settings, half, keepOwn, fitOptions);
         // the parts left out last time (or as just chosen); a record without the list left nothing out
         plan.LeftOut.Clear();
         foreach (var o in leftOut ?? (IReadOnlyCollection<string>?)s?.LeftOut ?? []) plan.LeftOut.Add(o);
-        if (s?.JointOverrides is { } jo) foreach (var (bone, p) in jo) if (p.Length == 3) plan.JointOverrides[bone] = new System.Numerics.Vector3(p[0], p[1], p[2]);
-        if (s?.HandJointOffsets is { } hj)
-            ImportSession.PlaceHandJoints(plan, hj.Where(kv => kv.Value.Length == 3).ToDictionary(kv => kv.Key, kv => new System.Numerics.Vector3(kv.Value[0], kv.Value[1], kv.Value[2])));
-        int tris = s is { Triangles: > 0 } ? s.Triangles : plan.Tiers.FirstOrDefault().Triangles;
-        if (tris <= 0) tris = plan.Budget.RecommendedTriangles;
+        if (leftOut != null) settings = settings with { Parts = plan.Parts.ToDictionary(p => p.Object, p => !leftOut.Contains(p.Object), StringComparer.Ordinal) };
         var rest = progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((0.5 + p.Item1 * 0.5, p.Item2)));
-        return ImportPipeline.Build(studio, plan, tris, modRomfs, s?.KeepHead ?? false, rest,
-            s?.GameWeights ?? ImportPipeline.LooksLikeGameEdit(plan), physics: s?.Physics ?? true, cutsceneFilter: cutsceneFilter);
+        return ImportPipeline.Build(studio, plan, settings, modRomfs, rest, cutsceneFilter: cutsceneFilter);
     }
 
     /// The fit a record asks for again: "own shape" keeps the model's own shape (at the recorded size); "onto the game's

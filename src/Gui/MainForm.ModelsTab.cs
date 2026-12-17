@@ -95,13 +95,13 @@ public sealed partial class MainForm
         m.ShowMods.CheckedChanged += async (_, _) =>
         {
             FillModelsList();
-            if (m.Shown is { Selected: { } sel } v) await SelectCatalogEntry(v, sel);
+            if (m.Shown is { Selected: not null } v) await ReloadShown(v);
         };
         // the working mod counts as installed in the preview: another one picked shows its models (once the page is seen)
         WorkingModChanged += async _ =>
         {
-            if (!m.ShowMods.Checked || m.Shown is not { Selected: { } sel, Viewport: not null } v || IsDisposed) return;
-            await SelectCatalogEntry(v, sel);
+            if (!m.ShowMods.Checked || m.Shown is not { Selected: not null, Viewport: not null } v || IsDisposed) return;
+            await ReloadShown(v);
         };
         var searchRow = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 4, 0, 3) };
         searchRow.Controls.Add(m.Search);
@@ -160,7 +160,7 @@ public sealed partial class MainForm
     {
         var path = CatalogRules.ModelPath(entry);
         bool character = !ModelChips.IsItemSide(entry);
-        return Menu((ExportGlbText, path != null && _studio.Vanilla != null ? async () => await ExportToBlender(path, () => _studio.Vanilla!.Read(path) ?? throw new FileNotFoundException($"{path} isn't in the game dump."), null) : null),
+        return Menu((ExportGlbText, path != null && _studio.Vanilla != null ? async () => await ExportShown(entry) : null),
             ("Copy game path", path != null ? () => Clipboard.SetText(path) : null),
             (RestoreModelMenuText, character ? () => _ = RestoreModelForEntry(_chars, entry) : null));
     }

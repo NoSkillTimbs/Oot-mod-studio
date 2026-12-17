@@ -167,7 +167,7 @@ public sealed class AttachPositionPanel : Panel
             _state.Visible = _state.Text.Length > 0;
             if (_state.Visible) { _state.SetBounds(0, y, w, l + s / 2); y += l + s / 2; }
             y += s / 2;
-            int nameW = 7 * l, valueW = 4 * l, sliderW = Math.Max(4 * l, w - nameW - valueW - s);
+            int nameW = Math.Max(7 * l, _rows.Max(r => TextRenderer.MeasureText(r.Name.Text, r.Name.Font).Width) + s / 2), valueW = 4 * l, sliderW = Math.Max(4 * l, w - nameW - valueW - s);
             for (int i = 0; i < _rows.Length; i++)
             {
                 var (n, sl, v) = _rows[i];

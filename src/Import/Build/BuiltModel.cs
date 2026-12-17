@@ -211,8 +211,11 @@ public sealed class BuiltModel
         });
         var seat = HeadGearSeat.For(pts, w, t, hood, out var why);
         if (seat == null) return why == null ? null : "head gear: " + why;
+        // only what is worn moves: the face hangs from Head_2 too, and its lids, eyes and jaw turn about where they are on the
+        // import's own face (moved along, one sat 7 cm above its eyes)
+        int face = t.Bone("Face_Root");
         for (int b = 0; b < t.Bones.Count; b++)
-            if (Under(b, h2)) joints[t.Bones[b].Name] = joints.GetValueOrDefault(t.Bones[b].Name, t.Bones[b].BindWorld.Translation) + seat.Move;
+            if (Under(b, h2) && (face < 0 || !Under(b, face))) joints[t.Bones[b].Name] = joints.GetValueOrDefault(t.Bones[b].Name, t.Bones[b].BindWorld.Translation) + seat.Move;
         return seat.Note;
     }
 

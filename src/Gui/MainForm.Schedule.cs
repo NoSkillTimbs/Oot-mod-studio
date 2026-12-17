@@ -72,7 +72,7 @@ public sealed partial class MainForm
     /// Opens the animation import window, for a character's model (romfs path) when one is given.
     void OpenAnimationImport(string? targetModel = null, string? file = null)
     {
-        var f = new AnimImportForm(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), targetModel, file);
+        var f = new AnimImportForm(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), targetModel, file, catalog: _catalog);
         f.Show(this);
     }
 

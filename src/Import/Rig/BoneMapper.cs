@@ -54,13 +54,36 @@ public static class BoneMapper
         foreach (int i in eye) if (inOther[i] > inEyeMesh[i]) slotOf[i] = null;
     }
 
+    /// Limbs named one joint up: shoulder-elbow-hand under a collar, shoulder-shoulder-arm-hand (Smash), leg-knee-foot. The
+    /// names say which limb, the order in the chain which segment.
+    static void LimbFixups(SrcSkel sk, Slot?[] a, int[] mapped)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            foreach (var (up, lo, end, before) in new[] { (Part.UpperArm, Part.Forearm, Part.Hand, Part.Clavicle), (Part.Thigh, Part.Calf, Part.Foot, Part.Hips) })
+            {
+                List<int> Of(Part p) => Enumerable.Range(0, a.Length).Where(i => mapped[i] < 0 && a[i] is { Twist: false } s && s.Part == p && s.Side == side && !sk.IsEnd(i)).OrderBy(sk.Depth).ToList();
+                void Set(int i, Part p) => a[i] = new Slot(p, side, 0, '\0', Ordinal: true);
+                var b = Of(before); var u = Of(up); var l = Of(lo); var e = Of(end);
+                bool Line(int x, int y) => x != y && sk.IsAncestor(x, y);
+                if (u.Count == 0 && l.Count >= 2 && Line(l[0], l[1])) { Set(l[0], up); continue; }                                        // leg, knee
+                if (u.Count == 0 && l.Count == 1 && b.Count >= 2 && before == Part.Clavicle && Line(b[^1], l[0])) { Set(b[^1], up); continue; }  // collar, shoulder, elbow
+                if (u.Count == 0 && l.Count == 1 && b.Count == 1 && before == Part.Clavicle && Line(b[0], l[0]) && Vector3.Distance(sk.Pos(b[0]), sk.Pos(l[0])) > 0.6f * Far(l[0], e)) { Set(b[0], up); continue; }   // shoulder, elbow
+                if (l.Count == 0 && u.Count >= 2 && Line(u[0], u[^1])) { Set(u[^1], lo); continue; }                                      // arm 1, arm 2
+                if (l.Count == 0 && u.Count == 1 && b.Count >= 2 && before == Part.Clavicle && Line(b[^1], u[0])) { Set(u[0], lo); Set(b[^1], up); }   // shoulder, shoulder, arm
+            }
+            float Far(int i, List<int> e) => e.Count > 0 ? Vector3.Distance(sk.Pos(i), sk.Pos(e[0])) : float.MaxValue;
+        }
+    }
+
     static bool IsTwistName(string name)
     {
         string w = name.ToLowerInvariant();
-        return w.Contains("twist") || w.Contains("roll") || w.Contains("twst");
+        return w.Contains("twist") || w.Contains("roll") || w.Contains("twst") || w.Contains('捩');
     }
 
-    public static RigMapping Map(SourceModel src, PreviewModel target)
+    /// <param name="shape">the look at the model's shape taken before (<see cref="ShapeReview"/>); null: taken here when needed</param>
+    public static RigMapping Map(SourceModel src, PreviewModel target, ShapeReview? shape = null)
     {
         int n = src.Bones.Count;
         var map = new RigMapping { SourceToTarget = Enumerable.Repeat(-1, n).ToArray() };
@@ -112,11 +135,23 @@ public static class BoneMapper
         // chain fix-ups for named bones: spine bones in order, finger segments in order, leg/arm words like Mixamo "LeftLeg"
         var assigned = new Slot?[n];
         for (int i = 0; i < n; i++) assigned[i] = slotOf[i];
+        LimbFixups(sk, assigned, map.SourceToTarget);
         ResolveChains(sk, assigned, structural);
         // fill what the names didn't cover from the structural guess
         var named = new HashSet<string>(Enumerable.Range(0, n).Where(i => assigned[i] != null).Select(i => assigned[i]!.Value.Key));
+        // a hand whose fingers have names: whatever else hangs from it (a bag) is none
+        var handed = Enumerable.Range(0, n).Where(i => assigned[i] is { Part: Part.Finger }).Select(i => assigned[i]!.Value.Side).ToHashSet();
         for (int i = 0; i < n; i++)
-            if (assigned[i] == null && structural.Slots[i] is { } g && !named.Contains(g.Key) && !sk.IsEnd(i)) assigned[i] = g with { Geometric = true };
+            if (assigned[i] == null && structural.Slots[i] is { } g && !named.Contains(g.Key) && !sk.IsEnd(i) && !(g.Part == Part.Finger && handed.Contains(g.Side))) assigned[i] = g with { Geometric = true };
+
+        // no head: a bone named as the face carries it (a small knight: hips, body, face)
+        bool Has(Part p) => assigned.Any(a => a is { } x && x.Part == p);
+        int Own(string word) => Enumerable.Range(0, n).Where(i => assigned[i] == null && map.SourceToTarget[i] < 0 && sk.Weighted[i] && NameClassifier.Tokenize(src.Bones[i].Name).Contains(word)).OrderBy(sk.Depth).DefaultIfEmpty(-1).First();
+        if (!Has(Part.Head) && Own("face") is >= 0 and var fc)
+        {
+            assigned[fc] = new Slot(Part.Head, 0, 0, '\0') { Geometric = true };
+            if (!Has(Part.Spine) && Own("body") is >= 0 and var bd && sk.IsAncestor(bd, fc)) assigned[bd] = new Slot(Part.Spine, 0, 2, '\0') { Geometric = true };
+        }
 
         foreach (int i in Enumerable.Range(0, n))
         {
@@ -134,6 +169,10 @@ public static class BoneMapper
             }
             Set(i, t, c, why);
         }
+
+        // ---------------------------------------------------------------- 3b. the shape: limbs nothing above could tell
+        if (target.Bone("Arm_1_L") >= 0 && !RigFitter.IsGameModel(src) && !src.FromN64 && new[] { "Arm_1", "Arm_2", "Wrist", "Leg_1", "Leg_2", "Ankle" }.Any(g => Array.IndexOf(map.SourceToTarget, target.Bone(g + "_L")) < 0 || Array.IndexOf(map.SourceToTarget, target.Bone(g + "_R")) < 0))
+            (shape ?? ShapeReview.Of(src)).Fill(src, map.SourceToTarget, target, i => conf[i] <= 0.6f, (s, t, why) => Set(s, t, t < 0 ? 0 : 0.55f, why));
 
         // ---------------------------------------------------------------- 4. sanity: exact-name extras far from their game bone
         var align = RigAlign.Compute(src, map.SourceToTarget, target);
@@ -295,12 +334,16 @@ public static class BoneMapper
                 int p = src.Bones[i].Parent;
                 if (p >= 0) { Children[p].Add(i); _depth[i] = _depth[p] + 1; }
             }
-            Weighted = new bool[n];
+            Weighted = new bool[n]; var off = new HashSet<int>();
             foreach (var m in src.Meshes)
                 for (int k = 0; k < m.BoneIndices.Length; k++)
                     if (m.Weights[k] > 0 && m.BoneIndices[k] >= 0 && m.BoneIndices[k] < n) Weighted[m.BoneIndices[k]] = true;
             Live = (bool[])Weighted.Clone();
             for (int i = n - 1; i >= 0; i--) if (Live[i] && src.Bones[i].Parent >= 0) Live[src.Bones[i].Parent] = true;
+            // an ear, a sword or a cape's end by name is no hand or foot, however far out it sits (a cat's ears were taken for wrists)
+            var limb = new bool[n]; for (int i = n - 1; i >= 0; i--) { limb[i] |= NameClassifier.Classify(src.Bones[i].Name) != null; if (limb[i] && src.Bones[i].Parent >= 0) limb[src.Bones[i].Parent] = true; }
+            for (int i = 0; i < n; i++)
+                if (!limb[i] && (src.Bones[i].Parent is >= 0 and var up && off.Contains(up) || NameClassifier.Tokenize(src.Bones[i].Name).Any(t => t is "ear" or "ears" or "prop" or "bag" or "purse" or "wpn" or "weapon" or "sword" or "shield" or "umbrella" or "mnt" or "mant" or "tail" or "eld" or "eye"))) { off.Add(i); Live[i] = false; }
             var b = Source.ModelImporter.Bounds(src);
             Height = MathF.Max(1e-3f, b.Max.Y - b.Min.Y);
             if (Height <= 1e-3f) Height = MathF.Max(1e-3f, Enumerable.Range(0, n).Select(i => Pos(i).Y).DefaultIfEmpty(1).Max() - Enumerable.Range(0, n).Select(i => Pos(i).Y).DefaultIfEmpty(0).Min());
@@ -371,6 +414,15 @@ public static class BoneMapper
             {
                 var low = live.Where(i => sk.Pos(i).Y < minY + 0.15f * h).ToList();
                 (footA, footB) = BestPair(sk, low, lateral, h, (a, b, c) => sk.Pos(c).Y > minY + 0.25f * h, preferLow: true);
+                // legs hanging from the scene's own origin at the floor (GameCube rips): that bone is the hips, so it goes between them
+                if (footA < 0)
+                {
+                    float Root(int c, int f) => sk.Path(c, f) is { Count: > 1 } p ? sk.Pos(p[0]).Y : float.MinValue;
+                    (footA, footB) = BestPair(sk, low, lateral, h, (a, b, c) => MathF.Min(Root(c, a), Root(c, b)) > minY + 0.25f * h, preferLow: true);
+                    if (footA >= 0) { int c = sk.Lca(footA, footB); sk.Src.Bones[c].BindWorld = Matrix4x4.CreateTranslation((sk.Pos(sk.Path(c, footA)[0]) + sk.Pos(sk.Path(c, footB)[0])) / 2 + new Vector3(0, 0.03f * h, 0)); }
+                }
+                // a chibi: the hips a hand's breadth above the feet, under a head half its height
+                if (footA < 0) (footA, footB) = BestPair(sk, low, lateral, h, (a, b, c) => sk.Pos(c).Y > MathF.Max(sk.Pos(a).Y, sk.Pos(b).Y) + 0.05f * h, preferLow: true);
             }
             int hips = Find(Part.Hips, 0);
             if (footA >= 0 && footB >= 0)
@@ -395,6 +447,18 @@ public static class BoneMapper
                 float maxLat = upper.Max(i => MathF.Abs(LatH(i)));
                 var wide = upper.Where(i => MathF.Abs(LatH(i)) > 0.6f * maxLat).ToList();
                 (tipA, tipB) = BestPair(sk, wide, lateral, h, (a, b, c) => !IsLeg(c), preferLow: false, hipsY: sk.Pos(hips).Y);
+                // on down the arm while one bone goes on outwards, about as long as the last: an elbow is no hand
+                int Out(int i)
+                {
+                    while (i >= 0 && sk.Src.Bones[i].Parent is >= 0 and var p)
+                    {
+                        var on = sk.Children[i].Where(c => sk.Live[c] && MathF.Abs(LatH(c)) > MathF.Abs(LatH(i))).ToList();
+                        if (on.Count != 1 || Vector3.Distance(sk.Pos(on[0]), sk.Pos(i)) < 0.4f * Vector3.Distance(sk.Pos(i), sk.Pos(p))) break;
+                        i = on[0];
+                    }
+                    return i;
+                }
+                (tipA, tipB) = (Out(tipA), Out(tipB));
             }
             int chest = -1;
             if (handA >= 0 && handB >= 0) chest = sk.Lca(handA, handB);
@@ -682,7 +746,7 @@ public static class RigSlots
 /// Classifies a bone name from the common rigging conventions into a body slot (null: not a body bone).
 public static class NameClassifier
 {
-    static readonly string[] SkipWords = ["ik", "pole", "target", "ctrl", "control", "mch", "helper", "armature", "breast", "bust", "skirt", "hair", "cloth", "cape", "tail", "wing", "jiggle", "physics", "dyn", "sec", "weapon", "prop", "attach", "socket", "root", "armor", "armour", "earring", "ear", "acce", "accessory", "belt", "ribbon", "bag", "pod", "sheath", "scabbard", "sleeve", "hem", "dress", "coat", "hood", "chain", "necklace", "scarf", "bandana", "pony", "braid", "bang", "fringe", "tie", "strap", "pouch", "assist", "elbowpad", "kneepad", "pad", "shield", "sword", "magic", "pauldron", "camera"];
+    static readonly string[] SkipWords = ["ik", "pole", "target", "ctrl", "control", "mch", "helper", "armature", "breast", "bust", "skirt", "hair", "cloth", "cape", "tail", "wing", "jiggle", "physics", "dyn", "sec", "weapon", "wpn", "prop", "attach", "socket", "root", "armor", "armour", "earring", "ear", "acce", "accessory", "belt", "ribbon", "bag", "pod", "sheath", "scabbard", "sleeve", "hem", "dress", "coat", "hood", "chain", "necklace", "scarf", "bandana", "pony", "braid", "bang", "fringe", "tie", "strap", "pouch", "assist", "elbowpad", "kneepad", "pad", "shield", "sword", "magic", "pauldron", "camera"];
 
     public static Slot? Classify(string raw)
     {
@@ -717,6 +781,8 @@ public static class NameClassifier
             words.Add(t);
         }
         if (words.Count == 0) return null;
+        // Super Smash Bros.: what kind of joint it is, last ("HipN", "LArmJ")
+        if (words.Count > 1 && words[^1] is "n" or "j") { words.RemoveAt(words.Count - 1); if (words is ["bust"]) words[0] = "chest"; }
         string w = string.Concat(words);
         if (SkipWords.Any(s => words.Contains(s)) && !w.Contains("spine") && !(w is "hiproot" or "pelvisroot")) return null;
         bool twist = words.Any(x => x is "twist" or "roll" or "twst" or "share") || w.Contains("twist") || w.Contains("roll");
@@ -783,6 +849,7 @@ public static class NameClassifier
                 "肩" => new Slot(Part.Clavicle, side, 0, '\0'),
                 "腕" => new Slot(Part.UpperArm, side, 0, '\0', Twist: twist),
                 "ひじ" or "肘" => new Slot(Part.Forearm, side, 0, '\0', Twist: twist),
+                "手" when twist => new Slot(Part.Forearm, side, 0, '\0', Twist: true),   // 手捩 turns the forearm, half way down it
                 "手" or "手首" => new Slot(Part.Hand, side, 0, '\0', Twist: twist),
                 "足" or "脚" or "もも" => new Slot(Part.Thigh, side, 0, '\0'),
                 "ひざ" or "膝" => new Slot(Part.Calf, side, 0, '\0'),

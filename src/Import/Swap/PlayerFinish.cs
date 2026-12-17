@@ -137,6 +137,17 @@ public static class PlayerFinish
         public IEnumerable<string> BodyNotes() =>
             BodyChanges.GroupBy(c => c.File).Select(g => $"fitted for the player: {g.Key}: {string.Join("; ", g.Select(c => c.What))}");
 
+        /// The files as they stand, to go <see cref="Back"/> to when a step fails part way.
+        internal (Dictionary<string, byte[]> Now, Dictionary<string, byte[]> Files, List<string> Produced) Mark() =>
+            (new(_now, StringComparer.OrdinalIgnoreCase), new(Files, StringComparer.OrdinalIgnoreCase), [.. Produced]);
+
+        internal void Back((Dictionary<string, byte[]> Now, Dictionary<string, byte[]> Files, List<string> Produced) mark)
+        {
+            _now.Clear(); foreach (var (p, b) in mark.Now) _now[p] = b;
+            Files.Clear(); foreach (var (p, b) in mark.Files) Files[p] = b;
+            Produced.Clear(); Produced.AddRange(mark.Produced);
+        }
+
         internal void Set(string path, byte[] bytes)
         {
             _now[path] = bytes;

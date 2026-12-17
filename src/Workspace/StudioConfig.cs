@@ -30,15 +30,15 @@ public sealed class StudioConfig
     /// Settings › Appearance › "Use the Windows title bar" (1.5.2): Windows' own title bar and frame instead of the
     /// app's (the banner as the top edge, with minimize, maximize and close drawn in it). Off by default.
     public bool WindowsTitleBar { get; set; }
+    /// The app's language (1.5.4, Loc.cs): a code from Loc.Languages; null = English. The app's name is never translated.
+    public string? Language { get; set; }
+    /// Voice languages the audio editor lists besides the app language's own (Sound/Audio/VoiceLanguages.cs).
+    public List<string>? AudioLanguages { get; set; }
     /// Settings › App › "Close to the system tray" (1.5.4): closing the window (its X, Alt+F4, the taskbar's Close)
     /// hides it to the notification area instead, where its icon opens it again or exits. On by default.
     public bool CloseToTray { get; set; } = true;
     /// Settings › Tool updates: ask GitHub once a day at start-up for newer required tools and say so. On by default.
     public bool CheckToolUpdates { get; set; } = true;
-    /// The app's language (Loc.cs): a code from Loc.Languages; null = English.
-    public string? Language { get; set; }
-    /// Voice languages the audio editor lists besides the app language's own (Sound/Audio/VoiceLanguages.cs).
-    public List<string>? AudioLanguages { get; set; }
     /// The one-time note "still running in the system tray" has been shown.
     public bool TrayNoteSeen { get; set; }
     /// The builds whose first start already asked about a desktop shortcut: each
@@ -46,6 +46,9 @@ public sealed class StudioConfig
     public List<string> ShortcutAskedBuilds { get; set; } = [];
     public bool PreviewTextured { get; set; } = true;
     public bool PreviewSkeleton { get; set; }
+    /// The 3D preview's dragged size, as parts of its frame's height: the room above it and its height (0: by itself).
+    public float PreviewTop { get; set; }
+    public float PreviewShare { get; set; }
     public bool? Light3D { get; set; }               // light 3D previews (no MSAA, textures up to 1024 px, 30 fps); null = automatic (on below 8 GB RAM or a weak GPU)
     public List<DeployTarget> Targets { get; set; } = [];
     /// Install targets the user removed in Settings › Mods (their folders; "recomp:&lt;name&gt;" for every build of a
@@ -65,7 +68,6 @@ public sealed class StudioConfig
     /// Models tab: the chip chosen last ("All", "Characters", "Creatures", "Enemies", "Items", "Equipment"); null = All.
     public string? ModelsChip { get; set; }
     public string? LastCharTab { get; set; }         // Characters' right panel: "Animations" or "Swap model"
-    public bool AudioOnlyInvolved { get; set; } = true;   // Characters › Audio: "Only the characters in this swap" (1.5.2)
     public bool SwapOnlyGood { get; set; } = true;        // Characters › Swap model: "Only good fits" (1.5.2)
     public bool ItemSwapOnlyGood { get; set; } = true;    // Items › Swap model: "Only the same kind" (1.5.2)
     public bool SwapDialogue { get; set; } = true;        // Characters › Swap model, onto Link: "Change the English dialogue (name and pronouns)"
@@ -227,13 +229,36 @@ public sealed class StudioConfig
     /// Takes the fields another copy saved (<paramref name="names"/>) into this one.
     void TakeOver(JsonObject result, IEnumerable<string> names)
     {
+        var taken = new List<string>();
         foreach (string n in names)
         {
             var prop = typeof(StudioConfig).GetProperty(n);
             if (prop is not { CanWrite: true } || prop.IsDefined(typeof(JsonIgnoreAttribute), true)) continue;
-            try { prop.SetValue(this, result[n].Deserialize(prop.PropertyType)); }
+            try
+            {
+                object? value = result[n].Deserialize(prop.PropertyType);
+                if (value is List<DeployTarget> targets) value = SameTargets(targets);
+                prop.SetValue(this, value);
+                taken.Add(n);
+            }
             catch (JsonException) { }   // a field this build reads differently: this copy keeps its own value
         }
+        if (taken.Count > 0) TakenOver?.Invoke(taken);
+    }
+
+    /// The settings a save took over from another copy of the app, by field name: what shows them is drawn again.
+    public event Action<IReadOnlyList<string>>? TakenOver;
+
+    /// The targets as saved, with the objects this copy has already (by folder): the Settings rows hold them.
+    List<DeployTarget> SameTargets(List<DeployTarget> saved)
+    {
+        var have = Targets ?? [];
+        return saved.Select(s =>
+        {
+            if (have.Find(t => PathsEqual.Same(t.Path, s.Path)) is not { } t) return s;
+            (t.Name, t.Layout, t.Enabled, t.AutoAdded) = (s.Name, s.Layout, s.Enabled, s.AutoAdded);
+            return t;
+        }).ToList();
     }
 }
 

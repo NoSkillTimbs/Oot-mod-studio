@@ -93,9 +93,13 @@ public static partial class ModelSwap
     }
 
     /// The parts the plan leaves out: the options' (<see cref="SwapOptions.LeftOutMeshes"/>), else the mod's build
-    /// record of this swap's model (<see cref="SwapBuild"/>).
+    /// record of this swap's model (<see cref="SwapBuild"/>), else the weapon the source holds (<see cref="HeldWeapon"/>).
     static IReadOnlySet<string> LeftOutFor(SwapPlan plan, SwapOptions options) =>
-        (options.LeftOutMeshes ?? (plan.ModRoot != null ? SwapBuild.LeftOutIn(plan.ModRoot, plan.NewModel) : null) ?? []).ToHashSet(StringComparer.Ordinal);
+        (options.LeftOutMeshes ?? (plan.ModRoot != null ? SwapBuild.LeftOutIn(plan.ModRoot, plan.NewModel, plan.SourceHolds.Count > 0) : null)
+         ?? (plan.SourceHolds.Count > 0 ? [HeldWeapon.Part] : [])).ToHashSet(StringComparer.Ordinal);
+
+    /// True for a character's model (an item's own model is not something it holds).
+    internal static bool IsCharacter(string model) => Path.GetFileName(model) is var f && (f.StartsWith("Npc_", StringComparison.Ordinal) || f.StartsWith("Enemy_", StringComparison.Ordinal));
 
     /// The turned attach points the game's animations put Link's turn back over (only their move holds): a warning each.
     internal static void TurnedPointWarnings(SwapPlan plan)
@@ -152,6 +156,9 @@ public static partial class ModelSwap
         var tModelPlain = B.Game(targetModel) ?? throw new FileNotFoundException($"The target's model {targetModel}");
         sb = PlayerModel.Bones(sModelPlain);
         var tb = PlayerModel.Bones(tModelPlain);
+        if (IsCharacter(sourceModel)) plan.SourceHolds = HeldWeapon.BonesOf(sModelPlain);
+        if (!player && IsCharacter(targetModel)) plan.WeaponBones = HeldWeapon.BonesOf(tModelPlain);
+        plan.WeaponMatrices = plan.WeaponBones.Except(sb.Where(b => b.Smooth >= 0).Select(b => b.Name)).Count();
         plan.SourceMatrices = sb.Count(b => b.Smooth >= 0) + sb.Count(b => b.Rigid >= 0);
 
         // the target's sequence file (AS/<stem>.root.asb): its bone masks, and the player's face nodes
@@ -323,6 +330,8 @@ public static partial class ModelSwap
             return list;
         }
         var unbind = SwapTracks.Unbind(turned);
+        bool floats = !plan.IsPlayer && Floats(B, plan);
+        if (floats) plan.Notes.Add($"{plan.TargetActor} has wings and no limbs: {plan.SourceActor} floats in its place, as big as it is, with the arms and legs hanging and swaying");
         string demoSkeleton = ResourcePaths.Skeleton($"{targetProject}_Demo_Animation");
         string prefix = $"{plan.TargetActor}_";
         foreach (var e in entries)
@@ -340,10 +349,19 @@ public static partial class ModelSwap
             bool isModel = skel == targetModel;
             string project = plan.IsPlayer ? $"{plan.Name}__{plan.Kind}_{(mp.StartsWith(prefix, StringComparison.Ordinal) ? mp[prefix.Length..] : mp)}" : AnimProjectFor(mp, plan.Name);
             var s = new AnimSetCopy(mp, project, skel, isModel, B.Exists(ResourcePaths.AnimEvents(mp))) { DroppedTracks = turned };
+            if (floats) { s = s with { SkeletonIsModel = false, DroppedTracks = [] }; }
             plan.AnimSets.Add(s);
             var ne = Clone(d);
             ne["IsRetarget"] = true; ne["ModelProjectName"] = s.Project; ne["RetargetModel"] = "Skeleton";
             list.Add(ne);
+            if (floats)
+            {
+                // a person flies her clips on their own skeleton: nothing is left for the game to retarget (AsStored)
+                AsStored(ne);
+                plan.Add(s.Archive, $"{s.FromArchive} as the model flies it (arms and legs hanging, the head on the body)", true, new SwapSource.Flown(s.FromArchive, s.Project + ".anim"));
+                if (s.HasEvents) plan.Add(s.Events, $"copy of {s.FromEvents}", true, new SwapSource.Copied(s.FromEvents, Needs: s.FromArchive));
+                continue;
+            }
             // the skeleton and events go with the archive: when the archive is missing the set is left out whole
             plan.Add(s.Archive, $"copy of {s.FromArchive}, archive renamed{(turned.Count > 0 ? $", tracks {string.Join(", ", turned.Take(6))}{(turned.Count > 6 ? "…" : "")} left out" : "")}", true,
                 new SwapSource.Renamed(s.FromArchive, s.Project + ".anim", GameCopy: false, Missing: $"{s.FromArchive} not found; {s.Project} left out") { Unbind = unbind });
@@ -355,6 +373,13 @@ public static partial class ModelSwap
         if (plan.AnimSets.Any(s => s.SkeletonIsModel))
             plan.Notes.Add("The game has no skeleton file for some of the target's animation sets, so the target's own model (renamed) is their retarget skeleton.");
         return list;
+    }
+
+    /// A person in a winged ball's place (<see cref="Floating"/>).
+    static bool Floats(SwapBaseline B, SwapPlan plan)
+    {
+        try { return B.Game(plan.TargetModel) is { } t && B.Game(plan.SourceModel) is { } s && Floating.Suits(Preview.PreviewModelLoader.Load(t), Preview.PreviewModelLoader.Load(s)); }
+        catch (Exception) { return false; }   // a model the preview can't read
     }
 
     // ------------------------------------------------------------------ the size scale

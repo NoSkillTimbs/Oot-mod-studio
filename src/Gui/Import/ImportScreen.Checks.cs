@@ -1,11 +1,12 @@
-﻿using OotModStudio.Import.Check;
+﻿using OotModStudio.Import;
+using OotModStudio.Import.Check;
 using OotModStudio.Preview;
 
 namespace OotModStudio.Gui;
 
 /// The import screen's checks: stretch, clipping and loose parts under the target character's animations, one line
-/// per finding with Show / Try to correct / Ignore, Correct all when several can be corrected, and Undo after a
-/// correction. Building is never blocked.
+/// per finding with Show / Try to correct / Ignore, the ones the app can fix first and one button that fixes them all.
+/// Saving is never blocked; a correction is undone as every other change (Undo, beside Save).
 public sealed partial class ImportScreen
 {
     FlowLayoutPanel _checksPanel = null!;
@@ -52,15 +53,19 @@ public sealed partial class ImportScreen
         if (res != null)
         {
             string who = Target?.DisplayName ?? "the character";
-            var shown = res.Findings.Where(x => !_ignored.Contains(x.Key)).ToList();
+            var shown = res.Findings.Where(x => !_ignored.Contains(x.Key)).OrderByDescending(x => x.CanCorrect).ToList();   // what one press fixes first, the worst of each kind on top
             int ignored = res.Findings.Count - shown.Count;
             _checksStatus.Text = (shown.Count == 0 ? $"Nothing stretches or pokes through in {who}'s animations ({res.Clips.Count} tried)."
                                                    : $"Seen in {who}'s animations ({res.Clips.Count} tried). You can save either way.")
                                  + (ignored > 0 ? $" {ignored} ignored." : "") + (_lastFix != null ? "\r\n" + _lastFix : "");
-            if (_session.UndoJoints != null) c.Controls.Add(Button("Undo correction", async () => await UndoCorrection()));
             // every correctable finding in one go (one Undo puts them all back)
             var correctable = shown.Where(x => x.CanCorrect).ToList();
-            if (correctable.Count >= 2) c.Controls.Add(Button($"Correct all ({correctable.Count})", async () => await Correct(correctable)));
+            if (correctable.Count >= 2)
+            {
+                var all = Button($"Fix what can be fixed ({correctable.Count})", async () => await Correct(correctable));
+                all.Tag = "accent";
+                c.Controls.Add(all);
+            }
             var said = new HashSet<string>(StringComparer.Ordinal);   // why something can't be corrected, once
             foreach (var finding in shown.Take(_allFindings ? shown.Count : FindingsShown))
             {
@@ -116,16 +121,6 @@ public sealed partial class ImportScreen
         if (fix == null) { _checksStatus.Text = "Nothing to correct."; return; }
         _lastFix = $"Corrected {string.Join(", ", fix.Value.Joints.Keys.Select(SwapCheck.JointName).Distinct())}: moved up to {fix.Value.Moved * 100:0.0} cm toward {target.DisplayName}'s joints.";
         _host.Log(_lastFix);
-        await RebuildBuilt();
-        await RunChecks();
-    }
-
-    async Task UndoCorrection()
-    {
-        if (!_session.UndoCorrection()) return;
-        _lastFix = "Correction undone.";
-        _host.Log(_lastFix);
-        await RebuildBuilt();
-        await RunChecks();
+        await Make(Redo.Skeleton);
     }
 }

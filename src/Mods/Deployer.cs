@@ -1434,6 +1434,35 @@ public static partial class Deployer
         return n;
     }
 
+    /// The folders the app's record says it installed into a target, that are there now; none without a (readable) record.
+    internal static List<string> InstalledFolders(DeployTarget t)
+    {
+        try
+        {
+            string file = Path.Combine(t.Path, ManifestName);
+            return File.Exists(file) ? [.. (JsonSerializer.Deserialize<Manifest>(File.ReadAllText(file)) ?? new()).Folders.Where(f => Directory.Exists(Path.Combine(t.Path, f)))] : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
+    }
+
+    /// Takes the app's own folders (its record names them) out of a target again: the undo of an install the app made
+    /// by itself. Anything else in the folder stays.
+    internal static void TakeOut(DeployTarget t)
+    {
+        TargetWriter.ForAll([t]);
+        var w = TargetWriter.For(t);
+        string file = Path.Combine(t.Path, ManifestName);
+        if (!File.Exists(file)) return;
+        Manifest record;
+        try { record = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(file)) ?? new(); }
+        catch (JsonException e) { throw new IOException($"the record of what is installed ({ManifestName}) can't be read", e); }
+        var mine = record.Folders.Where(f => f.Length > 0 && Path.GetFileName(f) == f && Directory.Exists(Path.Combine(t.Path, f))).ToList();
+        foreach (var f in mine) w.DeleteFolder(Path.Combine(t.Path, f));
+        record.Folders = []; record.Table = null; record.Data = null;
+        w.WriteText(file, JsonSerializer.Serialize(record, ModLibrary.Json));
+        if (LongshotProfiles.IsProfile(t)) LongshotProfiles.SyncList(t, [], mine);
+    }
+
     public static List<string> RunningEmulators(IEnumerable<DeployTarget> targets) =>
         targets.SelectMany(t => t.ProcessNames).Distinct().Where(n => Process.GetProcessesByName(n).Length > 0).ToList();
 
@@ -1463,9 +1492,13 @@ public static partial class Deployer
             string? restblWritten = null;
             // a folder of its own (a recomp's <build>\mods) whose parent is gone: the build was moved or deleted.
             // Making the folder again would install where the game never reads and report it done.
-            if (t.Layout == TargetLayout.Custom && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.Path)) is { Length: > 0 } parent && !Directory.Exists(parent))
+            // An emulator whose user folder is there only lost its load folder (an update cleared it): that is made again.
+            string? home = Repair.TargetRepair.HomeOf(t), lostHome = Repair.TargetRepair.Gone(t);
+            if (lostHome == null && t.Layout == TargetLayout.Custom && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.Path)) is { Length: > 0 } parent && !Directory.Exists(parent)
+                && !(home != null && Directory.Exists(home))) lostHome = parent;
+            if (lostHome != null)
             {
-                warnings.Add($"{t.Name} isn't there any more ({parent} is gone: moved or deleted), so nothing was installed there. Add it again in Setup › Emulator.");
+                warnings.Add($"{t.Name} isn't there any more ({lostHome} is gone: moved or deleted), so nothing was installed there. Add it again in Setup › Emulator.");
                 reports.Add(new DeployReport(t, 0, 0, 0, null, warnings) { Failed = 1 });
                 continue;
             }

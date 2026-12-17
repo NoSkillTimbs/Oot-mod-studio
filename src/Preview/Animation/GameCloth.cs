@@ -272,7 +272,6 @@ public sealed class GameCloth
     public sealed class Sim
     {
         readonly Mesh _m;
-        readonly PreviewModel _model;
         readonly (int Bone, float W, Vector3 Local)[][] _skin;
         readonly int[] _colBone;
         public Vector3[] P { get; }
@@ -284,7 +283,7 @@ public sealed class GameCloth
 
         public Sim(PreviewModel model, Mesh mesh)
         {
-            _m = mesh; _model = model;
+            _m = mesh;
             int n = mesh.Rest.Length;
             P = new Vector3[n]; _prev = new Vector3[n]; Ref = new Vector3[n];
             _skin = new (int, float, Vector3)[n][];

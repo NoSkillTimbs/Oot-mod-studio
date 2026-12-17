@@ -13,7 +13,7 @@ namespace OotModStudio.Gui;
 /// <paramref name="readPlain"/>: a romfs path as the shown model's place has it (the mod over the game, or the game),
 /// plain; null when neither has it. The tunic and gear switches work when the shown model is the one the adult
 /// player's ModelInfo names there; for other models they are off with a note in their tooltip.
-public sealed class PreviewGameBar : FlowLayoutPanel
+public sealed class PreviewGameBar : CentredRows
 {
     readonly ModelViewport _vp;
     readonly Func<string, byte[]?> _read;
@@ -35,18 +35,17 @@ public sealed class PreviewGameBar : FlowLayoutPanel
     public IReadOnlyList<string> Notes { get; private set; } = [];
     /// The actor the shown model was recognised as (null: not the player; tunic and gear switches off).
     public string? Actor { get; private set; }
+    /// The vertex colour switch: a way of viewing the model, so it sits in the preview's View row.
+    public ToggleField Colours => _colours;
     /// The last apply (tests wait on it).
     public Task Applied { get; private set; } = Task.CompletedTask;
 
     public PreviewGameBar(ModelViewport vp, Func<string, byte[]?> readPlain)
     {
         _vp = vp; _read = readPlain;
-        AutoSize = true; WrapContents = true; FlowDirection = FlowDirection.LeftToRight; BackColor = Color.Transparent; Margin = new Padding(6, 0, 6, 0);
-        Controls.Add(new Label { Text = "As in game:", AutoSize = true, Padding = new Padding(0, 6, 2, 0), Tag = "muted" });
-        foreach (var c in new[] { _detail, _tunic, _gloves, _boots }) { Controls.Add(c); c.SelectedIndexChanged += (_, _) => Changed(); }
-        Controls.Add(_colours);
+        Row(Caption("As in game:"), _detail, _tunic, _gloves, _boots, _clips);
+        foreach (var c in new[] { _detail, _tunic, _gloves, _boots }) c.SelectedIndexChanged += (_, _) => Changed();
         _colours.CheckedChanged += (_, _) => _vp.ShowVertexColours = _colours.Checked;
-        Controls.Add(_clips);
         _clips.CheckedChanged += (_, _) => ClipsApplied = ShowClips();
         Ui.Tip(_clips, "Tint red where the body goes through what the game draws over it (the worn gauntlets, boots and tunic picked here), in the pose shown. Point at a red patch to see which piece and how deep.");
         _vp.MouseMove += (_, e) => HoverClip(e.Location);

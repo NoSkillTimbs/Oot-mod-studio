@@ -207,29 +207,6 @@ public static class N64Proportions
         return res;
     }
 
-    /// The target character's triangles by part, in its bind pose (each vertex by its strongest bone). With
-    /// <paramref name="include"/>, only the meshes it accepts (by mesh name).
-    public static List<Tri> TargetTris(PreviewModel target, Func<string, bool>? include = null)
-    {
-        var res = new List<Tri>();
-        var cache = new Dictionary<int, Key?>();
-        foreach (var m in target.Meshes)
-        {
-            if (include != null && !include(m.Name)) continue;
-            var parts = new Key?[m.Positions.Length];
-            for (int v = 0; v < m.Positions.Length; v++)
-            {
-                int best = -1; float bw = 0;
-                for (int k = 0; k < m.Influences; k++) if (m.Weights[v * m.Influences + k] > bw) { bw = m.Weights[v * m.Influences + k]; best = m.Bones[v * m.Influences + k]; }
-                if (best < 0) continue;
-                if (!cache.TryGetValue(best, out var key)) cache[best] = key = PieceOfBone(target, best);
-                parts[v] = key;
-            }
-            res.AddRange(Tag(m.Positions, m.Indices, parts));
-        }
-        return res;
-    }
-
     public static string Describe(Size s) =>
         $"{s.Key,-11} n={s.Count,6} along {s.A0 * 100,6:F1}..{s.A1 * 100,6:F1} (len {s.Length * 100,5:F1}) width {s.Width * 100,5:F1} depth {s.Depth * 100,5:F1} | mid W {s.MidW * 100,5:F1} D {s.MidD * 100,5:F1} | " +
         string.Join(" ", s.Stations.Select(st => $"t{st.T:0.00}:{st.W * 100:F1}x{st.D * 100:F1}"));

@@ -35,12 +35,14 @@ public sealed class AnimImportRequest
 public sealed class AnimImportResult
 {
     public required FskaClip Clip { get; init; }
-    public required byte[] ArchivePlain { get; init; }
+    public required byte[] ArchivePlain { get; set; }
+    /// The set as it was when the clip was put in (unpacked).
+    public required byte[] BuiltFrom { get; set; }
     public required RetargetResult Retarget { get; init; }
     public required PreviewModel Target { get; init; }
     /// The written clip, loaded back through the preview's loader (what the Characters tab plays).
     public required SkeletalClip Loaded { get; init; }
-    public required AnimationArchive Archive { get; init; }
+    public required AnimationArchive Archive { get; set; }
     /// Worst bone stretch while playing (ClipHealth.Distortion), 0 = none.
     public float Stretch { get; init; }
     /// How closely the game bones follow the source limbs (file sources only).
@@ -145,7 +147,7 @@ public static class AnimImporter
         var sk2 = loaded.FindSkeletal(name) ?? throw new InvalidOperationException("internal: the written clip didn't load back");
         float stretch = ClipHealth.Distortion(sk2, ClipBinding.Same(sk2, target), target);
         var res = new AnimImportResult { Fidelity = fidelity, Clip = clip, ArchivePlain = outPlain, Retarget = rt, Target = target, Loaded = sk2, Archive = loaded, Stretch = stretch,
-                                         BuiltOnMod = fromMod ? Path.GetFullPath(modRoot!) : null, Set = q.TargetArchive, Replaced = q.Replace, Plays = q.Replace != null ? plays : null };
+                                         BuiltFrom = plain, BuiltOnMod = fromMod ? Path.GetFullPath(modRoot!) : null, Set = q.TargetArchive, Replaced = q.Replace, Plays = q.Replace != null ? plays : null };
         res.Notes.AddRange(rt.Notes);
         res.Notes.Add($"clip '{name}': {clip.FrameCount} frames, {clip.Bones.Count} bones, {clip.CurveCount} curves, {clip.Bones.Sum(b => b.Curves.Sum(c => c.Count))} keys; {(q.Replace != null ? "replaces the game's clip of that name" : "added as a new clip")}{(fromMod ? " (in the mod's copy of the archive)" : "")}");
         if (stretch > ClipHealth.Threshold) res.Notes.Add($"warning: bones stretch by up to {stretch:P0} while it plays");
@@ -184,9 +186,18 @@ public static class AnimImporter
     /// Writes the archive into the mod through <see cref="ModWrites"/> (the mod's previous copy is backed up first)
     /// and returns the file. Throws <see cref="InvalidOperationException"/> when the result was built on another
     /// mod's set, or on the game's while this mod has its own (see <see cref="CanWriteTo"/>).
-    public static string Write(Studio studio, AnimImportResult r, string romfsPath, ModTarget mod)
+    /// The clip goes into the mod's set as it is now: what was saved into it since the build stays.
+    public static string Write(Studio studio, AnimImportResult r, string romfsPath, ModTarget mod) => SetChanges.Alone(mod, () => WriteIn(studio, r, romfsPath, mod));
+
+    static string WriteIn(Studio studio, AnimImportResult r, string romfsPath, ModTarget mod)
     {
         if (!CanWriteTo(r, romfsPath, mod.Root, out var why)) throw new InvalidOperationException(why);
+        if (File.Exists(mod.FileFor(romfsPath)) && SetChanges.Plain(studio, mod, romfsPath) is { } now && !now.AsSpan().SequenceEqual(r.BuiltFrom) && !now.AsSpan().SequenceEqual(r.ArchivePlain))
+        {
+            r.ArchivePlain = AnimArchiveWriter.Patch(now, [new AnimArchiveWriter.Edit(r.Replaced, r.Clip)]);
+            r.Archive = AnimationArchive.Load(r.ArchivePlain, Path.GetFileName(romfsPath));
+            r.BuiltFrom = now;
+        }
         var w = ModWrites.Write(studio, mod, romfsPath, r.ArchivePlain);
         r.BackedUp = w.Backup;
         r.WrittenTo = w.File;

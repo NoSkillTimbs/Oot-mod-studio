@@ -133,6 +133,23 @@ public static partial class ModWrites
         return w;
     }
 
+    /// Writes several files as one change: when one can't be written (held by another program, a full disk), the ones
+    /// already written go back to what they were and the failure is thrown. Make every file's bytes first.
+    public static List<ModWrite> WriteAll(ModTarget mod, IReadOnlyList<(string RomfsPath, byte[] Bytes)> files)
+    {
+        var done = new List<ModWrite>();
+        try { foreach (var (path, bytes) in files) done.Add(WriteRaw(mod, path, bytes)); }
+        catch { UndoAll(done); throw; }
+        return done;
+    }
+
+    /// Puts back what <paramref name="writes"/> replaced, the last first. One that can't be put back doesn't stop the others.
+    public static void UndoAll(IReadOnlyList<ModWrite> writes)
+    {
+        foreach (var w in writes.Reverse())
+            try { Undo(w); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// Removes the mod's copy of a file (backed up first), so the game's own is used again. Null when it had none.
     public static ModWrite? Remove(ModTarget mod, string romfsPath)
     {

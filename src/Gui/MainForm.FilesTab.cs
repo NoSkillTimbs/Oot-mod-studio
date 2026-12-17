@@ -299,18 +299,25 @@ public sealed partial class MainForm
         }
         if (IsDisposed || !string.Equals(_studio.Mod?.Root, root, StringComparison.OrdinalIgnoreCase)) return;   // another mod meanwhile: that call fills it
         bool selectedOld = old != null && Selected().Any(e => e.Source == old);
+        // the same mod read again: the file that was picked stays picked (and is shown as it is now)
+        string? keep = selectedOld && root != null && Workspace.PathsEqual.Same(old!.Root, romfs) ? Selected().First(e => e.Source == old).RomfsPath : null;
+        if (keep != null && fresh?.Entries.Any(e => e.RomfsPath == keep) != true) keep = null;
         if (old != null) { _sources.Remove(old); foreach (var e in _reports.Keys.Where(k => k.Source == old).ToList()) _reports.Remove(e); }
         _workingModSource = fresh is { Entries.Count: > 0 } ? fresh : null;
         if (_workingModSource != null) _sources.Add(_workingModSource);
         if (selectedOld)
         {
             _models.SelectedIndices.Clear();
+        }
+        if (selectedOld && keep == null)
+        {
             _modelFrame.Title = "No model selected";
             _modelFrame.Description = "Pick a model from the list.";
             if (_modelViewport is { IsDisposed: false } vp) { vp.Model = null; vp.Attachments.Clear(); vp.Invalidate(); FillPreviewParts(vp, null); }
             _details.Text = "";
         }
         ApplyFilter();
+        if (keep != null && _view.FindIndex(e => e.Source == _workingModSource && e.RomfsPath == keep) is >= 0 and var at) _models.SelectedIndices.Add(at);
         RefreshSourceChips();
         if (_workingModSource != null) QueueAnalysis(_workingModSource.Entries);
     }

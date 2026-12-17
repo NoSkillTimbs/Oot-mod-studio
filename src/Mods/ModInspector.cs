@@ -230,16 +230,14 @@ public static class ModInspector
         return string.IsNullOrWhiteSpace(n) ? "Mod" : n;
     }
 
-    static string? SevenZip() =>
-        new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }
-            .Select(p => Path.Combine(p, "7-Zip", "7z.exe")).FirstOrDefault(File.Exists);
+    static string? SevenZip() => Repair.ToolRepair.SevenZip();
 
     /// Extracts a .zip (read here, by its bytes) or a .7z / .rar (by 7-Zip) into <paramref name="dest"/>.
     public static void ExtractArchive(string archive, string dest)
     {
         bool zip;
         using (var f = File.OpenRead(archive)) zip = f.ReadByte() == 'P' && f.ReadByte() == 'K';
-        if (zip) ZipFile.ExtractToDirectory(archive, dest);
+        if (zip) Containers.ZipNames.Extract(archive, dest);
         else Extract7z(archive, dest);
     }
 

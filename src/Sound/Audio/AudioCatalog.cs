@@ -81,7 +81,7 @@ public sealed class AudioCatalog
     public List<AudioEntry> OptionsFor(AudioEntry target)
     {
         if (!_byKey.TryGetValue(target.CompatKey, out var all)) return [];
-        return all.Where(e => e.Cue != target.Cue)
+        return all.Where(e => e.Cue != target.Cue && VoiceLanguages.Shows(e))
                   .OrderBy(e => e.Category == target.Category ? 0 : 1)
                   .ThenBy(e => e.Group == target.Group ? 0 : 1)
                   .ThenBy(e => e.Category).ThenBy(e => e.Group, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
@@ -577,7 +577,7 @@ public sealed class AudioCatalog
         AudioCategory.Effects => "Sound effects",
         AudioCategory.Voices => "Voices",
         AudioCategory.Cutscenes => "Cutscenes",
-        AudioCategory.Languages => "Voices in other languages",
+        AudioCategory.Languages => "Voices by language",
         _ => "Instruments and ocarina",
     };
 

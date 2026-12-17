@@ -150,9 +150,13 @@ public sealed class BfresBuilder
     internal static int TexturesAtOnceDivisor = 4;
 
     /// A new image through the colour pipeline: a base colour (sRGB) or data (linear), with its material's alpha rule.
-    static PreparedTexture Encode(Materials.TextureWrite tw, int threads) =>
-        ColourPipeline.Prepare(new TextureRequest(tw.Name, tw.Image!, tw.Srgb ? TextureUse.Colour : TextureUse.Data, AlphaFor(tw), tw.Cutoff)
-        { Threads = threads, Cache = true, AlphaKnown = tw.Alpha != null });
+    /// A picture bigger than the game's characters have is shrunk to their biggest (<see cref="ColourPipeline.FitGame"/>).
+    static PreparedTexture Encode(Materials.TextureWrite tw, int threads)
+    {
+        var use = tw.Srgb ? TextureUse.Colour : TextureUse.Data; var alpha = AlphaFor(tw); var img = ColourPipeline.FitGame(tw.Image!, use, alpha);
+        var p = ColourPipeline.Prepare(new TextureRequest(tw.Name, img, use, alpha, tw.Cutoff) { Threads = threads, Cache = true, AlphaKnown = tw.Alpha != null });
+        return ReferenceEquals(img, tw.Image) ? p : p with { Note = $"{p.Note}; made {img.W}x{img.H} from {tw.Image!.W}x{tw.Image.H}, the biggest the game draws on a character" };
+    }
 
     /// The pipeline's alpha rule for a write, from its material's render state: cut-out, see-through, or (opaque, or
     /// not known) data - an opaque material's alpha holds other data, and an unknown one never changes the colour.

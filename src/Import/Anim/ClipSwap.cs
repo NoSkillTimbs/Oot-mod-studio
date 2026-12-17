@@ -284,7 +284,10 @@ public static class ClipSwap
     /// <paramref name="set"/>: the game set (or a swap's copy); in a mod whose swap plays a copy in its place, the copy
     /// is the one restored (<see cref="PlayedSets"/>; <paramref name="actors"/>: the character's actors), with the
     /// game's clip given the copy's unbound tracks, and the copy is never removed (the swap plays it).
-    public static Restored Restore(Studio studio, ModTarget mod, string set, string clip, IEnumerable<string>? actors = null)
+    public static Restored Restore(Studio studio, ModTarget mod, string set, string clip, IEnumerable<string>? actors = null) =>
+        SetChanges.Alone(mod, () => RestoreIn(studio, mod, set, clip, actors));
+
+    static Restored RestoreIn(Studio studio, ModTarget mod, string set, string clip, IEnumerable<string>? actors)
     {
         if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var played = PlayedSets.For(studio, mod.Root).Resolve(set, actors);
@@ -335,13 +338,16 @@ public static class ClipSwap
     /// Notes what a replaced clip plays now. Returns null when it was written; else why not, in a sentence (the
     /// record couldn't be read, so it wasn't written over; or it couldn't be written). The swap itself is done
     /// either way: the set is already written.
-    public static string? Record(string modRoot, string set, string clip, string plays)
+    public static string? Record(string modRoot, string set, string clip, string plays) => Record(modRoot, set, [clip], plays);
+
+    /// The same for several clips of a set, in one write.
+    public static string? Record(string modRoot, string set, IEnumerable<string> names, string plays)
     {
         var read = ReadRecord(modRoot);
         if (read.Unreadable) return Unwritten(read);
         var d = read.ValueOr([]);
         if (!d.TryGetValue(set, out var clips)) d[set] = clips = [];
-        clips[clip] = plays;
+        foreach (var n in names) clips[n] = plays;
         return Save(read, d);
     }
 

@@ -9,7 +9,8 @@ using OotModStudio.Preview.Render;
 namespace OotModStudio.Import.Anim;
 
 /// Saving the skeleton editor's joint edits into a mod: into one animation, into every animation of its set, or into the
-/// model itself. Builds only; the window opens the write session and calls the Write methods inside it.
+/// model itself. Everything is built and written inside one open write session (<see cref="IntoClips"/>,
+/// <see cref="IntoModel"/>), from the mod's files as they are then: two saves one after the other both stay.
 public static class JointSave
 {
     /// What a replaced clip is said to play (the ⇄ mark, the mod's record).
@@ -23,7 +24,7 @@ public static class JointSave
     /// built on when it has one. Null when no clip changes, with why in <paramref name="notes"/>.
     public static Clips? BuildClips(Studio studio, ModTarget mod, string set, string? clip, PreviewModel skeleton, JointOffsets edits, Func<string, string> key, List<string> notes, CancellationToken cancel = default)
     {
-        var plain = Plain(studio, mod, set) ?? throw new FileNotFoundException($"{set} isn't in the game files.");
+        var plain = SetChanges.Plain(studio, mod, set) ?? throw new FileNotFoundException($"{set} isn't in the game files.");
         var img = new BfresImage(plain);
         var stored = Fska.ReadAll(img);
         var seen = AnimationArchive.Load(plain, Path.GetFileName(set));
@@ -51,14 +52,25 @@ public static class JointSave
         return new Clips(set, bytes, loaded, changes.Select(e => e.Clip.Name).ToList(), notes);
     }
 
+    /// Saves the edits into one animation of the set the character plays, or (null) into all of them, inside an open
+    /// write session. Null when nothing changes, with why in <paramref name="notes"/>.
+    public static (Clips Built, ModWrite Write, string? RecordProblem)? IntoClips(ModWriteSession writing, string set, string? clip, PreviewModel skeleton, JointOffsets edits, Func<string, string> key, List<string> notes)
+    {
+        var studio = writing.Studio!; var mod = writing.Mod!;
+        return SetChanges.Alone<(Clips, ModWrite, string?)?>(mod, () =>
+        {
+            if (BuildClips(studio, mod, set, clip, skeleton, edits, key, notes) is not { } built) return null;
+            var (w, problem) = Write(studio, mod, built);
+            return (built, w, problem);
+        });
+    }
+
     /// Writes the set into the mod (the previous copy backed up) and records the replaced clips, so the lists mark them
     /// and "Restore the game's animation" puts them back.
     public static (ModWrite Write, string? RecordProblem) Write(Studio studio, ModTarget mod, Clips built)
     {
         var w = ModWrites.Write(studio, mod, built.Set, built.Plain);
-        string? problem = null;
-        foreach (var n in built.Names) if ((problem = ClipSwap.Record(mod.Root, built.Set, n, Plays)) != null) break;
-        return (w, problem);
+        return (w, ClipSwap.Record(mod.Root, built.Set, built.Names, Plays));
     }
 
     /// The model <paramref name="path"/> with the every-frame edits in its shape, and the mod's copies of it that have the
@@ -66,7 +78,7 @@ public static class JointSave
     public static List<(string Path, byte[] Plain)> BuildModel(Studio studio, ModTarget mod, string path, PreviewModel editedOn, JointOffsets edits, List<string> notes)
     {
         var res = new List<(string, byte[])>();
-        var plain = Plain(studio, mod, path) ?? throw new FileNotFoundException($"{path} isn't in the mod or the game files.");
+        var plain = SetChanges.Plain(studio, mod, path) ?? throw new FileNotFoundException($"{path} isn't in the mod or the game files.");
         if (JointModelBake.Bake(plain, editedOn, edits, notes) is not { } bytes) return res;
         res.Add((path, bytes));
         const string Ext = ".bfres.zs";
@@ -77,20 +89,19 @@ public static class JointSave
         foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, stem + "_*" + Ext).Order(StringComparer.Ordinal))
         {
             string rel = folder + Path.GetFileName(f);
-            if (rel.Contains(GearSize.Tag, StringComparison.Ordinal) || Plain(studio, mod, rel) is not { } other) continue;
+            if (rel.Contains(GearSize.Tag, StringComparison.Ordinal) || SetChanges.Plain(studio, mod, rel) is not { } other) continue;
             var o = PreviewModelLoader.Load(other, "other");
             if (!o.Meshes.Select(m => m.Positions.Length).SequenceEqual(main.Meshes.Select(m => m.Positions.Length))) continue;
-            if (JointModelBake.Bake(other, editedOn, edits, new List<string>()) is { } b) res.Add((rel, b));
+            var said = new List<string>();
+            if (JointModelBake.Bake(other, editedOn, edits, said) is { } b) res.Add((rel, b));
+            else notes.Add($"{Path.GetFileName(rel)} (a worn tunic) wasn't changed{(said.Count > 0 ? $": {string.Join("; ", said)}" : "")}");
         }
         if (res.Count > 1) notes.Add($"{res.Count - 1} tunic copy(ies) of the model changed with it");
         return res;
     }
 
-    /// A romfs file as the mod has it, else the game's, decompressed.
-    static byte[]? Plain(Studio studio, ModTarget mod, string path)
-    {
-        string f = mod.FileFor(path);
-        var raw = File.Exists(f) ? File.ReadAllBytes(f) : studio.Vanilla?.Read(path);
-        return raw != null && Restbl.GameData.IsZstd(raw) ? studio.Game.Decompress(raw, path) : raw;
-    }
+    /// Saves the every-frame edits into the model's shape inside an open write session. Empty when nothing was written,
+    /// with why in <paramref name="notes"/>.
+    public static List<ModWrite> IntoModel(ModWriteSession writing, string path, PreviewModel editedOn, JointOffsets edits, List<string> notes) =>
+        SetChanges.Alone(writing.Mod!, () => BuildModel(writing.Studio!, writing.Mod!, path, editedOn, edits, notes).Select(f => ModWrites.Write(writing.Studio!, writing.Mod!, f.Path, f.Plain)).ToList());
 }

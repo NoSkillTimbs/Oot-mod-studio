@@ -14,8 +14,8 @@ namespace OotModStudio.Import;
 /// One bone of the source file's armature, in its rest (bind) pose.
 public sealed class SourceBone
 {
-    public required string Name { get; init; }
-    public int Parent { get; init; } = -1;
+    public required string Name { get; set; }
+    public int Parent { get; set; } = -1;
     /// Rest pose, model space.
     public Matrix4x4 BindWorld { get; set; }
 }
@@ -42,6 +42,8 @@ public sealed class SourceMaterial
     /// The file's glow (emissive) image: a file found on disk, or an embedded one.
     public string? EmissiveFile { get; set; }
     public (int W, int H, byte[] Rgba)? EmbeddedEmissive { get; set; }
+    /// A layer of marks (dirt, scars) whose own texture isn't in the download: not shown (<see cref="Source.MarkLayers"/>).
+    public bool NoSheet { get; set; }
     /// True when the file says this material glows (an emissive colour or image).
     public bool Glows => EmissiveColor != null || EmissiveFile != null || EmbeddedEmissive != null;
 }
@@ -101,6 +103,8 @@ public sealed class SourceModel
     public int TrianglesLeftOut { get; set; }
     /// Read from N64 data (a .zobj, a ModLoader64 .pak, a Ship of Harkinian pack): already an N64 model, in N64 units.
     public bool FromN64 { get; set; }
+    /// The file had no skeleton: its bones and weights are <see cref="Rig.AutoRig"/>'s.
+    public bool AutoRigged { get; set; }
     /// The file's object each mesh came from (mesh name → object name): a Blender object with two materials becomes
     /// two meshes. Missing = the mesh is its own object.
     public Dictionary<string, string> PartObject { get; } = new(StringComparer.Ordinal);
@@ -108,6 +112,11 @@ public sealed class SourceModel
     public IReadOnlyDictionary<string, string> BoneChoice { get; set; } = new Dictionary<string, string>();
     /// Objects hidden in the file (Blender's eye icon, render switch or a hidden collection): left out unless ticked.
     public HashSet<string> HiddenInFile { get; } = new(StringComparer.Ordinal);
+    /// Parts that aren't the body's (a prop parked at its feet, a thing in its hand), with the reason in plain words: left
+    /// out unless ticked (<see cref="Rig.PropParts"/>).
+    public Dictionary<string, string> LooseParts { get; } = new(StringComparer.Ordinal);
+    /// Why a part starts left out; null = it doesn't.
+    public string? WhyLeftOut(string part) => HiddenInFile.Contains(part) ? "hidden in Blender" : LooseParts.GetValueOrDefault(part);
     public string ObjectOf(string meshName) => PartObject.GetValueOrDefault(meshName, meshName);
 }
 

@@ -559,6 +559,8 @@ public sealed partial class MainForm : IPanelWidthStore
         await _jobs.WhenEnded(AnalyzeJob);
     }
 
+    string? _modelFileShown, _workshopFileShown;   // the file each Files preview shows
+
     async Task PreviewSelectedModel()
     {
         var e = Selected().FirstOrDefault();
@@ -575,12 +577,18 @@ public sealed partial class MainForm : IPanelWidthStore
         if (_modelViewport == null) return;
         _modelFrame.Title = Describe.Path(e.RomfsPath);
         _modelFrame.Description = e.RomfsPath;
+        _modelFileStamp = e.DiskPath is { } disk ? LoadOrderFiles.StampOf(disk) : null;
+        string shownFile = e.DiskPath + "|" + e.RomfsPath;
+        bool same = _modelFileShown == shownFile && _modelViewport.Model != null;   // read again: seen from the same place
+        _modelFileShown = shownFile;
         byte[] raw;
         try { raw = await Task.Run(e.ReadRaw); } catch (Exception ex) { Log(ex.Message); return; }
         var model = await LoadPreviewModel(e.DiskPath, e.RomfsPath, raw);
         if (Selected().FirstOrDefault() != e) return;
         string? modRomfs = e.DiskPath != null && e.Source is FolderSource fs && Directory.Exists(Path.Combine(fs.Root, "romfs")) ? Path.Combine(fs.Root, "romfs") : null;
-        await ShowInViewport(_modelViewport, model, modRomfs, () => Selected().FirstOrDefault() == e);
+        _modelViewport.KeepView = same;
+        try { await ShowInViewport(_modelViewport, model, modRomfs, () => Selected().FirstOrDefault() == e, of: e); }
+        finally { _modelViewport.KeepView = false; }
         if (Selected().FirstOrDefault() == e) SetModelAnimations(e, model);
         if (model != null)
             _modelFrame.Description = $"{model.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles  ·  {model.Bones.Count} bones  ·  {model.Materials.Count} materials\n{ShortName(e.Source.Description)}";
@@ -904,9 +912,14 @@ public sealed partial class MainForm : IPanelWidthStore
         _workshopViewport ??= CreateViewport(_workshopFrame);
         if (_workshopViewport == null) return;
         bool StillWanted() => _modFiles.SelectedItems.Count > 0 && _modFiles.SelectedItems[0].Tag as string == f;
+        _workshopFileStamp = LoadOrderFiles.StampOf(f);
+        bool same = _workshopFileShown == f && _workshopViewport.Model != null;
+        _workshopFileShown = f;
         var model = await LoadPreviewModel(f, rel);
         if (!StillWanted()) return;   // another file was picked while this one loaded
-        await ShowInViewport(_workshopViewport, model, mod.Romfs, stillWanted: StillWanted);
+        _workshopViewport.KeepView = same;
+        try { await ShowInViewport(_workshopViewport, model, mod.Romfs, stillWanted: StillWanted); }
+        finally { _workshopViewport.KeepView = false; }
         if (!StillWanted()) return;
         if (model != null) _workshopFrame.Description = $"{model.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles  ·  {model.Bones.Count} bones  ·  {model.Materials.Count} materials";
     }
@@ -963,7 +976,7 @@ public sealed partial class MainForm : IPanelWidthStore
         // the Switch game's files, mods and tools show only while the Switch game is picked; every other game gets
         // its own card (game files, what it runs on) in their place (MainForm.GameSettings.cs)
         _switchSettings.Clear();
-        _switchSettings.AddRange([Spaced(BuildSetupCard()), Spaced(gameCard), Spaced(modsCard), Spaced(BuildToolUpdatesCard())]);
+        _switchSettings.AddRange([Spaced(BuildSetupCard()), Spaced(gameCard), Spaced(modsCard), Spaced(BuildToolUpdatesCard()), Spaced(BuildRepairsCard())]);
         _modeSettings = Spaced(BuildModeSettingsCard());
         Control[] cards = [.. _switchSettings, _modeSettings, looksCard, Spaced(BuildAppCard())];
         // the cards in two columns across the page's width (alternating left and right)

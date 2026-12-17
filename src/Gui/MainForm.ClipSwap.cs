@@ -259,7 +259,7 @@ public sealed partial class MainForm
     internal AnimImportForm OpenClipSwapImport(string model, ClipRef clip, string file, string? setPath = null)
     {
         var f = new AnimImportForm(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), model, file,
-                                   new AnimImportForm.ReplacePreset(setPath ?? clip.Archive.Path, clip.Clip.Name, clip.Clip.Loop));
+                                   new AnimImportForm.ReplacePreset(setPath ?? clip.Archive.Path, clip.Clip.Name, clip.Clip.Loop), _catalog);
         f.Wrote += (written, _, _) => UI(() =>
         {
             Winners.Invalidate();

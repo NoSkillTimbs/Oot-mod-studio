@@ -28,14 +28,8 @@ public sealed class SwapPanel : Panel
 {
     public enum Mode { List, Running, Card }
 
-    /// The right panel's sub-tabs on Characters; the last one used is kept in StudioConfig.LastCharTab.
-    public static readonly string[] Tabs = ["Animations", "Swap model", "Audio"];   // Audio: MainForm.AudioEditor.cs
-
     /// The right panel's sub-tabs on Items (MainForm.ItemSwap.cs): the item's own page, and the swap.
     public static readonly string[] ItemTabs = ["Item", "Swap model"];
-
-    /// The sub-tab to open on: the one used last, else Animations.
-    public static int TabIndexFor(string? last) => Math.Max(0, Array.IndexOf(Tabs, last ?? ""));
 
     /// The context action every finished swap's card gets.
     public const string SwapAnotherText = "Swap another";
@@ -469,7 +463,7 @@ public sealed class SwapPanel : Panel
     {
         string? src = Sources.Selected?.Name;
         Primary.Text = PrimaryText(src, _target, Route, _workingMod);
-        _tips.SetToolTip(Primary, Primary.Text);
+        _tips.SetToolTip(Primary, Loc.En(Primary));
         string what = WhatText(src, _target, _ontoPlayer);
         _onOff.Text = (what.Length > 0 ? what + " · " : "") + OnOffText(_workingMod, _modOn, _modImported);
         _tips.SetToolTip(_onOff, (what.Length > 0 ? what + ".\n" : "") + OnOffTip(_workingMod, _modOn, _modImported));

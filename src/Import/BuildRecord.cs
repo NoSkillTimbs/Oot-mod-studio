@@ -17,8 +17,16 @@ public sealed class BuildSettings
     public string? MadeFrom { get; set; }
     public bool Nothing { get; set; }
     public int Triangles { get; set; }
+    /// The quality preset <see cref="Triangles"/> came from; null: an exact number, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Quality { get; set; }
     public bool KeepHead { get; set; }
     public bool GameWeights { get; set; }
+    /// The game's weights were used (or not) because of what the file is, not because the user set the switch. Null: the user's, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? WeightsFollowFile { get; set; }
+    /// False: the import was asked to leave Link's voice alone. Null: not said.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Voice { get; set; }
+    /// The user's own ticks in the Parts list (the other parts followed the file). Null: none, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, bool>? PartTicks { get; set; }
     public bool KeepColours { get; set; }
     /// An N64 play-as model built with its mod's own tunic colours (null/false: the game's green, red, blue).
     public bool? PlayAsColours { get; set; }
@@ -54,6 +62,8 @@ public sealed class BuildSettings
     /// Joints dragged by hand in the import preview (ImportPlan.HandOffsets): bone name -> x, y, z offset from the
     /// fitted joint in the file's units, so a rebuild with another size or a changed file places them again.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointOffsets { get; set; }
+    /// Joints turned by hand in the import preview (ImportPlan.HandTurns): bone name -> x, y, z, w about its own axes.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointTurns { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
     /// the same swap again. Null: an import, or a swap recorded before this section (its choices are
     /// in <see cref="FlatDetail"/> under "swap:" names, still read).
@@ -151,19 +161,23 @@ public static class BuildRecords
         var now = writtenRel.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var before = (builds.TryGetValue(key, out var e) ? e.Files : []).Concat(alsoBefore ?? []).ToList();
         var removed = new List<string>();
+        var gone = new List<Mods.ModWrite>();
+        var mod = new Mods.ModTarget(Path.GetFileName(Path.GetDirectoryName(record)!), Path.GetDirectoryName(record)!);
+        try
+        {
         foreach (var rel in before.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (now.Contains(rel)) continue;
             if (builds.Any(kv => kv.Key != key && kv.Value.Files.Contains(rel, StringComparer.OrdinalIgnoreCase))) continue;
-            string full = Path.Combine(modRomfs, rel.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(full)) continue;
-            Mods.Backups.Save(full);
-            File.Delete(full);
+            if (Mods.ModWrites.Remove(mod, rel) is not { } w) continue;
+            gone.Add(w);
             removed.Add(rel);
         }
         if (now.Count > 0) builds[key] = new BuildEntry { Files = now.OrderBy(x => x, StringComparer.Ordinal).ToList(), Build = settings };
         else builds.Remove(key);
         if (builds.Count > 0 || File.Exists(record)) Save(read, builds);
+        }
+        catch { Mods.ModWrites.UndoAll(gone); throw; }   // what was removed goes back: the record still lists it
         return removed;
     }
 }

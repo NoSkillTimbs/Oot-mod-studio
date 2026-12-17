@@ -24,7 +24,7 @@ public sealed class ClipSwapDialog : FooterDialog
     public const int HighlightDelayMs = 200;
 
     readonly IReadOnlyList<Choice> _game, _imported;
-    readonly string _clip, _who, _mod;
+    readonly string _who;
     readonly SubTabs _tabs;
     readonly TextBox _search = new() { PlaceholderText = "Search by animation, character or set (e.g. Walk, Malon)" };
     readonly ListView _list = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable, VirtualMode = true, ShowItemToolTips = true };
@@ -48,7 +48,7 @@ public sealed class ClipSwapDialog : FooterDialog
     /// <param name="alsoPlaysFor">the other characters that play the clip's set (a shared set), named before the write</param>
     public ClipSwapDialog(string clip, string who, string mod, IReadOnlyList<Choice> game, IReadOnlyList<Choice> imported, IReadOnlyList<string> alsoPlaysFor)
     {
-        _clip = clip; _who = who; _mod = mod; _game = game; _imported = imported;
+        _who = who; _game = game; _imported = imported;
         Text = TitleFor(clip);
         WidestInL = 42;
         Body.AutoScroll = false;   // the list scrolls; the rest always fits (an exact fit otherwise brought both scroll bars up)

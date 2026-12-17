@@ -33,8 +33,6 @@ public sealed class ReduceOptions
     public Distribution Distribution { get; set; } = Distribution.Balanced;
     /// Balanced: the fraction of its proportional share no mesh goes below.
     public float BalancedFloor { get; set; } = 0.75f;
-    /// Shorthand: true = <see cref="BorderMode.Lock"/>.
-    public bool LockBorders { get => Borders == BorderMode.Lock; set => Borders = value ? BorderMode.Lock : BorderMode.Auto; }
     /// Auto mode: the border-vertex fraction from which a connected part counts as card-like.
     public float CardBorderFraction { get; set; } = 0.4f;
     /// UV / hard-normal seams (vertices split by attributes) collapse only along the seam, both sides at once.

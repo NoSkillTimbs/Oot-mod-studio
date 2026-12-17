@@ -33,17 +33,18 @@ public interface IImportHost
     string? ChoicesFile => null;
     /// Files in a mod changed: lists that show mods refresh.
     void ModsChanged();
-    /// Installs the enabled mods to the emulator again. Kept for hosts; the screen no longer installs by itself
-    /// (UI-PROTOTYPE-SPEC.md: builds never install by themselves).
-    Task Reinstall();
+    /// Another mod to save into, picked from the window's one "Working on" list opened at <paramref name="at"/>; null: not changed.
+    Task<ModTarget?> ChangeModAsync(string newModName, Control at) => AskForModAsync(newModName, at);
+    /// The write session of one save (it waits for an install that is copying the mods).
+    Task<ModWriteSession> OpenWrite(ModTarget mod, string what) => ModWrites.OpenAsync(Studio, mod, what);
 }
 
-/// The model import screen: FBX / glTF / OBJ / DAE / Blend → a game model in a mod.
-/// Left: what it replaces, quality (triangle budget), what the rig mapping found, problems. Centre: the model fitted to
-/// the game skeleton, playable with the character's own animations. Bottom: build into a mod.
+/// The model import window: FBX / glTF / OBJ / DAE / Blend → a game model in a mod.
+/// Across the top: the file, who it replaces, the mod. Left (ImportScreen.Side.cs): what to look at and the options.
+/// Centre: the model fitted to the game skeleton, playing the character's own animations.
 /// The work itself (read → fit → built model → checks → build, and which of two overlapping steps counts) is
 /// <see cref="ImportSession"/>'s; this is its view.
-public sealed partial class ImportScreen : Form
+public sealed partial class ImportScreen : ImportWindow
 {
     readonly IImportHost _host;
     readonly ImportSession _session;
@@ -52,11 +53,15 @@ public sealed partial class ImportScreen : Form
     readonly string _name;            // the file's name (or the swapped-in character's), for messages
     ModTarget? _intoMod;     // the mod it saves into: the one it was opened for, else the working mod (null: a save asks)
 
+    // what goes where
+    readonly RouteTile _fileTile = new("Your model"), _whoTile = new("Replaces"), _intoTile = new("Saves into");
+    readonly CharacterPicker _targetPick;
+    readonly Panel _whoList;
+
     // choices
-    readonly ComboBox _targetPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
-    readonly ComboBox _tierPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
-    readonly TrackBar _slider = new() { Width = 320, TickStyle = TickStyle.None, Minimum = 1000, Maximum = 2000, SmallChange = 1000, LargeChange = 5000 };
-    readonly Label _triLabel = new() { AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted" };
+    readonly ComboBox _tierPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 310 };
+    readonly TrackBar _slider = new() { Width = 310, TickStyle = TickStyle.None, Minimum = 1000, Maximum = 2000, SmallChange = 1000, LargeChange = 5000 };
+    readonly Label _triLabel = new() { AutoSize = true, MaximumSize = new Size(ColumnWidth, 0), Tag = "muted" };
     readonly ToggleField _keepHead = new("Keep the game's head", false);
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
@@ -70,56 +75,44 @@ public sealed partial class ImportScreen : Form
     readonly ToggleField _watch, _rebuildOnSave;
     readonly Label _gameWeightsHelp;
     readonly CheckedListBox _partsList = new() { CheckOnClick = true, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, HorizontalScrollbar = true };
-    readonly FoldingList _parts;
+    readonly SideSection _parts;
     readonly List<string> _partNames = [];
     bool _fillingParts;
-    readonly TextBox _rigText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Height = 110, Width = 320, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.5f) };
-    readonly TextBox _issuesText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 90, Width = 320, BorderStyle = BorderStyle.FixedSingle };
-    readonly ComboBox _clipPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    readonly Button _build = new() { Text = "Save to…", AutoSize = true, Tag = "primary" };
-    readonly Button _cancel = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
-    readonly Panel _left = new() { Dock = DockStyle.Left, Width = 396, Padding = new Padding(14) };
-    // a solid card: a see-through column smears over the sky as it scrolls (black boxes behind the words)
-    readonly FlowLayoutPanel _flow = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Tag = "card", Padding = new Padding(10, 0, 0, 10) };
-    readonly PreviewFrame _frame;
+    // as tall as their words (FitText): no scroll bar inside the column's own
+    readonly TextBox _rigText = new() { Multiline = true, ReadOnly = true, WordWrap = true, Width = 310, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 8.5f) };
+    readonly TextBox _issuesText = new() { Multiline = true, ReadOnly = true, WordWrap = true, Width = 310, BorderStyle = BorderStyle.None };
+    readonly ComboBox _clipPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, FormattingEnabled = true, AccessibleName = "Test animation" };
+    readonly Button _pause = new() { Text = "Pause", AutoSize = true, AccessibleName = "Pause or play the test animation" };
+    readonly Button _undo = new() { Text = "Undo", AutoSize = true, Enabled = false };
+    readonly Button _cancelSave = new() { Text = "Cancel", AutoSize = true, Visible = false };
+    readonly ProgressBar _progress = new() { Width = 180, Height = 18, Maximum = 1000, Margin = new Padding(6, 9, 6, 3), Visible = false };
+    readonly Button _compare = new() { Text = CompareWords, AutoSize = true, Margin = new Padding(10, 1, 0, 0) };
+    const string CompareWords = "Show the game's own";
     readonly MadeFromChoice _madeFrom;
     readonly FlowLayoutPanel _materials = NewMaterialsPanel();
     ModelViewport? _vp;
 
-    // what the screen says itself: this window is modal, so the terminal behind it can't be read while it is open
-    /// A fit or build that failed, over the preview, with Try again.
-    readonly FlowLayoutPanel _problem = new() { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(14, 8, 14, 8), Visible = false };
-    readonly Label _problemText = new() { AutoSize = true, UseMnemonic = false, Tag = "warn" };
-    readonly Label _problemHint = new() { AutoSize = true, UseMnemonic = false, Tag = "muted" };
-    readonly Button _tryAgain = new() { Text = "Try again", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-    Func<Task>? _retry;
-    /// The finished build: what was written where, its warnings and the next step.
-    readonly FlowLayoutPanel _result = new() { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(14, 8, 14, 8), Visible = false };
-    readonly Label _resultTitle = new() { AutoSize = true, UseMnemonic = false, Tag = "gold", Font = Theme.UiFont(10.5f, FontStyle.Bold) };
-    readonly TextBox _resultText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 130, BorderStyle = BorderStyle.FixedSingle };
-    readonly Button _resultClose = new() { Text = "Close", AutoSize = true, Tag = "primary", Margin = new Padding(0, 6, 0, 0) };
-    /// Why Build is greyed out, or what is running (Windows shows no tooltip on a disabled button, so it is said here).
-    readonly Label _why = new() { Dock = DockStyle.Bottom, Height = 20, Tag = "muted", UseMnemonic = false, AutoEllipsis = true };
-    string? _running;   // the step whose progress _why shows ("Fitting to Malon"), so a late report of an earlier one is dropped
+    string? _running;   // the step whose progress Why shows ("Fitting to Malon"), so a late report of an earlier one is dropped
     int _fitNo;         // the newest fit: an older one that fails after it started says nothing
     // the newest fit hasn't worked (yet): the session still holds the previous plan then, which must not be built
     // into the mod (a save's quiet rebuild would write it and hide the fit's error)
     bool _unfitted = true;
     bool _builtFailed;
-    /// How the character it replaces was chosen (detected from the file, or picked before the screen opened).
-    readonly Label _targetNote = new() { AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted", UseMnemonic = false };
+    /// What the file looks like, and by what ("bone names", "name"); null: nothing.
     CatalogEntry? _targetGuess; string? _targetHow;
-    // "Use the game's skin weights" follows each fit's detection until the user sets it; after that the switch is
-    // theirs, and a later fit that disagrees says so in a note instead of flipping it
-    bool _weightsByUser, _hasCloth;
+    // "Use the game's skin weights" follows each fit's detection until the user sets it (ImportSettings.GameWeights): a
+    // later fit that disagrees says so in a note instead of flipping it
+    bool _hasCloth;
     bool? _looksLikeGameEdit;
+    bool _forN64;     // a Nintendo 64 model: its own switches show
+    readonly bool _swap;
     bool _n64Rigid;   // the source is an N64 model: the game's weights aren't used (BuiltModel.GameWeightsUsable)
 
     // the test animation on the preview
     readonly System.Windows.Forms.Timer _anim = new() { Interval = 33 };
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     readonly Latest _clipPicks = new();
-    SkeletalClip? _clip; ClipBinding? _binding; Pose? _pose;
+    Import.Check.GameCheckClip? _test;   // the test animation as the saved mod plays it in game (ImportSession.AsInGame)
 
     // watching the file
     readonly System.Windows.Forms.Timer _debounce = new() { Interval = 1500 };
@@ -128,60 +121,15 @@ public sealed partial class ImportScreen : Form
     /// Where the materials and the voice come from ("made from" in the code).
     internal const string MadeFromWords = "Borrow materials and voice from";
     readonly bool _canWatch;
-    readonly string _title;   // what the model is called under the preview
 
-    bool _changedSinceBuild;   // the user changed a choice since the screen opened or the last build
-    readonly Panel _bottom = new() { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(14, 10, 14, 6) };
-    readonly FlowLayoutPanel _bottomFlow = new() { Dock = DockStyle.Fill, WrapContents = true, FlowDirection = FlowDirection.RightToLeft };
-    float _scale = 1f;   // how much the screen has been scaled from its 96-dpi layout (controls made later follow it)
-
-    /// A length laid out at 96 dpi, at the screen's scale (for controls made after it was scaled).
-    int Px(int px96) => (int)Math.Round(px96 * _scale);
-
-    protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
-    {
-        _scale *= factor.Height;
-        base.ScaleControl(factor, specified);
-    }
-
-    /// The bottom bar wraps onto a second row when the window is narrow (150% on a small screen): Build and Close
-    /// are never cut off, and the bar is as tall as its rows.
-    protected override void OnLayout(LayoutEventArgs e)
-    {
-        int w = Math.Max(1, ClientSize.Width - _bottom.Padding.Horizontal);
-        int h = _bottomFlow.GetPreferredSize(new Size(w, 0)).Height + _why.Height + _bottom.Padding.Vertical;
-        if (_bottom.Height != h) _bottom.Height = h;
-        base.OnLayout(e);
-    }
-
-    /// Never bigger than the work area it opens on (<see cref="ClampSize"/>): after the DPI scaling, when the screen
-    /// opens and after a DPI change.
-    internal void FitTo(Rectangle workArea)
-    {
-        var (fit, min) = ClampSize(Size, MinimumSize, workArea);
-        MinimumSize = min; Size = fit;
-        if (StartPosition != FormStartPosition.Manual && Visible && !workArea.Contains(Bounds))
-            Location = new Point(Math.Clamp(Left, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width)), Math.Clamp(Top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height)));
-    }
-
-    protected override void OnLoad(EventArgs e)
-    {
-        FitTo(Screen.FromControl(Owner ?? (Control)this).WorkingArea);   // before the base centres it on its owner
-        base.OnLoad(e);
-    }
-
-    protected override void OnDpiChanged(DpiChangedEventArgs e)
-    {
-        base.OnDpiChanged(e);
-        FitTo(Screen.FromControl(this).WorkingArea);
-    }
+    bool _saving;    // a save runs, its voice included
+    bool _leaving;   // the closing was asked about (a dropped file, "Close without saving")
     ModTarget? _lastMod;   // the mod the last build went into: later saves rebuild it
-
 
     /// A model file dropped onto the screen: the opener shows the screen again with it, for <see cref="TargetId"/>.
     public string? DroppedFile { get; private set; }
     /// The target character chosen when the screen closed.
-    public string? TargetId => (_targetPick.SelectedItem as CatalogEntry)?.Id;
+    public string? TargetId => Target?.Id;
 
     /// <param name="name">The file's name, or the swapped-in character's when the source is a game model.</param>
     /// <param name="swap">The source is another game character's model (the title says "Swap model").</param>
@@ -189,33 +137,19 @@ public sealed partial class ImportScreen : Form
     /// <param name="originRomfs">For a swap: the swapped-in character's model, which is then the made-from character.</param>
     public ImportScreen(IImportHost host, ImportSession session, string name, bool swap, CatalogEntry target, ModTarget? intoMod, string? originRomfs)
     {
-        _host = host; _session = session; _studio = host.Studio; _catalog = host.Catalog; _name = name; _intoMod = intoMod;
-        // scaled by DPI (UI-PROTOTYPE-SPEC.md section 6): laid out at 96 dpi below, scaled once on a bigger screen
-        SuspendLayout();
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        _host = host; _session = session; _studio = host.Studio; _catalog = host.Catalog; _name = name; _intoMod = intoMod; _swap = swap;
+        Ask = d => { d.ShowDialog(this); return d.Answer; };
         Text = swap ? $"Swap model: {name}" : $"Import {name}";
-        Width = 1180; Height = 860; StartPosition = FormStartPosition.CenterParent; MinimumSize = new Size(900, 600);
-        // never bigger than the screen it opens on (the tightest is 1280×642 DIP): Build and Close stay reachable
-        var (fit, min) = ClampSize(Size, MinimumSize, Screen.FromPoint(Cursor.Position).WorkingArea);
-        MinimumSize = min; Size = fit;
-        Font = Theme.UiFont(9.5f);
-        _frame = new PreviewFrame { Dock = DockStyle.Fill, Title = Path.GetFileNameWithoutExtension(name), Description = "Fitted to the game skeleton" };
-        var bottom = _bottom;
 
         var characters = Characters(_catalog);
-        foreach (var e in characters) _targetPick.Items.Add(e);
-        _targetPick.Format += (_, ev) => { if (ev.ListItem is CatalogEntry ce) ev.Value = $"{ce.DisplayName}  ({ce.Id})"; };
-        _targetPick.SelectedItem = characters.Contains(target) ? target : characters.FirstOrDefault();
+        _targetPick = new CharacterPicker(characters) { Selected = characters.Contains(target) ? target : characters.FirstOrDefault() };
+        _whoList = NewFlyout(_targetPick, new Size(360, 440));
         // a swap's target was picked with the game model it gets, which its bones would "detect" as itself: no note
         if (!swap) (_targetGuess, _targetHow) = DetectTarget(_catalog, session.Source, name);
-        _targetNote.Visible = !swap;
-        ShowTargetNote();
         // the made-from character (one visible, changeable choice: the material resolver and the voice swap read it)
         _madeFrom = NewMadeFrom(characters, session.Source, originRomfs, intoMod, target);
 
-        Label Help(string t) => new() { Text = t, AutoSize = true, MaximumSize = new Size(270, 0), Tag = "muted", UseMnemonic = false, Margin = new Padding(50, 0, 0, 6) };
-        _gameWeightsHelp = Help(GameWeightsHelp);
+        _gameWeightsHelp = new Label { Text = GameWeightsHelp, AutoSize = true, MaximumSize = new Size(270, 0), Tag = "muted", UseMnemonic = false, Margin = new Padding(50, 0, 0, 6) };
         // the words beside a switch say what it does; the whole story is in its tooltip
         static void Explain(ToggleField t, string words) { Ui.Tip(t, words); foreach (Control c in t.Controls) Ui.Tip(c, words); }
         Explain(_keepHead, "Uses your model's body with the game's own face, eyes and teeth. Turn it on if your file's face can't move.");
@@ -225,137 +159,68 @@ public sealed partial class ImportScreen : Form
         Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
         // what only means something for a Nintendo 64 model shows for one (.zobj, ModLoader64 .pak, Ship of Harkinian
         // .o2r/.otr); those always use hip height (their units aren't a real size)
-        bool n64 = FileIdentification.IsN64Model(session.SourceFile) || session.Source.FromN64;
-        _playAsColours.Visible = _n64Proportions.Visible = n64;
-        _realHeight.Visible = !n64;
+        bool n64 = _forN64 = FileIdentification.IsN64Model(session.SourceFile) || session.Source.FromN64;
         _canWatch = session.WatchFile != null;
-        _watch = new ToggleField("Watch the file: refresh when it's saved", _canWatch) { Visible = _canWatch };
-        _rebuildOnSave = new ToggleField("Rebuild into the mod on each save", false) { Visible = _canWatch };
+        _watch = new ToggleField("Refresh when the file is saved", _canWatch) { Visible = _canWatch };
+        _rebuildOnSave = new ToggleField("Save to the mod each time too", false) { Visible = _canWatch };
         Explain(_watch, session.IsCopy
             ? $"Reloads the preview when you save {Path.GetFileName(session.WatchFile)} where you keep it ({Path.GetDirectoryName(session.WatchFile)}); the mod's copy is refreshed from it."
             : "Reloads the preview when you save the file (e.g. in Blender).");
-        Explain(_rebuildOnSave, "Each save also updates the mod, after the first build.");
+        Explain(_rebuildOnSave, "Each time you save the file, the mod is updated too, after the first save here.");
 
         // parts: untick to leave a part out of the model; starts with what the file hides (Blender's eye icon)
-        _parts = new FoldingList(_partsList) { Dock = DockStyle.None, Width = 320, Margin = new Padding(0, 6, 0, 4) };
-        _parts.Header.Font = Theme.UiFont(9.5f, FontStyle.Bold); _parts.Header.Height = 26;
-        _parts.Caption = open => $"Parts ({_partsList.CheckedItems.Count} of {_partsList.Items.Count} included){(open || _partsList.Items.Count <= 1 ? "" : "  — click to show all")}";
-        _parts.BodyHeight = open => (open ? Math.Clamp(_partsList.Items.Count, 1, 12) : 1) * _partsList.ItemHeight + 6;   // folded: one row
+        _parts = new SideSection("Parts", _partsList);
         Ui.Tip(_partsList, "Untick a part to leave it out of the model. Parts hidden in Blender start unticked.");
 
-        NameMod();
-
-        Label H(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(9.5f, FontStyle.Bold), Margin = new Padding(0, 10, 0, 4), UseMnemonic = false };
-        Label Step(string t) => new() { Text = t, AutoSize = true, Font = Theme.UiFont(11.5f, FontStyle.Bold), Tag = "gold", Margin = new Padding(0, 14, 0, 4), UseMnemonic = false };
-        // for a model from outside the game there is nothing to borrow: that choice waits in Advanced
+        // for a model from outside the game there is nothing to borrow
         bool outside = _madeFrom.Romfs == null;
         string? looksLike = outside ? null : _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(_madeFrom.Romfs!, StringComparer.OrdinalIgnoreCase))?.DisplayName ?? "own model";
+        _fileTile.Value = Path.GetFileName(name); _fileTile.Changeable = !swap;
+        _fileTile.Note = swap ? "From the game" : n64 ? "Nintendo 64 model" : looksLike != null ? $"Made from {looksLike}" : session.Source.Bones.Count == 0 ? "No skeleton: may bend roughly" : "From outside the game";
+        _moreOptions = new SideSection(AdvancedWords, _advanced);
+        _whatItDid = new SideSection(DetailsWords, _details);
         _fileNote.Text = KindNote(n64, looksLike, session.Source.Bones.Count > 0);
-        _otherFile.Visible = !swap;
-        // an exported game model is called by its character, not by its file ("Npc_Zora_ZU_Ruto_Adult_0")
-        _title = looksLike != null && Path.GetFileName(_madeFrom.Romfs!).Split('.')[0] is { } id && Path.GetFileNameWithoutExtension(name).StartsWith(id, StringComparison.OrdinalIgnoreCase) ? looksLike : Path.GetFileNameWithoutExtension(name);
-        _frame.Title = _title;
-        Control[] madeFrom = [H(MadeFromWords), _madeFrom.Pick, _madeFrom.Note];
-        _flow.Controls.AddRange([_fileNote, _otherFile,
-            Step("1  Who does it replace?"), _targetPick, _targetNote, _useGuess,
-            Step("2  How should it look?"), _tierPick, _triLabel, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, .. outside ? [] : madeFrom,
-            Step("3  Check it"), _checkStep, _advancedToggle, _advanced]);
-        _checkStep.Controls.AddRange([_fileProblems, _boneRows]);
-        _advanced.Controls.AddRange([.. outside ? madeFrom : [], H("Exact number of triangles"), _slider, _gameWeights, _gameWeightsHelp, _keepColors, _watch, _rebuildOnSave,
-            _parts, H("Materials"), _materials, H("Bones"), _rigText, H("Notes about the file"), _issuesText]);
-        AdvancedOpen = false;
-        // everything in the column shows the card behind it (Theme.Apply keeps a see-through one so)
-        foreach (Control c in new Control[] { _checkStep, _boneRows, _advanced, _parts, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, _gameWeights, _keepColors, _watch, _rebuildOnSave }) c.BackColor = Color.Transparent;
-        _left.Controls.Add(_flow);
-        var bflow = _bottomFlow;
-        bflow.Controls.AddRange([_cancel, _build, _status]);   // from the right: Close, Save, what there is to look at
-        _play.Controls.AddRange([new Label { Text = "Test animation", AutoSize = true, Padding = new Padding(0, 7, 4, 0) }, _clipPick, _clipNow]);
-        bottom.Controls.Add(bflow); bottom.Controls.Add(_why);
-        _problem.Controls.AddRange([_problemText, _problemHint, _tryAgain]);
-        _tryAgain.Click += async (_, _) => { if (_retry is { } again) await again(); };
-        _result.Controls.AddRange([_resultTitle, _resultText, _resultClose]);
-        _resultClose.Click += (_, _) => Close();
-        // the messages wrap at the preview's width
-        void Wrap(Control panel, params Control[] cs)
-        {
-            panel.SizeChanged += (_, _) =>
-            {
-                int w = Math.Max(200, panel.ClientSize.Width - panel.Padding.Horizontal - 6);
-                foreach (var c in cs) if (c is TextBox) c.Width = w; else c.MaximumSize = new Size(w, 0);
-            };
-        }
-        Wrap(_problem, _problemText, _problemHint);
-        Wrap(_result, _resultTitle, _resultText);
-        // docking goes from the last added: the bottom bar, the left column, then the messages over the preview
-        Controls.Add(_frame); Controls.Add(_play); Controls.Add(_result); Controls.Add(_problem); Controls.Add(_left); Controls.Add(bottom);
-        CancelButton = _cancel;
+        NameMod();
+        BuildSide(n64);
+
+        // the bottom bar: Cancel and its bar stand where Save was while a save runs
+        Buttons.Controls.AddRange([_progress, _cancelSave, _undo, SaveButton, CloseButton]);
+        _play.Row(_pause, _clipPick, _clipNow, _compare);
+        Ui.Tip(_compare, "Switches the preview between your model and the character it replaces.");
+        Ui.Tip(_undo, "Takes back your last change here: a switch, a part, a correction or a moved joint.");
+        var close = new Button { Text = "Close", AutoSize = true, Tag = "primary" };
+        var more = new Button { Text = "Keep editing", AutoSize = true };
+        close.Click += (_, _) => Close(); more.Click += (_, _) => Saved.Visible = false;
+        DoneButtons.Controls.AddRange([close, more]);
+        Assemble(new RouteLine(_fileTile, _whoTile, _intoTile), _play);
         NewChecksPanel();
-        HookSteps();
-        RecallChoices();
-        Theme.Apply(this);
+        HookChoices();
+        // where it starts: the file's last save, else what the file looks like
+        string to = RomfsOf(_targetPick.Selected ?? target);
+        var was = originRomfs == null ? Remembered(to) : null;
+        if (was != null)
+        {
+            if (was.Size == null) was = was with { Size = Import.Rig.SizeRule.RealHeight };
+            _session.Recall(was);
+            _remembered.Visible = true;
+        }
+        else _session.Change(s => s with { Target = to, MadeFrom = _madeFrom.Romfs, FlatDetail = _madeFrom.FlatDetail, Size = Import.Rig.SizeRule.RealHeight }, byUser: false);
+        ShowChoices();
+        Finish();
         _slider.BackColor = Theme.Surface;   // a slider can't be see-through
-        ResumeLayout(false);
-        PerformLayout();   // the DPI scaling happens here: clamp the scaled size to the screen again
-        FitTo(Screen.FromPoint(Cursor.Position).WorkingArea);
-        _vp = host.CreateViewport(_frame);
+        _vp = host.CreateViewport(Frame);
         HookJointEdits();   // the skeleton editor (ImportScreen.JointEdits.cs)
 
-        _anim.Tick += (_, _) =>
-        {
-            if (_vp == null || _session.Preview == null || _clip == null || _binding == null || _pose == null) return;
-            float fr = (float)(_clock.Elapsed.TotalSeconds * 30 % Math.Max(1, _clip.FrameCount));
-            _binding.ResetUnbound(_pose); _clip.Sample(fr, _pose, _binding);
-            _vp.SetPose(_pose);
-        };
-        _parts.OpenChanged += () => { };
-        _partsList.ItemCheck += (_, ev) =>
-        {
-            if (_fillingParts || _session.Plan == null || ev.Index < 0 || ev.Index >= _partNames.Count) return;
-            string part = _partNames[ev.Index]; bool on = ev.NewValue == CheckState.Checked;
-            BeginInvoke(async () =>
-            {
-                if (_session.Plan is not { } plan) return;
-                _session.SetPart(part, on);
-                _parts.Relayout();
-                // the slider's top is the parts kept; the preview and checks redraw without the left-out ones
-                _slider.Maximum = Math.Max(_slider.Minimum + 1, plan.SourceTriangles);
-                ShowTris();
-                await RebuildBuilt();
-                await RunChecks();
-            });
-        };
-        // a choice the user makes: a drop of another file asks first while it isn't built
-        _targetPick.SelectionChangeCommitted += (_, _) => _changedSinceBuild = true;
-        _tierPick.SelectionChangeCommitted += (_, _) => { _changedSinceBuild = true; _wantTier = _tierPick.SelectedIndex; };
-        _slider.Scroll += (_, _) => _changedSinceBuild = true;
-        _madeFrom.Changed += () => _changedSinceBuild = true;   // the made-from pick and the materials' flat detail switches
-        foreach (var t in new[] { _keepHead, _gameWeights, _keepColors, _playAsColours, _n64Proportions, _realHeight, _voice }) t.CheckedChanged += (_, _) => _changedSinceBuild = true;   // clicks only
-        _partsList.ItemCheck += (_, _) => { if (!_fillingParts) _changedSinceBuild = true; };
-        _clipPick.Format += (_, ev) => { if (ev.ListItem is ClipRef r) ev.Value = $"{r.Clip.Name}  ({CatalogRules.ShortArchive(r.Archive.Name)})"; };
+        _anim.Tick += (_, _) => ShowTestFrame();
+        _clipPick.Format += (_, ev) => { if (ev.ListItem is ClipRef r) ev.Value = ClipWords.Text(r.Clip.Name); };
         _clipPick.SelectedIndexChanged += async (_, _) => await PlayTestClip();
-        _tierPick.SelectedIndexChanged += (_, _) =>
-        {
-            if (_session.Plan is not { } plan || _tierPick.SelectedIndex < 0) return;
-            _slider.Value = Math.Clamp(plan.Tiers[_tierPick.SelectedIndex].Triangles, _slider.Minimum, _slider.Maximum);
-            ShowTris();
-        };
-        _slider.ValueChanged += (_, _) => ShowTris();
-        _targetPick.SelectedIndexChanged += async (_, _) => { ShowTargetNote(); await Refit(); };
-        _keepColors.CheckedChanged += async (_, _) => await Refit();
-        _playAsColours.CheckedChanged += async (_, _) => await Refit();
-        _n64Proportions.CheckedChanged += async (_, _) => await Refit();
-        _realHeight.CheckedChanged += async (_, _) => await Refit();
-        // only a click raises this (the program sets it quietly): from then on the switch is the user's
-        _gameWeights.CheckedChanged += async (_, _) => { _weightsByUser = true; ShowGameWeightsHelp(); await RebuildBuilt(); };   // the built model's weights change with it
-        _madeFrom.Changed += async () => await Refit();
-        _build.Click += async (_, _) =>
-        {
-            if (_session.Plan == null) return;
-            _intoMod ??= await _host.AskForModAsync($"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}", _build);
-            if (_intoMod == null) return;
-            NameMod();
-            await BuildInto(_intoMod, quiet: false);
-        };
+        _pause.Click += (_, _) => TogglePlay();
+        _compare.Click += async (_, _) => await Compare(!_showingGame);
+        SaveButton.Click += async (_, _) => await SaveClicked();
+        _fileTile.Pressed += ChooseFile;
+        _whoTile.Pressed += () => OpenFlyout(_whoList, _whoTile);
+        _intoTile.Pressed += async () => { if (!_saving && await _host.ChangeModAsync(NewModName, _intoTile) is { } other) { _intoMod = other; NameMod(); } };
+        _cancelSave.Click += (_, _) => { _cancelSave.Enabled = false; Why.Text = "Cancelling…"; _session.CancelSave(); };
 
         WatchFile();
         HookDrop(this);
@@ -384,15 +249,6 @@ public sealed partial class ImportScreen : Form
     public static BuildResult ResultFrom(ImportOutput o, ModTarget mod, bool modOn, string source, string target) =>
         new(mod, source, target, 1 + o.TextureFiles.Count + (o.ClothFile != null ? 1 : 0), o.Issues.Select(i => i.Message).ToList(), o.Warnings.Distinct().Count(), modOn);
 
-    /// The screen's size and minimum on a work area: at most 90% of it, so the bottom bar (Build, Close) is never
-    /// off screen at 1920×1080 and 150% (1280×642 DIP); the minimum shrinks with it.
-    public static (Size Size, Size Min) ClampSize(Size wanted, Size min, Rectangle workArea)
-    {
-        int maxW = (int)(workArea.Width * 0.9), maxH = (int)(workArea.Height * 0.9);
-        var size = new Size(Math.Min(wanted.Width, maxW), Math.Min(wanted.Height, maxH));
-        return (size, new Size(Math.Min(min.Width, size.Width), Math.Min(min.Height, size.Height)));
-    }
-
     /// The characters a model can be put on (they have a skeleton and a packed model file), by name.
     public static List<CatalogEntry> Characters(GameCatalog catalog) =>
         catalog.Entries.Where(e => e.Kind == CatalogKind.Character && e.Skinned && e.ModelPaths.Any(p => p.EndsWith(".zs")))
@@ -409,29 +265,34 @@ public sealed partial class ImportScreen : Form
     internal static (CatalogEntry? Entry, string? How) DetectTarget(GameCatalog catalog, SourceModel source, string fileName)
     {
         var characters = Characters(catalog);
-        var names = new HashSet<string>(source.Bones.Select(b => b.Name), StringComparer.Ordinal);
-        var byBones = characters.Select(e => (e, hit: e.BoneNameIds.Count(i => names.Contains(catalog.Names[i])) / (double)Math.Max(1, e.BoneNameIds.Length)))
-            .Where(x => x.hit >= 0.6).OrderByDescending(x => x.hit).ThenByDescending(x => x.e.BoneNameIds.Length).Select(x => x.e).FirstOrDefault();
-        if (byBones != null) return (byBones, "bone names");
+        // the one rule for it (the made-from choice asks the same)
+        if (ImportPipeline.GuessMadeFrom(source, characters.Select(e => (e.Id, (IReadOnlyCollection<string>)e.BoneNameIds.Select(i => catalog.Names[i]).ToList()))) is { } g)
+            return (characters.First(e => e.Id == g.Romfs), "bone names");
         string hay = Path.GetFileNameWithoutExtension(fileName).ToLowerInvariant();
         var byName = characters.Where(e => hay.Contains(e.Id.ToLowerInvariant())).OrderByDescending(e => e.Id.Length).FirstOrDefault();
         return byName != null ? (byName, "name") : (null, null);
     }
 
-    /// The line under Replaces: whether the character was detected from the file, or picked before the screen opened
-    /// and what the file looks like then (a file dropped on another tab used to start on that tab's character).
+    /// The line under the character it replaces: how it was chosen.
     internal static string TargetNote(CatalogEntry? target, CatalogEntry? guess, string? how) =>
         target == null ? ""
-        : guess == null ? "Not detected from the file: check that this is the character it replaces."
-        : guess == target ? $"Detected from the file's {how}."
-        : $"The file looks like {guess.DisplayName} (from its {how}).";
+        : guess == null ? "Not recognised from the file: check this"
+        : guess == target ? $"Detected from the file's {how}"
+        : $"The file looks like {guess.DisplayName}";
+
+    bool WrongTarget => _targetGuess is { } g && g != Target && _targetPick.Has(g);
 
     void ShowTargetNote()
     {
-        _targetNote.Text = TargetNote(Target, _targetGuess, _targetHow);
-        _useGuess.Visible = _targetGuess is { } g && g != Target && _targetPick.Items.Contains(g);
+        _whoTile.Value = Target?.DisplayName ?? "Choose a character";
+        _whoTile.Note = _swap ? "" : TargetNote(Target, _targetGuess, _targetHow);
+        _whoTile.Warn = !_swap && (_targetGuess == null || _targetGuess != Target);
+        _otherWho.Visible = WrongTarget;
+        _otherWhoText.Text = $"This file looks like {_targetGuess?.DisplayName} (from its {_targetHow}), but it replaces {Target?.DisplayName}.";
         _useGuess.Text = $"Use {_targetGuess?.DisplayName}";
     }
+
+    static string RomfsOf(CatalogEntry e) => e.ModelPaths.First(p => p.EndsWith(".zs"));
 
     /// A model file the importer reads (FBX, glTF, OBJ, DAE, .blend/.blend1, N64 .zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr).
     public static bool IsModelFile(string path) =>
@@ -460,45 +321,51 @@ public sealed partial class ImportScreen : Form
         _gameWeightsHelp.Text = (_hasCloth ? GameWeightsClothHelp : GameWeightsHelp) + note;
     }
 
-    CatalogEntry? Target => _targetPick.SelectedItem as CatalogEntry;
+    CatalogEntry? Target => _targetPick.Selected;
 
     /// Runs a step with a bar on the terminal; the step reports (fraction, text) from its own thread. With
     /// <paramref name="here"/> ("Fitting to Malon") the screen's own status line shows it too.
     IProgress<(double, string)> Bar(int bar, string label, double scale = 1, string? here = null) =>
-        new SyncProgress<(double, string)>(p =>
+        new PacedProgress<(double, string)>(p =>
         {
             if (!IsDisposed && IsHandleCreated) BeginInvoke(() =>
             {
                 _host.UpdateProgress(bar, label, p.Item1 * scale, p.Item2);
-                if (here != null && _running == here && !IsDisposed) _why.Text = Step(here, p.Item1 * scale, p.Item2);
+                if (here != null && _running == here && !IsDisposed) { if (_cancelSave.Enabled || !_saving) Why.Text = Step(here, p.Item1 * scale, p.Item2); if (_saving) _progress.Value = Math.Clamp((int)(p.Item1 * scale * 1000), 0, 1000); }
             });
-        });
+        }, p => p.Item1);
 
     static string Step(string what, double fraction, string? item) =>
         $"{what}… {fraction:P0}{(string.IsNullOrWhiteSpace(item) ? "" : $" ({item})")}";
 
     // ------------------------------------------------------------------ what the screen says: Build's state, problems, the result
 
-    /// Build greyed out, and why (or what is running: <paramref name="running"/> names the step whose progress shows).
-    void BuildOff(string why, string? running = null) { _build.Enabled = false; _why.Text = why; _running = running; ShowStatus(); }
+    /// Save greyed out, and why (or what is running: <paramref name="running"/> names the step whose progress shows).
+    void BuildOff(string why, string? running = null) { SaveButton.Enabled = false; Why.Text = why; _running = running; ShowStatus(); }
 
-    void BuildOn() { _build.Enabled = true; _why.Text = ""; _running = null; ShowStatus(); }
-
-    void ShowProblem(string what, string hint, Func<Task> retry)
-    {
-        _problemText.Text = what; _problemHint.Text = hint; _retry = retry;
-        _problem.Visible = true;
-    }
-
-    void HideProblem() { _problem.Visible = false; _retry = null; }
+    void BuildOn() { SaveButton.Enabled = true; Why.Text = ""; _running = null; ShowStatus(); }
 
     // ------------------------------------------------------------------ the mod it goes into
 
-    /// The button names the mod it saves into ("Into:" at the top of the main window).
+    string NewModName => $"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}";
+
+    /// Save and the last tile name the mod it goes into.
     void NameMod()
     {
-        _build.Text = MainForm.WriteLabelFor("Save", _intoMod is { } m ? Schedule.WorkingModWrite.Short(m.Name) : null);
-        Ui.Tip(_build, _intoMod == null ? "Asks which mod to save into." : $"Builds the model and saves it into \"{_intoMod.Name}\".");
+        SaveButton.Text = MainForm.WriteLabelFor("Save", _intoMod is { } m ? Schedule.WorkingModWrite.Short(m.Name) : null);
+        Ui.Tip(SaveButton, _intoMod == null ? "Asks which mod to save into." : $"Saves the model into \"{_intoMod.Name}\".");
+        _intoTile.Value = _intoMod?.Name ?? "Choose a mod";
+        _intoTile.Note = _intoMod == null ? "You can also choose when you save" : "The mod you're working on";
+    }
+
+    /// Save: into the mod named on the button, asking for one when there is none.
+    async Task SaveClicked()
+    {
+        if (_session.Plan == null || _saving) return;
+        _intoMod ??= await _host.AskForModAsync(NewModName, SaveButton);
+        if (_intoMod == null) return;
+        NameMod();
+        await BuildInto(_intoMod, quiet: false);
     }
 
     // ------------------------------------------------------------------ fit → built model → preview
@@ -519,13 +386,12 @@ public sealed partial class ImportScreen : Form
         issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct().Take(12));
         if (plan.Face is { } face) issues.AddRange(face.Lines().Select(l => l.Trim()));
         _issuesText.Text = issues.Count == 0 ? "No problems found." : string.Join("\r\n", issues);
+        FitText(_issuesText);
         ShowFileProblems(plan, issues.Where(i => i.StartsWith('⚠')));
     }
 
-    /// A choice the model is fitted with changed: the "Built into" result describes the old fit, so it goes.
-    Task Refit() { _result.Visible = false; return Fit(); }
-
-    int _wantTier = -1;   // the quality the user picked: a fit after another choice keeps it
+    /// A choice the model is fitted with changed: the save's result and its clip list describe the old fit, so they go.
+    Task Refit() { Saved.Visible = false; return Fit(); }
 
     /// Fits the file to the chosen character and shows the result. A newer fit (the target, made-from or colours
     /// changed again) wins over one still running. True when this fit and its built model worked and are current.
@@ -534,12 +400,12 @@ public sealed partial class ImportScreen : Form
         if (Target is not { } e || IsDisposed) return false;
         int fitNo = ++_fitNo;
         HideProblem(); _builtFailed = false; _unfitted = true;
+        ClearClipList();
         string doing = $"Fitting to {e.DisplayName}";
-        BuildOff($"{doing}… Build turns on when it's done.", doing);
-        string rp = e.ModelPaths.First(p => p.EndsWith(".zs"));
+        BuildOff($"{doing}…", doing);
         int bar = _host.BeginProgress("Fit");
         ImportPlan? plan;
-        try { plan = await _session.Fit(new FitChoices(rp, _madeFrom.Romfs, _keepColors.Checked, _madeFrom.FlatDetail, _playAsColours.Checked, _n64Proportions.Checked ? Import.Rig.RigFitter.Options.DefaultN64Proportions : null, _realHeight.Checked ? Import.Rig.SizeRule.RealHeight : Import.Rig.SizeRule.HipHeight), Bar(bar, "Fit", here: doing)); }
+        try { plan = await _session.Fit(Bar(bar, "Fit", here: doing)); }
         catch (Exception ex)
         {
             _host.UpdateProgress(bar, "Fit", 0, "failed"); _host.Log($"Couldn't fit to {e.DisplayName}: {ex.Message}");
@@ -548,9 +414,8 @@ public sealed partial class ImportScreen : Form
             {
                 // a file the import refuses (a ModLoader64 weapon) says what to do instead: trying again won't help
                 ShowProblem($"Couldn't fit {Path.GetFileNameWithoutExtension(_name)} to {e.DisplayName}: {ex.Message}",
-                    ex is Import.ImportRefusedException refused ? refused.Hint : $"Try again, or pick another character in step 1 or under \"{MadeFromWords}\".", Fit);
-                _frame.Description = "Not fitted";
-                BuildOff("Build is off: the model isn't fitted yet (see the message above the preview).");
+                    ex is Import.ImportRefusedException refused ? refused.Hint : "Try again, or choose another character at the top.", Fit);
+                BuildOff("Saving is off until the model fits (see the message above the preview).");
             }
             return false;
         }
@@ -558,39 +423,33 @@ public sealed partial class ImportScreen : Form
         _unfitted = false;
         _host.UpdateProgress(bar, "Fit", 1, $"{plan.Mapping.BodyCoverage:P0} of the body mapped onto {e.DisplayName}");
         FillParts(plan);
-        _frame.Title = $"{_title} → {e.DisplayName}";
-        _frame.Description = $"{plan.Mapping.BodyCoverage:P0} of the body mapped · scale ×{plan.Fitted.Scale:F2}";
-        _rigText.Text = Import.Rig.BoneMapper.Describe(plan.Mapping).Replace("\n", "\r\n");
+        _rigText.Text = $"{plan.Mapping.BodyCoverage:P0} of the body mapped, scale ×{plan.Fitted.Scale:F2}\r\n" + Import.Rig.BoneMapper.Describe(plan.Mapping).Replace("\n", "\r\n");
 
-        // quality: presets + a slider between a tenth of the game's count and the source (or the hard limit)
-        _tierPick.Items.Clear();
-        foreach (var t in plan.Tiers) _tierPick.Items.Add($"{t.Name} — {t.Triangles:N0}");
-        _slider.Minimum = Math.Max(500, Math.Min(plan.SourceTriangles, plan.Budget.VanillaTriangles / 10));
-        _slider.Maximum = Math.Max(_slider.Minimum + 1, plan.SourceTriangles);
-        _slider.Value = Math.Clamp(plan.Tiers.FirstOrDefault().Triangles, _slider.Minimum, _slider.Maximum);
-        _tierPick.SelectedIndex = _wantTier >= 0 && _wantTier < _tierPick.Items.Count ? _wantTier : _tierPick.Items.Count > 0 ? 0 : -1;
-        if (_rememberedTriangles is { } last) { _slider.Value = Math.Clamp(last, _slider.Minimum, _slider.Maximum); _rememberedTriangles = null; }   // the file's last build
-        ShowTris();
-        // an edit of the game's own model should keep the game's weights: its hair/cloth physics drives those bones.
-        // Set from each fit until the user sets it: later fits (another option changed, a save in Blender) keep their choice
+        FitText(_rigText);
+        ShowQuality(plan);
+        // an edit of the game's own model should keep the game's weights: its hair/cloth physics drives those bones
         _looksLikeGameEdit = ImportPipeline.LooksLikeGameEdit(plan);
-        if (!_weightsByUser) _gameWeights.Checked = _looksLikeGameEdit.Value;
+        _gameWeights.Checked = _session.GameWeights;
         ShowGameWeightsHelp();
 
         // preview: the built model (its skeleton, cloth bones and weights) with the resolved materials
         ShowMaterials(plan);
         ShowTris();   // again, with the parts that stay grey
         ShowBoneRows(plan);
-        if (!await RebuildBuilt(resetClip: false)) return false;                 // it says what went wrong; Build stays off
+        StopTestClip();
+        if (!await RebuildBuilt(newFit: true)) return false;                 // it says what went wrong; Build stays off
         if (!ReferenceEquals(_session.Plan, plan) || IsDisposed) return false;   // a newer fit finished meanwhile: it fills the rest
 
-        // test animations: the character's own sets (idle / walk / run first)
-        _clipPick.Items.Clear(); _clipPick.Items.Add("Bind pose");
+        // test animations: what the character does in play (idle, walk, run, jump, ...) first, then more of its own sets.
+        // It starts standing idle as in play: the bind pose and the menus look right for models that break in play
+        _clipPick.Items.Clear(); _clipPick.Items.Add("Standing still (no animation)");
+        var offered = Import.Check.SwapCheck.PickClips(_catalog, e);
         foreach (var a in _catalog.ArchivesFor(e, includeCompatible: false).OrderBy(a => a.Name.StartsWith("Dm_")).Take(3))
-            foreach (var c in a.Clips.OrderBy(c => c.Name.Contains("Wait") ? 0 : c.Name.Contains("Walk") ? 1 : c.Name.Contains("Run") ? 2 : 3).Take(25))
-                _clipPick.Items.Add(new ClipRef(a, c));
-        _clipPick.SelectedIndex = 0;
-        ShowVoiceToggle(_madeFrom.Romfs, e);
+            offered.AddRange(a.Clips.OrderBy(c => c.Name.Contains("Wait") ? 0 : c.Name.Contains("Walk") ? 1 : c.Name.Contains("Run") ? 2 : 3).Take(25).Select(c => new ClipRef(a, c)));
+        foreach (var r in offered.DistinctBy(r => (r.Archive.Name, r.Clip.Name))) _clipPick.Items.Add(r);
+        _clipPick.SelectedIndex = _clipPick.Items.Count > 1 ? 1 : 0;
+        ShowVoiceToggle(plan.MadeFrom, e);
+        ShowUndo();
         if (!_session.Building) BuildOn();
         _ = RunChecks();
         return true;
@@ -599,11 +458,12 @@ public sealed partial class ImportScreen : Form
     /// The built model (GLOSSARY): the skeleton and weights the game file gets. The preview, the checks and Build all
     /// read this one; it's redone whenever a choice changes (fit, parts, corrections, game weights).
     /// False when making it failed (said in the screen, Build off); true otherwise, also when a newer one replaced it.
-    async Task<bool> RebuildBuilt(bool resetClip = true)
+    /// The view and the test animation go on as they were, unless it is of a <paramref name="newFit"/>.
+    async Task<bool> RebuildBuilt(bool newFit = false)
     {
         if (_session.Plan is not { } plan) return true;
         Import.Build.BuiltModel? b;
-        try { b = await _session.Rebuild(_gameWeights.Checked); }
+        try { b = await _session.Rebuild(); }
         catch (Exception ex)
         {
             _host.Log($"Couldn't build the skeleton and weights: {ex.Message}");
@@ -611,8 +471,8 @@ public sealed partial class ImportScreen : Form
             {
                 // the preview would show an older model (or none) over an enabled Build: say it and keep Build off
                 _builtFailed = true;
-                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", $"Try again, or change \"{MadeFromWords}\" or \"Use the game's skin weights\" (in Advanced).", Fit);
-                BuildOff("Build is off: the skeleton and weights couldn't be made (see the message above the preview).");
+                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", $"Try again, or change \"{MadeFromWords}\" or \"Use the game's skin weights\" (in More options).", Fit);
+                BuildOff("Saving is off: the skeleton couldn't be made (see the message above the preview).");
             }
             return false;
         }
@@ -625,17 +485,53 @@ public sealed partial class ImportScreen : Form
         _n64Rigid = !Import.Build.BuiltModel.GameWeightsUsable(plan);
         ShowGameWeightsHelp();
         var preview = _session.Preview;
-        if (resetClip) StopTestClip();
         if (_vp == null) return true;
+        var view = View();
+        ShowingMine();
         await _host.ShowInViewport(_vp, preview);
         if (IsDisposed || !ReferenceEquals(_session.Preview, preview)) return true;
         _vp.Textures = new ImportTextures(plan.Materials, _host.GameTextures);
-        if (resetClip && _clipPick.SelectedIndex != 0 && _clipPick.Items.Count > 0) _clipPick.SelectedIndex = 0;
+        if (!newFit) { PutView(view); ShowTestFrame(); }
         _vp.Invalidate();
         return true;
     }
 
-    void StopTestClip() { _clipPicks.Drop(); _clip = null; _anim.Stop(); }
+    (float Yaw, float Pitch, float Distance, System.Numerics.Vector3 Target)? View() => _vp is { Model: not null, Camera: var c } ? (c.Yaw, c.Pitch, c.Distance, c.Target) : null;
+    void PutView((float Yaw, float Pitch, float Distance, System.Numerics.Vector3 Target)? v)
+    {
+        if (_vp == null || v is not { } c) return;
+        (_vp.Camera.Yaw, _vp.Camera.Pitch, _vp.Camera.Distance, _vp.Camera.Target) = c;
+    }
+
+    /// The test animation's frame on whichever model is shown: yours as the saved mod plays it, the game's own as it is.
+    void ShowTestFrame()
+    {
+        if (_vp == null || _test == null || (_showingGame ? _session.Plan?.Target : _session.Preview) is not { } shown || !ReferenceEquals(_vp.Model, shown)) return;
+        var pose = Pose.Bind(shown);
+        _test.Sample(shown, TestFrame(), pose);
+        _vp.SetPose(pose);
+    }
+
+    bool _showingGame;
+    void ShowingMine() { _showingGame = false; _compare.Text = CompareWords; if (_vp != null) _vp.HostShowsOther = false; }
+
+    /// The preview shows the character the model replaces, or the model again.
+    async Task Compare(bool game)
+    {
+        if (_vp == null || _session.Plan is not { } plan || _session.Preview is not { } mine) return;
+        _vp.SetHighlight(null);
+        var view = View();
+        if (game) { _showingGame = _vp.HostShowsOther = true; _compare.Text = "Show your model"; } else ShowingMine();
+        await _host.ShowInViewport(_vp, game ? plan.Target : mine);
+        if (IsDisposed || _showingGame != game) return;
+        _vp.Textures = game ? _host.GameTextures : new ImportTextures(plan.Materials, _host.GameTextures);
+        PutView(view);   // the same view of both, in the same animation
+        ShowTestFrame();
+        _vp.Invalidate();
+        _clipNow.Text = game ? $"The game's {Target?.DisplayName}" : "";
+    }
+
+    void StopTestClip() { _clipPicks.Drop(); _test = null; _anim.Stop(); ShowPlaying(); }
 
     /// The test animation picked under the preview, played on the built model. A set that finishes loading after
     /// another animation was picked (or the model was rebuilt) is not started.
@@ -645,15 +541,18 @@ public sealed partial class ImportScreen : Form
         int ticket = _clipPicks.Begin();
         _vp?.SetHighlight(null);
         _clipNow.Text = "";
+        if (_showingGame) await Compare(false);
         var preview = _session.Preview;
-        if (preview == null || _vp == null) return;
+        if (preview == null || _vp == null || !_clipPicks.IsCurrent(ticket)) return;
         if (_clipPick.SelectedItem is not ClipRef r) { _vp.SetPose(Pose.Bind(preview)); return; }
         var arc = await _host.LoadSet(r.Archive);
         if (!_clipPicks.IsCurrent(ticket) || IsDisposed || !ReferenceEquals(_session.Preview, preview)) return;
         var c = arc?.FindSkeletal(r.Clip.Name);
         if (c == null) return;
-        _clip = c; _binding = ClipBinding.Same(c, preview); _pose = Pose.Bind(preview);
-        _clock.Restart(); _anim.Start();
+        _test = _session.AsInGame(c, r.Archive.Name);
+        _pausedAt = -1; _from = 0;
+        ShowTestFrame();
+        _clock.Restart(); _anim.Start(); ShowPlaying();
     }
 
     // ------------------------------------------------------------------ parts
@@ -666,18 +565,18 @@ public sealed partial class ImportScreen : Form
         foreach (var (obj, tri, hid) in p.Parts)
         {
             _partNames.Add(obj);
-            _partsList.Items.Add($"{obj}  ({tri:N0} triangles{(hid ? ", hidden in Blender" : "")})", !p.LeftOut.Contains(obj));
+            _partsList.Items.Add($"{obj}  ({tri:N0} triangles{(hid ? ", " + p.Source.WhyLeftOut(obj) : "")})", !p.LeftOut.Contains(obj));
         }
         _partsList.EndUpdate();
         _fillingParts = false;
-        _parts.Relayout();
+        SayParts();
     }
 
     // ------------------------------------------------------------------ build
 
     /// What a finished build says in the screen: a title and one line per thing written (paths inside the mod), the
-    /// build's problems and warnings, and the next step.
-    internal static (string Title, List<string> Lines) BuildSummary(ImportOutput o, ModTarget mod, bool modOn)
+    /// build's problems and warnings.
+    internal static (string Title, List<string> Lines) BuildSummary(ImportOutput o, ModTarget mod)
     {
         string In(string file) =>
             Path.GetFullPath(file).StartsWith(Path.GetFullPath(mod.Root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -689,18 +588,19 @@ public sealed partial class ImportScreen : Form
         if (o.Removed.Count > 0) lines.Add($"Removed {o.Removed.Count} file(s) the previous build left behind (copies are kept in Backups).");
         foreach (var i in o.Issues) lines.Add($"⚠ {i.Message}");
         foreach (var w in o.Warnings.Distinct().Take(8)) lines.Add($"⚠ {w}");
-        lines.Add(modOn ? "Next: install it (the install pill at the top right, or Ctrl+I) and try it in game."
-                        : $"Next: turn \"{mod.Name}\" on in the Mods tab (it installs at once) and try it in game.");
-        return ($"Built into {mod.Name}", lines);
+        return ($"Saved into {mod.Name}", lines);
     }
+
+    /// What to do once it is saved.
+    internal static string NextStep(ModTarget mod, bool modOn) =>
+        modOn ? "Next: install it (the install pill at the top right of the main window, or Ctrl+I) and try it in game."
+              : $"Next: turn \"{mod.Name}\" on in the Mods tab (it installs by itself) and try it in game.";
 
     void ShowResult(ImportOutput o, ModTarget mod, bool modOn, string? voice)
     {
-        var (title, lines) = BuildSummary(o, mod, modOn);
-        if (voice != null) lines.Insert(lines.Count - 1, voice);
-        _resultTitle.Text = title;
-        _resultText.Text = string.Join("\r\n", lines);
-        _result.Visible = true;
+        var (title, lines) = BuildSummary(o, mod);
+        if (voice != null) lines.Add(voice);
+        ShowDone(title, NextStep(mod, modOn), lines);
     }
 
     bool ModIsOn(ModTarget mod) =>
@@ -708,22 +608,23 @@ public sealed partial class ImportScreen : Form
 
     internal async Task BuildInto(ModTarget mod, bool quiet)
     {
-        if (_session.Plan is not { } plan || _session.Building) return;
+        if (_session.Plan is not { } plan || _session.Building || _saving) return;
         // the newest fit or its skeleton and weights failed: the plan held is an older one, and its problem stays up
         if (_unfitted || _builtFailed) return;
         _lastMod = mod;
         HideProblem();
-        if (!quiet) _result.Visible = false;
-        string doing = $"Building into {mod.Name}";
+        if (!quiet) Saved.Visible = false;
+        string doing = $"Saving to {mod.Name}";
         BuildOff($"{doing}…", doing);
-        _left.Enabled = false;   // the plan is read by the build on another thread: no changes to it until it's done
-        int tris = _slider.Value;
-        string? voiceFrom = _voice.Visible && _voice.Checked ? VoiceSourceFor(plan.MadeFrom, plan.TargetName) : null;
-        _host.Log($"Building {_name} as {plan.TargetName} ({tris:N0} triangles) into {mod.Name}");
+        Saving(true);
+        string? voiceFrom = _voiceOffered && _session.Settings.Voice ? VoiceSourceFor(plan.MadeFrom, plan.TargetName) : null, voice = null;
+        _host.Log($"Building {_name} as {plan.TargetName} ({_session.Settings.TrianglesFor(plan):N0} triangles) into {mod.Name}");
         int bar = _host.BeginProgress("Build");
+        Task<ModWriteSession> Open() => _host.OpenWrite(mod, $"the import of {_name}");
+        bool changed = false;
         try
         {
-            var outp = await _session.Build(tris, mod.Romfs, _keepHead.Checked, _gameWeights.Checked, Bar(bar, "Build", here: doing));
+            var outp = await _session.Save(mod, Open, Bar(bar, "Build", here: doing), async (_, cancel) => { changed = true; if (voiceFrom != null) voice = await ApplyVoiceSwap(voiceFrom, plan.TargetName, mod, cancel); });
             _host.UpdateProgress(bar, "Build", 1, "done");
             _host.Log($"Converted model: {outp.ModelFile}");
             foreach (var t in outp.TextureFiles) _host.Log($"  texture: {t}");
@@ -734,10 +635,7 @@ public sealed partial class ImportScreen : Form
             foreach (var nt in outp.Notes) _host.Log("  " + nt);
             foreach (var w in outp.Warnings.Distinct().Take(8)) _host.Log("  warning: " + w);
             if (!IsDisposed) ShowClipList(outp, mod);   // the clip check's list (Fit.ClipStep), under the checks
-            string? voice = voiceFrom != null ? await ApplyVoiceSwap(voiceFrom, plan.TargetName, mod) : null;
-            _host.ModsChanged();
-            if (!IsDisposed) RememberChoices();
-            _changedSinceBuild = false;   // what was chosen is in the mod now
+            RememberSettings();
             bool on = ModIsOn(mod);
             if (!quiet)
             {
@@ -750,17 +648,61 @@ public sealed partial class ImportScreen : Form
             }
             else
             {
-                if (_result.Visible && !IsDisposed) ShowResult(outp, mod, on, voice);   // a rebuild after a save: the result shown is this one
+                if (Saved.Visible && !IsDisposed) ShowResult(outp, mod, on, voice);   // a rebuild after a save: the result shown is this one
                 // a build never installs by itself: the install pill counts the change, Install puts it in the game
                 if (on) _host.Log("  the mod is on: install to put the new build in the game.");
             }
         }
+        catch (OperationCanceledException)
+        {
+            _host.UpdateProgress(bar, "Build", 0, "cancelled"); _host.Log($"Save cancelled: {mod.Name} is as it was.");
+            if (!IsDisposed) _clipNow.Text = $"Save cancelled: {mod.Name} is as it was.";
+        }
         catch (Exception ex)
         {
             _host.UpdateProgress(bar, "Build", 0, "failed"); _host.Log($"Build failed: {ex.Message}");
-            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "Try again, or close this window and pick another mod under Into: at the top.", () => BuildInto(mod, quiet: false));
+            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "The mod is as it was. Try again, or choose another mod at the top.", () => BuildInto(mod, quiet: false));
         }
-        finally { if (!IsDisposed) { BuildOn(); _left.Enabled = true; } }
+        finally
+        {
+            if (changed) _host.ModsChanged();
+            _saving = false;
+            if (!IsDisposed) { Saving(false); BuildOn(); }
+        }
+        if (_session.ReadAgain && !IsDisposed) { _session.ReadAgain = false; _ = ReloadAfterSave(); }   // the file was saved meanwhile
+    }
+
+    /// While a save runs nothing on the left can be changed, and Cancel and its progress stand where Save was.
+    void Saving(bool on)
+    {
+        _saving = on;
+        CloseFlyout();
+        SideBox.Enabled = _fileTile.Enabled = _whoTile.Enabled = _intoTile.Enabled = !on;
+        SaveButton.Visible = CloseButton.Enabled = !on;
+        _cancelSave.Visible = _cancelSave.Enabled = _progress.Visible = on;
+        _progress.Value = 0;
+        ShowUndo();
+    }
+
+    // ------------------------------------------------------------------ closing
+
+    internal const string CloseVerb = "Close without saving", SaveVerb = "Save and close";
+
+    /// Shows a question and returns the answer pressed (null: Cancel). Tests answer without showing it.
+    internal Func<Shell2.ConfirmDialog, string?> Ask { get; set; } = null!;
+
+    /// Never over a running save, and not over unsaved changes without asking.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing) return;
+        if (_saving) { e.Cancel = true; Why.Text = "Still saving: it closes when that's done, or press Cancel first."; return; }
+        if (_leaving || !_session.Unsaved) return;
+        using var q = Shell2.Confirm.Build(null, "Close without saving?", $"Your changes to {_name} aren't in a mod yet.", SaveVerb, CloseVerb);
+        string? answer = Ask(q);
+        if (answer == CloseVerb) return;
+        e.Cancel = true;
+        if (answer == SaveVerb) BeginInvoke(async () => { await SaveClicked(); if (!IsDisposed && !_session.Unsaved) { _leaving = true; Close(); } });
     }
 
     // ------------------------------------------------------------------ watch the file
@@ -786,7 +728,8 @@ public sealed partial class ImportScreen : Form
     /// <param name="asked">Try again was clicked: it reloads even with "Watch the file" turned off since.</param>
     internal async Task ReloadAfterSave(bool asked = false)
     {
-        if ((!_watch.Checked && !asked) || _session.Reloading || _session.Building || Target == null) return;
+        if ((!_watch.Checked && !asked) || Target == null) return;
+        if (_saving || _session.Reloading) { _session.ReadAgain = true; return; }   // read when that is done
         string file = Path.GetFileName(_session.WatchFile!);
         try
         {
@@ -794,10 +737,8 @@ public sealed partial class ImportScreen : Form
             int bar = _host.BeginProgress("Reload");
             if (!await _session.Reload(Bar(bar, "Reload", 0.9))) return;
             _host.UpdateProgress(bar, "Reload", 1, $"{_session.Source.TriangleCount:N0} triangles");
-            int keepTris = _slider.Value;
             // a refit that failed says so over the preview: the mod keeps its last good build
             if (!await Fit()) return;
-            _slider.Value = Math.Clamp(keepTris, _slider.Minimum, _slider.Maximum);
             if (_rebuildOnSave.Checked && _lastMod != null) await BuildInto(_lastMod, quiet: true);
             else if (_rebuildOnSave.Checked) _host.Log("  build into a mod once; later saves rebuild it automatically");
         }
@@ -806,6 +747,7 @@ public sealed partial class ImportScreen : Form
             _host.Log($"Couldn't reload {file}: {ex.Message} (it may still be saving; save again to retry)");
             if (!IsDisposed) ShowProblem($"Couldn't reload {file}: {ex.Message}", "It may still be saving: save it again, or click Try again.", () => ReloadAfterSave(asked: true));
         }
+        if (_session.ReadAgain && !_saving && !_session.Reloading && !IsDisposed) { _session.ReadAgain = false; await ReloadAfterSave(); }
     }
 
     // ------------------------------------------------------------------ drop another model file onto the screen
@@ -827,15 +769,14 @@ public sealed partial class ImportScreen : Form
     /// this screen shows), it asks first: "Replace the model on this screen with X?".
     internal bool TakeDrop(string file, Func<Shell2.ConfirmDialog, string?>? ask = null)
     {
-        if (_session.Building || IsDisposed) return false;   // not while a build runs
+        if (_saving || IsDisposed) return false;   // not while a save runs
         string? builtInto = Result?.Mod.Name;
-        if (_changedSinceBuild || builtInto != null)
+        if (_session.Unsaved || builtInto != null)
         {
-            using var q = ReplaceQuestion(_name, Path.GetFileName(file), _changedSinceBuild, builtInto);
-            ask ??= d => { d.ShowDialog(this); return d.Answer; };
-            if (ask(q) != ReplaceVerb) return false;
+            using var q = ReplaceQuestion(_name, Path.GetFileName(file), _session.Unsaved, builtInto);
+            if ((ask ?? Ask)(q) != ReplaceVerb) return false;
         }
-        DroppedFile = file;
+        DroppedFile = file; _leaving = true;
         _host.Log($"Opening {Path.GetFileName(file)} in the import screen");
         // modal (as the opener shows it): ending the dialog closes it; shown on its own, it closes after this
         if (Modal) DialogResult = DialogResult.Cancel; else if (IsHandleCreated) BeginInvoke(Close);
@@ -873,36 +814,31 @@ public sealed partial class ImportScreen : Form
     void ShowVoiceToggle(string? originRomfs, CatalogEntry target)
     {
         var src = VoiceSourceFor(originRomfs, target.Id);
-        _voice.Visible = src != null;
+        _voice.Visible = _voiceOffered = src != null;
         if (src != null && _voice.Controls.OfType<Label>().FirstOrDefault() is { } label)
             label.Text = $"Replace Link's voice with {_catalog.Get(src)?.DisplayName ?? src}'s";
     }
 
     /// After a model build: Link's voice cues <- the closest clips of the source character's voice bank, into the same mod.
     /// Returns the line the build's result shows.
-    async Task<string> ApplyVoiceSwap(string sourceId, string targetId, ModTarget mod)
+    async Task<string> ApplyVoiceSwap(string sourceId, string targetId, ModTarget mod, CancellationToken cancel)
     {
-        // the wait for the mod's sound banks ends when this screen closes (AUD-N5: the synchronous wait sat on a pool
-        // thread for up to ten minutes behind a window Apply showing its Replace/Keep question, then failed)
-        using var closed = new CancellationTokenSource();
-        FormClosedEventHandler onClosed = (_, _) => { try { closed.Cancel(); } catch (ObjectDisposedException) { } };
-        FormClosed += onClosed;
-        string was = _why.Text;
+        string was = Why.Text;
         try
         {
             var actors = _catalog.Get(sourceId)?.Actors;
             var vplan = await Task.Run(() => Sound.VoiceSwap.Plan(_studio, sourceId, targetId, Sound.VoiceSwap.DefaultLanguage, actors));
-            var waiting = Sound.ModSoundBanks.OpenAsync(mod.Root, closed.Token);
+            var waiting = Sound.ModSoundBanks.OpenAsync(mod.Root, cancel);   // Cancel ends the wait
             if (!waiting.IsCompleted)
             {
                 const string wait = "Waiting for another change to this mod's sounds to finish…";
                 _host.Log("Voice: " + wait);
-                if (!IsDisposed) _why.Text = wait;
+                if (!IsDisposed) Why.Text = wait;
             }
             Sound.VoiceSwapResult res;
             using (var banks = await waiting)
             {
-                if (!IsDisposed) _why.Text = was;
+                if (!IsDisposed) Why.Text = was;
                 res = await Task.Run(() => banks.Voice(_studio, vplan, Sound.VoiceSwap.VoiceName(vplan.Bank.Name)).Commit().Voice!);
             }
             _host.Log("Voice: " + vplan.Summary());
@@ -910,12 +846,11 @@ public sealed partial class ImportScreen : Form
             if (res.Removed.Count > 0) _host.Log($"  removed {res.Removed.Count} voice file(s) the previous voice swap left behind (kept in Backups…)");
             return $"Voice: Link's voice replaced with {_catalog.Get(sourceId)?.DisplayName ?? sourceId}'s ({res.Written.Count} files).";
         }
-        catch (OperationCanceledException) { _host.Log("Voice not replaced: the import screen closed while it waited for the mod's sounds."); return "⚠ Voice not replaced: the import screen closed while it waited for the mod's sounds."; }
+        catch (OperationCanceledException) { _host.Log("Voice not replaced: cancelled while it waited for the mod's sounds."); return "⚠ Voice not replaced: cancelled while it waited for the mod's sounds."; }
         catch (Exception ex) { _host.Log($"Voice not replaced: {ex.Message}"); return $"⚠ Voice not replaced: {ex.Message}"; }
         finally
         {
-            FormClosed -= onClosed;
-            if (!IsDisposed && _why.Text != was && _why.Text.StartsWith("Waiting for another change", StringComparison.Ordinal)) _why.Text = was;
+            if (!IsDisposed && Why.Text != was && Why.Text.StartsWith("Waiting for another change", StringComparison.Ordinal)) Why.Text = was;
         }
     }
 }

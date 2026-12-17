@@ -10,15 +10,20 @@ namespace OotModStudio.Preview.Export;
 public sealed record GltfExportResult(string GlbPath, string TextureFolder, int Meshes, int Bones, int Materials, int Textures, int HiddenMeshes, IReadOnlyList<string> Warnings);
 
 /// Writes a <see cref="PreviewModel"/> as glTF 2.0 binary (.glb) for Blender: one node per bone (local TRS), one skin
-/// over all bones, one mesh per shape (POSITION/NORMAL/TEXCOORD_0/JOINTS_0/WEIGHTS_0) and albedo textures embedded as
-/// PNG. The same PNGs are also written to "&lt;name&gt;_textures" next to the .glb so they can be edited.
+/// over all bones, one mesh per shape (POSITION/NORMAL/TEXCOORD_0/JOINTS_0/WEIGHTS_0) and its textures embedded as PNG:
+/// colour, normal, roughness, metal and ambient occlusion (<see cref="MaterialMaps"/>). Every texture the model uses is
+/// also written as PNG, under the game's name for it, to "&lt;name&gt;_textures" next to the .glb to look at and edit.
+/// Eyes are put together as the game draws them (<see cref="EyeLayers"/>): iris on the white, dark lid shadow, clear cornea.
 /// Units stay in metres and Y stays up (BFRES and glTF agree), so nothing is converted.
 public static class GltfExporter
 {
     const int Float = 5126, UShort = 5123, UInt = 5125, ArrayBuffer = 34962, ElementArrayBuffer = 34963;
+    /// How solid the clear cornea is (it only adds a shine).
+    internal const float CorneaAlpha = 0.05f;
     const string HiddenSuffix = " [hidden]";
 
-    public static GltfExportResult Export(PreviewModel model, ITextureSource? textures, string glbPath)
+    /// <param name="maps">with the normal, roughness, metal and occlusion maps and every texture's PNG; without, only the colours</param>
+    public static GltfExportResult Export(PreviewModel model, ITextureSource? textures, string glbPath, bool maps = true)
     {
         glbPath = Path.GetFullPath(glbPath);
         var warnings = new List<string>();
@@ -101,7 +106,30 @@ public static class GltfExporter
         var textureIndex = new Dictionary<string, (int Tex, bool Alpha)>(StringComparer.Ordinal);
         var failed = new HashSet<string>(StringComparer.Ordinal);
         if (textures is TextureLibrary lib)
-            lib.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
+            lib.PrefetchAsync(model.Materials.SelectMany(m => maps || EyeLayers.IsEyeName(m.Name) ? m.Textures.Values.AsEnumerable() : m.Albedo is { } a ? [a] : [])).Wait();
+
+        int Embed(string name, byte[] png)
+        {
+            images.Add(new JsonObject { ["name"] = name, ["mimeType"] = "image/png", ["bufferView"] = View(png) });
+            gltfTextures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1, ["name"] = name });
+            return gltfTextures.Count - 1;
+        }
+        // every texture's PNG, made once, side by side with the others
+        var pngs = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
+        if (maps)
+        {
+            var missing = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var colours = model.Materials.Select(m => m.Albedo).ToHashSet();
+            Parallel.ForEach(model.Materials.SelectMany(m => m.Textures.Values).Distinct(StringComparer.Ordinal), name =>
+            {
+                if (textures?.Get(name) is { } d) { Directory.CreateDirectory(texDir); File.WriteAllBytes(Path.Combine(texDir, SafeFile(name) + ".png"), pngs[name] = EncodePng(d)); }
+                else if (!colours.Contains(name)) missing.Add(name);   // (a missing colour has its own warning below)
+            });
+            if (textures != null && !missing.IsEmpty) warnings.Add($"{missing.Count} map(s) the model names aren't in the mod or the game: {string.Join(", ", missing.Order(StringComparer.Ordinal))}");
+        }
+        byte[] PngOf(DecodedTexture d) => pngs.TryGetValue(d.Name, out var p) ? p : EncodePng(d);
+        var made = new Dictionary<string, int>(StringComparer.Ordinal);   // pictures made from several maps, by what they are made of
+        static (int, int, byte[]) Px(DecodedTexture d) => (d.Width, d.Height, d.Rgba);
 
         foreach (var mat in model.Materials)
         {
@@ -109,7 +137,40 @@ public static class GltfExporter
             var mo = new JsonObject { ["name"] = mat.Name, ["pbrMetallicRoughness"] = pbr, ["doubleSided"] = true };
             string? albedo = mat.Albedo;
             (int Tex, bool Alpha)? tex = null;
-            if (albedo != null && !failed.Contains(albedo))
+            // ---- eyes
+            var mask = EyeLayers.IsShadowName(mat.Name) && EyeLayers.MaskTexture(mat) is { } mt ? textures?.Get(mt) : null;
+            var layer = EyeLayers.Of(mat, mask);
+            if (layer == EyeLayer.Shadow)
+            {
+                string key = mask!.Name + "_Shadow";
+                if (!made.TryGetValue(key, out int at)) made[key] = at = Embed(key, EncodePng(mask with { Name = key, Rgba = EyeLayers.ShadowImage(mask.Rgba) }));
+                pbr["baseColorTexture"] = new JsonObject { ["index"] = at, ["texCoord"] = 0 };
+                mo["alphaMode"] = "BLEND";
+                AddExtras();
+                continue;
+            }
+            if (layer == EyeLayer.Cornea)
+            {
+                pbr["baseColorFactor"] = Arr(0, 0, 0, CorneaAlpha);
+                pbr["roughnessFactor"] = 0.05;
+                mo["alphaMode"] = "BLEND";
+                AddMaps(false);
+                AddExtras();
+                continue;
+            }
+            bool eyeball = false;
+            if (EyeLayers.Eyeball(mat.Name, s => mat.Textures.GetValueOrDefault(s)) is { } eye && textures?.Get(eye.Iris) is { } iris && textures.Get(eye.White) is { } white && textures.Get(eye.Mask) is { } where)
+            {
+                string key = $"{eye.Iris}+{eye.White}+{eye.Mask}+{mat.EyeLook}";
+                if (!made.TryGetValue(key, out int at))
+                {
+                    var (w, h, px) = EyeLayers.ComposeEyeball(Px(iris), Px(white), Px(where), mat.EyeLook);
+                    made[key] = at = Embed(eye.Iris + "_Eyeball", EncodePng(new DecodedTexture(eye.Iris + "_Eyeball", w, h, px, true, "")));
+                }
+                tex = (at, false);
+                eyeball = true;
+            }
+            if (!eyeball && albedo != null && !failed.Contains(albedo))
             {
                 if (textureIndex.TryGetValue(albedo, out var known)) tex = known;
                 else
@@ -123,14 +184,12 @@ public static class GltfExporter
                     }
                     else
                     {
-                        byte[] png = EncodePng(d);
-                        Directory.CreateDirectory(texDir);
-                        File.WriteAllBytes(Path.Combine(texDir, SafeFile(albedo) + ".png"), png);
-                        images.Add(new JsonObject { ["name"] = albedo, ["mimeType"] = "image/png", ["bufferView"] = View(png) });
-                        gltfTextures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1, ["name"] = albedo });
+                        byte[] png = PngOf(d);
+                        if (!maps) { Directory.CreateDirectory(texDir); File.WriteAllBytes(Path.Combine(texDir, SafeFile(albedo) + ".png"), png); }
+                        int at = Embed(albedo, png);
                         bool alpha = false;
                         for (int i = 3; i < d.Rgba.Length; i += 4) if (d.Rgba[i] < 255) { alpha = true; break; }
-                        tex = (gltfTextures.Count - 1, alpha);
+                        tex = (at, alpha);
                         textureIndex[albedo] = tex.Value;
                     }
                 }
@@ -149,8 +208,48 @@ public static class GltfExporter
             }
             else if (constant is { } ca) pbr["baseColorFactor"] = Arr(ca.X, ca.Y, ca.Z, 1f);   // shader's constant / base colour
             else pbr["baseColorFactor"] = Arr(0.5f, 0.5f, 0.5f, 1f);
-            mo["extras"] = new JsonObject { ["textures"] = new JsonObject([.. mat.Textures.Select(kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))]) };
-            materials.Add(mo);
+            AddMaps(true);
+            AddExtras();
+
+            void AddExtras()
+            {
+                mo["extras"] = new JsonObject { ["textures"] = new JsonObject([.. mat.Textures.Select(kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))]) };
+                materials.Add(mo);
+            }
+            void AddMaps(bool surface)
+            {
+                if (!maps || textures == null) return;
+                // the game's normal maps are green-up, as glTF's (measured: only so do their slopes fit together)
+                if (MaterialMaps.Normal(mat) is { } nm && textures.Get(nm) is { } n)
+                    mo["normalTexture"] = new JsonObject { ["index"] = textureIndex.TryGetValue(nm, out var had) ? had.Tex : (textureIndex[nm] = (Embed(nm, PngOf(n)), false)).Tex, ["texCoord"] = 0 };
+                if (!surface) return;
+                var ao = MaterialMaps.Occlusion(mat) is { } a ? textures.Get(a) : null;
+                var rough = MaterialMaps.Roughness(mat) is { } r ? textures.Get(r) : null;
+                var metal = MaterialMaps.Metal(mat) is { } m ? textures.Get(m) : null;
+                if (ao == null && rough == null && metal == null) return;
+                // glTF keeps the three in one picture: occlusion in red, roughness in green, metal in blue
+                string key = $"{ao?.Name}|{rough?.Name}|{metal?.Name}";
+                if (!made.TryGetValue(key, out int at))
+                {
+                    DecodedTexture?[] from = [ao, rough, metal];
+                    int w = from.Max(x => x?.Width ?? 0), h = from.Max(x => x?.Height ?? 0);
+                    var px = new byte[w * h * 4];
+                    Parallel.For(0, h, y =>
+                    {
+                        for (int x = 0; x < w; x++)
+                        {
+                            int o = (y * w + x) * 4;
+                            for (int c = 0; c < 3; c++) px[o + c] = from[c] is { } t ? (byte)MathF.Round(EyeLayers.Sample(Px(t), x, y, w, h, 0)) : c == 2 ? (byte)0 : (byte)255;
+                            px[o + 3] = 255;
+                        }
+                    });
+                    string name = mat.Name + "_OcclusionRoughnessMetal";
+                    made[key] = at = Embed(name, EncodePng(new DecodedTexture(name, w, h, px, false, "")));
+                }
+                if (ao != null) mo["occlusionTexture"] = new JsonObject { ["index"] = at, ["texCoord"] = 0 };
+                if (rough != null || metal != null) pbr["metallicRoughnessTexture"] = new JsonObject { ["index"] = at, ["texCoord"] = 0 };
+                if (metal != null) pbr["metallicFactor"] = 1.0;
+            }
         }
 
         // ---------------------------------------------------------------- meshes
@@ -280,7 +379,8 @@ public static class GltfExporter
             w.Write((uint)json.Length); w.Write(0x4E4F534Au); json.Position = 0; json.CopyTo(f);
             w.Write((uint)bin.Length); w.Write(0x004E4942u); bin.Position = 0; bin.CopyTo(f);
         }
-        return new GltfExportResult(glbPath, images.Count > 0 ? texDir : "", meshes.Count, nb, materials.Count, images.Count, hiddenCount, warnings);
+        bool any = maps ? !pngs.IsEmpty : textureIndex.Count > 0;
+        return new GltfExportResult(glbPath, any ? texDir : "", meshes.Count, nb, materials.Count, maps ? pngs.Count : textureIndex.Count, hiddenCount, warnings);
     }
 
     /// "Model/Npc_X.Npc_X.bfres.zs" -> "Npc_X" (a short name for the model and the suggested .glb file).
@@ -296,7 +396,7 @@ public static class GltfExporter
     public static string Describe(GltfExportResult r) =>
         $"Exported {r.Meshes} mesh(es), {r.Bones} bones, {r.Materials} materials, {r.Textures} texture(s) to {r.GlbPath}" +
         (r.HiddenMeshes > 0 ? $"; {r.HiddenMeshes} mesh(es) on hidden alternate-form bones are marked [hidden]" : "") +
-        (r.TextureFolder != "" ? $"; editable PNGs in {r.TextureFolder}" : "");
+        (r.TextureFolder != "" ? $"; every texture as PNG (colour, normal, roughness, occlusion…) in {r.TextureFolder}" : "");
 
     static byte[] EncodePng(DecodedTexture d)
     {

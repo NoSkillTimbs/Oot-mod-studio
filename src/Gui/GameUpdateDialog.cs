@@ -14,7 +14,6 @@ public sealed class GameUpdateDialog : Form
     string? _newNup;
     GameUpdateReport? _report;
     List<ModFixPlan> _plans = [];
-    bool _applied;
 
     readonly Label _title = new() { Text = "Game update", AutoSize = true, Tag = "gold", Font = Theme.TitleFont(13), Margin = new Padding(0, 0, 0, 4) };
     readonly Label _status = new() { AutoSize = false, Dock = DockStyle.Fill, Text = "Reading the game dump…" };
@@ -194,7 +193,7 @@ public sealed class GameUpdateDialog : Form
             picked = dlg.FileName;
         }
         _newNup = now != null && Workspace.PathsEqual.Same(now.Path, picked) ? null : picked;
-        _report = null; _plans = []; _applied = false;
+        _report = null; _plans = [];
         _changes.Nodes.Clear(); _fixes.Items.Clear();
         Detect();
     }
@@ -207,7 +206,7 @@ public sealed class GameUpdateDialog : Form
     {
         string? nup = _newNup;
         int? from = (_from.SelectedItem as FromChoice)?.Version;
-        _changes.Nodes.Clear(); _fixes.Items.Clear(); _plans = []; _applied = false;
+        _changes.Nodes.Clear(); _fixes.Items.Clear(); _plans = [];
         Work("Scanning…", (p, ct) =>
         {
             var report = _svc.Scan(nup, from, out var msg, buildData: true, p, ct);
@@ -318,7 +317,6 @@ public sealed class GameUpdateDialog : Form
             }
             _right.SelectedIndex = 1;
             if (dryRun) { _progress.Text = "Dry run done: see the report."; return; }
-            _applied = true;
             if (_svc.AdoptVersion(report.To) is { } adopted) Log(adopted);
             _studio.ResetLibrary();
             if (_newNup is { } newDump && report.ToSource != null &&

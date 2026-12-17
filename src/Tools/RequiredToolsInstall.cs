@@ -14,14 +14,14 @@ public static partial class RequiredTools
         string? toolboxDir = null, string? restblDir = null)
     {
         var (tb, rc) = Check(cfg, cache);
-        if ((only ?? RequiredTool.Toolbox) == RequiredTool.Toolbox && !tb.Ready)
+        if ((only ?? RequiredTool.Toolbox) == RequiredTool.Toolbox && (!tb.Ready || tb.Fallback != null))
         {
             string dir = toolboxDir ?? UpstreamTools.DefaultToolboxDir;
             var up = new UpstreamTools(null, null) { Bytes = Report(RequiredTool.Toolbox) };
             await up.UpdateToolbox(say, ct, installTo: dir);
             cfg.ToolboxExe = Path.Combine(dir, "Toolbox.exe");
         }
-        if ((only ?? RequiredTool.Calculator) == RequiredTool.Calculator && !rc.Ready)
+        if ((only ?? RequiredTool.Calculator) == RequiredTool.Calculator && (!rc.Ready || rc.Fallback != null))
         {
             string dir = restblDir ?? UpstreamTools.DefaultRestblDir;
             var up = new UpstreamTools(null, null) { Bytes = Report(RequiredTool.Calculator) };

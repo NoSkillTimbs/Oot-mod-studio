@@ -70,6 +70,8 @@ public sealed class PreviewMaterial
     /// ns_param_color0: the material's base colour parameter, used when its albedo texture doesn't exist in the game
     /// (Young Link's hair references a Player_Child_Hairs_Alb that was never shipped).
     public Vector3? ParamColor0 { get; set; }
+    /// The iris's colour and size, on an eyeball's material.
+    public EyeLayers.EyeLook? EyeLook { get; set; }
     /// The material's shader reads the vertex colour attribute _c0: its shader assign maps _c0 to a buffer attribute
     /// (Mt_Face, Mt_Hairs, Mt_Boots_Far do; Mt_Glove, Mt_Inner don't). A material with no shader assign at all (a file
     /// not made from a game material) counts as reading it. What the game's shader does with the values (masks for
@@ -162,8 +164,10 @@ public sealed class PreviewModel
     public (Vector3 Min, Vector3 Max) Bounds()
     {
         var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
-        foreach (var m in Meshes) foreach (var p in m.Positions) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
-        return Meshes.Count == 0 ? (Vector3.Zero, Vector3.One) : (min, max);
+        // a part an import leaves out stays in the file as one empty triangle where it was (Darunia's hand, 1.8 m out)
+        var drawn = Meshes.Where(m => m.Positions.Any(p => p != m.Positions[0])).ToList();
+        foreach (var m in drawn.Count > 0 ? drawn : Meshes) foreach (var p in m.Positions) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+        return Meshes.All(m => m.Positions.Length == 0) ? (Vector3.Zero, Vector3.One) : (min, max);
     }
 }
 
@@ -290,6 +294,8 @@ public static class PreviewModelLoader
                 var c0 = m.ShaderParams?.FirstOrDefault(x => x.Name == "ns_param_color0");
                 if (c0 != null && m.ShaderParamData is { } pd0 && c0.DataOffset + 12 <= pd0.Length)
                     pmat.ParamColor0 = new Vector3(BitConverter.ToSingle(pd0, c0.DataOffset), BitConverter.ToSingle(pd0, c0.DataOffset + 4), BitConverter.ToSingle(pd0, c0.DataOffset + 8));
+                if (EyeLayers.IsEyeName(pmat.Name) && m.ShaderParamData is { } pd2)
+                    pmat.EyeLook = EyeLayers.EyeLook.From(n => m.ShaderParams?.FirstOrDefault(x => x.Name == n) is { } q && q.DataOffset + 16 <= pd2.Length ? pd2.AsSpan(q.DataOffset, 16).ToArray() : null);
                 if (m.ShaderAssign is not { } sa0) pmat.VertexColours = true;
                 else
                     for (int q = 0; q < sa0.AttribAssigns.Count; q++)

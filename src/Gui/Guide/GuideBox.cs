@@ -149,7 +149,7 @@ public sealed class GuideBox : Form
         int x = Width - Px(24), y = Height - Px(18) - KeyHeight;
         foreach (var b in p.Card.Buttons.Reverse())
         {
-            var k = _keys.First(k => k.Subtitle == null && k.Text == b.Text);
+            var k = _keys.First(k => k.Subtitle == null && (k.Text == b.Text || Loc.En(k) == b.Text));
             int w = TextRenderer.MeasureText(b.Text, _button, Size.Empty, TextFormatFlags.NoPadding).Width + Px(28);
             k.Bounds = new Rectangle(x - w, y, w, KeyHeight);
             x -= w + Px(8);

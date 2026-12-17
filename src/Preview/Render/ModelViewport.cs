@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -104,16 +104,23 @@ public partial class ModelViewport : GLControl
         set
         {
             if (ReferenceEquals(_model, value)) return;
+            var selected = JointEditHost != null && _model is { } was && value != null ? _selected.Where(i => i < was.Bones.Count).Select(i => was.Bones[i].Name).ToList() : [];
             _model = value;
             HiddenMaterials.Clear(); BoundModels.Clear(); _helper = null; _lastPose = null;
             ForgetJointEdits();   // joint moves belong to the model they were made on
+            foreach (var n in selected) if (value!.Bone(n) is var b and >= 0) _selected.Add(b);   // the same model built again: the same joints stay selected
             _pruneTextures = true;   // the previous model's GL textures go on the next frame (PruneTextures)
             _bounds = value is { Meshes.Count: > 0 } ? value.Bounds() : null;
             if (value != null) SetPose(Pose.Bind(value)); else { _world = []; _skin = []; }
+            var was_ = (Camera.Target, Camera.Yaw, Camera.Pitch, Camera.Distance);
             FrameModel();
+            if (KeepView && value != null) (Camera.Target, Camera.Yaw, Camera.Pitch, Camera.Distance) = was_;
             ModelChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// While set, a new model is seen from where the last one was (the same model read again), not framed afresh.
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool KeepView { get; set; }
 
     ITextureSource? _textures;
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -270,12 +277,16 @@ public partial class ModelViewport : GLControl
 
     float Aspect => ClientSize.Height > 0 ? ClientSize.Width / (float)ClientSize.Height : 1f;
 
+    /// Asked before the viewport uses the mouse (the frame whose edges it covers).
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public IMouseFirst? MouseFirst { get; set; }
+
     Point _last;
     MouseButtons _drag;
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if (MouseFirst?.Down(this, e) == true) { Capture = true; return; }
         Focus();
         _last = e.Location; _drag = e.Button;
         Capture = true;
@@ -285,6 +296,7 @@ public partial class ModelViewport : GLControl
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        MouseFirst?.Up();
         JointMouseUp(e);
         _drag = MouseButtons.None; Capture = false;
     }
@@ -292,7 +304,7 @@ public partial class ModelViewport : GLControl
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_drag == MouseButtons.None) return;
+        if (_drag == MouseButtons.None) { MouseFirst?.Move(this, e); HoverRing(e.Location); return; }
         int dx = e.X - _last.X, dy = e.Y - _last.Y;
         _last = e.Location;
         if (JointMouseMove(e, dx, dy)) return;
@@ -547,6 +559,16 @@ public partial class ModelViewport : GLControl
         if (dead != null) foreach (var n in dead) { _texCache.Remove(n); _texInfo.Remove(n); }
     }
 
+    /// The textures it draws with: its models' base colours, and those a clip switched to (eyes, mouths).
+    public List<string> TextureNames()
+    {
+        var names = new HashSet<string>(_texCache.Keys, StringComparer.Ordinal);
+        void Uses(PreviewModel? m) { if (m != null) foreach (var mat in m.Materials) { if (mat.Albedo is { } a) names.Add(a); if (mat.AlbedoSlotTexture is { } s) names.Add(s); } }
+        Uses(_model);
+        foreach (var a in Attachments) Uses(a.Model);
+        return [.. names];
+    }
+
     /// GL textures this viewport holds (diagnostics and tests).
     [Browsable(false)] public int GlTextureCount => _texCache.Count;
 
@@ -703,7 +725,7 @@ public partial class ModelViewport : GLControl
         }
 
         if (_grid) DrawGrid(vp);
-        if (_skeleton && model != null && _world.Length > 0) DrawSkeleton(model, vp);
+        if (_skeleton && _handles && model != null && _world.Length > 0) { DrawSkeleton(model, vp); DrawRings(w, h); }
         if (_lasso.Count > 1) DrawLasso(w, h);
         GL.BindVertexArray(0);
     }
@@ -1065,4 +1087,12 @@ public enum ViewportBackground
     Gradient,
     /// Game-menu oval vignette (VignetteCenter/Edge/Rim/Outside).
     Vignette,
+}
+
+/// Takes a mouse press or move before the viewport does (true: it was this one's).
+public interface IMouseFirst
+{
+    bool Down(Control from, MouseEventArgs e);
+    bool Move(Control from, MouseEventArgs e);
+    void Up();
 }

@@ -42,15 +42,20 @@ public sealed partial class MainForm
         bool moved = false;
         foreach (var (t, r) in check.Results)
         {
-            if (r.MoveTo is { } to && !PathsEqual.Same(t.Path, to) && !_cfg.Targets.Any(o => PathsEqual.Same(o.Path, to)))
+            bool listed = false;   // the repair list says it, with Undo (MainForm.Repairs.cs)
+            if (r.MoveTo is { } to && !PathsEqual.Same(t.Path, to) && !_cfg.Targets.Any(o => PathsEqual.Same(o.Path, to))
+                && !Repair.RepairLog.WasUndone("target:" + t.Path, t.Path + ">" + to))
             {
+                string from = t.Path;
                 t.Path = to;
+                Repair.TargetRepair.NoteMove(t, from);
+                listed = Repair.RepairPaths.Folder != null;
                 moved = true;
             }
             if (r.Report is { } line && _emulatorNoted.Add(line))
             {
                 Log(line, r.SwitchedOff.Count > 0 ? Tone.Warn : Tone.Info);
-                if (r.Updated != null || r.MoveTo != null) Toast(r.SwitchedOff.Count > 0 ? Tone.Warn : Tone.Info, line);
+                if (!listed && (r.Updated != null || r.MoveTo != null)) Toast(r.SwitchedOff.Count > 0 ? Tone.Warn : Tone.Info, line);
             }
         }
         if (moved) { _cfg.Save(); RefreshTargets(); }

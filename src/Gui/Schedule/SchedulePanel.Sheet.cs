@@ -29,7 +29,6 @@ public sealed partial class SchedulePanel
     /// "Move ▸" on the selected step: the Move drawer, "This step" side (every drag gesture has a visible control).
     readonly Button _moveStep = new() { Text = "Move ▸", AutoSize = true, Enabled = false };
     readonly FlowLayoutPanel _standsRow = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 2, 0, 0) };
-    readonly FlowLayoutPanel _rowsRow = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 2) };
     string _chipsFor = "";
     FlowLayoutPanel? _animRow;
 
@@ -105,7 +104,6 @@ public sealed partial class SchedulePanel
         saysHead.Controls.Add(_openLine);
         saysBox.Controls.Add(_says);
         saysBox.Controls.Add(saysHead);
-        _saysBox = saysBox;
         _report.Dock = DockStyle.Bottom; _report.Height = 0;
         _report.TextChanged += (_, _) => _report.Height = _report.TextLength == 0 ? 0 : 60;
         // docked last-to-first: the title, the facts, what it plays, where it stands, its rows; the lines fill the rest

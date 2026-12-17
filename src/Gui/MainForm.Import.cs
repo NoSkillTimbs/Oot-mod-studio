@@ -43,7 +43,7 @@ public sealed partial class MainForm
         {
             Log($"Reading {Path.GetFileName(sourceFile)}…");
             int bar = BeginProgress("Import");
-            var progress = new SyncProgress<(double, string)>(p => UI(() => UpdateProgress(bar, "Import", p.Item1 * 0.5, p.Item2)));
+            var progress = new PacedProgress<(double, string)>(p => UI(() => UpdateProgress(bar, "Import", p.Item1 * 0.5, p.Item2)), p => p.Item1);
             try { session = await Task.Run(() => ImportSession.Open(stages, sourceFile, original, progress)); }
             catch (Exception e)
             {
@@ -62,25 +62,27 @@ public sealed partial class MainForm
             UpdateProgress(bar, "Import", 0.5, $"{session.Source.TriangleCount:N0} triangles, {session.Source.Bones.Count} bones");
         }
 
+        // the character this file was last saved as, unless the caller says
+        if (targetId == null && session.WatchFile is { } known && ImportChoicesFile is { } kept && ImportMemory.Load(kept, known) is { } before)
+            targetId = _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(before.Target, StringComparer.OrdinalIgnoreCase))?.Id;
         var target = ImportScreen.DefaultTarget(_catalog, session.Source, sourceFile, targetId, _chars.Selected);
         // the working mod, unless the caller named one (a drop into a mod)
         var mod = intoMod != null ? ModWrites.For(_studio, intoMod.Folder) : WorkingMod;
         string? dropped, keepTarget;
         ImportScreen.BuildResult? result;
-        // the screen builds into the mod while it is open: installs and the install check wait until it has closed
-        // (X-C1); closed without a build, an install asked for meanwhile doesn't run (a build may have failed part way).
-        // For any mod: the screen can make a new one and build into it ("New mod…").
-        using (var writing = await OpenModWriteAsync(null, $"the import of {Path.GetFileName(sourceFile)}"))
+        // each save opens its own write session (ImportHost.OpenWrite): an install waits for a save, not for the window
         using (var f = new ImportScreen(new ImportHost(this), session, Path.GetFileName(sourceFile), preloaded != null, target, mod, originRomfs))
         {
             f.ShowDialog(this);
             dropped = f.DroppedFile; keepTarget = f.TargetId; result = f.Result;
-            if (result == null) writing.Fail(); else writing.Commit();
         }   // disposing releases the 3D view and everything the screen held
         if (dropped != null) return await OpenImportScreen(dropped, keepTarget, intoMod, showCard: showCard);
         if (result != null && showCard) ShowResult(result.Card(changesWaiting: result.ModOn));
         return result;
     }
+
+    /// (null: nothing is remembered, as when the settings aren't saved)
+    string? ImportChoicesFile => _cfg.NoSave ? null : Path.Combine(Workspace.AppPaths.Roaming, "import-choices.json");
 
     /// The window's services for the import screen.
     sealed class ImportHost(MainForm form) : IImportHost
@@ -103,9 +105,10 @@ public sealed partial class MainForm
             if (form.WorkingMod is { } working) return working;
             return await form.PickWorkingMod(newModName, newModName, at) is { } ? form.WorkingMod : null;
         }
-        public string? ChoicesFile => Path.Combine(Workspace.AppPaths.Roaming, "import-choices.json");
+        public string? ChoicesFile => form.ImportChoicesFile;
         public void ModsChanged() => form.ModFilesChanged();
-        public Task Reinstall() => form.DeployNow();
+        public Task<ModWriteSession> OpenWrite(ModTarget mod, string what) => form.OpenModWriteAsync(mod, what);
+        public async Task<ModTarget?> ChangeModAsync(string newModName, Control at) => await form.PickWorkingMod(newModName, null, at) is { } ? form.WorkingMod : null;
     }
 
     /// Runs one step that follows a write that worked (refreshing the lists, reloading the preview). The files are
@@ -316,7 +319,7 @@ public sealed partial class MainForm
         if (_shownTargets.Remove(v, out var s) && s.Entry == target && v.Viewport is { } vp && s.Key == ShownTargetKey(v))
         {
             // nothing it depends on changed: the same model, parts, equipment and title back, no reselection
-            await ShowInViewport(vp, s.Model, null, () => v.Selected == target && !v.SwapPreviewing, loadOrderTextures: s.LoadOrderTextures);
+            await ShowInViewport(vp, s.Model, null, () => v.Selected == target && !v.SwapPreviewing, loadOrderTextures: s.LoadOrderTextures, of: target);
             if (v.Selected != target || v.SwapPreviewing || !ReferenceEquals(vp.Model, s.Model)) return;
             vp.HiddenBones.Clear();
             foreach (var b in s.Hidden) vp.HiddenBones.Add(b);
@@ -369,7 +372,7 @@ public sealed partial class MainForm
         var restorePoint = Import.Swap.SwapRestore.Begin(into);   // what the mod held before, for "Restore the game's model"
         try
         {
-            var progress = new SyncProgress<(double Fraction, string File)>(x => UI(() => panel.Progress(x.Fraction, x.File)));
+            var progress = new PacedProgress<(double Fraction, string File)>(x => UI(() => panel.Progress(x.Fraction, x.File)), x => x.Fraction);
             var options = SwapOptionsFor(req.OntoPlayer, panel.ChangeDialogue, _cfg.HairOverEquipment);   // the dialogue switch (a player swap only); Settings' long hair switch
             done = await Task.Run(() => ModelSwap.Run(_studio, req.SourceActor!, req.Targets, into, options, progress, cancel.Token));
         }

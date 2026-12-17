@@ -190,7 +190,7 @@ public sealed partial class MainForm
         using var writing = await OpenModWriteAsync(into, "the item swap");
         try
         {
-            var progress = new SyncProgress<(double Fraction, string File)>(x => UI(() => panel.Progress(x.Fraction, x.File)));
+            var progress = new PacedProgress<(double Fraction, string File)>(x => UI(() => panel.Progress(x.Fraction, x.File)), x => x.Fraction);
             done = await Task.Run(() => ItemModelSwap.Run(_studio, req, into, ItemModelSwap.Options(), progress, cancel.Token));
         }
         catch (Exception e)
@@ -255,7 +255,7 @@ public sealed partial class MainForm
         if (shown == null || ModdedRomfs.Override(into.Root, shown) is not { } file || v.Selected != target) return;
         var model = await LoadPreviewModel(file, shown);
         if (model == null || v.Selected != target) return;
-        await ShowInViewport(vp, model, into.Root, () => v.Selected == target && !v.SwapPreviewing);
+        await ShowInViewport(vp, model, into.Root, () => v.Selected == target && !v.SwapPreviewing, of: target);
         if (v.Selected != target || !ReferenceEquals(vp.Model, model)) return;
         v.SourceModel = model;
         v.Player.Show(model, model);

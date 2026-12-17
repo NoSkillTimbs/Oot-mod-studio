@@ -122,6 +122,8 @@ public static class MaterialResolver
     {
         var sm = input.Materials[mi];
         var (made, matchedBy) = input.MadeFrom != null ? MatchMadeFrom(sm.Name, partNames, input.MadeFrom, sm.FileTransparency) : (null, "");
+        // eyes as this app exported them, not painted on since: the game's own (ExportedEyes)
+        if (made != null && ExportedEyes.Unchanged(sm, fileImage, made, input.GameImage, out var own)) { fileImage = own; sm = ExportedEyes.AsGame(sm); }
         Vector4? tint = ColourMath.IsUnset(sm.BaseColor) ? null : sm.BaseColor;
         string tintNote = tint is { } tn ? $"tinted ({tn.X:0.##}, {tn.Y:0.##}, {tn.Z:0.##})" : "";
 
@@ -201,6 +203,14 @@ public static class MaterialResolver
                 edit.Slots.Add(s == borrowed.AlbedoSampler || IsColourSlot(s) ? new SlotPlan { Sampler = s, Source = SlotSource.BaseColour }
                     : !flat && borrowed.Name == game.Name || input.IsCommon(t) || IsThickness(s) && input.GameHas(t) ? new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }
                     : FlatSlot(s, t, input));
+            // a painted eyeball is the eye as it should look: the game mustn't turn its colour or change its size again
+            if (from == BaseColourSource.FileImage && baseGame == null && Preview.EyeLayers.Eyeball(borrowed.Name, borrowed.Texture) != null
+                && borrowed.ColourParams.TryGetValue(Preview.EyeLayers.LookParam, out var look) && look.Length == 16)
+            {
+                edit.Params[Preview.EyeLayers.LookParam] = Preview.EyeLayers.EyeLook.Bytes(Preview.EyeLayers.EyeLook.Plain.Iris);
+                if (borrowed.ColourParams.TryGetValue(Preview.EyeLayers.TintParam, out var warm) && warm.Length == 16)
+                    edit.Params[Preview.EyeLayers.TintParam] = Preview.EyeLayers.EyeLook.Bytes(System.Numerics.Vector4.One);
+            }
             // a new image (Malon's red hair on Young Link): the game's hair/skin colours were tuned to the game's image
             if (from != BaseColourSource.Game) MatchShading(edit, borrowed, null, input);
             CarryGlow(edit, sm, borrowed, input, partNames, warnings);

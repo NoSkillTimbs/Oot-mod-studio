@@ -47,7 +47,7 @@ public sealed partial class MainForm
         if (src.Meshes.Count == 0) { Toast(Tone.Warn, $"{Path.GetFileName(file)} has no meshes to use."); return; }
 
         var working = PeekWorkingMod();
-        var start = working != null ? ItemImport.Recorded(working.Root, rp) ?? new ItemPlacement() : new ItemPlacement();
+        var start = working != null ? ItemImport.Recorded(working.Root, rp) ?? ItemPlacement.For(src, rp) : ItemPlacement.For(src, rp);
         bool keep = working != null && BuildRecords.ForMod(working.Root).GetValueOrDefault(rp)?.Build is { Item: not null } rec && rec.KeepColours;
         string modWords = working?.Name ?? "a new mod";
         using var dlg = new ItemImportDialog(item.DisplayName, modWords, file, src, game, gameModel, start, keep, () =>
@@ -123,12 +123,12 @@ public sealed partial class MainForm
     {
         var items = _catalog?.Entries.Where(e => _items.Kinds.Contains(e.Kind) && CatalogRules.ModelPath(e) != null).OrderBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList() ?? [];
         if (items.Count == 0) return null;
-        using var d = BuildItemPicker(Path.GetFileName(file), items, _items.Selected, out var list);
+        using var d = BuildItemPicker(Path.GetFileName(file), items, _items.Selected, out var list, Headwear.Named(file) && _items.Selected is not { } ? "Mask" : null);
         return d.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0 ? (CatalogEntry)list.SelectedItem! : null;
     }
 
     /// "Which item is this for?" built but not shown (tests): the items with a model, the selected one picked.
-    internal static FooterDialog BuildItemPicker(string fileName, IReadOnlyList<CatalogEntry> items, CatalogEntry? selected, out ListBox list)
+    internal static FooterDialog BuildItemPicker(string fileName, IReadOnlyList<CatalogEntry> items, CatalogEntry? selected, out ListBox list, string? first = null)
     {
         var d = new FooterDialog { Text = WhichItemQuestion };
         var text = new Label { Text = $"{WhichItemQuestion} {fileName} will replace the item's model; the game's item stays as it is everywhere else.", AutoSize = false, UseMnemonic = false };
@@ -146,6 +146,7 @@ public sealed partial class MainForm
         Fill();
         if (selected != null && box.Items.Contains(selected)) box.SelectedItem = selected;
         filter.TextChanged += (_, _) => Fill();
+        if (first != null && items.Any(e => e.DisplayName.Contains(first, StringComparison.CurrentCultureIgnoreCase))) filter.Text = first;
         d.Stack(36, (text, 0), (filter, 0), (box, 12));
         var ok = d.AddButton("Use it for this item", primary: true);
         ok.DialogResult = DialogResult.OK;

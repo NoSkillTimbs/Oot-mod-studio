@@ -22,12 +22,27 @@ public sealed class OwnedToolTip : ToolTip
     public new void SetToolTip(Control control, string? caption)
     {
         if (IsDisposed || control.IsDisposed || control.Disposing) return;
-        base.SetToolTip(control, caption);
+        // the tip is shown in the app's language (Loc.cs); its English is kept, so a language change redoes it
+        _english.Remove(control);
+        if (!string.IsNullOrEmpty(caption)) _english.Add(control, caption);
+        if (!_listening) { _listening = true; Loc.Changed += Retranslate; }
+        base.SetToolTip(control, caption == null ? null : Loc.T(caption));
+    }
+
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, string> _english = new();
+    bool _listening;
+
+    void Retranslate()
+    {
+        if (IsDisposed) return;
+        foreach (var (control, english) in _english.ToArray())
+            if (!control.IsDisposed && !control.Disposing) base.SetToolTip(control, Loc.T(english));
     }
 
     protected override void Dispose(bool disposing)
     {
         Interlocked.Exchange(ref _disposed, 1);
+        if (_listening) { _listening = false; Loc.Changed -= Retranslate; }
         base.Dispose(disposing);
     }
 }

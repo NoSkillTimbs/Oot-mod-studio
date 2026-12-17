@@ -55,13 +55,17 @@ internal sealed class UiGate
 /// animations…". A load makes only an older load stale; a new selection makes both stale.
 internal sealed class AudioTurns
 {
-    int _select, _load;
+    int _select, _load, _row;
 
     /// A new sound is picked: pending selections and loads are stale.
     public int Select() { _load++; return ++_select; }
 
     /// The bar loads a sound: a pending load is stale (a selection is not).
-    public int Load() => ++_load;
+    public int Load() { _row++; return ++_load; }
+
+    /// A row's ▶ plays: a row or bar sound still loading is stale (a selection is not).
+    public int Row() { _load++; return ++_row; }
+    public bool RowIsCurrent(int turn) => turn == _row;
 
     public bool SelectIsCurrent(int turn) => turn == _select;
     public bool LoadIsCurrent(int turn) => turn == _load;

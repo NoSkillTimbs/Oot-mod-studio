@@ -25,7 +25,17 @@ public static class JointNames
                     string rest = bone[b.Length..^2].Trim('_');
                     return $"{(bone[^1] == 'L' ? "Left" : "Right")} {w}{(rest.Length > 0 ? " " + rest.Replace('_', ' ') : "")}";
                 }
-        return bone switch { "Skl_Root" => "Hips", "Spine_1" => "Lower back", "Spine_2" => "Chest", _ => bone.Replace('_', ' ') };
+        return bone switch { "Root" => "Whole character", "Skl_Root" => "Hips", "Spine_1" => "Lower back", "Spine_2" => "Chest", _ => bone.Replace('_', ' ') };
+    }
+
+    /// The editor's joint list: its headings, in order.
+    public static readonly string[] Groups = ["Head and neck", "Torso", "Arms and hands", "Legs and feet", "Fingers", "Other"];
+
+    public static string Group(string bone)
+    {
+        bool On(params string[] starts) => starts.Any(s => bone.StartsWith(s, StringComparison.Ordinal));
+        return !ClipBinding.IsMainBody(bone) ? Groups[5] : On("Neck", "Head") ? Groups[0] : On("Finger", "Wrist_Finger") ? Groups[4]
+            : On("Clavicle", "Arm", "Wrist") ? Groups[2] : On("Leg", "Ankle", "Toe") ? Groups[3] : Groups[1];
     }
 
     /// The joints offered: the main body's when the model is a character (at least 8 of them), else every joint.
@@ -44,14 +54,18 @@ public static class JointPoses
 {
     public sealed record Saved(string Name, string? Base, IReadOnlyList<(string Bone, JointEdit Edit)> Joints);
 
-    public static string Write(string name, PreviewModel m, IReadOnlyDictionary<int, JointEdit> edits)
+    public static string Write(string name, PreviewModel m, IReadOnlyDictionary<int, JointEdit> edits) =>
+        Write(new Saved(name, null, edits.Where(k => !k.Value.IsNone && k.Key >= 0 && k.Key < m.Bones.Count).OrderBy(k => k.Key).Select(k => (m.Bones[k.Key].Name, k.Value)).ToArray()));
+
+    public static string Write(Saved pose)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("pose ").Append(name.ReplaceLineEndings(" ").Trim()).Append('\n');
-        foreach (var (b, e) in edits.Where(k => !k.Value.IsNone && k.Key >= 0 && k.Key < m.Bones.Count).OrderBy(k => k.Key))
+        sb.Append("pose ").Append(pose.Name.ReplaceLineEndings(" ").Trim()).Append('\n');
+        if (pose.Base != null) sb.Append("shared ").Append(pose.Base).Append('\n');
+        foreach (var (bone, e) in pose.Joints)
         {
             var r = FskaEncoder.ToEulerXYZ(e.Turn) * (180 / MathF.PI);
-            sb.Append(string.Create(CultureInfo.InvariantCulture, $"joint {m.Bones[b].Name} {r.X:0.000} {r.Y:0.000} {r.Z:0.000} {e.Move.X:0.0000} {e.Move.Y:0.0000} {e.Move.Z:0.0000}\n"));
+            sb.Append(string.Create(CultureInfo.InvariantCulture, $"joint {bone} {r.X:0.000} {r.Y:0.000} {r.Z:0.000} {e.Move.X:0.0000} {e.Move.Y:0.0000} {e.Move.Z:0.0000}\n"));
         }
         return sb.ToString();
     }
@@ -83,13 +97,13 @@ public static class JointPoses
         return res;
     }
 
-    /// Puts a saved pose's edits on the layer (one undo step). Returns how many joints the model has.
+    /// Gives the layer a saved pose's edits in place of what those joints had (one undo step). Returns how many joints the model has.
     public static int Put(Saved pose, PreviewModel m, JointOffsets edits, int? frame)
     {
         var hit = pose.Joints.Where(j => m.Bone(j.Bone) >= 0 && !j.Edit.IsNone).ToList();
         if (hit.Count == 0) return 0;
         edits.Begin();
-        foreach (var (b, e) in hit) edits.Add(m.Bone(b), e, frame);
+        foreach (var (b, e) in hit) edits.Set(m.Bone(b), e, frame);
         return hit.Count;
     }
 }

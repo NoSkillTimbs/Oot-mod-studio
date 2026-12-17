@@ -18,6 +18,9 @@ public enum RequiredTool { Toolbox, Calculator }
 public sealed record ToolState(RequiredTool Tool, string? Path, string? Folder, string? Problem, bool WrongBuild = false)
 {
     public bool Ready => Problem == null;
+    /// What is wrong with the tool itself when the app uses the libraries it kept from the last build that worked
+    /// (Repair.ToolRepair); null when the tool is fine, or not ready at all.
+    public string? Fallback { get; init; }
     public string Name => RequiredTools.NameOf(Tool);
 }
 
@@ -187,9 +190,16 @@ public static partial class RequiredTools
             if (exe != null && DataFolder(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe))!, "Data")) is { } data) cfg.DataRoot = data;
             else rc = rc with { Problem = "The RESTBL Calculator's Data folder (with oot\\ in it) wasn't found next to it.", WrongBuild = true };
         }
+        // a tool that is gone, or was updated to a build the app can't use: the libraries kept from the last good one
+        if (!tb.Ready && !string.IsNullOrWhiteSpace(cfg.ToolboxExe)) tb = Kept(tb, ToolboxNeeds);
+        if (!rc.Ready && DataFolder(cfg.DataRoot) != null)
+            rc = Kept(rc.Path != null ? rc : rc with { Problem = $"The RESTBL Calculator (restbl.exe) isn't beside its Data folder {cfg.DataRoot} any more." }, CalculatorNeeds);
         if (use && (tb.Ready || rc.Ready)) Use(tb.Ready ? tb.Folder : null, rc.Ready ? rc.Folder : null);
         return (tb, rc);
     }
+
+    static ToolState Kept(ToolState s, (string Dll, string Type, string[] Members)[] needs) =>
+        Repair.ToolRepair.KeptLibraries(s.Tool) is { } kept && Missing(kept, needs) == null ? s with { Folder = kept, Fallback = s.Problem, Problem = null, WrongBuild = false } : s;
 
     /// True when both are ready (and then in use).
     public static bool Ready(StudioConfig cfg) => Check(cfg) is var (tb, rc) && tb.Ready && rc.Ready;
@@ -197,16 +207,22 @@ public static partial class RequiredTools
     /// The one line a command prints when a tool isn't ready; null when both are.
     public static string? CommandLineProblem(StudioConfig cfg)
     {
+        Repair.ToolRepair.Settle(cfg);   // a tool that moved is found again first
         var (tb, rc) = Check(cfg);
         var bad = new[] { tb, rc }.Where(s => !s.Ready).ToList();
         if (bad.Count == 0) return null;
         return string.Join(" ", bad.Select(s => s.Problem)) + " Run \"OotModStudio tools install\" to download " + (bad.Count == 2 ? "both" : "it") + ", or set the path with \"OotModStudio config\".";
     }
 
+    /// Tests: no tool is looked for beside the app or in its own Tools folder (a PC that has none there).
+    internal static bool OnlySetPathsForTests { get => OnlySet.Value; set => OnlySet.Value = value; }
+    static readonly AsyncLocal<bool> OnlySet = new();
+
     /// Toolbox.exe: the given one, else beside the app or in a SwitchToolbox folder above it.
     public static string? FindToolbox(string? hint)
     {
         if (!string.IsNullOrWhiteSpace(hint) && File.Exists(hint)) return hint;
+        if (OnlySetPathsForTests) return null;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (int i = 0; dir != null && i < 8; i++, dir = dir.Parent)
             foreach (var cand in new[] { Path.Combine(dir.FullName, "Toolbox.exe"), Path.Combine(dir.FullName, "SwitchToolbox", "Toolbox.exe") })
@@ -275,6 +291,7 @@ public static partial class RequiredTools
     public static string? FindCalculator(string? set, string? dataRoot)
     {
         if ((CalculatorAt(set) ?? CalculatorAt(dataRoot)) is { } known) return known;
+        if (OnlySetPathsForTests) return null;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (int i = 0; dir != null && i < 8; i++, dir = dir.Parent)
             try

@@ -9,13 +9,13 @@ namespace OotModStudio.Import.Swap;
 /// An import that keeps its own skeleton (ImportPipeline's own-shape fit) can't play the player's animation sets as
 /// stored: every one of their 3,102 clips stores a translation for every bone, Link's lengths, which would pull the
 /// model's own joints back to his (measured: the forearm 19.4 -> 24.5 cm, the soles 5.7 cm into the floor). A player
-/// swap has the answer: its model under a name of its own, and the player's sets as renamed copies the game retargets
-/// (IsRetarget, RetargetModel "Skeleton") from each set's skeleton onto the model, keeping the model's bone lengths.
+/// swap has the answer: its model under a name of its own, and the player's sets as renamed copies, here baked
+/// onto the model's own bones and played as stored (<see cref="AsStored"/>).
 ///
 /// This is the swap's ADAPTER for an import source (a model the import built, not a game character's): it calls the
 /// swap's own set planning (<see cref="PlanAnimSets"/>: which sets are copied, their names, their skeletons and events),
 /// its size step (<see cref="PlanSize"/>: no RetargetScale on the player, the pause-menu player the same), its file
-/// maker (renamed archives with tracks left out, skeleton copies) and its cutscene re-fit (<see cref="CutsceneRetarget"/>),
+/// maker (renamed archives with tracks left out) and its cutscene re-fit (<see cref="CutsceneRetarget"/>),
 /// and differs only where an import differs from a game character:
 ///  * the model: the import's built file under <see cref="ImportFmdb"/> in the player's own project (its textures are
 ///    written under the player's names, so they load as Link's do); no source actor, no added bones, no axes to turn
@@ -96,6 +96,7 @@ public static partial class ModelSwap
         // the sets: the swap's own rule (nothing left out here; a turned attach point's tracks are left out when the
         // copies are made, see ImportFiles)
         var entries = PlanAnimSets(studio, B, plan, pack.Game, tComps, player, targetModel, [], out var allSets);
+        foreach (var e in entries.OfType<Dictionary<string, object?>>().Where(e => plan.AnimSets.Any(s => s.Project == e.GetValueOrDefault("ModelProjectName") as string))) AsStored(e);
         var res = new ImportSwap { Player = player, ModelPath = plan.NewModel, Fmdb = F, Plan = plan, Baseline = B, AllSets = allSets, Options = options };
 
         string Ref(Dictionary<string, object?> comps, string key) => ResourcePaths.Member((string)comps[key]!);
@@ -119,7 +120,7 @@ public static partial class ModelSwap
         if (OwnHelpers(pack, comps, gameComps, F, linkModel, builtModel) is { } helperNote) res.Notes.Add(helperNote);
         Put(files, actorKey, actorDoc, pack.Before);
         res.Packs[packPath] = pack.Write();
-        res.Notes.Add($"written like a player swap: the model is {plan.NewModel}; the player plays {plan.AnimSets.Count} of Link's animation sets as renamed copies the game retargets onto the model's own joints ({string.Join(", ", plan.AnimSets.Select(s => s.Project))}){(plan.KeptSets.Count > 0 ? $"; kept as they are: {string.Join(", ", plan.KeptSets)}" : "")}");
+        res.Notes.Add($"written like a player swap: the model is {plan.NewModel}; the player plays {plan.AnimSets.Count} of Link's animation sets as renamed copies fitted to the model's own joints ({string.Join(", ", plan.AnimSets.Select(s => s.Project))}){(plan.KeptSets.Count > 0 ? $"; kept as they are: {string.Join(", ", plan.KeptSets)}" : "")}");
         if (plan.Size is { } z) res.Notes.Add(SwapSize.DescribePlayer("The model", z.Model, z.Skeleton, z.Ratio));
 
         // the inventory player: the same model and sets, the same size step
@@ -140,13 +141,19 @@ public static partial class ModelSwap
             OwnHelpers(pp, pComps, gpComps, F, linkModel, builtModel);
             Put(pp.Files, pActorKey, pActor, pp.Before);
             res.Packs[pouchPath] = pp.Write();
-            res.Notes.Add($"the inventory player ({pouch}) shows {plan.NewModel} with the same retargeted sets");
+            res.Notes.Add($"the inventory player ({pouch}) shows {plan.NewModel} with the same fitted sets");
         }
         else res.Warnings.Add($"No {pouchPath}: the inventory screen keeps showing Link.");
         res.Notes.AddRange(plan.Notes);
         res.Warnings.AddRange(plan.Warnings);
         return res;
     }
+
+    /// A set whose clips are already fitted to the model plays as stored, as the game's own sets do. Retargeted a second
+    /// time, from the model onto itself, the body came out right but the clips that hold only a face (Face_Default, the
+    /// blinks) pushed lips, lids and nose out to Link's distances: the gameplay face, right only in the ocarina's
+    /// full-body clips. Zelda's and Ganondorf's fitted sets never had it and their faces were right.
+    internal static void AsStored(Dictionary<string, object?> entry) { entry.Remove("IsRetarget"); entry.Remove("RetargetModel"); }
 
     /// The import's own helper-bone document in <paramref name="pack"/>: its ControllerSet's helper documents re-expressed
     /// for the built model's joints (<see cref="Build.JointHelperSeat.ReExpress"/>) under the model's name, and the
@@ -185,7 +192,7 @@ public static partial class ModelSwap
     /// transforms: it reads no mesh); the app's own build (its module id, so a changed re-fit never reuses files made
     /// by another build of the app) and the archive list. The game is told apart by its dump (<see cref="Studio.DumpKey"/>; a nup's size and time too).
     /// A rebuild whose key matches the record's keeps the files (ImportPipeline.Build).
-    public static string CutsceneKey(Studio studio, IReadOnlyList<string> archives, byte[] model, bool sized = true)
+    public static string CutsceneKey(Studio studio, IReadOnlyList<string> archives, byte[] model, bool sized = true, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null)
     {
         using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         void S(string x) { var b = System.Text.Encoding.UTF8.GetBytes(x); h.AppendData(BitConverter.GetBytes(b.Length)); h.AppendData(b); }
@@ -194,8 +201,13 @@ public static partial class ModelSwap
         S(sized ? "sized" : "own size");
         S(typeof(CutsceneRetarget).Assembly.ManifestModule.ModuleVersionId.ToString());
         S(studio.DumpKey);
-        if (studio.Config.GameNup is { } nup && File.Exists(nup))   // a nup replaced at the same path { var fi = new FileInfo(nup); S($"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}"); }
+        if (studio.Config.GameNup is { } nup && File.Exists(nup))   // a nup replaced at the same path
+        {
+            var fi = new FileInfo(nup);
+            S($"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}");
+        }
         S(string.Join("\n", archives));
+        foreach (var (name, q) in (turns ?? new Dictionary<string, System.Numerics.Quaternion>()).OrderBy(x => x.Key, StringComparer.Ordinal)) { S(name); F(q.X); F(q.Y); F(q.Z); F(q.W); }
         var m = Preview.PreviewModelLoader.Load(model);
         foreach (var b in m.Bones)
         {
@@ -209,12 +221,12 @@ public static partial class ModelSwap
 
     /// The files of the swap besides the model and the packs, made for the finished <paramref name="model"/> (plain,
     /// after the player's finish moved its attach points): each set copy (the archive renamed, with the tracks of
-    /// <paramref name="leaveOut"/> unbound, and clip swaps the mod recorded for it carried over), its retarget skeleton
-    /// and events, and Link's cutscene archives re-fitted onto the model (at their own paths, as a swap writes them).
+    /// <paramref name="leaveOut"/> unbound) and its events, and Link's cutscene archives re-fitted onto the model (at their own paths, as a swap writes them).
     /// <param name="progress">fraction done and the file being made (each cutscene archive takes a few seconds)</param>
     /// <param name="keepCutscenes">the previous build's re-fitted cutscene archives are kept as they are in the mod (the caller
     /// proved their inputs unchanged: <see cref="CutsceneKey"/>): none is made again or returned</param>
-    public static List<(string RomfsPath, byte[] Plain)> ImportFiles(Studio studio, ImportSwap s, byte[] model, IReadOnlyCollection<string> leaveOut, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, bool keepCutscenes = false)
+    public static List<(string RomfsPath, byte[] Plain)> ImportFiles(Studio studio, ImportSwap s, byte[] model, IReadOnlyCollection<string> leaveOut, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, bool keepCutscenes = false,
+        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null)
     {
         var plan = s.Plan; var B = s.Baseline;
         var res = new SwapResult();
@@ -222,13 +234,12 @@ public static partial class ModelSwap
         var unbind = leaveOut.Count > 0 ? SwapTracks.Unbind(leaveOut) : null;
         var outFiles = new List<(string, byte[])>();
         var made = new List<PlannedFile>();
-        // The game plays set clips with their stored bone lengths, so each set copy is baked onto the model and uses the model as its skeleton.
+        // the game plays the sets as stored (AsStored), so each copy is baked onto the model
         var bakeFrom = new Dictionary<string, string>(StringComparer.Ordinal);   // set archive -> the skeleton its clips were made for
         foreach (var set in plan.AnimSets)
         {
             made.Add(new PlannedFile(set.Archive, "", true) { Source = new SwapSource.Renamed(set.FromArchive, set.Project + ".anim", GameCopy: false, Missing: $"{set.FromArchive} not found; {set.Project} left out") { Unbind = unbind } });
             bakeFrom[set.Archive] = set.SkeletonIsModel ? plan.TargetModel : set.SkeletonFrom;
-            outFiles.Add((set.Skeleton, BfresNames.Rename(model, set.Project + ".Skeleton", "Skeleton")));
             if (set.HasEvents) made.Add(new PlannedFile(set.Events, "", true) { Source = new SwapSource.Copied(set.FromEvents, Needs: set.FromArchive) });
         }
         var cutscenes = ImportCutscenes(studio, s);
@@ -245,7 +256,6 @@ public static partial class ModelSwap
             cancel.ThrowIfCancellationRequested();
             progress?.Report((done++ / (double)Math.Max(1, total), f.RomfsPath));
             if (maker.Make(f.Source!) is not { } plain) continue;
-            if (f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) plain = CarryClipSwaps(f, plain, B, plan.ModRoot!, res);
             if (bakeFrom.ContainsKey(f.RomfsPath)) toBake.Add((f.RomfsPath, plain));
             else outFiles.Add((f.RomfsPath, plain));
         }
@@ -260,12 +270,12 @@ public static partial class ModelSwap
                 toBake[i] = (path, null!);   // the copy is released once baked
                 setsBaked[i] = (path, plain);
                 if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
-                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Preview.PreviewModelLoader.Load(fromPlain), Preview.PreviewModelLoader.Load(model), out _, false, importedFace: true)); }
+                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Preview.PreviewModelLoader.Load(fromPlain), Preview.PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns)); }
                 catch (Exception e) when (e is not OperationCanceledException) { setWarn.Add($"{path}: couldn't be baked onto the model ({e.Message}); its clips pull the model to {bakeFrom[path]}'s lengths"); }
             });
             outFiles.AddRange(setsBaked);
             res.Warnings.AddRange(setWarn.Order(StringComparer.Ordinal));
-            s.Notes.Add($"animations: {toBake.Count - setWarn.Count} of {toBake.Count} set copies baked onto the model's own bone lengths, each with the model as its retarget skeleton (the game plays set clips with their own lengths)");
+            s.Notes.Add($"animations: {toBake.Count - setWarn.Count} of {toBake.Count} set copies baked onto the model's own bones; the game plays them as stored");
         }
         // the cutscenes: Link's clips re-fitted onto the model offline (the game plays them as stored), in parallel
         if (cutscenes.Count > 0)
@@ -282,7 +292,7 @@ public static partial class ModelSwap
                     lock (warn) src = B.Game(a);   // the game dump is read one file at a time
                     if (src == null) { warn.Add($"{a} not found: left as it is"); return; }
                     var (from, to) = models.Value;
-                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true)); }
+                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true, turns: turns)); }
                     catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{a}: couldn't be retargeted ({e.Message}); the game's clips play as they are"); }
                     lock (baked) progress?.Report((++done / (double)Math.Max(1, total), a));
                 });

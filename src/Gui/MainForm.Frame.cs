@@ -42,7 +42,7 @@ public sealed partial class MainForm
     void AddFrameSetting(TabPage settings)
     {
         static IEnumerable<Control> All(Control c) { foreach (Control ch in c.Controls) { yield return ch; foreach (var x in All(ch)) yield return x; } }
-        var card = All(settings).OfType<CardPanel>().FirstOrDefault(c => c.Controls.OfType<Label>().Any(l => l.Text == "Appearance"));
+        var card = All(settings).OfType<CardPanel>().FirstOrDefault(c => c.Controls.OfType<Label>().Any(l => Loc.En(l) == "Appearance"));
         if (card == null) return;
         _titleBarToggle.SetQuiet(_cfg.WindowsTitleBar);
         _titleBarToggle.CheckedChanged += (_, _) => UseWindowsTitleBar(_titleBarToggle.Checked);

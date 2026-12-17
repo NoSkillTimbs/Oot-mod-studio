@@ -64,14 +64,18 @@ public sealed class JointOffsets
     Dictionary<int, JointEdit> _all = [];
     Dictionary<(string Clip, int Frame), Dictionary<int, JointEdit>> _frames = [];
     readonly Stack<State> _undo = new(), _redo = new();
-    sealed record State(Dictionary<int, JointEdit> All, Dictionary<(string, int), Dictionary<int, JointEdit>> Frames);
+    /// How far each edited frame fades (the choice in force when it was edited).
+    Dictionary<(string Clip, int Frame), int> _fades = [];
+    sealed record State(Dictionary<int, JointEdit> All, Dictionary<(string, int), Dictionary<int, JointEdit>> Frames, Dictionary<(string, int), int> Fades);
 
     /// The clip on screen: one-frame edits belong to the clip they were made on.
     public string Clip { get; private set; } = "";
     /// The clip's length when it loops (its last frame is its first), else 0.
     public int Period { get; private set; }
-    /// A one-frame edit fades out over this many frames either side (0: that frame alone).
+    /// The next one-frame edit fades out over this many frames either side (0: that frame alone). Each edited frame keeps its own.
     public int Blend { get; set; }
+    /// The edit on <paramref name="frame"/> of the clip on screen (if there is one) fades as <see cref="Blend"/> says now.
+    public void Fade(int frame) { if (HasFrame(frame)) _fades[(Clip, frame)] = Blend; }
 
     public void UseClip(string clip, int period) { Clip = clip; Period = period; }
 
@@ -101,14 +105,26 @@ public sealed class JointOffsets
     {
         var d = frame is int f ? (_frames.TryGetValue((Clip, f), out var x) ? x : _frames[(Clip, f)] = []) : _all;
         var r = (d.TryGetValue(bone, out var was) ? was : JointEdit.None).Then(edit);
-        d[bone] = r;
+        if (r.IsNone) d.Remove(bone); else d[bone] = r;
+        if (frame is int at) { if (d.Count > 0) _fades[(Clip, at)] = Blend; else _frames.Remove((Clip, at)); }
+    }
+
+    /// A joint's own edit: the one for every frame, or the one made on <paramref name="frame"/>.
+    public JointEdit Of(int bone, int? frame) =>
+        (frame is int f ? _frames.GetValueOrDefault((Clip, f)) : _all)?.GetValueOrDefault(bone, JointEdit.None) ?? JointEdit.None;
+
+    /// Makes <see cref="Of"/> exactly this.
+    public void Set(int bone, JointEdit edit, int? frame)
+    {
+        var now = Of(bone, frame);
+        Add(bone, new JointEdit(edit.Move - now.Move, Quaternion.Normalize(Quaternion.Inverse(now.Turn) * edit.Turn)), frame);
     }
 
     public bool Undo()
     {
         if (_undo.Count == 0) return false;
         _redo.Push(Snapshot());
-        (_all, _frames) = (_undo.Peek().All, _undo.Pop().Frames);
+        Put(_undo.Pop());
         return true;
     }
 
@@ -116,9 +132,11 @@ public sealed class JointOffsets
     {
         if (_redo.Count == 0) return false;
         _undo.Push(Snapshot());
-        (_all, _frames) = (_redo.Peek().All, _redo.Pop().Frames);
+        Put(_redo.Pop());
         return true;
     }
+
+    void Put(State s) => (_all, _frames, _fades) = (s.All, s.Frames, s.Fades);
 
     /// Puts these joints back: their edits on every frame and on the clip's own frames (one undo step).
     public bool ResetJoints(IEnumerable<int> bones)
@@ -137,24 +155,45 @@ public sealed class JointOffsets
     /// Forgets the edits and their undo (another model, or they were saved).
     public void Clear() { _all = []; _frames = []; _undo.Clear(); _redo.Clear(); }
 
-    /// Removes the all-frames moves without an undo step (the host took them over: the import's rest joints).
-    public void DropAllFrames() => _all = [];
-
-    public bool HasMoves => _all.Values.Concat(_frames.Values.SelectMany(d => d.Values)).Any(e => e.Moves);
-
-    /// After the turns were saved: the moves stay to be saved elsewhere. The undo starts over.
-    public void KeepMoves()
+    /// These animations (as <see cref="UseClip"/> names them) were saved with the edits that show on them: those go, the
+    /// edits on other animations stay. <paramref name="keepMoves"/>: only the turns were saved. <paramref name="was"/>: the
+    /// edits as they were when the save began (what was edited meanwhile stays). The undo starts over.
+    public void Saved(IReadOnlyCollection<string> clips, bool keepMoves, JointOffsets? was = null)
     {
-        static Dictionary<int, JointEdit> M(Dictionary<int, JointEdit> d) => d.Where(k => k.Value.Moves).ToDictionary(k => k.Key, k => k.Value with { Turn = Quaternion.Identity });
-        _all = M(_all);
-        _frames = _frames.Select(k => (k.Key, E: M(k.Value))).Where(k => k.E.Count > 0).ToDictionary(k => k.Key, k => k.E);
+        was ??= this;
+        _all = Less(_all, was._all, keepMoves);
+        _frames = _frames.Select(k => (k.Key, E: clips.Contains(k.Key.Clip) ? Less(k.Value, was._frames.GetValueOrDefault(k.Key), keepMoves) : k.Value))
+                         .Where(k => k.E.Count > 0).ToDictionary(k => k.Key, k => k.E);
         _undo.Clear(); _redo.Clear();
     }
 
-    /// After the every-frame edits were saved into the model: one-frame edits stay. The undo starts over.
-    public void KeepFrames() { _all = []; _undo.Clear(); _redo.Clear(); }
+    /// The every-frame edits were saved into the model's shape: one-frame edits stay. The undo starts over.
+    public void SavedToModel(JointOffsets? was = null) { _all = Less(_all, (was ?? this)._all, false); _undo.Clear(); _redo.Clear(); }
 
-    State Snapshot() => new(new(_all), _frames.ToDictionary(kv => kv.Key, kv => new Dictionary<int, JointEdit>(kv.Value)));
+    /// What is left of <paramref name="now"/> once <paramref name="saved"/> is in the file.
+    static Dictionary<int, JointEdit> Less(Dictionary<int, JointEdit> now, Dictionary<int, JointEdit>? saved, bool keepMoves)
+    {
+        var left = new Dictionary<int, JointEdit>();
+        foreach (var (b, e) in now)
+        {
+            var s = saved?.GetValueOrDefault(b, JointEdit.None) ?? JointEdit.None;
+            var x = new JointEdit(keepMoves ? e.Move : e.Move - s.Move, e.Turn == s.Turn ? Quaternion.Identity : Quaternion.Normalize(Quaternion.Inverse(s.Turn) * e.Turn));
+            if (!x.IsNone) left[b] = x;
+        }
+        return left;
+    }
+
+    /// The edits as they are now, apart from these (a save works from it while the preview goes on).
+    public JointOffsets Copy()
+    {
+        var r = new JointOffsets { Clip = Clip, Period = Period, Blend = Blend };
+        r.Put(Snapshot());
+        return r;
+    }
+
+    public bool HasMoves => _all.Values.Concat(_frames.Values.SelectMany(d => d.Values)).Any(e => e.Moves);
+
+    State Snapshot() => new(new(_all), _frames.ToDictionary(kv => kv.Key, kv => new Dictionary<int, JointEdit>(kv.Value)), new(_fades));
 
     /// How much of an edit made on <paramref name="key"/> shows on <paramref name="frame"/>.
     float Weight(int key, int frame)
@@ -162,8 +201,9 @@ public sealed class JointOffsets
         int d = Math.Abs(frame - key);
         if (Period > 0) { d %= Period; d = Math.Min(d, Period - d); }
         if (d == 0) return 1;
-        if (d > Blend) return 0;
-        float t = 1 - d / (Blend + 1f);
+        int fade = _fades.GetValueOrDefault((Clip, key));
+        if (d > fade) return 0;
+        float t = 1 - d / (fade + 1f);
         return t * t * (3 - 2 * t);
     }
 
@@ -202,6 +242,7 @@ public sealed class JointOffsets
         }
         r._all = Map(_all);
         foreach (var (k, d) in _frames) if (Map(d) is { Count: > 0 } m) r._frames[k] = m;
+        r._fades = new(_fades);
         return r;
     }
 

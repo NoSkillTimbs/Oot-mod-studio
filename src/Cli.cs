@@ -964,7 +964,7 @@ public static class Cli
         var opt = new Import.Check.CheckOptions();
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
-        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target, plan.ClipsBaked, Import.Swap.ModelSwap.IsPlayer(plan.TargetName));
+        var clips = Import.Check.SwapCheck.Bind(Import.Check.SwapCheck.PickClips(cat, entry, opt.MaxClips), Import.Check.SwapCheck.ArchiveLoader(studio), plan.Target, plan.ClipsBaked, a => Import.ImportSession.GameStages.SkeletonOf(studio, a.Name));
         var preview = Import.Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Import.Check.SwapCheck.Run(Import.Check.CheckSubject.For(plan, preview), clips, opt);
         output.WriteLine($"checks ({entry.DisplayName}'s animations, catalog read from the cache; checking {res.Elapsed.TotalSeconds:0.0} s): {res.Summary}");
@@ -1144,7 +1144,7 @@ public static class Cli
     }
 
     /// item-import &lt;file&gt; &lt;item model or item name&gt; &lt;mod folder&gt; [--scale s] [--rotate twist,tipUpDown,tipLeftRight]
-    /// [--move along,across,up (metres)] [--flip] [--no-auto-place] [--keep-colours] [--nearest-bones]: a 3D file made into
+    /// [--move along,across,up (metres)] [--flip] [--no-auto-place] [--not-worn] [--keep-colours] [--nearest-bones]: a 3D file made into
     /// an item's model (Import.Item.ItemImport), with its build record. Exit 2 when the check finds problems.
     static int ItemImportCmd(Studio studio, List<string> a)
     {
@@ -1156,7 +1156,7 @@ public static class Cli
         p.Flip = Flag(a, "--flip");
         if (Flag(a, "--no-auto-place")) p.Auto = false;
         if (Flag(a, "--nearest-bones")) p.Weights = "nearest";
-        bool keep = Flag(a, "--keep-colours") | Flag(a, "--keep-colors");
+        bool notWorn = Flag(a, "--not-worn"), keep = Flag(a, "--keep-colours") | Flag(a, "--keep-colors");
         string file = Path.GetFullPath(Need(a, 0, "3D file")), item = Need(a, 1, "item model or item name"), modFolder = Path.GetFullPath(Need(a, 2, "mod folder"));
         if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed to read OoT model names.");
         var vanilla = studio.Vanilla ?? throw new InvalidOperationException("Set GameNup or GameRomfs first.");
@@ -1164,7 +1164,9 @@ public static class Cli
                     ?? throw new FileNotFoundException($"{item} isn't a game model: give its romfs path (Model/X.X.bfres.zs) or its model name.");
         string romfs = Path.Combine(modFolder, "romfs");
         Directory.CreateDirectory(romfs);
-        var r2 = Import.Item.ItemImport.Build(studio, null, file, rp, p, keep, romfs, new SyncProgress<(double, string)>(x => Console.Write($"\r  {x.Item1 * 100,3:F0}% {x.Item2,-60}")));
+        var src = Import.Item.Headwear.Suits(rp) ? Import.Source.ModelImporter.Load(file) : null;   // a hat on a mask sits on the head
+        p.Worn = src != null && Import.Item.Headwear.Is(src) && !notWorn;
+        var r2 = Import.Item.ItemImport.Build(studio, src, file, rp, p, keep, romfs, new SyncProgress<(double, string)>(x => Console.Write($"\r  {x.Item1 * 100,3:F0}% {x.Item2,-60}")));
         Console.WriteLine();
         Console.WriteLine($"{Path.GetFileName(file)} -> {rp}: {r2.Output.Triangles:N0} triangles, {r2.Output.Lods} detail levels");
         Console.WriteLine("  " + r2.Placed.Rule);

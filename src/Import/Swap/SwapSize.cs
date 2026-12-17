@@ -48,7 +48,7 @@ public static class SwapSize
     /// The skeletal clip names of an animation archive (none when it can't be read).
     public static List<string> ClipNames(byte[] archivePlain)
     {
-        try { return ResLoader.Load(archivePlain).SkeletalAnims.Select(a => a.Name).ToList(); } catch { return []; }
+        try { return Anim.Fska.Names(new Write.BfresImage(archivePlain)); } catch { return []; }
     }
 
     /// A RetargetScale document: every clip with its scale. A clip the target's own document lists keeps its value,

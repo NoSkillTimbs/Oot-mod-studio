@@ -14,6 +14,13 @@ public sealed partial class ImportScreen
 {
     FlowLayoutPanel? _clipPanel;
 
+    /// The list describes the last save: another fit or file makes it wrong, so it goes.
+    void ClearClipList()
+    {
+        _clipPanel?.Dispose();   // leaves its column too
+        _clipPanel = null;
+    }
+
     void ShowClipList(ImportOutput o, ModTarget mod)
     {
         if (IsDisposed) return;

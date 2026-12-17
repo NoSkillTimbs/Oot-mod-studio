@@ -185,7 +185,23 @@ public sealed class Studio : IDisposable
             _installing = true;
             try
             {
+                // the library's folder has gone: an install now would take every mod out of the game
+                if (Repair.ToolRepair.LibraryGone(Config))
+                {
+                    Say($"Nothing was installed: your mod library isn't at {Config.ModLibrary} any more. Put it back, or choose it again in Settings > Mods.");
+                    return (new DeployPlan(), []);
+                }
                 var enabled = Library.Mods.Where(m => m.Enabled).ToList();
+                // an emulator or recomp that moved since the last check is followed before anything is copied
+                var on = Config.Targets.Where(t => t.Enabled).ToList();
+                var emptied = Repair.TargetRepair.EmptiedNow(on);
+                try
+                {
+                    var moved = Repair.TargetRepair.Check(on, enabled, RecompTargets.Cached ?? []);
+                    if (Repair.TargetRepair.Apply(Config, moved)) foreach (var (t, _) in moved.Moves) Say($"{t.Name} was moved: your mods are installed into {t.Path} now.");
+                    Repair.CodeModCheck.Check(enabled, Config);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("Couldn't check for emulator updates: " + e.Message); }
                 var game0 = HasGame ? Game : null;
                 DeployPlan plan;
                 if (checkedPlan?.InputKey is { } had && ReferenceEquals(checkedPlan.Game, game0) && ReferenceEquals(checkedPlan.Vanilla, Vanilla)
@@ -209,6 +225,8 @@ public sealed class Studio : IDisposable
                 var reports = Deployer.Deploy(plan, Config.Targets.ToList(), game, game != null ? Version : 0, new SyncProgress<string>(Say), forceSizeTable, planIsFresh: true);
                 foreach (var r in reports)
                     Say($"{r.Target.Name}: {r.Copied} copied, {r.Unchanged} unchanged, {r.Removed} removed" + (r.Failed > 0 ? $", {r.Failed} couldn't be done (see the warnings)" : "") + (r.Restbl != null ? "; merged RESTBL written" : ""));
+                Repair.TargetRepair.Remember(reports.Where(r => r.Failed == 0).Select(r => r.Target));
+                Repair.TargetRepair.NoteRefilled(emptied.Where(t => reports.Any(r => r.Target == t && r.Failed == 0)));
                 return (plan, reports);
             }
             finally
@@ -280,6 +298,8 @@ public sealed class Studio : IDisposable
     {
         // Snapshot the mod's copy before Toolbox can overwrite it, so the edit can be undone.
         if (Backups.Save(file) is { } b) Say($"Backed up {Path.GetFileName(file)} before editing ({Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(b))!)})");
+        // Toolbox.exe was moved since it was set up: found again before it is started
+        if (Config.ToolboxExe is { } exe && !File.Exists(exe) && Repair.ToolRepair.Settle(Config)) ResetToolbox();
         var tb = Toolbox;
         string? romfs = Config.GameRomfs;
         if (ToolboxBridge.ExternalStringTable(romfs) != null)

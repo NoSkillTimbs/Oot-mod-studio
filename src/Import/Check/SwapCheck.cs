@@ -101,11 +101,13 @@ public interface ICheckClip
     void Sample(PreviewModel model, float frame, Pose pose);
 }
 
-/// A game clip played on a model the way the game plays it on the build (<see cref="GamePlayback"/>); with
-/// <paramref name="bakedFrom"/>, the target's game model of a build whose clips ship baked.
-public sealed class GameCheckClip(SkeletalClip clip, string archive, PreviewModel? bakedFrom = null, bool player = false) : ICheckClip
+/// A game clip played on a model the way the game plays it on the build: as stored, or, for a build whose clips ship
+/// baked (<paramref name="baked"/>: the target's game model), as the build writes it for that model
+/// (<see cref="Swap.CutsceneRetarget.Played"/>). <paramref name="skeleton"/>: the skeleton the clip's set was made for.
+public sealed class GameCheckClip(SkeletalClip clip, string archive, PreviewModel? baked = null, PreviewModel? skeleton = null) : ICheckClip
 {
     readonly ConditionalWeakTable<PreviewModel, ClipBinding> _bindings = new();
+    readonly ConditionalWeakTable<PreviewModel, Swap.CutsceneRetarget.Played> _played = new();
     public SkeletalClip Clip => clip;
     public string Name => clip.Name;
     public string Archive => archive;
@@ -113,11 +115,25 @@ public sealed class GameCheckClip(SkeletalClip clip, string archive, PreviewMode
 
     public void Sample(PreviewModel model, float frame, Pose pose)
     {
-        var b = _bindings.GetValue(model, m => bakedFrom != null
-            ? GamePlayback.Bind(clip, m, BuildPlayback.Baked, bakedFrom, player)
-            : GamePlayback.Bind(clip, m, BuildPlayback.Own));
+        if (baked != null && !ReferenceEquals(model, baked)) { _played.GetValue(model, m => new(skeleton ?? baked, m)).Sample(clip, frame, pose); return; }
+        var b = _bindings.GetValue(model, m => GamePlayback.Bind(clip, m, BuildPlayback.Own));
         b.ResetUnbound(pose);
         clip.Sample(frame, pose, b);
+    }
+}
+
+/// A clip with the joints the user turned by hand, as the build writes them (<see cref="ImportPlan.HandTurns"/>); the
+/// target's own model plays without them.
+public sealed class TurnedCheckClip(ICheckClip clip, PreviewModel target, IReadOnlyDictionary<string, Quaternion> turns) : ICheckClip
+{
+    public string Name => clip.Name;
+    public string Archive => clip.Archive;
+    public int FrameCount => clip.FrameCount;
+    public void Sample(PreviewModel model, float frame, Pose pose)
+    {
+        clip.Sample(model, frame, pose);
+        if (ReferenceEquals(model, target)) return;
+        foreach (var (name, turn) in turns) if (model.Bone(name) is var b and >= 0) pose.Rotation[b] = Quaternion.Normalize(pose.Rotation[b] * turn);
     }
 }
 
@@ -217,6 +233,7 @@ public sealed class CheckSubject
         var sj = src.Bones.Select(b => b.BindWorld.Translation).ToArray();
         var sk = Enumerable.Range(0, sj.Length).Select(_ => new List<int>()).ToArray();
         for (int i = 0; i < sj.Length; i++) if (src.Bones[i].Parent is int p && p >= 0 && p < sj.Length) sk[p].Add(i);
+        var hangs = Hanging(plan);
         float[]? Reach(int i)
         {
             var sm = i < src.Meshes.Count ? src.Meshes[i] : null;
@@ -224,17 +241,34 @@ public sealed class CheckSubject
             var r = new float[sm.VertexCount];
             for (int v = 0; v < r.Length; v++)
             {
-                float d = float.MaxValue;
+                float d = float.MaxValue, own = 0;
                 for (int k = 0; k < K; k++)
                 {
                     int b = sm.BoneIndices[v * K + k];
+                    if (b >= 0 && b < hangs.Length && hangs[b]) own += sm.Weights[v * K + k];
                     if (sm.Weights[v * K + k] >= 0.25f && b >= 0 && b < sj.Length) d = Math.Min(d, SwapCheck.SegmentDistance(sj, sk, b, sm.Positions[v]));
                 }
-                r[v] = d == float.MaxValue ? 0 : d * plan.Fitted.Scale;
+                r[v] = own >= 0.3f ? float.PositiveInfinity : d == float.MaxValue ? 0 : d * plan.Fitted.Scale;
             }
             return r;
         }
         return new CheckSubject(model, plan.Target, Cloth, Word, Reach);
+    }
+
+    /// Source bones of scarves, cloaks, hair and other things that hang from the body: the game's skeleton has no bone for
+    /// them or anything under them, so they ride on the body where they hang. None when a limb wasn't recognised: the bone
+    /// left over may be that limb.
+    static bool[] Hanging(ImportPlan plan)
+    {
+        var bones = plan.Source.Bones; var to = plan.Mapping.SourceToTarget;
+        var found = to.Where(t => t >= 0 && t < plan.Target.Bones.Count).Select(t => plan.Target.Bones[t].Name).ToHashSet();
+        string[] limbs = ["Arm_1", "Arm_2", "Wrist", "Leg_1", "Leg_2", "Ankle"];
+        var hangs = new bool[bones.Count];
+        if (limbs.SelectMany(l => new[] { l + "_L", l + "_R" }).Any(l => plan.Target.Bone(l) >= 0 && !found.Contains(l))) return hangs;
+        for (int i = 0; i < hangs.Length; i++) hangs[i] = i >= to.Length || to[i] < 0;
+        for (int i = 0; i < hangs.Length; i++)
+            if (!hangs[i]) for (int p = bones[i].Parent, n = 0; p >= 0 && n++ < bones.Count; p = bones[p].Parent) hangs[p] = false;
+        return hangs;
     }
 }
 
@@ -367,8 +401,9 @@ public static class SwapCheck
     }
 
     /// Turns picked clips into playable ones, dropping clips that don't fit the target character itself (the app hides those).
-    /// <param name="baked">the build ships its clips baked (ImportPlan.ClipsBaked), so they play with the engine rule.</param>
-    public static List<ICheckClip> Bind(IEnumerable<ClipRef> clips, Func<AnimArchive, AnimationArchive?> load, PreviewModel target, bool baked = false, bool player = false)
+    /// <param name="baked">the build ships its clips baked (ImportPlan.ClipsBaked), so they play as it writes them.</param>
+    /// <param name="skeletonOf">the skeleton a set was made for (null: the target's model)</param>
+    public static List<ICheckClip> Bind(IEnumerable<ClipRef> clips, Func<AnimArchive, AnimationArchive?> load, PreviewModel target, bool baked = false, Func<AnimArchive, PreviewModel?>? skeletonOf = null)
     {
         var list = new List<ICheckClip>();
         foreach (var r in clips)
@@ -379,7 +414,7 @@ public static class SwapCheck
             if (c == null) continue;
             var b = GamePlayback.Bind(c, target, BuildPlayback.Own);
             if (b.MatchScore < 0.5 || ClipHealth.Distortion(c, b, target) > ClipHealth.Threshold) continue;
-            list.Add(new GameCheckClip(c, r.Archive.Name, baked ? target : null, player));
+            list.Add(new GameCheckClip(c, r.Archive.Name, baked ? target : null, baked ? skeletonOf?.Invoke(r.Archive) : null));
         }
         return list;
     }
@@ -1064,7 +1099,7 @@ public static class SwapCheck
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target, plan.ClipsBaked, Swap.ModelSwap.IsPlayer(plan.TargetName));
+        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target, plan.ClipsBaked, a => ImportSession.GameStages.SkeletonOf(studio, a.Name));
         double load = sw.Elapsed.TotalSeconds;
         var preview = Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Run(CheckSubject.For(plan, preview), clips, opt);

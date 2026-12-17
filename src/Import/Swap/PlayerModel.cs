@@ -94,10 +94,11 @@ public static class PlayerModel
         foreach (var name in add) CopyTransform(index[name], lbByName[name]);
         report = new Report { BonesBefore = cb.Count, BonesAfter = bones.Count, Smooth = ns, Rigid = nr };
         report.Added.AddRange(add);
+        HashSet<int>? drawn = null;
         foreach (var name in place)
         {
             var c = cb.First(b => b.Name == name);
-            if (c.Skinned) throw new ArgumentException($"{name} has skinned vertices; moving it would move the mesh");
+            if (c.Skinned && (drawn ??= DrawnBones(Preview.PreviewModelLoader.Load(character))).Contains(c.Index)) throw new ArgumentException($"{name} has skinned vertices; moving it would move the mesh");
             CopyTransform(c.Index, lbByName[name]);
             report.Placed.Add(name);
         }
@@ -117,7 +118,11 @@ public static class PlayerModel
     /// <see cref="EquipmentOffsets.Point.Turn"/>) turns the bone about its own place in model space before the move:
     /// its stored rotation is written again (as Euler XYZ or a quaternion, the way the skeleton keeps them) and its
     /// translation stays where the move puts it. Without a turn the stored rotation's bytes are not touched.
-    public static byte[] MoveBones(byte[] plainBfres, IReadOnlyDictionary<string, Vector3> moves, Report? report = null, IReadOnlyDictionary<string, Vector3>? turns = null)
+    /// <paramref name="had"/>: the moves and turns the model already has, taken back out first.
+    /// <paramref name="holdDrawn"/>: a bone only carrying bones the mesh uses (the mask point, which the face hangs under)
+    /// moves too, and those bones stay where they are.
+    public static byte[] MoveBones(byte[] plainBfres, IReadOnlyDictionary<string, Vector3> moves, Report? report = null, IReadOnlyDictionary<string, Vector3>? turns = null,
+                                   IReadOnlyDictionary<string, EquipmentOffsets.Point>? had = null, bool holdDrawn = false)
     {
         var bones = Bones(plainBfres);
         var model = Preview.PreviewModelLoader.Load(plainBfres);
@@ -127,18 +132,19 @@ public static class PlayerModel
         turns ??= new Dictionary<string, Vector3>();
         bool? euler = null;
         HashSet<int>? drawnOn = null;
-        foreach (var name in moves.Keys.Concat(turns.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        foreach (var name in moves.Keys.Concat(turns.Keys).Concat(had?.Keys ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             var delta = moves.GetValueOrDefault(name);
             var turn = turns.GetValueOrDefault(name);
-            bool turned = !EquipmentOffsets.IsZeroTurn(turn);
-            if (EquipmentOffsets.IsZero(delta) && !turned) continue;
+            var old = had?.GetValueOrDefault(name) ?? default;
+            bool turned = !EquipmentOffsets.IsZeroTurn(turn) || !EquipmentOffsets.IsZeroTurn(old.Turn);
+            if (EquipmentOffsets.IsZero(delta - old.Offset) && EquipmentOffsets.SameTurn(turn, old.Turn)) continue;
             var b = bones.FirstOrDefault(x => x.Name == name);
             if (b == null) { report?.NotMoved.Add($"{name}: the model has no bone of that name"); continue; }
             // a bone with a skinning matrix moves the vertices on it; one whose only vertices (here and under it) are
             // the writer's empty placeholders (BfresBuilder: a zero-area triangle at a game part's first vertex, with
             // that part's skinning, so a kept part name still resolves) moves nothing that is drawn
-            if (b.Skinned && (Drawn().Contains(b.Index) || DrawnUnder(b.Index)))
+            if (holdDrawn ? Drawn().Contains(b.Index) : b.Skinned && (Drawn().Contains(b.Index) || DrawnUnder(b.Index)))
             { report?.NotMoved.Add($"{name}: it has skinned vertices, so moving it would move the mesh"); continue; }
             var parent = b.Parent >= 0 ? model.Bones[b.Parent].BindWorld : Matrix4x4.Identity;
             if (!Matrix4x4.Invert(parent, out var inv)) { report?.NotMoved.Add($"{name}: its parent's transform can't be inverted"); continue; }
@@ -146,7 +152,7 @@ public static class PlayerModel
             if (!turned)
             {
                 // a move only: exactly as before (the stored translation plus the delta in the parent's frame)
-                var local = Vector3.TransformNormal(delta, inv);
+                var local = Vector3.TransformNormal(delta - old.Offset, inv);
                 for (int k = 0; k < 3; k++)
                 {
                     var span = res.AsSpan(o + k * 4, 4);
@@ -154,21 +160,38 @@ public static class PlayerModel
                 }
                 ClearZeroFlags(res, arr + b.Index * BoneSize, rotation: false);
                 report?.Moved.Add(name);
+                if (holdDrawn) Hold(b.Index, model.Bones[b.Index].BindWorld * Matrix4x4.CreateTranslation(delta - old.Offset));
                 continue;
             }
             // turned: the bone's new rest world, back into its parent's frame; its scale stays as stored
-            var world = EquipmentOffsets.Placed(model.Bones[b.Index].BindWorld, delta, turn);
+            var world = EquipmentOffsets.Placed(EquipmentOffsets.Unplaced(model.Bones[b.Index].BindWorld, old.Offset, old.Turn), delta, turn);
             var localM = world * inv;
-            if (!Matrix4x4.Decompose(localM, out _, out var q, out var t)) { report?.NotMoved.Add($"{name}: its turned transform can't be taken apart"); continue; }
-            euler ??= Preview.ResLoader.Load(plainBfres).Models[0].Skeleton.FlagsRotation == Syroot.NintenTools.NSW.Bfres.SkeletonFlagsRotation.EulerXYZ;
-            q = Quaternion.Normalize(q);
-            Vector4 rot = euler.Value ? new Vector4(ToEulerXYZ(q), BinaryPrimitives.ReadSingleLittleEndian(res.AsSpan(arr + b.Index * BoneSize + 0x48))) : new Vector4(q.X, q.Y, q.Z, q.W);
-            for (int k = 0; k < 4; k++) BinaryPrimitives.WriteSingleLittleEndian(res.AsSpan(arr + b.Index * BoneSize + 0x3C + k * 4), rot[k]);
-            for (int k = 0; k < 3; k++) BinaryPrimitives.WriteSingleLittleEndian(res.AsSpan(o + k * 4), t[k]);
-            ClearZeroFlags(res, arr + b.Index * BoneSize, rotation: true);
+            if (!Place(b.Index, localM)) { report?.NotMoved.Add($"{name}: its turned transform can't be taken apart"); continue; }
             report?.Moved.Add(name);
+            if (holdDrawn) Hold(b.Index, world);
         }
         return res;
+
+        // the drawn bones right under a moved one keep their place in the model
+        void Hold(int parent, Matrix4x4 parentWorld)
+        {
+            if (!Matrix4x4.Invert(parentWorld, out var back)) return;
+            for (int c = 0; c < model.Bones.Count; c++)
+                if (model.Bones[c].Parent == parent && (Drawn().Contains(c) || DrawnUnder(c))) Place(c, model.Bones[c].BindWorld * back);
+        }
+
+        bool Place(int bone, Matrix4x4 localM)
+        {
+            int o = arr + bone * BoneSize + 0x4C;
+            if (!Matrix4x4.Decompose(localM, out _, out var q, out var t)) return false;
+            euler ??= Preview.ResLoader.Load(plainBfres).Models[0].Skeleton.FlagsRotation == Syroot.NintenTools.NSW.Bfres.SkeletonFlagsRotation.EulerXYZ;
+            q = Quaternion.Normalize(q);
+            Vector4 rot = euler.Value ? new Vector4(ToEulerXYZ(q), BinaryPrimitives.ReadSingleLittleEndian(res.AsSpan(arr + bone * BoneSize + 0x48))) : new Vector4(q.X, q.Y, q.Z, q.W);
+            for (int k = 0; k < 4; k++) BinaryPrimitives.WriteSingleLittleEndian(res.AsSpan(arr + bone * BoneSize + 0x3C + k * 4), rot[k]);
+            for (int k = 0; k < 3; k++) BinaryPrimitives.WriteSingleLittleEndian(res.AsSpan(o + k * 4), t[k]);
+            ClearZeroFlags(res, arr + bone * BoneSize, rotation: true);
+            return true;
+        }
 
         // the bones drawn vertices are weighted to (or rigidly bound to): a vertex of a triangle with an area in LOD0
         HashSet<int> Drawn() => drawnOn ??= DrawnBones(model);

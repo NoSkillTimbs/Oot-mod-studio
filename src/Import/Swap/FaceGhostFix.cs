@@ -310,7 +310,7 @@ public static class FaceGhostFix
     public static List<string> FilesFor(Studio studio, string modRoot, bool child)
     {
         string player = child ? "Player_Child" : "Player_Adult";
-        if (SwapFacts.Player(studio, modRoot, player) is { } swap) return [swap.NewModel];
+        if (SwapFacts.Body(studio, modRoot, player) is { } swap) return [swap.NewModel];
         return child ? [ChildModel, ChildOpeningModel] : [AdultModel];
     }
 

@@ -213,6 +213,19 @@ public static class PlayedSets
         return edits.Count == 0 ? made : AnimArchiveWriter.Patch(made, edits);
     }
 
+    /// The one rule for an animation set a build makes again (an import rebuilt, a re-swap, the Position panel): the clips
+    /// the user changed in the mod's copy (<see cref="ClipSwap.Recorded"/>: swapped, imported, joints edited) stay as they
+    /// are there. Applied to the finished set, so a kept clip is never fitted to the model a second time.
+    /// <param name="inMod">the mod's copy of a file, plain (null: it has none)</param>
+    public static byte[] KeepChanged(string modRoot, string set, byte[] made, Func<string, byte[]?> inMod, List<string> notes)
+    {
+        if (!set.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) return made;
+        if (ClipSwap.Recorded(modRoot).GetValueOrDefault(set) is not { Count: > 0 } said) return made;
+        var res = CarryOver(made, inMod(set), said, out var carried);
+        if (carried.Count > 0) notes.Add($"{set}: {carried.Count} changed animation(s) kept from the mod's copy ({string.Join(", ", carried)})");
+        return res;
+    }
+
     // ------------------------------------------------------------------ adapters
 
     /// The game dump and a mod folder: the game's actors from the actor index, the mod's from its own copies of the

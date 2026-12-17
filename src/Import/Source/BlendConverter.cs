@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using OotModStudio.Workspace;
@@ -16,22 +15,41 @@ public static class BlendConverter
     /// .blend, and Blender's backups of it (.blend1, .blend2, …).
     public static bool IsBlend(string file) => FileIdentification.IsBlend(file);
 
-    public static string? FindBlender()
+    public static string? FindBlender() => Candidates().FirstOrDefault();
+
+    /// Tests: the folders looked in instead of this PC's Program Files and Steam libraries.
+    internal static IReadOnlyList<string>? RootsForTests { get => Roots.Value; set => Roots.Value = value; }
+    static readonly AsyncLocal<IReadOnlyList<string>?> Roots = new();
+
+    /// Every Blender there is, the one to use first: one that stood in for a build that failed (Repair.BlenderRuns),
+    /// the one set, then the newest installed.
+    internal static List<string> Candidates()
     {
-        if (BlenderExe != null && File.Exists(BlenderExe)) return BlenderExe;
+        var all = Installed();
+        if (all.Count > 0 && Repair.BlenderRuns.StandsInFor(all[0]) is { } better) all.Insert(0, better);
+        return [.. all.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// The set one, then the installed ones, newest version first (by number: 4.10 is newer than 4.9).
+    internal static List<string> Installed()
+    {
+        static Version VersionIn(string folder) =>
+            System.Text.RegularExpressions.Regex.Match(Path.GetFileName(folder), @"\d+(\.\d+)+") is { Success: true } m && Version.TryParse(m.Value, out var v) ? v : new Version(0, 0);
         var candidates = new List<string>();
-        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
+        if (BlenderExe != null) candidates.Add(BlenderExe);
+        foreach (var root in RootsForTests ?? [.. new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }])
         {
+            if (File.Exists(root)) { candidates.Add(root); continue; }   // tests: a program itself
             var bf = Path.Combine(root, "Blender Foundation");
-            if (Directory.Exists(bf)) candidates.AddRange(Directory.EnumerateDirectories(bf).OrderByDescending(d => d).Select(d => Path.Combine(d, "blender.exe")));
+            if (Directory.Exists(bf)) candidates.AddRange(Directory.EnumerateDirectories(bf).OrderByDescending(VersionIn).ThenByDescending(d => d, StringComparer.OrdinalIgnoreCase).Select(d => Path.Combine(d, "blender.exe")));
             candidates.Add(Path.Combine(root, "Steam", "steamapps", "common", "Blender", "blender.exe"));
         }
-        foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed))
+        if (RootsForTests == null) foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed))
         {
             candidates.Add(Path.Combine(drive.RootDirectory.FullName, "SteamLibrary", "steamapps", "common", "Blender", "blender.exe"));
             candidates.Add(Path.Combine(drive.RootDirectory.FullName, "Program Files", "Steam", "steamapps", "common", "Blender", "blender.exe"));
         }
-        return candidates.FirstOrDefault(File.Exists);
+        return [.. candidates.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     static string CacheDir => Path.Combine(AppPaths.Local, "blend_cache");
@@ -81,7 +99,6 @@ public static class BlendConverter
     /// Converts (or reuses the cached conversion of) a .blend to a .glb and returns its path.
     public static string ToGlb(string blend, IProgress<(double frac, string step)>? progress = null)
     {
-        var exe = FindBlender() ?? throw new FileNotFoundException("Blender wasn't found. Install it, or set its path in Settings, to import .blend files.");
         var fi = new FileInfo(blend);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{ScriptVersion}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
         Directory.CreateDirectory(CacheDir);
@@ -92,20 +109,7 @@ public static class BlendConverter
         string script = Path.Combine(CacheDir, "export_glb.py");
         File.WriteAllText(script, Script.Replace("\r\n", "\n"));
         progress?.Report((0.05, "Blender is exporting the .blend (this takes a few seconds)"));
-        var psi = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        foreach (var a in new[] { "-b", fi.FullName, "--python", script, "--", glb }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Couldn't start Blender.");
-        var stdout = p.StandardOutput.ReadToEndAsync(); var stderr = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { try { p.Kill(true); } catch { } throw new TimeoutException("Blender took longer than 5 minutes to export the file."); }
-        string log = stdout.Result + stderr.Result;
-        if (!log.Contains("OOT_EXPORT_OK") || !File.Exists(glb))
-        {
-            var last = string.Join(" | ", log.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(4));
-            throw new InvalidOperationException($"Blender couldn't export {Path.GetFileName(blend)}: {last}");
-        }
+        Repair.BlenderRuns.Run(["-b", fi.FullName, "--python", script, "--", glb], "OOT_EXPORT_OK", glb, $"Blender couldn't export {Path.GetFileName(blend)}", TimeSpan.FromMinutes(5));
         progress?.Report((0.15, "converted"));
         return glb;
     }
