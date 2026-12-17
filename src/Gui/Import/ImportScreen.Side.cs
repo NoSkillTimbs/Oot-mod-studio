@@ -38,11 +38,12 @@ public sealed partial class ImportScreen
             NewHeading("Weights and colours"), _gameWeights, _gameWeightsHelp, _keepColors, _watch, _rebuildOnSave]);
         _details.Controls.AddRange([_fileNote, NewHeading("Materials"), _materials, NewHeading("Bones"), _rigText, NewHeading("Notes about the file"), _issuesText]);
         Side.Controls.AddRange([Headline, _remembered, _checkStep, NewRule(), NewHeading("Quality"), _tierPick, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice,
-            _parts, _moreOptions, _whatItDid]);
+            _outfits, _parts, _moreOptions, _whatItDid]);
         // everything in the column shows the card behind it (Theme.Apply keeps a see-through one so)
         foreach (Control c in new Control[] { _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, _gameWeights, _keepColors, _watch, _rebuildOnSave }) c.BackColor = Color.Transparent;
         _playAsColours.Visible = _n64Proportions.Visible = n64;
         _realHeight.Visible = !n64;
+        BuildOutfits();
     }
 
     internal bool AdvancedOpen { get => _moreOptions.Open; set => _moreOptions.Open = value; }
@@ -92,7 +93,7 @@ public sealed partial class ImportScreen
         _keepHead.Checked = s.KeepHead; _keepColors.Checked = s.KeepColours; _playAsColours.Checked = s.PlayAsColours;
         _n64Proportions.Checked = s.N64Proportions is > 0; _realHeight.Checked = s.Size == SizeRule.RealHeight; _voice.Checked = s.Voice;
         _gameWeights.Checked = _session.GameWeights;
-        ShowTargetNote(); ShowGameWeightsHelp();
+        ShowTargetNote(); ShowGameWeightsHelp(); ShowOutfits();
         if (_session.Plan is { } plan) { FillParts(plan); ShowQuality(plan); }
         ShowUndo(); ShowStatus();
     }
@@ -267,8 +268,18 @@ public sealed partial class ImportScreen
     ImportSettings? Remembered(string target)
     {
         if (ChoicesKey is { } key && ImportMemory.Load(_host.ChoicesFile!, key) is { } was)
-            return was.Target.Equals(target, StringComparison.OrdinalIgnoreCase) ? was : was with { Target = target, Corrections = new Dictionary<string, System.Numerics.Vector3>() };
-        if (_session.FromFile && SavedBuild(_intoMod, Target) is { Source: { } source, Item: null } rec && Workspace.PathsEqual.Same(source, _session.SourceFile)) return ImportSettings.FromRecord(target, rec);
+            return WithOutfits(was.Target.Equals(target, StringComparison.OrdinalIgnoreCase) ? was : was with { Target = target, Corrections = new Dictionary<string, System.Numerics.Vector3>() });
+        if (_session.FromFile && SavedBuild(_intoMod, Target) is { Source: { } source, Item: null } rec && Workspace.PathsEqual.Same(source, _session.SourceFile)) return WithFiles(ImportSettings.FromRecord(target, rec), _intoMod!.Root);
         return null;
+
+        // an outfit whose own file is gone (it was in an archive that was dropped): the mod's copy of it
+        ImportSettings WithOutfits(ImportSettings s)
+        {
+            var here = WithFiles(s, null);
+            if (here.Tunics.Count == s.Tunics.Count || SavedBuild(_intoMod, Target)?.Tunics is not { } kept) return here;
+            var all = WithFiles(s with { Tunics = kept }, _intoMod!.Root).Tunics.Where(t => s.Tunics.ContainsKey(t.Key)).ToDictionary(StringComparer.Ordinal);
+            foreach (var (t, l) in here.Tunics) all[t] = l;
+            return here with { Tunics = all };
+        }
     }
 }

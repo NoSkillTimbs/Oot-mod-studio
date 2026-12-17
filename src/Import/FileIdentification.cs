@@ -396,6 +396,16 @@ public static class FileIdentification
             foreach (var f in Directory.EnumerateFiles(dir))
                 if (IsImageFile(f) || Has(SideExtensions, Ext(f))) Add(f);
             foreach (var r in References(model)) Add(System.IO.Path.Combine(dir, r));
+            // a rip that keeps its pictures beside the model's folder (Mesh\x.fbx, Material\Color01\x_base.dds): the importer
+            // finds them there (ModelImporter, Beside), and in the same place under the copy
+            if (!list.Any(f => IsImageFile(f.Item1)))
+                for (var (up, n) = (Directory.GetParent(dir), 0); n < 2 && up?.Parent != null; n++, up = up.Parent)
+                {
+                    var homes = up.EnumerateDirectories().Where(d => Source.ModelImporter.PictureFolder(d.Name)).ToList();
+                    foreach (var f in homes.SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).Where(f => IsImageFile(f.FullName)))
+                        list.Add((f.FullName, System.IO.Path.GetRelativePath(up.FullName, f.FullName)));
+                    if (homes.Count > 0) break;
+                }
             // a ModLoader64 play-as model: the mod's package.json names the tunic colour it is drawn in (PlayAsMod)
             if (IsZobj(model))
             {

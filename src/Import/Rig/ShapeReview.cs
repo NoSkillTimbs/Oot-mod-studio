@@ -50,6 +50,32 @@ public sealed class ShapeReview
         return new ShapeReview { Points = pts, Height = MathF.Max(0, hi - lo), Kind = RoundBody.IsRound(src) ? BodyKind.Round : pts.Count > 0 ? BodyKind.Person : BodyKind.Other };
     }
 
+    /// The file's skeleton lies in a heap below the body it should move (an automatic rig that failed: shoulders and head at
+    /// ankle height), so every turn would throw the body about: the joints that carry skin span next to nothing of it, and
+    /// most of the skin is far above all of them.
+    public static bool HeapedSkeleton(SourceModel src)
+    {
+        if (src.Bones.Count < 8 || src.FromN64 || src.AutoRigged) return false;
+        float lo = float.MaxValue, hi = float.MinValue; foreach (var m in src.Meshes) foreach (var p in m.Positions) { lo = MathF.Min(lo, p.Y); hi = MathF.Max(hi, p.Y); }
+        float tall = hi - lo; if (!(tall > 1e-6f)) return false;
+        const int K = MeshData.MaxInfluences; var skin = new HashSet<int>(); int all = 0;
+        foreach (var m in src.Meshes) { all += m.VertexCount; for (int i = 0; i < m.Weights.Length && i < m.VertexCount * K; i++) if (m.Weights[i] > 0.05f && m.BoneIndices[i] is >= 0 and var b && b < src.Bones.Count) skin.Add(b); }
+        if (skin.Count < 6 || all == 0) return false;
+        var ys = skin.Select(b => src.Bones[b].BindWorld.Translation.Y).ToList(); float top = ys.Max();
+        if (top - ys.Min() > 0.3f * tall) return false;
+        return src.Meshes.Sum(m => m.Positions.Count(p => p.Y > top + 0.15f * tall)) > 0.5f * all;
+    }
+
+    /// Takes such a skeleton off, so the body gets one made from its shape (<see cref="AutoRig"/>).
+    public static void DropHeapedSkeleton(SourceModel src)
+    {
+        if (!HeapedSkeleton(src)) return;
+        src.Bones.Clear();
+        foreach (var m in src.Meshes) { Array.Clear(m.BoneIndices); Array.Clear(m.Weights); }
+        src.Warnings.RemoveAll(w => w.StartsWith("No skin weights:", StringComparison.Ordinal));
+        src.Warnings.Add("the file's skeleton lies in a heap at the model's feet and would tear it apart, so it isn't used");
+    }
+
     static readonly Regex Trim = new(@"hair|skirt|skt|skart|cloth|cape|mant|mnt|coat|tail|ribbon|prop|weapon|sword|shield|ear|wing|sleeve|sode|acc|helper|twist|roll|ik|end$|nub", RegexOptions.IgnoreCase);
 
     /// Gives the arms and legs the names left without a bone the source bones that sit at the shape's joints: only bones

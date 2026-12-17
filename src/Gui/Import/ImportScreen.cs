@@ -493,6 +493,7 @@ public sealed partial class ImportScreen : ImportWindow
         _vp.Textures = new ImportTextures(plan.Materials, _host.GameTextures);
         if (!newFit) { PutView(view); ShowTestFrame(); }
         _vp.Invalidate();
+        _ = PictureTunics();
         return true;
     }
 
@@ -506,14 +507,14 @@ public sealed partial class ImportScreen : ImportWindow
     /// The test animation's frame on whichever model is shown: yours as the saved mod plays it, the game's own as it is.
     void ShowTestFrame()
     {
-        if (_vp == null || _test == null || (_showingGame ? _session.Plan?.Target : _session.Preview) is not { } shown || !ReferenceEquals(_vp.Model, shown)) return;
+        if (_vp == null || _test == null || (_outfitShown?.Model ?? (_showingGame ? _session.Plan?.Target : _session.Preview)) is not { } shown || !ReferenceEquals(_vp.Model, shown)) return;
         var pose = Pose.Bind(shown);
         _test.Sample(shown, TestFrame(), pose);
         _vp.SetPose(pose);
     }
 
     bool _showingGame;
-    void ShowingMine() { _showingGame = false; _compare.Text = CompareWords; if (_vp != null) _vp.HostShowsOther = false; }
+    void ShowingMine() { _showingGame = false; if (_outfitShown != null) { _outfitShown = null; ShowOutfits(); } _compare.Text = CompareWords; if (_vp != null) _vp.HostShowsOther = false; }
 
     /// The preview shows the character the model replaces, or the model again.
     async Task Compare(bool game)
@@ -521,7 +522,7 @@ public sealed partial class ImportScreen : ImportWindow
         if (_vp == null || _session.Plan is not { } plan || _session.Preview is not { } mine) return;
         _vp.SetHighlight(null);
         var view = View();
-        if (game) { _showingGame = _vp.HostShowsOther = true; _compare.Text = "Show your model"; } else ShowingMine();
+        if (game) { ShowingMine(); _showingGame = _vp.HostShowsOther = true; _compare.Text = "Show your model"; } else ShowingMine();
         await _host.ShowInViewport(_vp, game ? plan.Target : mine);
         if (IsDisposed || _showingGame != game) return;
         _vp.Textures = game ? _host.GameTextures : new ImportTextures(plan.Materials, _host.GameTextures);
@@ -541,7 +542,7 @@ public sealed partial class ImportScreen : ImportWindow
         int ticket = _clipPicks.Begin();
         _vp?.SetHighlight(null);
         _clipNow.Text = "";
-        if (_showingGame) await Compare(false);
+        if (_showingGame || _outfitShown != null) await Compare(false);
         var preview = _session.Preview;
         if (preview == null || _vp == null || !_clipPicks.IsCurrent(ticket)) return;
         if (_clipPick.SelectedItem is not ClipRef r) { _vp.SetPose(Pose.Bind(preview)); return; }
@@ -823,7 +824,7 @@ public sealed partial class ImportScreen : ImportWindow
     /// Returns the line the build's result shows.
     async Task<string> ApplyVoiceSwap(string sourceId, string targetId, ModTarget mod, CancellationToken cancel)
     {
-        string was = Why.Text;
+        string was = Loc.En(Why);
         try
         {
             var actors = _catalog.Get(sourceId)?.Actors;
@@ -850,7 +851,7 @@ public sealed partial class ImportScreen : ImportWindow
         catch (Exception ex) { _host.Log($"Voice not replaced: {ex.Message}"); return $"⚠ Voice not replaced: {ex.Message}"; }
         finally
         {
-            if (!IsDisposed && Why.Text != was && Why.Text.StartsWith("Waiting for another change", StringComparison.Ordinal)) Why.Text = was;
+            if (!IsDisposed && Loc.En(Why) != was && Loc.En(Why).StartsWith("Waiting for another change", StringComparison.Ordinal)) Why.Text = was;
         }
     }
 }

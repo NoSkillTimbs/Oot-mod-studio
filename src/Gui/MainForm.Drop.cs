@@ -255,10 +255,11 @@ public sealed partial class MainForm
                 keep = true;   // the animation window reads it after this returns
                 await ImportAnimationFile(inner);
             }
-            else await ImportSourceModel(inner);
+            else { _fromArchive = id.Path; await ImportSourceModel(inner); }
         }
         finally
         {
+            _fromArchive = null;
             if (!keep) try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -321,6 +322,36 @@ public sealed partial class MainForm
     }
 
     bool _importingSource;
+    /// The archive the model being imported came out of.
+    string? _fromArchive;
+
+    /// A dropped model that is another outfit of the one a mod already puts on Adult Link: "Use it for a tunic?". The tunic
+    /// picked, "" for replacing the model as any drop does, null: cancelled. Nothing is asked otherwise.
+    (string? Tunic, string? Source) AskTunic(string path, string modRoot)
+    {
+        const string goron = "Goron tunic", zora = "Zora tunic", replace = "Replace the model";
+        if (WornBy(modRoot) is not { } source || !OutfitOf(path, _fromArchive, source)) return ("", null);
+        using var q = Shell2.Confirm.Build(this, "Use it for a tunic?",
+            $"{Path.GetFileNameWithoutExtension(_fromArchive ?? path)} looks like another outfit of {Path.GetFileNameWithoutExtension(source)}, which this mod already puts on Adult Link.\r\n\r\nShow it when Link wears the Goron or Zora tunic, or replace the model?", goron, zora, replace);
+        q.ShowDialog(this);
+        return (q.Answer switch { goron => "Goron", zora => "Zora", replace => "", _ => null }, source);
+    }
+
+    /// The model file a mod's import onto Adult Link was made from; null: none, or it is gone.
+    internal static string? WornBy(string modRoot)
+    {
+        try
+        {
+            return BuildRecords.ForMod(modRoot).Where(r => r.Key.StartsWith("Model/Player_Adult.", StringComparison.OrdinalIgnoreCase)).Select(r => r.Value.Build)
+                .FirstOrDefault(b => b is { Item: null, Source: { } s } && !Import.Swap.SwapBuild.IsSwap(b) && File.Exists(s))?.Source;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    /// By the names of the files, or of the archives both came in.
+    internal static bool OutfitOf(string path, string? archive, string source) =>
+        Outfits.SameCharacter(Path.GetFileNameWithoutExtension(path), Path.GetFileNameWithoutExtension(source))
+        || archive != null && Outfits.ArchiveOf(source) is { } its && Outfits.SameCharacter(Path.GetFileNameWithoutExtension(archive), Path.GetFileNameWithoutExtension(its));
 
     /// The character a dropped or opened model file starts on in the import screen: the one picked on the Characters
     /// tab while that tab is in view (the user can see the pick), else none, and the screen detects it from the file.
@@ -342,6 +373,16 @@ public sealed partial class MainForm
         var target = targetId != null ? _catalog?.Get(targetId) : null;
         var mod = await DropMod(target != null ? $"Import {Path.GetFileName(path)} for {target.DisplayName}" : $"Import {Path.GetFileName(path)}");
         if (mod == null) return;
+        if (target == null || target.Id == "Player_Adult")
+        {
+            var (tunic, worn) = await Task.Run(() => WornBy(mod.Folder)) != null ? AskTunic(path, mod.Folder) : ("", null);
+            if (tunic == null) return;
+            if (tunic.Length > 0)
+            {
+                await OpenImportScreen(worn!, "Player_Adult", mod, original: FileIdentification.OriginOf(worn!), tunic: (tunic, new TunicLook(_fromArchive ?? path)));
+                return;
+            }
+        }
         string stem = Path.GetFileNameWithoutExtension(path);
         string staging = Path.Combine(mod.Folder, "source", stem);
         // the mod keeps one copy of its source: the previous one (copies of files kept elsewhere) is replaced
@@ -402,6 +443,7 @@ public sealed partial class MainForm
                 }
                 // where the user's file is, so what is found beside it (a Ship of Harkinian pack's oot.o2r) still is
                 FileIdentification.WriteOrigin(staging, path);
+                if (_fromArchive is { } archive) Outfits.WriteArchive(staging, archive);
                 job.Report(1, "done");
             }
             catch (Exception e) when (e is not OperationCanceledException) { failure = e; throw; }

@@ -1,4 +1,5 @@
 using OotModStudio.Preview;
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Preview.Render;
 
 namespace OotModStudio.Gui;
@@ -18,22 +19,27 @@ public sealed class JointSaveHost
     public PoseLibrary Poses { get; init; } = new(null);
 }
 
-/// The skeleton editor's controls under a 3D preview, shown while its Skeleton switch is on, a row each: what is
-/// selected; the joint (a list by body part); Move / Turn, the axis a drag keeps to, which frames an edit applies to, undo, redo and put back, poses, Save, and
-/// the selected joint's exact turn and place. The same as the keys on
+/// The skeleton editor's controls: one framed box (title, what is selected) at the right of the rows under a 3D preview
+/// (CentredRows.SetAside; under the rows when the free space at the right is too small), shown while its Skeleton switch is
+/// on, in three columns. Joint: the joint (a list by body part), all joints, handles, undo, redo, put back. Drag: Move / Turn,
+/// the axis a drag keeps to, which frames an edit applies to, poses, Save. Exact values: the selected joint's turn and
+/// place. The same as the keys on
 /// <see cref="ModelViewport"/> (G, R, X, Y, Z, Ctrl+Z, Ctrl+Y, Ctrl+S). In the import window the edits apply to every
 /// frame: they are part of the import and go into the mod with it.
-public sealed class SkeletonBar : CentredRows
+public sealed class SkeletonBar : AsideBox
 {
     readonly ModelViewport _vp;
     readonly JointSaveHost _host;
     readonly ComboBox _joint = Combo(190, "Pick a joint…");
     readonly ToggleField _handles = new("Handles", true) { Margin = new Padding(6, 0, 4, 0) };
-    readonly FlowLayoutPanel _turns = Three(), _moves = Three();
-    static FlowLayoutPanel Three() => new() { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(4, 0, 4, 0) };
+    readonly Label[] _name = new Label[6], _unit = new Label[6];   // beside each exact-value box
+    readonly Label _title = new() { Text = "Skeleton", AutoSize = true, UseMnemonic = false, BackColor = Color.Transparent };
+    readonly Label _capFrames = Cap("Frames");
+    readonly List<(Control[] Cells, int After)>[] _cols = [[], [], []];   // each column's rows, top to bottom (After: the gap under)
+    Font? _bold;
     readonly NumericUpDown[] _value = new NumericUpDown[6];   // turn X Y Z in degrees, move X Y Z in centimetres
     PreviewModel? _listed; bool _listedAll;
-    readonly Label _what = new() { AutoSize = true, UseMnemonic = false };
+    readonly Label _what = new() { AutoSize = false, UseMnemonic = false, Tag = "muted", AutoEllipsis = true, BackColor = Color.Transparent };
     readonly ComboBox _tool = Combo(82, "Move", "Turn");
     readonly ComboBox _axis = Combo(98, "Any way", "X only", "Y only", "Z only");
     readonly ComboBox _frames = Combo(168, "Auto: paused = this frame", "Every frame", "This frame only", "This frame, fade 5", "This frame, fade 10", "This frame, fade 20");
@@ -43,7 +49,7 @@ public sealed class SkeletonBar : CentredRows
     bool _quiet, _saving;
 
     /// The line the bar shows (tests).
-    public string Shown => _what.Text;
+    public string Shown => "Skeleton: " + _what.Text;
     public bool CanSave => _save.Enabled && !Importing;
     bool Importing => _vp.JointEditHost != null;
 
@@ -51,12 +57,17 @@ public sealed class SkeletonBar : CentredRows
     {
         _vp = vp; _host = host;
         _save.Tag = "primary";
-        Row(_what);
-        Row(Caption("Joint:"), _joint, _all, _handles);
-        Row(Caption("Drag:"), _tool, _axis, _frames);
+        Tag = "card"; Visible = false;
+        _all.BackColor = _handles.BackColor = Color.Transparent;   // over the card, not the window
         MakeValues();
-        Row(_turns, _moves);
-        Row(_undo, _redo, _back, _poses, _save);
+        Controls.AddRange([_title, _what, _joint, _all, _handles, _tool, _axis, _frames, _capFrames, _undo, _redo, _back, _poses, _save]);
+        // column 1: the joint and what undoes edits; 2: how a drag works, poses and Save; 3: the exact numbers
+        var edit = Cap("Edit"); var capTool = Head("Tool"); var capAxis = Cap("Axis"); var capTurn = Head("Turn"); var capMove = Head("Move");
+        Controls.AddRange([edit, capTool, capAxis]);
+        _cols[0].AddRange([([Head("Joint")], 2), ([_joint], 4), ([_all], 0), ([_handles], 4), ([edit], 2), ([_undo, _redo], 4), ([_back], 0)]);
+        _cols[1].AddRange([([capTool], 2), ([_tool], 6), ([capAxis], 2), ([_axis], 6), ([_capFrames], 2), ([_frames], 8), ([_poses, _save], 0)]);
+        _cols[2].AddRange([([capTurn], 2), .. Values(0), ([capMove], 2), .. Values(3)]);
+        Theme.Apply(this);
         _joint.SelectedIndexChanged += (_, _) => { if (!_quiet) PickJoint(); };
         _handles.CheckedChanged += (_, _) => Set(() => _vp.ShowHandles = _handles.Checked);
         _tool.SelectedIndexChanged += (_, _) => Set(() => _vp.Tool = (JointTool)_tool.SelectedIndex);
@@ -85,9 +96,10 @@ public sealed class SkeletonBar : CentredRows
         Ui.Tip(_poses, "Your saved poses, ready-made ones, and pose files. Pose files are joint edits as a text file, in the layout LoZ Photomode keeps its custom poses in.");
         Ui.Tip(_save, "Write the joint edits into your working mod (Ctrl+S in the preview). The previous files are backed up.");
         Theme.Apply(this);
-        Action restyle = () => Theme.Apply(this);
+        Lay();
+        Action restyle = () => { Theme.Apply(this); Lay(); Invalidate(); };
         Theme.Changed += restyle;
-        Disposed += (_, _) => { Theme.Changed -= restyle; vp.JointSaveRequested -= OnSave; vp.JointStateChanged -= OnState; };
+        Disposed += (_, _) => { _bold?.Dispose(); Theme.Changed -= restyle; vp.JointSaveRequested -= OnSave; vp.JointStateChanged -= OnState; };
         Sync();
     }
 
@@ -105,7 +117,7 @@ public sealed class SkeletonBar : CentredRows
         {
             Visible = _vp.ShowSkeleton;   // (set even when it reads the same: a control under a hidden parent always reads false)
             bool import = Importing;
-            foreach (var c in new Control[] { _frames, _redo, _poses, _save }) c.Visible = !import;
+            foreach (var c in new Control[] { _frames, _capFrames, _redo, _poses, _save }) c.Visible = !import;
             ListJoints(); ShowValues();
             if (_handles.Checked != _vp.ShowHandles) _handles.Checked = _vp.ShowHandles;
             Pick(_tool, (int)_vp.Tool); Pick(_axis, _vp.AxisLock + 1);
@@ -115,8 +127,9 @@ public sealed class SkeletonBar : CentredRows
             On(_undo, _vp.CanUndoJoints); On(_redo, _vp.CanRedoJoints);
             On(_back, edits || _vp.JointEditHost?.CanUndo == true);
             On(_save, edits && !_saving);
-            var t = Line();
+            var t = Line()["Skeleton: ".Length..];
             if (_what.Text != t) _what.Text = t;
+            Lay();
         }
         finally { _quiet = false; }
         static void Pick(ComboBox b, int i) { if (i >= 0 && b.SelectedIndex != i) b.SelectedIndex = i; }
@@ -155,15 +168,124 @@ public sealed class SkeletonBar : CentredRows
         for (int i = 0; i < 6; i++)
         {
             int k = i;
-            var name = new Label { Text = k switch { 0 => "Turn  X", 3 => "Move  X", _ => "XYZ"[k % 3].ToString() }, AutoSize = true, Padding = new Padding(4, 4, 0, 0) };
-            var box = _value[k] = new NumericUpDown { Minimum = k < 3 ? -360 : -500, Maximum = k < 3 ? 360 : 500, DecimalPlaces = 1, Increment = k < 3 ? 1 : 0.5m, Width = 64, Margin = new Padding(2, 2, 0, 2), Enabled = false };
+            var name = _name[k] = new Label { Text = "XYZ"[k % 3].ToString(), AutoSize = true, UseMnemonic = false, BackColor = Color.Transparent };
+            _unit[k] = new Label { Text = k < 3 ? "°" : "cm", AutoSize = true, UseMnemonic = false, Tag = "muted", BackColor = Color.Transparent };
+            var box = _value[k] = new NumericUpDown { Minimum = k < 3 ? -360 : -500, Maximum = k < 3 ? 360 : 500, DecimalPlaces = 1, Increment = k < 3 ? 1 : 0.5m, Width = 64, Enabled = false };
             box.AccessibleName = $"{(k < 3 ? "Turn" : "Move")} {"XYZ"[k % 3]}";
             box.ValueChanged += (_, _) => { if (!_quiet) Typed(); };
             name.DoubleClick += (_, _) => { if (box.Enabled) box.Value = 0; };
             Ui.Tip(name, "Double-click: back to 0.");
             Ui.Tip(box, k < 3 ? "The joint's turn about its own axis, in degrees." : "How far the joint is moved, in centimetres.");
-            (k < 3 ? _turns : _moves).Controls.AddRange([name, box]);
+            Controls.AddRange([name, box, _unit[k]]);
         }
+    }
+
+    (Control[], int)[] Values(int first) => [([_name[first], _value[first], _unit[first]], 4), ([_name[first + 1], _value[first + 1], _unit[first + 1]], 4), ([_name[first + 2], _value[first + 2], _unit[first + 2]], 10)];
+
+    static Label Cap(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false, Tag = "muted", BackColor = Color.Transparent };
+    Label Head(string text) { var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Tag = "gold", BackColor = Color.Transparent }; Controls.Add(l); return l; }
+
+    // ------------------------------------------------------------------ the box's layout
+
+    int P(float px96) => Metrics.Px(this, px96);
+
+    /// Hidden in the import window (its edits apply to every frame, there are no poses and nothing is saved from here).
+    bool Gone(Control c) => Importing && (c == _frames || c == _capFrames || c == _redo || c == _poses || c == _save);
+
+    int _across = 3;   // how many columns stand side by side
+
+    int Wide(int across) => across switch { 3 => P(160) + P(172) + P(140) + 2 * P(16), 2 => P(160) + P(172) + P(16), _ => P(172) } + 2 * P(12);
+
+    public override void FitIn(int width)
+    {
+        int n = width >= Wide(3) ? 3 : width >= Wide(2) ? 2 : 1;
+        if (n == _across) return;
+        _across = n; Lay();
+    }
+
+    /// Lays the three columns out and sizes the box to them. Done by hand: the controls' own Visible reads false while the
+    /// box is hidden, so a hidden control is told by <see cref="Gone"/>; the controls that are hidden leave no gap.
+    void Lay()
+    {
+        if (IsDisposed || _cols[0].Count == 0) return;
+        int pad = P(12), colGap = P(16), cellGap = P(6);
+        int[] colW = [P(160), P(172), P(140)];
+        // side by side, or the last ones under the first (the rows' panel scrolls)
+        if (_across < 3) colW = [_across == 1 ? P(172) : P(160), P(172), _across == 1 ? P(172) : P(160)];
+        int w = Wide(_across);
+        if (_bold == null || _bold.Size != Font.Size || _bold.FontFamily.Name != Font.FontFamily.Name) { var old = _bold; _title.Font = _bold = new Font(Font, FontStyle.Bold); old?.Dispose(); }
+        int line = Metrics.L(this);
+        var tsize = _title.GetPreferredSize(Size.Empty);
+        _title.Location = new Point(pad, pad);
+        int sx = pad + tsize.Width + P(12), sh = Importing ? 2 * line : line;
+        _what.SetBounds(sx, pad + Math.Max(0, (tsize.Height - line) / 2), Math.Max(P(40), w - pad - sx), sh);
+        int top = pad + Math.Max(tsize.Height, sh) + P(6), bottom = top;
+        // twice: the natural height of each column, then again with the shorter columns' gaps stretched to match
+        int[] extra = [0, 0, 0], ends = [0, 0, 0], joins = [0, 0, 0];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                int x = pad + (_across == 3 ? colW.Take(i).Sum() + i * colGap : _across == 2 && i == 1 ? colW[0] + colGap : 0);
+                int under = _across == 3 ? -1 : _across == 2 ? (i == 2 ? 0 : -1) : i - 1;   // the column this one stands under
+                int y = under < 0 ? top : ends[under] + P(14), gap = 0, shownRows = 0; joins[i] = 0;
+                foreach (var (cells, after) in _cols[i])
+                {
+                    var shown = cells.Where(c => !Gone(c)).ToArray();
+                    if (shown.Length == 0) continue;
+                    bool join = shownRows > 1 && gap >= P(6);   // not the gap under a heading, nor a caption's
+                    if (join) joins[i]++;
+                    y += gap + (join ? extra[i] : 0);
+                    shownRows++;
+                    int h;
+                    if (cells.Length == 3 && cells[1] is NumericUpDown box)
+                    {
+                        // X, the box and its unit
+                        h = box.GetPreferredSize(Size.Empty).Height;
+                        int nameW = P(16), unitW = P(26);
+                        cells[0].Location = new Point(x, y + (h - cells[0].GetPreferredSize(Size.Empty).Height) / 2);
+                        box.SetBounds(x + nameW, y, colW[i] - nameW - unitW, h);
+                        cells[2].Location = new Point(box.Right + P(4), y + (h - cells[2].GetPreferredSize(Size.Empty).Height) / 2);
+                    }
+                    else if (shown.Length == 1 && (shown[0] is Label or ToggleField))
+                    {
+                        shown[0].Location = new Point(x, y);
+                        var own = shown[0].GetPreferredSize(Size.Empty); h = own.Height;
+                        if (shown[0] is ToggleField) shown[0].Size = own;
+                    }
+                    else
+                    {
+                        int n = shown.Length, cw = (colW[i] - (n - 1) * cellGap) / n;
+                        h = shown.Max(c => c is Button ? P(26) : c.GetPreferredSize(Size.Empty).Height);
+                        for (int k = 0; k < n; k++) shown[k].SetBounds(x + k * (cw + cellGap), y, k == n - 1 ? colW[i] - k * (cw + cellGap) : cw, h);
+                    }
+                    y += h; gap = P(after);
+                }
+                ends[i] = y;
+            }
+            if (pass == 0)
+            {
+                bottom = ends.Max();
+                for (int i = 0; i < 3; i++)
+                {
+                    extra[i] = _across == 3 && ends[i] < bottom && joins[i] > 0 ? Math.Min(P(8), (bottom - ends[i]) / joins[i]) : 0;   // a short column (the import window) is only loosened a little
+                }
+            }
+        }
+        var size = new Size(w, bottom + pad);
+        Margin = new Padding(P(8), P(4), P(10), P(4));
+        if (Size != size) Size = size;
+    }
+
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Lay(); }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Lay(); }
+    protected override void OnParentChanged(EventArgs e) { base.OnParentChanged(e); Lay(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var pen = new Pen(Theme.Border);
+        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
     }
 
     /// The selected joint's values. The turn is shown the way nearest what the boxes say: a typed 120 stays 120.
@@ -300,10 +422,10 @@ public sealed class SkeletonBar : CentredRows
         if (under.IsHandleCreated) menu.Show(under, new Point(0, under.Height)); else menu.Dispose();
     }
 
-    static Button Btn(string text) => new() { Text = text, AutoSize = true, Height = 26, Margin = new Padding(2, 1, 2, 1) };
+    static Button Btn(string text) => new() { Text = text, AutoSize = false, Height = 26 };
     static ComboBox Combo(int width, params string[] items)
     {
-        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(3, 2, 3, 2) };
+        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width };
         c.Items.AddRange(items);
         c.SelectedIndex = 0;
         return c;

@@ -818,6 +818,10 @@ public static class ModelImporter
         return null;
     }
 
+    /// A folder a rip keeps its pictures in, by its name.
+    internal static bool PictureFolder(string name) => ImageFolder.IsMatch(name);
+    static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// Resolves texture references that often point at paths that no longer exist (absolute paths from another PC,
     /// &lt;name&gt;.fbm/ folders, missing extensions) by looking next to the model file.
     sealed class TextureFinder(string modelFile, List<string> warnings)
@@ -908,18 +912,16 @@ public static class ModelImporter
         public bool StoodIn(string reference) => _stoodIn.Contains(reference);
         string? StandIn(string reference) { var f = Beside(ColourWords); if (f != null) _stoodIn.Add(reference); return f; }
 
-        static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
         /// The colour sheet in a Material or Texture folder beside the model's own folder, named like the model ("BLN_base"
         /// for Mesh\BLN_body.fbx): rips whose converter wrote placeholder names into the model. The first colour set.
         string? Beside(string[] kind)
         {
             try
             {
-                var up = Directory.GetParent(_dir);
-                for (int n = 0; n < 2 && up?.Parent != null; n++, up = up.Parent)
+                var up = new DirectoryInfo(_dir);   // in the model's own folder too: a mod's copy keeps it there
+                for (int n = 0; n < 3 && up?.Parent != null; n++, up = up.Parent)
                 {
-                    var folders = up.EnumerateDirectories().Where(d => ImageFolder.IsMatch(d.Name)).ToList();
+                    var folders = up.EnumerateDirectories().Where(d => PictureFolder(d.Name)).ToList();
                     if (folders.Count == 0) continue;
                     var images = folders.SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).Where(f => ImageExt.Contains(f.Extension.ToLowerInvariant())).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase);
                     return Best(images.Select(f => (Path.GetFileNameWithoutExtension(f.Name), f.FullName)), Path.GetFileNameWithoutExtension(modelFile), kind);

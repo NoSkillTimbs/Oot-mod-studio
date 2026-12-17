@@ -795,6 +795,8 @@ public static class NameClassifier
         else if (words.Contains("middle") || w.Contains("middle") || words.Contains("mid") && w.Contains("finger")) finger = 'C';
         else if (words.Contains("ring") || w.Contains("ringfinger")) finger = 'D';
         else if (words.Contains("pinky") || words.Contains("little") || words.Contains("pinkie") || w.Contains("pinky") || w.Contains("little")) finger = 'E';
+        // lettered fingers with numbered joints: LFingerB1, Finger_B_1_L
+        else if (words.Count > 1 && words[^2] is "finger" or "fng" && words[^1] is { Length: 1 } letter && letter[0] is >= 'a' and <= 'e') finger = char.ToUpperInvariant(letter[0]);
         else if (w.StartsWith("finger") && digits.Count > 0)
         {
             // Valve Biped: Finger0 (thumb), Finger01, Finger02; Finger1.. index; Finger4.. little

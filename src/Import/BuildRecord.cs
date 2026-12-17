@@ -64,6 +64,8 @@ public sealed class BuildSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointOffsets { get; set; }
     /// Joints turned by hand in the import preview (ImportPlan.HandTurns): bone name -> x, y, z, w about its own axes.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointTurns { get; set; }
+    /// What the tunics show instead of the model itself (<see cref="Outfits"/>), their files inside the mod. Null: none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, TunicLook>? Tunics { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
     /// the same swap again. Null: an import, or a swap recorded before this section (its choices are
     /// in <see cref="FlatDetail"/> under "swap:" names, still read).

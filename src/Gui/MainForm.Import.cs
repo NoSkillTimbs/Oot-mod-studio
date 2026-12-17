@@ -24,7 +24,7 @@ public sealed partial class MainForm
     /// watched for saves.</param>
     /// <param name="preloaded">A source already read (a game model swapped in); <paramref name="sourceFile"/> is then its name.</param>
     /// <param name="showCard">The build's result card is shown by ShowResult (false: the caller shows it, the Swap panel).</param>
-    async Task<ImportScreen.BuildResult?> OpenImportScreen(string sourceFile, string? targetId = null, LibraryMod? intoMod = null, SourceModel? preloaded = null, string? originRomfs = null, string? original = null, bool showCard = true)
+    async Task<ImportScreen.BuildResult?> OpenImportScreen(string sourceFile, string? targetId = null, LibraryMod? intoMod = null, SourceModel? preloaded = null, string? originRomfs = null, string? original = null, bool showCard = true, (string Name, TunicLook Look)? tunic = null)
     {
         if (_catalog == null) { Toast(Tone.Info, "The characters are still being read from the game dump; try again in a few seconds."); return null; }
         if (!_studio.EnsureExternalStrings()) { NeedSetup(SetupItem.GameDump, "Set your game dump first: the import screen reads the characters from it."); return null; }
@@ -73,6 +73,7 @@ public sealed partial class MainForm
         // each save opens its own write session (ImportHost.OpenWrite): an install waits for a save, not for the window
         using (var f = new ImportScreen(new ImportHost(this), session, Path.GetFileName(sourceFile), preloaded != null, target, mod, originRomfs))
         {
+            if (tunic is { } t) f.WearIn(t.Name, t.Look);
             f.ShowDialog(this);
             dropped = f.DroppedFile; keepTarget = f.TargetId; result = f.Result;
         }   // disposing releases the 3D view and everything the screen held

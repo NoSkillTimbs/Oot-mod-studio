@@ -20,6 +20,98 @@ public static class RoundBody
     /// A target flown by wings with no arms or legs (Navi).
     public static bool Suits(PreviewModel target) => target.Bone("Arm_1_L") < 0 && target.Bone("Head") >= 0 && target.Bone("Wing_Up_1_L") >= 0 && target.Bone("Wing_Up_1_R") >= 0;
 
+    /// A creature with no arms or legs to move a figure by and no wings to carry it (a great fish, a floating skull): its
+    /// jaws and fins would pull a figure apart, so the figure rides on its body in one piece.
+    public static bool Carries(PreviewModel target) =>
+        target.Bones.Count > 0 && target.Bone("Leg_1_L") < 0 && !Suits(target)
+        && (target.Bone("Arm_1_L") < 0 || target.Bone("Wrist_L") < 0 || RigFitter.IsGiant(target));   // a giant's arms are fins
+
+    /// The bone such a creature's body hangs on: by name, or the one with the most skin.
+    static int BodyBone(PreviewModel target)
+    {
+        if (RigFitter.IsGiant(target) && target.Bone("Skl_Root") is >= 0 and var root) return root;   // far from its moving bones, which would swing it about
+        foreach (var n in new[] { "Body", "Waist", "Spine_1", "Head" }) if (target.Bone(n) is >= 0 and var b) return b;
+        var w = new float[target.Bones.Count];
+        foreach (var m in target.Meshes) for (int i = 0; i < m.Weights.Length && i < m.Bones.Length; i++) if (m.Weights[i] > 0 && m.Bones[i] < w.Length) w[m.Bones[i]] += m.Weights[i];
+        return Array.IndexOf(w, w.Max());
+    }
+
+    /// A ball made ready for a person's skeleton: its body turns about its own middle in one piece, and each stub swings
+    /// about where it leaves the body. The file's own bones are replaced; the shape is not touched.
+    public static bool AsBall(SourceModel src)
+    {
+        bool made = src.Bones.Count == 0 || src.AutoRigged; var parts = Parts(src); var turn = made ? Matrix4x4.Identity : Facing(src, parts);
+        if (turn != Matrix4x4.Identity) Source.SourceRepair.Rotate(src, turn);
+        // without a skeleton of its own nothing says which corners are its stubs: the whole ball is one piece on one bone
+        (float Arm, float Leg) Of(MeshData m, int v) => made ? default : Share(m, v, parts);
+        var (lo, hi) = made ? Box(src.Meshes.SelectMany(m => m.Positions)) : BodyBox(src, parts); if (hi.X < lo.X) return false;
+        var c = (lo + hi) / 2; var half = (hi - lo) / 2; const int K = MeshData.MaxInfluences;
+        // 0 left arm, 1 right arm, 2 left leg, 3 right leg
+        var limb = new List<Vector3>[4]; for (int i = 0; i < 4; i++) limb[i] = [];
+        foreach (var m in src.Meshes)
+            for (int v = 0; v < m.VertexCount; v++) { var (a, l) = Of(m, v); if (a + l >= 0.5f) limb[(a >= l ? 0 : 2) + (m.Positions[v].X >= c.X ? 0 : 1)].Add(m.Positions[v]); }
+        var bones = new List<SourceBone>();
+        int Add(string name, int parent, Vector3 at) { bones.Add(new SourceBone { Name = name, Parent = parent, BindWorld = Matrix4x4.CreateTranslation(at) }); return bones.Count - 1; }
+        Vector3 Up(float y) => c + new Vector3(0, y * half.Y, 0);
+        int hips = Add("Hips", -1, Up(-0.1f)), spine = Add("Spine", hips, Up(0)), chest = Add("Chest", spine, Up(0.1f)), neck = Add("Neck", chest, Up(0.25f));
+        Add("Head", neck, Up(0.4f));
+        var first = new int[4];
+        for (int i = 0; i < 4; i++)
+        {
+            bool arm = i < 2; float side = i % 2 == 0 ? 1 : -1; string s = side > 0 ? "Left" : "Right";
+            Vector3 root, tip;
+            if (limb[i].Count > 0)
+            {
+                int few = Math.Max(1, limb[i].Count / 8);
+                Vector3 Mean(IEnumerable<Vector3> p) => p.Take(few).Aggregate(Vector3.Zero, (x, y) => x + y) / few;
+                root = Mean(limb[i].OrderBy(p => Vector3.DistanceSquared(p, c))); tip = Mean(limb[i].OrderByDescending(p => Vector3.DistanceSquared(p, root)));
+            }
+            else (root, tip) = arm ? (c + new Vector3(side * 0.9f * half.X, 0, 0), c + new Vector3(side * 1.2f * half.X, 0, 0))
+                                   : (c + new Vector3(side * 0.4f * half.X, -0.9f * half.Y, 0), c + new Vector3(side * 0.4f * half.X, -1.1f * half.Y, 0));
+            // a foot pointing forward is still stood on: the leg goes down to it
+            if (!arm) { float floor = limb[i].Count > 0 ? limb[i].Min(p => p.Y) : tip.Y; root = new(root.X, MathF.Max(root.Y, floor + 0.15f * half.Y), root.Z); tip = new(root.X, floor + 0.03f * half.Y, root.Z); }
+            if (Vector3.Distance(root, tip) < 0.05f * half.Y) tip = root + (arm ? new Vector3(side, 0, 0) : new Vector3(0, -1, 0)) * 0.05f * half.Y;
+            first[i] = Add(s + (arm ? "Arm" : "UpLeg"), arm ? chest : hips, root);
+            int mid = Add(s + (arm ? "ForeArm" : "Leg"), first[i], Vector3.Lerp(root, tip, 0.5f));
+            Add(s + (arm ? "Hand" : "Foot"), mid, Vector3.Lerp(root, tip, 0.9f));
+        }
+        foreach (var m in src.Meshes)
+        {
+            var bi = new int[m.VertexCount * K]; var w = new float[m.VertexCount * K];
+            for (int v = 0; v < m.VertexCount; v++)
+            {
+                var (a, l) = Of(m, v); int at = v * K, k = 0, side = m.Positions[v].X >= c.X ? 0 : 1;
+                void Put(int b, float x) { if (x > 0.004f) { bi[at + k] = b; w[at + k++] = x; } }
+                float body = MathF.Max(0, 1 - a - l); if (made) Put(hips, 1); else { Put(hips, body / 2); Put(chest, body / 2); } Put(first[side], a); Put(first[2 + side], l);
+            }
+            m.BoneIndices = bi; m.Weights = w;
+        }
+        src.Bones.Clear(); src.Bones.AddRange(bones);
+        if (made)
+        {
+            src.AutoRigged = true; const string Own = "the file has no skeleton";
+            src.Warnings.RemoveAll(w => w.StartsWith(Own, StringComparison.Ordinal) || w.StartsWith("no armature", StringComparison.Ordinal));
+            src.Warnings.Add(Own + ": it is carried whole, in one piece, so its shape never changes");
+        }
+        return true;
+    }
+
+    /// Which way the file faces, in quarter turns, by its left and right hand and foot (some files hold the arms along Z).
+    static Matrix4x4 Facing(SourceModel src, Part[] parts)
+    {
+        int n = src.Bones.Count; Vector3 left0 = default, right0 = default; float nl = 0, nr = 0;
+        foreach (var m in src.Meshes)
+            for (int i = 0; i < m.VertexCount * MeshData.MaxInfluences && i < m.Weights.Length; i++)
+            {
+                int b = m.BoneIndices[i]; float w = m.Weights[i]; if (w <= 0 || b < 0 || b >= n || parts[b] == Part.Body) continue;
+                var p = m.Positions[i / MeshData.MaxInfluences];
+                if (LeftName.IsMatch(src.Bones[b].Name)) { left0 += w * p; nl += w; } else if (RightName.IsMatch(src.Bones[b].Name)) { right0 += w * p; nr += w; }
+            }
+        if (nl <= 0 || nr <= 0) return Matrix4x4.Identity;
+        var d = left0 / nl - right0 / nr; float q = MathF.Round(MathF.Atan2(d.Z, d.X) / (MathF.PI / 2));
+        return MathF.Abs(d.X) + MathF.Abs(d.Z) > 1e-5f && q != 0 ? Matrix4x4.CreateRotationY(q * (MathF.PI / 2)) : Matrix4x4.Identity;
+    }
+
     enum Part { Body, Arm, Leg }
 
     /// Each bone's part, by its own name or the nearest named one above it.
@@ -93,7 +185,7 @@ public static class RoundBody
     }
 
     /// What the import says when a round model is put on a person.
-    public const string Advice = "this is a round character (a ball with short arms and feet): a person's animations bend it where it has no joints. Navi suits it: her body carries it and her wings move its arms and feet";
+    public const string Advice = "this is a round character (a ball with short arms and feet): its body is carried in one piece and only its arms and feet move. Navi suits it best: her body carries it and her wings move its arms and feet";
 
     /// A person's arms let down from the pose they were made in: per part, each corner's turn in the file's space. Null when
     /// no arm was found. The arm is the named chain; a short first bone before the long one is the collar, which stays.
@@ -131,33 +223,21 @@ public static class RoundBody
         };
     }
 
-    public static FittedModel Fit(SourceModel src, PreviewModel target, string targetName, out RigMapping map)
+    public static FittedModel Fit(SourceModel src, PreviewModel target, string targetName, out RigMapping map, SizeRule? size = null)
     {
-        if (src.Bones.Count == 0) AutoRig.Apply(src);
+        bool rides = !Suits(target), bare = src.Bones.Count == 0 || src.AutoRigged, round = IsRound(src);
+        if (src.Bones.Count == 0 && !(rides && round)) AutoRig.Apply(src);
         var said = PropParts.OneExpression(src);
         var parts = Parts(src); int n = src.Bones.Count;
-        // the file's left hand and foot say which way it faces, in quarter turns (some hold their arms along Z)
-        Vector3 left0 = default, right0 = default; float nl = 0, nr = 0;
-        foreach (var m in src.Meshes)
-            for (int i = 0; i < m.VertexCount * MeshData.MaxInfluences && i < m.Weights.Length; i++)
-            {
-                int b = m.BoneIndices[i]; float w = m.Weights[i]; if (w <= 0 || b < 0 || b >= n || parts[b] == Part.Body) continue;
-                var p = m.Positions[i / MeshData.MaxInfluences];
-                if (LeftName.IsMatch(src.Bones[b].Name)) { left0 += w * p; nl += w; } else if (RightName.IsMatch(src.Bones[b].Name)) { right0 += w * p; nr += w; }
-            }
-        var turn = Matrix4x4.Identity;
-        if (nl > 0 && nr > 0)
-        {
-            var d = left0 / nl - right0 / nr;
-            if (MathF.Abs(d.X) + MathF.Abs(d.Z) > 1e-5f) turn = Matrix4x4.CreateRotationY(MathF.Round(MathF.Atan2(d.Z, d.X) / (MathF.PI / 2)) * (MathF.PI / 2));
-        }
+        var turn = Facing(src, parts);
 
         // a person isn't beaten about by wings as a ball's stubs are: the arms hang, and all four limbs only sway
-        bool person = !IsRound(src); var posed = person ? Hanging(src, parts, turn) : null; float armPart = person ? 0.22f : 1, legPart = person ? 0.15f : 1;
+        bool person = !(rides ? round : IsRound(src)); var posed = person ? Hanging(src, parts, turn) : null; float armPart = person ? 0.22f : 1, legPart = person ? 0.15f : 1;
 
-        int body = target.Bone("Head");
+        int body = rides ? BodyBone(target) : target.Bone("Head");
         int Find(string a, string b) => target.Bone(a) is >= 0 and var x ? x : target.Bone(b);
         int armL = Find("Wing_Up_1_L", "Wing_Up_1_L"), armR = Find("Wing_Up_1_R", "Wing_Up_1_R"), legL = Find("Wing_Down_1_L", "Wing_Up_1_L"), legR = Find("Wing_Down_1_R", "Wing_Up_1_R");
+        if (rides) { armL = armR = legL = legR = body; armPart = legPart = 0; }
 
         // her size with her wings: the model's longest side the same
         var hers = Box(target.Meshes.SelectMany(m => m.Positions));
@@ -167,7 +247,9 @@ public static class RoundBody
         float scale = Longest(whole.Hi - whole.Lo) is > 1e-6f and var l0 ? Longest(hers.Hi - hers.Lo) / l0 : 1;
         var ball = BodyBox(src, parts); if (ball.Hi.X < ball.Lo.X) ball = whole;
         var middle = (ball.Lo + ball.Hi) / 2;
-        var to = Matrix4x4.CreateTranslation(-middle) * turn * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateTranslation(target.Bones[body].BindWorld.Translation);
+        // on a creature without wings: its own size, or the creature's when that is a character's, standing where it stands
+        if (rides) scale = RigFitter.Height(whole.Hi.Y - whole.Lo.Y, hers.Hi.Y - hers.Lo.Y, size) / MathF.Max(1e-6f, whole.Hi.Y - whole.Lo.Y);
+        var to = Matrix4x4.CreateTranslation(-middle) * turn * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateTranslation(rides ? new Vector3(0, hers.Lo.Y + (middle.Y - whole.Lo.Y) * scale, 0) : target.Bones[body].BindWorld.Translation);
         var turnOnly = turn;
 
         var fit = new FittedModel { TargetModel = targetName, Scale = scale };
@@ -197,7 +279,7 @@ public static class RoundBody
             }
             fit.Meshes.Add(d);
         }
-        fit.Joints[target.Bones[body].Name] = at;
+        if (!rides) fit.Joints[target.Bones[body].Name] = at;
         // a limb turns about where it leaves the body: the middle of its end nearest the body's middle
         foreach (var (b, pts) in limb)
         {
@@ -209,6 +291,12 @@ public static class RoundBody
         {
             bool left = Vector3.Transform(src.Bones[i].BindWorld.Translation, to).X >= at.X;
             map.SourceToTarget[i] = parts[i] switch { Part.Arm => left ? armL : armR, Part.Leg => left ? legL : legR, _ => body };
+        }
+        if (rides)
+        {
+            fit.Notes.Add($"carried in one piece on {target.Bones[body].Name}: this character has no arms or legs to move a figure by, and its other bones would pull it apart");
+            fit.Warnings.AddRange(said);
+            return fit;
         }
         if (person) fit.Notes.Add("a person in her place: carried as one, the arms hanging, arms and legs swaying a little with her wings");
         fit.Notes.Add($"round-body fit: the body follows her body; {(limb.Count == 0 ? "no arms or feet were found, so it moves as one piece" : $"{limb.Count} arms and feet follow her wings, each about its own joint")}; one uniform scale x{scale:0.000}, as big as she is with her wings");

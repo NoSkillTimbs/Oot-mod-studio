@@ -66,9 +66,10 @@ public static class Cli
           voice-swap <character id> <Player_Child|Player_Adult> <mod> [--lang USen] [--plan] [--remove]
                                                            Link's voice cues <- the closest clips of that character's
                                                            voice bank; --plan prints the mapping without writing
-          import <fbx|glb|obj|dae|blend|zobj|pak|o2r|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
+          import <fbx|glb|obj|dae|blend|zobj|pak|o2r|zip|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
                  [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|oot|real] [--keep-proportions] [--no-cutscenes]
                  [--reshape | --n64-proportions 0..1] [--n64-face-stretch F] [--n64-big-head] [--no-physics]
+                 [--goron-tunic <model>] [--zora-tunic <model>]   another outfit of the character for that tunic (Adult Link)
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
                                                            build a model into a mod (a game model path swaps that character in;
                                                            a ModLoader64 .pak: its model, or --entry names one of several)
@@ -290,7 +291,9 @@ public static class Cli
                     // import <fbx/glb/obj/dae> <romfs model path> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original] [--keep-head] [--keep-colors]
                     string file = Need(args, 0, "source model"), rp = Need(args, 1, "romfs model path, e.g. Model/Player_Adult.Player_Adult.bfres.zs"), mod = Need(args, 2, "mod folder");
                     string? tris = Opt(args, "--tris"), tier = Opt(args, "--tier"); bool keepHead = Flag(args, "--keep-head"), gameW = Flag(args, "--game-weights");
-                    file = UnpackPak(file, Opt(args, "--entry"));
+                    file = UnpackPak(Import.Outfits.ModelOf(file), Opt(args, "--entry"));   // an archive: the model in it
+                    // --goron-tunic / --zora-tunic <file or archive>: another outfit of the character, shown in that tunic (Adult Link)
+                    var tunics = Import.Outfits.Tunics.Select(t => (t, f: Opt(args, $"--{t.ToLowerInvariant()}-tunic"))).Where(x => x.f != null).ToDictionary(x => x.t, x => new Import.TunicLook(x.f!));
                     void Bar((double f, string step) x) { int w = 30, n = (int)Math.Round(Math.Clamp(x.f, 0, 1) * w); Console.Write($"\r[{new string('#', n)}{new string('-', w - n)}] {x.f,4:P0}  {x.step,-50}"); }
                     // a game model path (Model/X.X.bfres.zs) swaps that character's model in (made from that character);
                     // --made-from <romfs model path> (alias --origin) names the game character a file was made from: its
@@ -347,7 +350,7 @@ public static class Cli
                     if (!Flag(args, "--no-check"))
                         try { ImportCheck(studio, plan, catalogCache, Console.Out); } catch (Exception ce) { Console.WriteLine($"checks skipped: {ce.Message}"); }
                     if (checkOnly) return 0;
-                    var outp = Import.ImportPipeline.Build(studio, plan, n, Path.Combine(mod, "romfs"), keepHead, new SyncProgress<(double, string)>(Bar), gameW, physics: !Flag(args, "--no-physics"), cutscenes: !noCutscenes);
+                    var outp = Import.ImportPipeline.Build(studio, plan, n, Path.Combine(mod, "romfs"), keepHead, new SyncProgress<(double, string)>(Bar), gameW, physics: !Flag(args, "--no-physics"), cutscenes: !noCutscenes, tunics: tunics);
                     Console.WriteLine();
                     Console.WriteLine($"wrote {outp.ModelFile}  ({outp.Triangles:N0} triangles LOD0, {outp.Lods} LODs, RESTBL needs {outp.RequiredRestbl:N0})");
                     foreach (var t in outp.TextureFiles) Console.WriteLine($"  texture {t}");

@@ -38,17 +38,24 @@ public static class ModelHealth
         {
             var gameCounts = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
             foreach (var s in g.Shapes)
-                if (s.MaterialIndex < g.Materials.Count && s.VertexSkinCount >= 2)
+                if (s.MaterialIndex < g.Materials.Count)
                     (gameCounts.TryGetValue(g.Materials[s.MaterialIndex].Name, out var set) ? set : gameCounts[g.Materials[s.MaterialIndex].Name] = []).Add(s.VertexSkinCount);
-            var odd = new List<string>();
+            var odd = new List<string>(); var wrong = new List<string>();
             foreach (var sh in m.Shapes)
             {
                 if (sh.VertexSkinCount < 2 || sh.MaterialIndex >= m.Materials.Count) continue;
                 string mat = m.Materials[sh.MaterialIndex].Name;
                 string baseMat = System.Text.RegularExpressions.Regex.Match(mat, @"^(.+)_Imp\d+$") is { Success: true } x ? x.Groups[1].Value : mat;
                 if (gameCounts.TryGetValue(baseMat, out var counts) && !counts.Contains(sh.VertexSkinCount))
-                    odd.Add($"{sh.Name} ({sh.VertexSkinCount} weights; the game draws {baseMat} with {string.Join("/", counts.OrderBy(c => c))})");
+                {
+                    // one the game draws on single bones only has no count a rewrite could give it: it needs another material
+                    if (counts.All(c => c < 2)) wrong.Add($"{sh.Name} ({baseMat})");
+                    else odd.Add($"{sh.Name} ({sh.VertexSkinCount} weights; the game draws {baseMat} with {string.Join("/", counts.OrderBy(c => c))})");
+                }
             }
+            if (wrong.Count > 0)
+                res.Add(new(SwapSeverity.Problem, $"{wrong.Count} part(s) that bend use a material the game only draws on a single bone: {string.Join("; ", wrong.Take(4))}{(wrong.Count > 4 ? "; …" : "")}. " +
+                                                  "The game shows them as a flat glowing orange. Import the model again (or use Rebuild in the Mods tab): it gets a material that works."));
             if (odd.Count > 0)
                 res.Add(new(SwapSeverity.Problem, $"{odd.Count} part(s) use a material with a bone-weight count the game's own model never draws it with: {string.Join("; ", odd.Take(4))}{(odd.Count > 4 ? "; …" : "")}. " +
                                                   "The game can draw such parts wrong (an imported body glowed bright white). Rebuilding the model in the game's layout gives them a count the game uses.", FixedByRebuild: true));

@@ -171,10 +171,12 @@ public static class MaterialResolver
         else { tr = baseImg.HasTransparency() ? Transparency.CutOut : Transparency.Solid; trFrom = tr == Transparency.CutOut ? "guess: the image has transparent pixels" : "guess: the image is opaque"; }
 
         // ---- borrowed material
-        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg));
+        var meshes = input.Parts.Where(p => partNames.Contains(p.Name)).ToList();
+        bool onOneBone = meshes.Count > 0 && meshes.All(HangsOnOneBone);
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone);
 
         // ---- same-character edit (Q4 / Q11): keep the game material unless something actually changed
-        if (input.SameCharacter && made != null)
+        if (input.SameCharacter && made != null && (onOneBone || !made.OneBoneOnly))
         {
             var game = input.Target.FirstOrDefault(t => t.Name == made.Name) ?? made;
             var gameImg = game.Albedo is { } ga ? input.GameImage(ga) : null;
@@ -437,9 +439,16 @@ public static class MaterialResolver
         if (exact != null) return (exact, "same name");
         var role = RoleFor(name, null, parts);
         if (role == Role.None) return (null, "no match");
-        var same = madeFrom.Where(m => RoleOf(m.Name) == role).ToList();
+        var same = madeFrom.Where(m => RoleOf(m.Name) == role).OrderBy(m => m.OneBoneOnly).ToList();
         var pick = same.FirstOrDefault(m => want == null || m.Transparency == want) ?? same.FirstOrDefault();
         return pick != null ? (pick, $"role: {role.ToString().ToLowerInvariant()}") : (null, "no match");
+    }
+
+    /// No vertex of the part is shared between bones.
+    static bool HangsOnOneBone(MeshData m)
+    {
+        for (int i = 0; i < m.Weights.Length; i++) if (m.Weights[i] is > 0.004f and < 0.996f) return false;
+        return m.Weights.Length > 0;
     }
 
     /// The target material a part borrows its shader and render settings from. Transparency must match (a cut-out part
@@ -448,9 +457,13 @@ public static class MaterialResolver
     /// they would ignore the part's base colour texture.
     /// <param name="colour">the part's base colour (linear mean), when known: a skin role that comes only from the part's
     /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
-    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null)
+    /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too</param>
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
+        // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
+        // glowed flat orange in game
+        if (!onOneBone && target.Where(t => !t.OneBoneOnly).ToList() is { Count: > 0 } bends) target = bends;
         // the very same material (a game model's own Mt_Eye_Outer onto another character) is right even without a base colour slot
         foreach (var n in new[] { name, madeFrom })
             if (n != null && target.FirstOrDefault(t => t.Transparency == want && string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)) is { } same0)

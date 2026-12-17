@@ -160,6 +160,8 @@ public sealed class CheckSubject
     internal readonly bool[][] Cloth;
     internal readonly string[] ClothWord;
     internal readonly float[][] Reach;
+    /// Carried in one piece on one bone (<see cref="FittedModel.Whole"/>): no part could come loose.
+    internal bool Whole;
 
     /// <param name="cloth">Per mesh: which vertices are clothes (null = none).</param>
     /// <param name="clothWord">Per mesh: what to call the clothes ("dress"), null = "clothes".</param>
@@ -183,7 +185,7 @@ public sealed class CheckSubject
 
     CheckSubject(PreviewModel model, CheckSubject like)
     {
-        Model = model; Target = like.Target; Cloth = like.Cloth; ClothWord = like.ClothWord; Reach = like.Reach;
+        Model = model; Target = like.Target; Cloth = like.Cloth; ClothWord = like.ClothWord; Reach = like.Reach; Whole = like.Whole;
     }
 
     /// The same meshes and cloth on another skeleton (after moving joints).
@@ -252,7 +254,7 @@ public sealed class CheckSubject
             }
             return r;
         }
-        return new CheckSubject(model, plan.Target, Cloth, Word, Reach);
+        return new CheckSubject(model, plan.Target, Cloth, Word, Reach) { Whole = plan.Fitted.Whole };
     }
 
     /// Source bones of scarves, cloaks, hair and other things that hang from the body: the game's skeleton has no bone for
@@ -1037,6 +1039,7 @@ public static class SwapCheck
         // the head is rigid: hair, lids and lashes riding on the head bone stay put however far they reach
         var onHead = new bool[m.Bones.Count];
         for (int i = 0; i < m.Bones.Count; i++) onHead[i] = m.Bones[i].Name is "Head" or "Head_2" || m.Bones[i].Parent >= 0 && onHead[m.Bones[i].Parent];
+        if (s.Whole) yield break;
         for (int mi = 0; mi < m.Meshes.Count; mi++)
         {
             var me = m.Meshes[mi]; int k = me.Influences;

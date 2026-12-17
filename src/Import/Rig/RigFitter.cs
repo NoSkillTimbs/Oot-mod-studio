@@ -571,19 +571,61 @@ public static class RigFitter
         }
         // real height: the head top where the file puts it, in metres (the fit's scale undone; the game's units are metres)
         if (rule == SizeRule.RealHeight) want = fit.Scale > 1e-6f ? have / fit.Scale : 0;
+        // a giant of the game (over 7 m): keeping its own height means a figure of its own size, not a giant;
+        // a file exactly one or two units tall was made to fit a box, and says nothing about its size
+        if (rule == SizeRule.RealHeight && HeadTop(target, target.Bone("Head")) is { } far && far - floor > Giant)
+        {
+            giant = true;
+            if (want is < 0.4f or > 3f || MathF.Abs(want - MathF.Round(want)) < 0.01f) want = 1.6f;
+        }
         if (have < 0.05f || want < 0.05f) return null;
         float s = want / have;
         // neither its file's size nor the fit's is one a character can have here (a cat whose stub legs were stretched to Link's)
         if (rule == SizeRule.RealHeight && (s < 0.5f || s > 2f) && TooTall(fit, target, floor, false, 1.2f)) return SizeTo(SizeRule.StandingHeight, fit, target, true);
         if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
         if (MathF.Abs(s - 1) < 1e-4f) return null;
+        float before = fit.Scale;
+        Rescale(fit, target, s);
+        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
+    }
+
+    /// The height (metres) a figure gets on a character its joints can't be matched to: the character's own, or the file's
+    /// when asked for and believable; on a giant a person's, never the giant's.
+    internal static float Height(float file, float character, SizeRule? rule)
+    {
+        bool told = file is >= 0.2f and <= 3f && MathF.Abs(file - MathF.Round(file)) > 0.01f, big = character > Giant;
+        return rule == SizeRule.RealHeight && told ? file : big ? told ? file : 1.6f : character;
+    }
+
+    /// A game character taller than this (metres) is no measure for a person.
+    const float Giant = 3.5f;
+    internal static bool IsGiant(PreviewModel target) { var b = target.Bounds(); return b.Max.Y - b.Min.Y > 2 * Giant; }
+
+    /// Gives an outfit the scale of the model it belongs to: the two files' shared bones say how their units compare.
+    /// Null: it has it already, or they share too few bones to tell.
+    internal static string? SizeLike(FittedModel fit, SourceModel src, ImportPlan like, PreviewModel target)
+    {
+        var at = like.Source.Bones.GroupBy(b => b.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().BindWorld.Translation, StringComparer.Ordinal);
+        var both = src.Bones.GroupBy(b => b.Name, StringComparer.Ordinal).Where(g => at.ContainsKey(g.Key)).Select(g => (Mine: g.First().BindWorld.Translation, Its: at[g.Key])).ToList();
+        if (both.Count < 8 || fit.Scale < 1e-6f) return null;
+        static float Spread(IReadOnlyList<Vector3> p) { var c = p.Aggregate(Vector3.Zero, (a, b) => a + b) / p.Count; return MathF.Sqrt(p.Average(x => Vector3.DistanceSquared(x, c))); }
+        float mine = Spread(both.Select(b => b.Mine).ToList()), its = Spread(both.Select(b => b.Its).ToList());
+        if (mine < 1e-6f || its < 1e-6f) return null;
+        float units = its / mine; if (MathF.Abs(units - 1) < 0.1f) units = 1;   // the same units, in another pose or with a longer coat
+        float s = like.Fitted.Scale * units / fit.Scale;
+        if (MathF.Abs(s - 1) < 1e-3f) return null;
+        Rescale(fit, target, s);
+        return $"size: as the model it is an outfit of (x{s:0.000})";
+    }
+
+    /// Scales a fit evenly about the point on the floor under its Waist.
+    static void Rescale(FittedModel fit, PreviewModel target, float s)
+    {
         var w = fit.Joints.TryGetValue("Waist", out var wj) ? wj : target.Bone("Waist") is int tw and >= 0 ? target.Bones[tw].BindWorld.Translation : Vector3.Zero;
-        var pivot = new Vector3(w.X, floor, w.Z);
+        var pivot = new Vector3(w.X, target.Bounds().Min.Y, w.Z);
         foreach (var mm in fit.Meshes) for (int v = 0; v < mm.VertexCount; v++) mm.Positions[v] = pivot + (mm.Positions[v] - pivot) * s;
         foreach (var key in fit.Joints.Keys.ToList()) fit.Joints[key] = pivot + (fit.Joints[key] - pivot) * s;
-        float before = fit.Scale;
         fit.Scale *= s;
-        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
     }
 
     /// A big head on tiny legs (a cartoon cat): with its hips at the game character's it would stand far over everybody.

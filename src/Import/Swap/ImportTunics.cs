@@ -31,6 +31,11 @@ public static class ImportTunics
         public List<string> Warnings { get; } = [];
     }
 
+    /// A tunic's outfit picked by the user, as a game model of its own (<see cref="Outfits"/>). Made is the tunic it was first
+    /// made for: two tunics with one outfit share its files.
+    public sealed record Outfit(string Made, string Name, byte[] Bfres, IReadOnlyDictionary<string, byte[]> Textures);
+
+    /// <param name="outfits">the outfits picked for tunics ("Goron", "Zora"); a tunic without one is made from the model itself</param>
     /// <param name="builtBfres">the imported model as written (plain)</param>
     /// <param name="read">a romfs file as the mod has it, else the game's (plain), or null</param>
     /// <param name="variantImages">an N64 play-as model's outfit images in a tunic's colour, by the file material index
@@ -43,7 +48,7 @@ public static class ImportTunics
     public static Output Make(ImportPlan plan, byte[] builtBfres, Func<string, byte[]?> read,
                               Func<Vector3, Dictionary<int, Materials.RgbaImage>?>? variantImages, (Vector3 Goron, Vector3 Zora) colours,
                               Func<IReadOnlyDictionary<string, string>, List<Materials.TextureWrite>, (byte[] Bfres, IReadOnlyDictionary<string, byte[]> Textures)>? rebuild = null,
-                              string? modelPath = null)
+                              string? modelPath = null, IReadOnlyDictionary<string, Outfit>? outfits = null)
     {
         var res = new Output();
         if (plan.TargetName != "Player_Adult") return res;
@@ -54,9 +59,23 @@ public static class ImportTunics
 
         // 1) the tunic models (N64 outfit recoloured), else the model itself
         var fmdbOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var materialsOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var armor in Armors)
         {
             string variant = armor[(armor.LastIndexOf('_') + 1)..];
+            if (outfits?.GetValueOrDefault(variant) is { } outfit)
+            {
+                string own = $"{fmdb}_{outfit.Made}", path = ResourcePaths.Model(project, own);
+                if (res.Files.All(f => f.RomfsPath != path))
+                {
+                    foreach (var (rel, tex) in outfit.Textures) res.Files.Add((rel, tex));
+                    res.Files.Add((path, BfresNames.Rename(outfit.Bfres, $"{project}.{own}", own)));
+                }
+                fmdbOf[armor] = own;
+                materialsOf[armor] = Preview.ResLoader.Load(outfit.Bfres).Models[0].Materials.Select(m => m.Name).ToList();
+                res.Notes.Add($"{variant} tunic: {path}, the outfit {outfit.Name}");
+                continue;
+            }
             var colour = variant == "Goron" ? colours.Goron : colours.Zora;
             var images = rebuild == null ? null : variantImages?.Invoke(colour);
             var renames = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -151,7 +170,7 @@ public static class ImportTunics
                 if (g == null) list.Add(g = new Dictionary<string, object?>(StringComparer.Ordinal) { ["GroupName"] = group });
                 // added to, never cut: the clip fix's split materials (ClipFix.Groups) are in these groups too
                 var names = g.GetValueOrDefault("MaterialNameList") as List<object?> ?? [];
-                foreach (var m in materials) if (want.Contains(m) && !names.OfType<string>().Contains(m)) names.Add(m);
+                foreach (var m in materialsOf.GetValueOrDefault(armor, materials)) if (want.Contains(m) && !names.OfType<string>().Contains(m)) names.Add(m);
                 g["MaterialNameList"] = names;
             }
             var outFiles = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);

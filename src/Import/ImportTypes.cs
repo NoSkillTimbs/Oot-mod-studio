@@ -142,6 +142,8 @@ public sealed class FittedModel
     public List<MeshData> Meshes { get; } = [];
     public List<SourceMaterial> Materials { get; } = [];
     public float Scale { get; set; } = 1;                       // applied source → game
+    /// Every corner on one bone: the fit carries the model as it is.
+    public bool Whole => Meshes.Count > 0 && Meshes.SelectMany(x => x.BoneIndices.Where((_, i) => i < x.Weights.Length && x.Weights[i] > 0)).Distinct().Take(2).Count() == 1;
     public List<string> Warnings { get; } = [];
     /// What the fitter did (scale basis, turn, limbs re-posed / stretched, influences used): informational, not problems.
     public List<string> Notes { get; } = [];

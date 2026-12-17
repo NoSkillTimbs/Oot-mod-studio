@@ -123,7 +123,8 @@ public static class ImportPipeline
 
     /// Version of the importer's output, stored with each build record. Builds with a lower number are flagged in the
     /// Mods tab ("built with an older importer"). 2 = the material resolver (made-from detail maps, own texture names).
-    public const int ImporterVersion = 2;
+    /// 3 = no material the game draws on one bone only under a part that bends (it glowed flat orange), and the size limits.
+    public const int ImporterVersion = 3;
 
     /// The made-from character guessed from bone names: the candidate sharing the largest share of its bones with the
     /// file, when at least 60 % of them match by name (Q10); null = "Nothing (made from scratch)".
@@ -145,10 +146,10 @@ public static class ImportPipeline
 
     /// Fits the source to the settings' character, with its parts, corrections and hand-moved joints as chosen.
     public static ImportPlan Prepare(Studio studio, SourceModel? source, string sourceFile, ImportSettings s, IProgress<(double, string)>? progress = null,
-                                     bool keepProportions = false, RigFitter.Options? fitOptions = null)
+                                     bool keepProportions = false, RigFitter.Options? fitOptions = null, ImportPlan? like = null)
     {
         if (source != null) source.BoneChoice = s.Bones;
-        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size);
+        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like);
         s.ApplyTo(plan);
         return plan;
     }
@@ -169,7 +170,7 @@ public static class ImportPipeline
     /// <param name="size">an own-shape fit: what its one uniform scale matches (null: <see cref="ImportFit.DefaultSize"/>)</param>
     public static ImportPlan Prepare(Studio studio, SourceModel? loaded, string sourceFile, string romfsPath, IProgress<(double, string)>? progress = null,
                                      string? madeFrom = null, bool keepFileColors = false, IReadOnlyDictionary<string, bool>? flatDetail = null, bool keepProportions = false, bool playAsColours = false, RigFitter.Options? fitOptions = null, float? n64Proportions = null,
-                                     SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null)
+                                     SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null, ImportPlan? like = null)
     {
         // rigidFit: an item (Item.ItemImport) - the meshes placed and weighted rigidly on the item's own skeleton; no
         // character mapper, no rig fitter, no face step. The colours, materials and shading data go as for a character.
@@ -209,9 +210,14 @@ public static class ImportPipeline
         RigFitter.Options? opt = null;
         // the shape first: what the model is and where its joints must be; the bones are matched to that
         ShapeReview? shape = null;
+        if (rigidFit == null && !RigFitter.IsGameModel(src)) ShapeReview.DropHeapedSkeleton(src);
         if (rigidFit == null && src.Bones.Count == 0 && !src.FromN64) PropParts.Wielded(src);
         if (rigidFit == null && !RigFitter.IsGameModel(src) && !src.FromN64)
-            using (ImportTimer.Time("fit/shape review")) shape = ShapeReview.Of(src);
+            using (ImportTimer.Time("fit/shape review"))
+            {
+                if (src.Bones.Count == 0) src.Warnings.AddRange(PropParts.OneExpression(src));   // spare faces and poses say nothing about the body
+                shape = ShapeReview.Of(src);
+            }
         if (rigidFit != null)
         {
             map = new RigMapping { SourceToTarget = new int[src.Bones.Count] };
@@ -224,13 +230,21 @@ public static class ImportPipeline
             fit = RoundBody.Fit(src, target, targetName, out map);
             opt = ImportFit.OwnShape(SizeRule.StandingHeight);   // its own joints, as any own-shape import
         }
+        else if (RoundBody.Carries(target) && !RigFitter.IsGameModel(src) && !src.FromN64 && (src.Bones.Count == 0 || shape is { Kind: not BodyKind.Other }))
+        {
+            progress?.Report((0.70, "placing the figure on its body"));
+            fit = RoundBody.Fit(src, target, targetName, out map, size);
+            opt = ImportFit.OwnShape(size ?? SizeRule.StandingHeight);
+        }
         else
         {
+        // a ball with stubs: one piece with four swinging ends, whatever its file's bones are
+        bool ball = shape?.Kind == BodyKind.Round && target.Bone("Arm_1_L") >= 0 && target.Bone("Leg_1_L") >= 0 && src.BoneChoice.Count == 0 && !RigFitter.IsGameModel(src) && RoundBody.AsBall(src);
         // a figure without a skeleton gets one, for a character with arms and legs to move it by
         if (src.Bones.Count == 0 && target.Bone("Arm_1_L") >= 0 && target.Bone("Leg_1_L") >= 0)
             using (ImportTimer.Time("fit/auto rig")) AutoRig.Apply(src);
-        using (ImportTimer.Time("fit/bone map")) map = BoneMapper.Map(src, target, shape);
-        shape?.Settle(map, target);
+        using (ImportTimer.Time("fit/bone map")) map = BoneMapper.Map(src, target, ball ? null : shape);
+        if (!ball) shape?.Settle(map, target);
         // what isn't the body's (a guitar at its feet, a basket in its hand): rides where it sits, or starts left out
         List<string> props = [];
         if (!RigFitter.IsGameModel(src) && !src.FromN64)
@@ -248,7 +262,8 @@ public static class ImportPipeline
                            : src.FromN64 && Swap.ModelSwap.IsPlayer(targetName) ? DefaultFit(src, targetName, size)
                            : n64Proportions is { } np0 ? new RigFitter.Options { MatchN64Proportions = np0 } : DefaultFit(src, targetName, size));
         using (ImportTimer.Time("fit/rig fit"))
-            fit = RigFitter.Fit(src, map, target, targetName, opt, shape);
+            fit = RigFitter.Fit(src, map, target, targetName, opt, ball ? null : shape);
+        if (like != null && RigFitter.SizeLike(fit, src, like, target) is { } sameSize) fit.Notes.Add(sameSize);   // an outfit of that model: a hat or a hood is no other height
         fit.Warnings.AddRange(props);
         if (target.Bone("Arm_1_L") >= 0 && !src.FromN64 && shape?.Kind == BodyKind.Round) fit.Warnings.Insert(0, RoundBody.Advice);
         }
@@ -455,8 +470,8 @@ public static class ImportPipeline
 
     public static ImportOutput Build(Studio studio, ImportPlan plan, int triangles, string modRomfs, bool keepGameHead = false,
                                      IProgress<(double, string)>? progress = null, bool gameWeights = false, bool physics = true, OotModStudio.Import.Build.BuiltModel? built = null,
-                                     Swap.FitPolicy? policy = null, bool cutscenes = true, Func<string, bool>? cutsceneFilter = null) =>
-        Build(studio, plan, Chosen(plan, triangles, keepGameHead, gameWeights, physics), modRomfs, progress, built, policy, cutscenes, cutsceneFilter);
+                                     Swap.FitPolicy? policy = null, bool cutscenes = true, Func<string, bool>? cutsceneFilter = null, IReadOnlyDictionary<string, TunicLook>? tunics = null) =>
+        Build(studio, plan, Chosen(plan, triangles, keepGameHead, gameWeights, physics) with { Tunics = tunics ?? new Dictionary<string, TunicLook>() }, modRomfs, progress, built, policy, cutscenes, cutsceneFilter);
 
     /// Reduces to the settings' triangles (LOD0), builds the LOD chain like the character's own, and writes the game file,
     /// its textures and everything that goes with it into <paramref name="modRomfs"/> as one change: what it replaces is
@@ -480,113 +495,13 @@ public static class ImportPipeline
         using (ImportTimer.Time("build/built model")) built ??= OotModStudio.Import.Build.BuiltModel.Make(studio, plan, physics, gameWeights);
         var physicsNotes = new List<string>(built.Notes);
         var physicsWarnings = new List<string>(built.Warnings);
-        IReadOnlyList<MeshData> parts = built.Parts;
-
-        // 1) meshes the game can index (16-bit per LOD range), then reduce + LODs
-        progress?.Report((0.02, "preparing meshes"));
-        // each part carries its resolved material's index from here on (split and LOD steps keep it)
-        // keeping the game's head: the file's own face parts (face skin, eyes, brows, lashes, eyelids, teeth) give way to
-        // the game's; its hair stays (the game's hair shapes are dropped instead, see below)
-        // (the parts' bone indices are the built skeleton's: with physics it has the made-from's cloth bones after the
-        // target's own, so the target's skeleton alone is too short for them)
-        var headBone = built.Skeleton.Bone("Head");
-        bool FileHeadPart(MeshData m, int i) => keepGameHead && headBone >= 0 && !IsHair(m.Name, plan.Materials.For(i).Borrowed) && MostlyUnder(built.Skeleton, m, headBone);
-        var tPrep = ImportTimer.Time("build/clean + split");
-        var meshes = parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m) && !FileHeadPart(x.m, x.i)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial[x.i]))
-                                       .SelectMany(m => MeshReducer.Split(MeshReducer.Clean(m))).ToList();
-        tPrep.Dispose();
-        int target = Math.Min(triangles, meshes.Sum(m => m.TriangleCount));
-        // distant levels reduced only as far as the target's own (a low-poly model keeps its triangles: Budget.LodRatios)
-        var ratios = Mesh.Budget.LodRatios(plan.VanillaStats, target);
-        // small face details (lashes, brows, eyes, teeth) keep every triangle in LOD0: they are thin alpha cards,
-        // and reducing them thins lashes and brows out; the rest of the model is reduced to the remaining budget
-        var details = meshes.Where(m => IsFaceDetail(m, plan.Materials)).ToList();
-        int detailTris = details.Sum(m => m.TriangleCount);
-        if (details.Count == 0 || detailTris >= target / 2) { details.Clear(); detailTris = 0; }
-        // hair gets its own detail levels too: reduced with the body, a body that hardly reduces (a dense imported body)
-        // made every distant level take the whole shortfall from the hair, which folded into a few sheets and vanished
-        // a few metres away (Malon's hair kept 6% at LOD1). Its share of the budget is its share of the triangles.
-        var hair = meshes.Where(m => !details.Contains(m) && IsHair(m.Name, plan.Materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed)).ToList();
-        var body = meshes.Where(m => !details.Contains(m) && !hair.Contains(m)).ToList();
-        if (body.Count == 0) { body = hair; hair = []; }
-        int rest = Math.Max(1, target - detailTris);
-        int hairSrc = hair.Sum(m => m.TriangleCount), bodySrc = body.Sum(m => m.TriangleCount);
-        int hairTarget = hair.Count == 0 ? 0 : Math.Clamp((int)((long)rest * hairSrc / Math.Max(1, hairSrc + bodySrc)), 1, Math.Max(1, rest - 1));
-        int bodyTarget = Math.Max(1, rest - hairTarget);
-        var tReduce = ImportTimer.Time("build/reduce + LODs");
-        // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
-        var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios)) : null;
-        var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios)) : null;
-        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, null, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
-        if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
-        if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
-        tReduce.Dispose();
-
-        // 2) which game parts go: everything, or everything but the head (face, eyes, teeth) when asked to keep it
-        var tTpl = ImportTimer.Time("build/skeleton template + shapes");
-        var template = built.WriteTemplate(out var skelReport);
-        physicsNotes.Add($"skeleton: {skelReport}");
-        var req = new BuildRequest { TemplateBfres = template, RomfsPath = plan.RomfsPath };
-        var head = plan.Target.Bone("Head");
-        var tplShapes = BfresBuilder.ReadShapes(plan.TemplatePlain);
-        tTpl.Dispose();
-        foreach (var s in tplShapes)
-        {
-            bool isHead = keepGameHead && head >= 0 && !IsHair(s.Name, s.Material) && MostlyUnder(plan.Target, s.Mesh.Mesh, head);
-            if (!isHead) req.DropTemplateShapes.Add(s.Name);
-        }
-        // (second UVs, colour masks and bake data were filled per part in Prepare; weights are the built model's)
-        req.Meshes.AddRange(lods);
-        req.Materials = plan.Materials;
-        // kept game parts whose 8-bit rigid bone indices couldn't take the added skinning slots (e.g. the game's eyes
-        // kept with "Keep the game's head" on a physics swap): written again by the writer, which uses wide indices,
-        // with their own game material unchanged (the extra materials are removed from the plan after the build)
-        int planMaterials = plan.Materials.Materials.Count;
-        foreach (var s in tplShapes.Where(s => skelReport.RigidOverflow.Contains(s.ShapeIndex) && !req.DropTemplateShapes.Contains(s.Name) && s.Mesh.Lods.Count > 0))
-        {
-            int mi = plan.Materials.Materials.FindIndex(planMaterials, r => r.UseGameMaterial && r.Borrowed == s.Material);
-            if (mi < 0)
-            {
-                mi = plan.Materials.Materials.Count;
-                plan.Materials.Materials.Add(new Materials.ResolvedMaterial { Name = s.Material, Borrowed = s.Material, BaseColour = Materials.RgbaImage.Solid(128, 128, 128), UseGameMaterial = true, BaseFrom = Materials.BaseColourSource.Game });
-            }
-            req.DropTemplateShapes.Add(s.Name);
-            s.Mesh.Mesh.Name = s.Name;
-            s.Mesh.Mesh.Material = mi;
-            req.Meshes.Add(s.Mesh);
-            physicsNotes.Add($"kept game part {s.Name}: written again with wide bone indices (its 8-bit ones couldn't take the added skinning slots)");
-        }
-        // a Moblin's spear, a Stalfos's sword and shield: the old character's weapon stays, in the new model's hand
-        if (plan.Item == null && !Swap.ModelSwap.IsPlayer(plan.TargetName)) Swap.HeldWeapon.Onto(req, plan.TemplatePlain, physicsNotes);
         var nameNotes = new List<string>();
-        if (studio.Vanilla is { } van)
-        {
-            // texture names (Q9): the target's own names no other game model uses and nothing unchanged still references
-            progress?.Report((0.69, "choosing texture names"));
-            var tNames = ImportTimer.Time("build/texture names");
-            var owners = Materials.TextureOwners.For(studio);
-            const string pre = "Tex/", suf = ".bntx.zs";
-            var gameTex = van.Paths.Where(p => p.StartsWith(pre, StringComparison.Ordinal) && p.EndsWith(suf, StringComparison.Ordinal))
-                                   .Select(p => p[pre.Length..^suf.Length]).ToHashSet(StringComparer.Ordinal);
-            var targetRefs = new HashSet<string>(plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture)), StringComparer.Ordinal);
-            var stillUsed = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var s in tplShapes.Where(s => !req.DropTemplateShapes.Contains(s.Name)))
-                if (plan.TargetMaterials.FirstOrDefault(m => m.Name == s.Material) is { } km) stillUsed.UnionWith(km.Slots.Select(x => x.Texture));
-            foreach (var r in plan.Materials.Materials.Where(r => r.UseGameMaterial))
-                if (plan.TargetMaterials.FirstOrDefault(m => m.Name == r.Borrowed) is { } gm) stillUsed.UnionWith(gm.Slots.Select(x => x.Texture));
-            // candidates: the names its materials reference, then its other textures in the game files that nothing references
-            var candidates = plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture))
-                .Concat(gameTex.Where(t => t.Contains(plan.TargetName, StringComparison.Ordinal) && owners.UsersOf(t).Count == 0).OrderBy(t => t, StringComparer.Ordinal));
-            var pool = new Materials.TextureNamePool(candidates, gameTex.Contains, owners, plan.RomfsPath, stillUsed, plan.TargetName);
-            var tFlat = ImportTimer.Time("build/flat game textures");
-            var neutral = FlatGameTextures(GameModelSource.GameTextures(studio), targetRefs.Where(t => owners.IsCommon(t, plan.TargetName) && gameTex.Contains(t)));
-            tFlat.Dispose();
-            req.TextureWrites.AddRange(Materials.TextureNaming.Assign(plan.Materials, plan.TargetMaterials, pool, targetRefs, nameNotes, n => neutral.GetValueOrDefault(n)));
-            tNames.Dispose();
-            req.ReadGameTexture = n => van.Read(pre + n + suf) is { } raw ? studio.Game.Decompress(raw, pre + n + suf) : null;
-        }
-        else throw new InvalidOperationException("Set the game dump in Settings first.");
+        var (req, lods, skelReport, planMaterials) = Request(studio, plan, built, triangles, keepGameHead, physicsNotes, nameNotes, progress);
 
+        // the outfits picked for the Goron and Zora tunics, each a model of its own
+        var outfits = new Dictionary<string, Swap.ImportTunics.Outfit>(StringComparer.Ordinal);
+        if (plan.TargetName == "Player_Adult" && chosen.Tunics.Count > 0)
+            using (ImportTimer.Time("build/outfits")) outfits = DressTunics(studio, plan, chosen, System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, physicsNotes, physicsWarnings, progress);
         progress?.Report((0.70, "writing the game model"));
         BuildResult result;
         try { using (ImportTimer.Time("build/bfres writer (incl. textures)")) result = new BfresBuilder().Build(req); }
@@ -649,7 +564,7 @@ public static class ImportPipeline
             // the mod's kept adjustments (Fit.ImportAdjust: steps removed, fixes approved, clips ignored), replayed
             var adjust = Fit.ImportAdjust.For(modelRoot, plan.RomfsPath, out var adjustProblem);
             if (adjustProblem != null) physicsWarnings.Add($"clip fixes: {Fit.ImportAdjust.FileName} couldn't be read ({adjustProblem}); the automatic fixes are made as for a new import");
-            var done = FinishPlayer(studio, plan, req, modelRel, modelPlain, clothRel, clothBytes, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust);
+            var done = FinishPlayer(studio, plan, req, modelRel, modelPlain, clothRel, clothBytes, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
             finished = done;
             clipsChecked = done.Clips;
             if (done.Clips is { } clips && (clips.Steps.Any() || adjust.Steps.Count > 0) && adjustProblem == null
@@ -795,6 +710,7 @@ public static class ImportPipeline
         progress?.Report((0.95, "writing into the mod"));
         using (ImportTimer.Time("build/write + record + previous build"))
         {
+            if (chosen.Tunics.Count > 0) settings.Tunics = Outfits.Keep(chosen.Tunics.Where(t => outfits.ContainsKey(t.Key)).ToDictionary(), modelRoot);   // the mod has their files for a rebuild
             var writes = Mods.ModWrites.WriteAll(into, ready);
             try { output.Removed.AddRange(ReplacePreviousBuild(modRomfs, plan, writes.Select(w => w.File).Concat(keptFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), settings)); }
             catch { Mods.ModWrites.UndoAll(writes); throw; }
@@ -811,6 +727,173 @@ public static class ImportPipeline
         tRestbl.Dispose();
         progress?.Report((1, "done"));
         return output;
+    }
+
+    /// The outfits picked for the tunics (<see cref="ImportSettings.Tunics"/>) as game models: each file read, fitted like the
+    /// model itself at its size, and written with pictures of its own. One that can't be read is a warning, and its tunic
+    /// shows the model itself.
+    static Dictionary<string, Swap.ImportTunics.Outfit> DressTunics(Studio studio, ImportPlan plan, ImportSettings chosen, string modRoot, List<string> notes, List<string> warnings, IProgress<(double, string)>? progress)
+    {
+        var res = new Dictionary<string, Swap.ImportTunics.Outfit>(StringComparer.Ordinal);
+        var made = new Dictionary<TunicLook, Swap.ImportTunics.Outfit>();
+        foreach (var (tunic, look) in chosen.Tunics.Where(t => Outfits.Tunics.Contains(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            string name = look.File.Length == 0 ? look.Colours ?? "the model itself" : System.IO.Path.GetFileName(look.File) + (look.Colours != null ? $", {look.Colours}" : "");
+            try
+            {
+                progress?.Report((0.66, $"the {tunic} tunic's outfit ({name})"));
+                if (!made.TryGetValue(look, out var outfit))
+                {
+                    var (p, built) = Dress(studio, plan, chosen, look, modRoot);
+                    var said = new List<string>();
+                    int triangles = look.File.Length == 0 ? chosen.TrianglesFor(plan) : Math.Min(chosen.Triangles, Math.Max(1, p.SourceTriangles));
+                    var (req, _, _, own) = Request(studio, p, built, triangles, chosen.KeepHead, said, said, null, $"{plan.TargetName}_{tunic}");
+                    var r = new BfresBuilder().Build(req);
+                    if (p.Materials.Materials.Count > own) p.Materials.Materials.RemoveRange(own, p.Materials.Materials.Count - own);
+                    var bfres = RigFitter.IsGameModel(p.Source) ? r.Bfres : Swap.NpcAnimBake.EyesOffLookControl(r.Bfres) ?? r.Bfres;
+                    made[look] = outfit = new(tunic, name, bfres, r.Textures);
+                    warnings.AddRange(p.Source.Warnings.Concat(p.Fitted.Warnings).Concat(r.Warnings).Distinct().Where(w => !plan.Source.Warnings.Contains(w) && !plan.Fitted.Warnings.Contains(w)).Take(4).Select(w => $"{tunic} tunic: {w}"));
+                }
+                res[tunic] = outfit;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or NotSupportedException or ArgumentException or UnauthorizedAccessException)
+            { warnings.Add($"{tunic} tunic: {name} couldn't be used ({e.Message}); it shows the model itself"); }
+        }
+        return res;
+    }
+
+    /// An outfit fitted as the model it belongs to is: the same settings and size, its own bones, parts and materials.
+    public static (ImportPlan Plan, OotModStudio.Import.Build.BuiltModel Built) Dress(Studio studio, ImportPlan plan, ImportSettings chosen, TunicLook look, string modRoot, IProgress<(double, string)>? progress = null)
+    {
+        var whole = Outfits.In(look, modRoot, plan.Source.File);
+        var src = Outfits.Read(whole);
+        // joints moved by hand are moved on the same skeleton only; a bone picked is one the file has
+        var has = src.Bones.Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
+        bool same = look.File.Length == 0 || plan.Source.Bones.Count > 0 && plan.Source.Bones.Count(b => has.Contains(b.Name)) >= 0.8f * plan.Source.Bones.Count;
+        var none = new Dictionary<string, System.Numerics.Vector3>();
+        var s = chosen with
+        {
+            Size = plan.Size ?? chosen.Size, Bones = chosen.Bones.Where(b => has.Contains(b.Value)).ToDictionary(StringComparer.Ordinal),
+            Corrections = look.File.Length == 0 ? chosen.Corrections : none, HandOffsets = same ? chosen.HandOffsets : none, HandTurns = same ? chosen.HandTurns : new Dictionary<string, System.Numerics.Quaternion>(),
+        };
+        var p = Prepare(studio, src, whole.File, s, progress, plan.OwnShape && !src.FromN64, like: plan);
+        return (p, OotModStudio.Import.Build.BuiltModel.Make(studio, p, chosen.Physics, chosen.GameWeights ?? LooksLikeGameEdit(p)));
+    }
+
+    /// A built model as the game file's writer takes it: its parts reduced to <paramref name="triangles"/> with their LODs,
+    /// the game's own parts that stay, and every texture under a name (of its own with <paramref name="textureLabel"/>:
+    /// a tunic's outfit, written beside the model). Materials added for kept game parts are the plan's after
+    /// PlanMaterials: the caller takes them off again.
+    static (BuildRequest Req, List<LodMesh> Lods, SkeletonWriter.Report Skeleton, int PlanMaterials) Request(Studio studio, ImportPlan plan, OotModStudio.Import.Build.BuiltModel built,
+        int triangles, bool keepGameHead, List<string> physicsNotes, List<string> nameNotes, IProgress<(double, string)>? progress, string? textureLabel = null)
+    {
+        IReadOnlyList<MeshData> parts = built.Parts;
+
+        // 1) meshes the game can index (16-bit per LOD range), then reduce + LODs
+        progress?.Report((0.02, "preparing meshes"));
+        // each part carries its resolved material's index from here on (split and LOD steps keep it)
+        // keeping the game's head: the file's own face parts (face skin, eyes, brows, lashes, eyelids, teeth) give way to
+        // the game's; its hair stays (the game's hair shapes are dropped instead, see below)
+        // (the parts' bone indices are the built skeleton's: with physics it has the made-from's cloth bones after the
+        // target's own, so the target's skeleton alone is too short for them)
+        var headBone = built.Skeleton.Bone("Head");
+        bool FileHeadPart(MeshData m, int i) => keepGameHead && headBone >= 0 && !IsHair(m.Name, plan.Materials.For(i).Borrowed) && MostlyUnder(built.Skeleton, m, headBone);
+        var tPrep = ImportTimer.Time("build/clean + split");
+        var meshes = parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m) && !FileHeadPart(x.m, x.i)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial[x.i]))
+                                       .SelectMany(m => MeshReducer.Split(MeshReducer.Clean(m))).ToList();
+        tPrep.Dispose();
+        int target = Math.Min(triangles, meshes.Sum(m => m.TriangleCount));
+        // distant levels reduced only as far as the target's own (a low-poly model keeps its triangles: Budget.LodRatios)
+        var ratios = Mesh.Budget.LodRatios(plan.VanillaStats, target);
+        // small face details (lashes, brows, eyes, teeth) keep every triangle in LOD0: they are thin alpha cards,
+        // and reducing them thins lashes and brows out; the rest of the model is reduced to the remaining budget
+        var details = meshes.Where(m => IsFaceDetail(m, plan.Materials)).ToList();
+        int detailTris = details.Sum(m => m.TriangleCount);
+        if (details.Count == 0 || detailTris >= target / 2) { details.Clear(); detailTris = 0; }
+        // hair gets its own detail levels too: reduced with the body, a body that hardly reduces (a dense imported body)
+        // made every distant level take the whole shortfall from the hair, which folded into a few sheets and vanished
+        // a few metres away (Malon's hair kept 6% at LOD1). Its share of the budget is its share of the triangles.
+        var hair = meshes.Where(m => !details.Contains(m) && IsHair(m.Name, plan.Materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed)).ToList();
+        var body = meshes.Where(m => !details.Contains(m) && !hair.Contains(m)).ToList();
+        if (body.Count == 0) { body = hair; hair = []; }
+        int rest = Math.Max(1, target - detailTris);
+        int hairSrc = hair.Sum(m => m.TriangleCount), bodySrc = body.Sum(m => m.TriangleCount);
+        int hairTarget = hair.Count == 0 ? 0 : Math.Clamp((int)((long)rest * hairSrc / Math.Max(1, hairSrc + bodySrc)), 1, Math.Max(1, rest - 1));
+        int bodyTarget = Math.Max(1, rest - hairTarget);
+        var tReduce = ImportTimer.Time("build/reduce + LODs");
+        // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
+        var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios)) : null;
+        var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios)) : null;
+        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, null, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
+        if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
+        if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
+        tReduce.Dispose();
+
+        // 2) which game parts go: everything, or everything but the head (face, eyes, teeth) when asked to keep it
+        var tTpl = ImportTimer.Time("build/skeleton template + shapes");
+        var template = built.WriteTemplate(out var skelReport);
+        physicsNotes.Add($"skeleton: {skelReport}");
+        var req = new BuildRequest { TemplateBfres = template, RomfsPath = plan.RomfsPath };
+        var head = plan.Target.Bone("Head");
+        var tplShapes = BfresBuilder.ReadShapes(plan.TemplatePlain);
+        tTpl.Dispose();
+        foreach (var s in tplShapes)
+        {
+            bool isHead = keepGameHead && head >= 0 && !IsHair(s.Name, s.Material) && MostlyUnder(plan.Target, s.Mesh.Mesh, head);
+            if (!isHead) req.DropTemplateShapes.Add(s.Name);
+        }
+        // (second UVs, colour masks and bake data were filled per part in Prepare; weights are the built model's)
+        req.Meshes.AddRange(lods);
+        req.Materials = plan.Materials;
+        // kept game parts whose 8-bit rigid bone indices couldn't take the added skinning slots (e.g. the game's eyes
+        // kept with "Keep the game's head" on a physics swap): written again by the writer, which uses wide indices,
+        // with their own game material unchanged (the extra materials are removed from the plan after the build)
+        int planMaterials = plan.Materials.Materials.Count;
+        foreach (var s in tplShapes.Where(s => skelReport.RigidOverflow.Contains(s.ShapeIndex) && !req.DropTemplateShapes.Contains(s.Name) && s.Mesh.Lods.Count > 0))
+        {
+            int mi = plan.Materials.Materials.FindIndex(planMaterials, r => r.UseGameMaterial && r.Borrowed == s.Material);
+            if (mi < 0)
+            {
+                mi = plan.Materials.Materials.Count;
+                plan.Materials.Materials.Add(new Materials.ResolvedMaterial { Name = s.Material, Borrowed = s.Material, BaseColour = Materials.RgbaImage.Solid(128, 128, 128), UseGameMaterial = true, BaseFrom = Materials.BaseColourSource.Game });
+            }
+            req.DropTemplateShapes.Add(s.Name);
+            s.Mesh.Mesh.Name = s.Name;
+            s.Mesh.Mesh.Material = mi;
+            req.Meshes.Add(s.Mesh);
+            physicsNotes.Add($"kept game part {s.Name}: written again with wide bone indices (its 8-bit ones couldn't take the added skinning slots)");
+        }
+        // a Moblin's spear, a Stalfos's sword and shield: the old character's weapon stays, in the new model's hand
+        if (plan.Item == null && !Swap.ModelSwap.IsPlayer(plan.TargetName)) Swap.HeldWeapon.Onto(req, plan.TemplatePlain, physicsNotes);
+        if (studio.Vanilla is { } van)
+        {
+            // texture names (Q9): the target's own names no other game model uses and nothing unchanged still references
+            progress?.Report((0.69, "choosing texture names"));
+            var tNames = ImportTimer.Time("build/texture names");
+            var owners = Materials.TextureOwners.For(studio);
+            const string pre = "Tex/", suf = ".bntx.zs";
+            var gameTex = van.Paths.Where(p => p.StartsWith(pre, StringComparison.Ordinal) && p.EndsWith(suf, StringComparison.Ordinal))
+                                   .Select(p => p[pre.Length..^suf.Length]).ToHashSet(StringComparer.Ordinal);
+            var targetRefs = new HashSet<string>(plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture)), StringComparer.Ordinal);
+            var stillUsed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var s in tplShapes.Where(s => !req.DropTemplateShapes.Contains(s.Name)))
+                if (plan.TargetMaterials.FirstOrDefault(m => m.Name == s.Material) is { } km) stillUsed.UnionWith(km.Slots.Select(x => x.Texture));
+            foreach (var r in plan.Materials.Materials.Where(r => r.UseGameMaterial))
+                if (plan.TargetMaterials.FirstOrDefault(m => m.Name == r.Borrowed) is { } gm) stillUsed.UnionWith(gm.Slots.Select(x => x.Texture));
+            // candidates: the names its materials reference, then its other textures in the game files that nothing references
+            var candidates = plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture))
+                .Concat(gameTex.Where(t => t.Contains(plan.TargetName, StringComparison.Ordinal) && owners.UsersOf(t).Count == 0).OrderBy(t => t, StringComparer.Ordinal));
+            // an outfit's pictures go under names of their own: the model beside it has the character's
+            var pool = new Materials.TextureNamePool(textureLabel == null ? candidates : [], gameTex.Contains, owners, plan.RomfsPath, stillUsed, textureLabel ?? plan.TargetName);
+            var tFlat = ImportTimer.Time("build/flat game textures");
+            var neutral = FlatGameTextures(GameModelSource.GameTextures(studio), targetRefs.Where(t => owners.IsCommon(t, plan.TargetName) && gameTex.Contains(t)));
+            tFlat.Dispose();
+            req.TextureWrites.AddRange(Materials.TextureNaming.Assign(plan.Materials, plan.TargetMaterials, pool, targetRefs, nameNotes, n => neutral.GetValueOrDefault(n)));
+            tNames.Dispose();
+            req.ReadGameTexture = n => van.Read(pre + n + suf) is { } raw ? studio.Game.Decompress(raw, pre + n + suf) : null;
+        }
+        else throw new InvalidOperationException("Set the game dump in Settings first.");
+        return (req, lods, skelReport, planMaterials);
     }
 
     /// The previous build's re-fitted cutscene files can be kept: its record (for <paramref name="target"/>) has the same
@@ -865,7 +948,8 @@ public static class ImportPipeline
     /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it); its head gear
     /// point is already on its own head (the built skeleton's Head_2: <see cref="Swap.HeadGearSeat"/>).
     static Swap.PlayerFinish.Outcome FinishPlayer(Studio studio, ImportPlan plan, BuildRequest req, string modelPath, byte[] modelBytes, string? clothPath, byte[]? clothBytes, byte[]? pack,
-                                                  Func<string, byte[]?> current, Func<string, byte[]?> game, Swap.FitPolicy policy, IReadOnlyDictionary<string, byte[]>? extra = null, Fit.ImportAdjust.Record? adjust = null)
+                                                  Func<string, byte[]?> current, Func<string, byte[]?> game, Swap.FitPolicy policy, IReadOnlyDictionary<string, byte[]>? extra = null, Fit.ImportAdjust.Record? adjust = null,
+                                                  IReadOnlyDictionary<string, Swap.ImportTunics.Outfit>? outfits = null)
     {
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [modelPath] = modelBytes };
         if (clothPath != null && clothBytes != null) files[clothPath] = clothBytes;
@@ -897,7 +981,7 @@ public static class ImportPipeline
                             req.TextureWrites.Clear(); req.TextureWrites.AddRange(keep);
                         }
                     }
-                    return Swap.ImportTunics.Make(plan, model, read, Swap.ImportTunics.N64Variants(plan), (goron, zora), Rebuild, ownModel);
+                    return Swap.ImportTunics.Make(plan, model, read, Swap.ImportTunics.N64Variants(plan), (goron, zora), Rebuild, ownModel, outfits);
                 }
                 catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
                 {

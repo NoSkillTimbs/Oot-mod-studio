@@ -216,7 +216,7 @@ public sealed partial class MainForm
         rows.Row(textured, show, gameBar.Colours, wire, skeleton);
         rows.Row(gameBar);
         // the skeleton editor's controls, while the skeleton shows (SkeletonBar; saving: MainForm.JointSave.cs)
-        rows.Row(new SkeletonBar(vp, JointSaves(vp)));
+        rows.SetAside(new SkeletonBar(vp, JointSaves(vp)));   // a box at the right of the rows, which move left for it
         var under = new PreviewRows(rows);
         frame.Controls.Add(under);
         under.BringToFront();

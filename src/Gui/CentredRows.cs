@@ -1,3 +1,5 @@
+using OotModStudio.Gui.Shell2;
+
 namespace OotModStudio.Gui;
 
 /// The dropdowns and switches under a 3D preview: one row per group (<see cref="Row"/>), each centred. A group wider
@@ -6,6 +8,7 @@ namespace OotModStudio.Gui;
 public class CentredRows : Panel
 {
     readonly List<Control[]> _rows = [];
+    AsideBox? _aside;
 
     public CentredRows() { BackColor = Color.Transparent; Margin = Padding.Empty; }
 
@@ -18,6 +21,17 @@ public class CentredRows : Panel
         _rows.Add(controls);
         Controls.AddRange(controls);
     }
+
+    /// A box at the right of the rows (the skeleton tools) while it is visible, never under them: the rows move left and are
+    /// centred in what is left, and where that is little the box makes itself narrower (<see cref="AsideBox.FitIn"/>).
+    public void SetAside(AsideBox box)
+    {
+        _aside = box;
+        Controls.Add(box);
+    }
+
+    /// The box of <see cref="SetAside"/>, if any.
+    public AsideBox? Aside => _aside;
 
     /// The muted words a group starts with.
     protected static Label Caption(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false, Tag = "muted", Margin = new Padding(0, 0, 4, 0) };
@@ -48,6 +62,15 @@ public class CentredRows : Panel
     int Arrange(int width, bool place)
     {
         int y = Padding.Top, left = Padding.Left, room = Math.Max(1, width - Padding.Horizontal);
+        int low = 0;
+        if (_aside is { Visible: true } box)
+        {
+            var m = box.Margin; int all = room;
+            box.FitIn(all - m.Horizontal - Metrics.Px(this, 250));
+            room = Math.Max(1, all - box.Width - m.Horizontal);
+            if (place) box.SetBounds(left + all - m.Right - box.Width, y + m.Top, box.Width, box.Height);
+            low = y + box.Height + m.Vertical;
+        }
         foreach (var row in _rows)
         {
             var line = new List<(Control C, Size Size)>(); int used = 0;
@@ -81,6 +104,14 @@ public class CentredRows : Panel
                 y += h; line.Clear(); used = 0;
             }
         }
+        y = Math.Max(y, low);
         return y + Padding.Bottom;
     }
+}
+
+/// A box beside the rows (<see cref="CentredRows.SetAside"/>) that can make do with less width.
+public abstract class AsideBox : Panel
+{
+    /// Takes the best form that is at most <paramref name="width"/> wide, or the narrowest there is.
+    public abstract void FitIn(int width);
 }

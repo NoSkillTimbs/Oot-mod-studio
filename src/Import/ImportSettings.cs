@@ -53,6 +53,9 @@ public sealed record ImportSettings
     /// Joints dragged by hand: offsets from the fitted joint in the file's units.
     public IReadOnlyDictionary<string, Vector3> HandOffsets { get; init; } = new Dictionary<string, Vector3>();
 
+    /// What a tunic shows instead of the model itself ("Goron", "Zora"; <see cref="Outfits"/>): an import onto the adult player.
+    public IReadOnlyDictionary<string, TunicLook> Tunics { get; init; } = new Dictionary<string, TunicLook>();
+
     /// Joints turned by hand, about their own axes (by game bone).
     public IReadOnlyDictionary<string, Quaternion> HandTurns { get; init; } = new Dictionary<string, Quaternion>();
 
@@ -118,6 +121,7 @@ public sealed record ImportSettings
         JointOverrides = Points(Corrections), HandJointOffsets = Points(HandOffsets), HandJointTurns = Turns(HandTurns),
         Fit = plan.Item != null ? OotModStudio.Import.Item.ItemImport.FitWord : Rig.RigFitter.IsGameModel(plan.Source) ? null : plan.OwnShape ? "own shape" : "onto the game's joints",
         Item = plan.Item?.Clone(),
+        Tunics = Tunics.Count > 0 ? new(Tunics) : null,
         Size = plan.Size is { } sz ? Rig.ImportFit.Word(sz) : null,
     };
 
@@ -133,6 +137,7 @@ public sealed record ImportSettings
         Parts = s.PartTicks ?? (s.LeftOut ?? []).ToDictionary(p => p, _ => false, StringComparer.Ordinal),
         Bones = s.BoneChoice ?? [],
         Corrections = Points(s.JointOverrides), HandOffsets = Points(s.HandJointOffsets), HandTurns = Turns(s.HandJointTurns),
+        Tunics = s.Tunics ?? [],
     };
 }
 

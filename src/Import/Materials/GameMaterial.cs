@@ -29,6 +29,12 @@ public sealed class GameMaterial
     /// The shader reads the vertex colour attribute _c0 (<see cref="PreviewMaterial.VertexColours"/>).
     public bool ReadsVertexColours { get; set; }
 
+    /// How many bones move a vertex on the parts the game draws with it. The game ships a material's shader for these
+    /// counts only. Null: not known.
+    public IReadOnlyList<int>? SkinCounts { get; init; }
+    /// The game draws it only on parts that hang on one bone (a headband, an eye).
+    public bool OneBoneOnly => SkinCounts is { Count: > 0 } c && c.All(n => n < 2);
+
     /// The colour parameter a shader option selects (110..115 → ns_param_color0..5), or null (a texture, a LUT, unset).
     public string? SelectedColourParam(string option) =>
         Options.TryGetValue(option, out var v) && int.TryParse(v, out int sel) && sel is >= 110 and <= 115 ? $"ns_param_color{sel - 110}" : null;
@@ -49,9 +55,9 @@ public sealed class GameMaterial
     public string? Texture(string sampler) => Slots.FirstOrDefault(s => s.Sampler == sampler).Texture;
 
     /// The same view of a preview material (no parameters), e.g. for tests.
-    public static GameMaterial From(PreviewMaterial m)
+    public static GameMaterial From(PreviewMaterial m, IReadOnlyList<int>? skinCounts = null)
     {
-        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours };
+        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours, SkinCounts = skinCounts };
         foreach (var kv in m.Textures) g.Slots.Add((kv.Key, kv.Value));
         return g;
     }
@@ -65,7 +71,8 @@ public sealed class GameMaterial
         var mats = res.Models[0].Materials;
         for (int i = 0; i < mats.Count; i++)
         {
-            var g = From(pm.Materials[i]);
+            int at = i;
+            var g = From(pm.Materials[i], res.Models[0].Shapes.Where(s => s.MaterialIndex == at).Select(s => (int)s.VertexSkinCount).Distinct().Order().ToList());
             var m = mats[i];
             try
             {
