@@ -265,7 +265,7 @@ public static class ImportPipeline
             fit = RigFitter.Fit(src, map, target, targetName, opt, ball ? null : shape);
         if (like != null && RigFitter.SizeLike(fit, src, like, target) is { } sameSize) fit.Notes.Add(sameSize);   // an outfit of that model: a hat or a hood is no other height
         fit.Warnings.AddRange(props);
-        if (target.Bone("Arm_1_L") >= 0 && !src.FromN64 && shape?.Kind == BodyKind.Round) fit.Warnings.Insert(0, RoundBody.Advice);
+        if (target.Bone("Arm_1_L") >= 0 && !src.FromN64 && shape?.Kind == BodyKind.Round && !fit.Whole) fit.Warnings.Insert(0, RoundBody.Advice);
         }
         if (shape != null) { fit.Notes.Insert(0, shape.Summary); if (shape.Kind == BodyKind.Other && target.Bone("Arm_1_L") >= 0) fit.Warnings.Insert(0, shape.Summary); }
         bool ownShape = opt is { SnapJoints: false, KeepSourceSize: false };

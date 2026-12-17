@@ -19,8 +19,14 @@ public static class Headwear
         return Word.IsMatch(split) || Ending.IsMatch(stem);
     }
 
-    /// The file is headwear: its name or its folder's says so and it has no arms or legs (a character with Cap in the name has).
-    public static bool Is(SourceModel m)
+    /// The file is headwear: named as such, and nobody wears it in the file.
+    public static bool Is(SourceModel m) => Holds(m) && !Wearer(m);
+
+    /// The whole character is in the file, with the hat on (a round body with feet under it): a character, not a hat.
+    public static bool Wearer(SourceModel m) => Holds(m) && Parts(m).Count < m.Meshes.Count;
+
+    /// A hat is in the file: its name or its folder's says so and it has no arms or legs (a character with Cap in the name has).
+    public static bool Holds(SourceModel m)
     {
         if (m.Bones.Any(b => Limb.IsMatch(b.Name)) || m.Bones.Count > 40) return false;
         return Named(m.File) || Path.GetDirectoryName(m.File) is { Length: > 0 } d && Named(Path.GetFileName(d) + ".x");

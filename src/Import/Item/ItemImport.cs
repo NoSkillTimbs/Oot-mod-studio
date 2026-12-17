@@ -35,7 +35,7 @@ public sealed class ItemPlacement
     public string Weights { get; set; } = "main";
 
     /// How <paramref name="src"/> starts out on an item nothing was placed on yet.
-    public static ItemPlacement For(SourceModel src, string romfsPath) => new() { Worn = Headwear.Suits(romfsPath) && Headwear.Is(src) };
+    public static ItemPlacement For(SourceModel src, string romfsPath) => new() { Worn = Headwear.Suits(romfsPath) && Headwear.Holds(src) };
 
     public ItemPlacement Clone() => (ItemPlacement)MemberwiseClone();
     public bool SamePlacement(ItemPlacement o) => Auto == o.Auto && MatchLength == o.MatchLength && Flip == o.Flip && Scale == o.Scale && Along == o.Along && Across == o.Across

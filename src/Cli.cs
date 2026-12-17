@@ -1168,7 +1168,7 @@ public static class Cli
         string romfs = Path.Combine(modFolder, "romfs");
         Directory.CreateDirectory(romfs);
         var src = Import.Item.Headwear.Suits(rp) ? Import.Source.ModelImporter.Load(file) : null;   // a hat on a mask sits on the head
-        p.Worn = src != null && Import.Item.Headwear.Is(src) && !notWorn;
+        p.Worn = src != null && Import.Item.Headwear.Holds(src) && !notWorn;
         var r2 = Import.Item.ItemImport.Build(studio, src, file, rp, p, keep, romfs, new SyncProgress<(double, string)>(x => Console.Write($"\r  {x.Item1 * 100,3:F0}% {x.Item2,-60}")));
         Console.WriteLine();
         Console.WriteLine($"{Path.GetFileName(file)} -> {rp}: {r2.Output.Triangles:N0} triangles, {r2.Output.Lods} detail levels");

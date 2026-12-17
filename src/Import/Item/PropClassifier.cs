@@ -30,6 +30,7 @@ public static class PropClassifier
         bool flat = longest > 0 && thinnest <= 0.15f * longest;
         bool small = longest > 0 && longest < 1.2f;
         bool prop = !rigged && (longThin || flat || small);
+        if (Headwear.Wearer(m)) return new(false, own, own == 0 ? 0 : used.Count, size, "it is a whole character with a hat on");
         if (Headwear.Is(m)) return new(true, own, own == 0 ? 0 : used.Count, size, "its name says it is worn on the head, and it has no arms or legs; it can take the place of one of the masks");
         string shape = longThin ? "long and thin" : flat ? "flat" : small ? "small" : "body-sized";
         string why = rigged
