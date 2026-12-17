@@ -227,24 +227,11 @@ public static class GltfExporter
                 var rough = MaterialMaps.Roughness(mat) is { } r ? textures.Get(r) : null;
                 var metal = MaterialMaps.Metal(mat) is { } m ? textures.Get(m) : null;
                 if (ao == null && rough == null && metal == null) return;
-                // glTF keeps the three in one picture: occlusion in red, roughness in green, metal in blue
                 string key = $"{ao?.Name}|{rough?.Name}|{metal?.Name}";
                 if (!made.TryGetValue(key, out int at))
                 {
-                    DecodedTexture?[] from = [ao, rough, metal];
-                    int w = from.Max(x => x?.Width ?? 0), h = from.Max(x => x?.Height ?? 0);
-                    var px = new byte[w * h * 4];
-                    Parallel.For(0, h, y =>
-                    {
-                        for (int x = 0; x < w; x++)
-                        {
-                            int o = (y * w + x) * 4;
-                            for (int c = 0; c < 3; c++) px[o + c] = from[c] is { } t ? (byte)MathF.Round(EyeLayers.Sample(Px(t), x, y, w, h, 0)) : c == 2 ? (byte)0 : (byte)255;
-                            px[o + 3] = 255;
-                        }
-                    });
                     string name = mat.Name + "_OcclusionRoughnessMetal";
-                    made[key] = at = Embed(name, EncodePng(new DecodedTexture(name, w, h, px, false, "")));
+                    made[key] = at = Embed(name, EncodePng(MaterialMaps.Together(ao, rough, metal)! with { Name = name }));
                 }
                 if (ao != null) mo["occlusionTexture"] = new JsonObject { ["index"] = at, ["texCoord"] = 0 };
                 if (rough != null || metal != null) pbr["metallicRoughnessTexture"] = new JsonObject { ["index"] = at, ["texCoord"] = 0 };

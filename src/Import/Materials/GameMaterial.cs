@@ -92,6 +92,9 @@ public sealed class GameMaterial
                             g.TexSrtParams[sp.Name] = pd.AsSpan(sp.DataOffset, 24).ToArray();
                             continue;
                         }
+                        // an eye's pupil and iris size go with its colours
+                        if (sp.Name is Preview.EyeLayers.PupilParam or Preview.EyeLayers.SizeParam && type == "Float" && Preview.EyeLayers.IsEyeName(g.Name) && sp.DataOffset + 4 <= pd.Length)
+                            g.ColourParams[sp.Name] = pd.AsSpan(sp.DataOffset, 4).ToArray();
                         if (sp.Name == null || !sp.Name.Contains("color", StringComparison.OrdinalIgnoreCase)) continue;
                         if (type is not ("Float3" or "Float4")) continue;
                         int size = type == "Float3" ? 12 : 16;

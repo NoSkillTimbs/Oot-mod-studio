@@ -35,7 +35,7 @@ public sealed class CharacterPortrait : UserControl
     /// Pixels of a headshot (square; shown at about half that, so it stays sharp on high-DPI screens).
     const int Px = 320;
     /// Bumped when the framing or the look changes, so older pictures are made again.
-    const string Look = "v3";
+    const string Look = "v4";
 
     public static string Folder => Path.Combine(OotModStudio.Schedule.ScheduleFiles.Folder, "headshots");
 
@@ -163,7 +163,7 @@ public sealed class CharacterPortrait : UserControl
                 var file = ModdedRomfs.Read(_studio, modelPath, modRoot);
                 r.Model = file == null ? null : PreviewModelLoader.Load(file.Plain, Path.GetFileName(modelPath));
                 if (r.Model == null) { r.Why = "No model"; return r; }
-                try { textures.PrefetchAsync(r.Model.Materials.Select(m => m.Albedo).OfType<string>().Distinct().ToList()).Wait(); } catch { }
+                try { textures.PrefetchAsync(r.Model.Materials.SelectMany(PreviewPictures.Colours)).Wait(); } catch { }
             }
             catch (Exception e) { r.Why = e.Message; }
             return r;

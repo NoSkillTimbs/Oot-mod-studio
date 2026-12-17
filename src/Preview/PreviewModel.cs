@@ -295,7 +295,7 @@ public static class PreviewModelLoader
                 if (c0 != null && m.ShaderParamData is { } pd0 && c0.DataOffset + 12 <= pd0.Length)
                     pmat.ParamColor0 = new Vector3(BitConverter.ToSingle(pd0, c0.DataOffset), BitConverter.ToSingle(pd0, c0.DataOffset + 4), BitConverter.ToSingle(pd0, c0.DataOffset + 8));
                 if (EyeLayers.IsEyeName(pmat.Name) && m.ShaderParamData is { } pd2)
-                    pmat.EyeLook = EyeLayers.EyeLook.From(n => m.ShaderParams?.FirstOrDefault(x => x.Name == n) is { } q && q.DataOffset + 16 <= pd2.Length ? pd2.AsSpan(q.DataOffset, 16).ToArray() : null);
+                    pmat.EyeLook = EyeLayers.EyeLook.From(n => m.ShaderParams?.FirstOrDefault(x => x.Name == n) is { } q && q.DataOffset + (n is EyeLayers.PupilParam or EyeLayers.SizeParam ? 4 : 16) is var end && end <= pd2.Length ? pd2.AsSpan(q.DataOffset, end - q.DataOffset).ToArray() : null);
                 if (m.ShaderAssign is not { } sa0) pmat.VertexColours = true;
                 else
                     for (int q = 0; q < sa0.AttribAssigns.Count; q++)

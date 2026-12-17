@@ -107,6 +107,7 @@ public partial class ModelViewport : GLControl
             var selected = JointEditHost != null && _model is { } was && value != null ? _selected.Where(i => i < was.Bones.Count).Select(i => was.Bones[i].Name).ToList() : [];
             _model = value;
             HiddenMaterials.Clear(); BoundModels.Clear(); _helper = null; _lastPose = null;
+            ForgetComing();
             ForgetJointEdits();   // joint moves belong to the model they were made on
             foreach (var n in selected) if (value!.Bone(n) is var b and >= 0) _selected.Add(b);   // the same model built again: the same joints stay selected
             _pruneTextures = true;   // the previous model's GL textures go on the next frame (PruneTextures)
@@ -467,14 +468,33 @@ public partial class ModelViewport : GLControl
     public void Render()
     {
         if (DesignMode || ContextFailed || !IsHandleCreated || IsDisposed || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+        if (_drawing) { (_askedMeanwhile ??= []).Add(this); return; }
         var sw = Stopwatch.StartNew();
         MakeCurrent();
         if (!EnsureGl()) return;
         BeforeRender?.Invoke(this, EventArgs.Empty);
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-        DrawScene(ClientSize.Width, ClientSize.Height);
+        Draw(ClientSize.Width, ClientSize.Height);
         SwapBuffers();
         LastFrameMilliseconds = sw.Elapsed.TotalMilliseconds;
+    }
+
+    /// A preview on this thread is being drawn. Waiting for a texture lets Windows hand over a repaint in the middle of it,
+    /// of this preview or another: it would leave its own buffer and settings behind, and the picture came out empty.
+    /// The repaints asked for meanwhile come after it.
+    [ThreadStatic] static bool _drawing;
+    [ThreadStatic] static List<ModelViewport>? _askedMeanwhile;
+
+    void Draw(int w, int h)
+    {
+        bool within = _drawing;
+        _drawing = true;
+        try { DrawScene(w, h); }
+        finally
+        {
+            _drawing = within;
+            if (!within && _askedMeanwhile is { Count: > 0 } asked) { _askedMeanwhile = null; foreach (var v in asked) if (!v.IsDisposed) v.Invalidate(); }
+        }
     }
 
     // ----- GL state -----------------------------------------------------------------------------------------------
@@ -555,14 +575,17 @@ public partial class ModelViewport : GLControl
         foreach (var a in Attachments) Uses(a.Model);
         foreach (var b in BoundModels) Uses(b.Model);
         List<string>? dead = null;
-        foreach (var (name, id) in _texCache) if (!keep.Contains(name)) { (dead ??= []).Add(name); if (id != 0) GL.DeleteTexture(id); }
-        if (dead != null) foreach (var n in dead) { _texCache.Remove(n); _texInfo.Remove(n); }
+        bool Kept(string name) => keep.Contains(name) || _madeFrom.TryGetValue(name, out var from) && Array.TrueForAll(from, keep.Contains);
+        foreach (var (name, id) in _texCache) if (!Kept(name)) { (dead ??= []).Add(name); if (id != 0) GL.DeleteTexture(id); }
+        if (dead != null) foreach (var n in dead) { _texCache.Remove(n); _texInfo.Remove(n); _madeFrom.Remove(n); }
     }
 
-    /// The textures it draws with: its models' base colours, and those a clip switched to (eyes, mouths).
+    /// The textures it draws with: its models' base colours, the eyeballs' and maps it made pictures of, and those a clip
+    /// switched to (eyes, mouths).
     public List<string> TextureNames()
     {
-        var names = new HashSet<string>(_texCache.Keys, StringComparer.Ordinal);
+        var names = new HashSet<string>(_texCache.Keys.Where(k => !_madeFrom.ContainsKey(k)), StringComparer.Ordinal);
+        foreach (var from in _madeFrom.Values) names.UnionWith(from);
         void Uses(PreviewModel? m) { if (m != null) foreach (var mat in m.Materials) { if (mat.Albedo is { } a) names.Add(a); if (mat.AlbedoSlotTexture is { } s) names.Add(s); } }
         Uses(_model);
         foreach (var a in Attachments) Uses(a.Model);
@@ -580,7 +603,7 @@ public partial class ModelViewport : GLControl
             MakeCurrent();
             foreach (var t in _texCache.Values) if (t != 0) GL.DeleteTexture(t);
         }
-        _texCache.Clear(); _texInfo.Clear();
+        _texCache.Clear(); _texInfo.Clear(); _madeFrom.Clear(); ForgetComing();
         Invalidate();
     }
 
@@ -592,10 +615,15 @@ public partial class ModelViewport : GLControl
         try { d = _textures.Get(name); } catch (Exception ex) { Debug.WriteLine($"Texture {name}: {ex.Message}"); }
         if (d == null || d.Width <= 0 || d.Height <= 0 || d.Rgba.Length < d.Width * d.Height * 4) return _texCache[name] = 0;
         _texInfo[name] = (EyeLayers.IsRedMask(d), d.Srgb);
-        t = GL.GenTexture();
+        return _texCache[name] = Upload(d, d.Srgb ? PixelInternalFormat.Srgb8Alpha8 : PixelInternalFormat.Rgba8);
+    }
+
+    int Upload(DecodedTexture d, PixelInternalFormat format)
+    {
+        int t = GL.GenTexture();
         GL.BindTexture(TextureTarget.Texture2D, t);
         GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-        GL.TexImage2D(TextureTarget.Texture2D, 0, d.Srgb ? PixelInternalFormat.Srgb8Alpha8 : PixelInternalFormat.Rgba8,
+        GL.TexImage2D(TextureTarget.Texture2D, 0, format,
             d.Width, d.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, d.Rgba);
         GL.GenerateMipmap(GenerateMipmapTarget.Texture2D);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
@@ -603,7 +631,7 @@ public partial class ModelViewport : GLControl
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
         if (_maxAniso > 1) GL.TexParameter(TextureTarget.Texture2D, (TextureParameterName)0x84FE, MathF.Min(8f, _maxAniso));
-        return _texCache[name] = t;
+        return t;
     }
 
     // ----- drawing ------------------------------------------------------------------------------------------------
@@ -691,6 +719,8 @@ public partial class ModelViewport : GLControl
             _meshProg.Vec3("uLightDir", lightDir);
             _meshProg.Int("uBones", 0);
             _meshProg.Int("uAlbedo", 1);
+            _meshProg.Int("uNormalMap", 2);
+            _meshProg.Int("uSurfaceMap", 3);
             _meshProg.Int("uLegacyCurve", LegacyCurveForTests ? 1 : 0);
 
             DrawModel(g, Matrix4x4.Identity, true, false);
@@ -774,11 +804,13 @@ public partial class ModelViewport : GLControl
         prog.Mat("uModel", world);
         prog.Int("uBoneCount", g.BoneCount);
         prog.Int("uLit", 1);
+        bool mapped = _textured && !wireOverlay && _maps != PreviewMaps.None;
+        prog.Int("uShow", !mapped || _maps == PreviewMaps.All ? 0 : (int)_maps - (int)PreviewMaps.None);
         prog.Vec4("uFlat", wireOverlay ? new Vector4(0.02f, 0.02f, 0.02f, 0.45f) : Vector4.Zero);
 
         // Resolve (and lazily upload) every material's texture BEFORE binding the bone texture:
         // uploading binds on the active unit, which would otherwise replace the bone matrices on unit 0.
-        if (_matTex.Length < m.Materials.Count) { _matTex = new string?[m.Materials.Count]; _matGl = new int[m.Materials.Count]; _matEye = new EyeLayer[m.Materials.Count]; }
+        if (_matTex.Length < m.Materials.Count) { _matTex = new string?[m.Materials.Count]; _matGl = new int[m.Materials.Count]; _matEye = new EyeLayer[m.Materials.Count]; _matMaps = new (int, int, int)[m.Materials.Count]; }
         var matTex = _matTex;
         var matGl = _matGl;
         var matEye = _matEye;
@@ -789,7 +821,9 @@ public partial class ModelViewport : GLControl
             string? ov = null;
             if (TextureOverride != null) { try { ov = TextureOverride(mat.Name); } catch { } }
             matTex[i] = ov ?? mat.Albedo;
-            matGl[i] = _textured && !wireOverlay ? Texture(matTex[i]) : 0;
+            int eyeball = _textured && !wireOverlay && !EyeLayersOffForTests ? EyeTexture(mat, ov) : 0;
+            matGl[i] = eyeball != 0 ? eyeball : _textured && !wireOverlay ? Texture(matTex[i]) : 0;
+            _matMaps[i] = mapped && _maps != PreviewMaps.Colour && eyeball == 0 ? MapTextures(mat) : default;
             // the game's eye layers (preview only): the lid-shadow mask as a dark overlay (textured only: untextured keeps
             // today's look), the clear cornea shell see-through with a glossy rim (both modes)
             matEye[i] = EyeLayer.None;
@@ -848,6 +882,7 @@ public partial class ModelViewport : GLControl
                 foreach (var b in gm.TopBones) if (b < 0 || b >= _hiddenScratch.Length || !_hiddenScratch[b]) { all = false; break; }
                 if (all) continue;
             }
+            if (pass > 0 && mapped && _maps != PreviewMaps.All) continue;   // a map by itself: nothing drawn over it
             if (!wireOverlay)
             {
                 int mi = pm.Material;
@@ -862,6 +897,10 @@ public partial class ModelViewport : GLControl
                 prog.Float("uAlphaRef", MaterialLook.DiscardBelow(pmat));
                 prog.Int("uVertexColour", _vcol && gm.HasColours && pmat is { VertexColours: true } ? 1 : 0);
                 if (pass == 1) prog.Int("uMaskSrgb", matTex[mi] is { } mt && _texInfo.TryGetValue(mt, out var mi2) && mi2.Srgb ? 1 : 0);
+                var maps = pmat != null ? _matMaps[mi] : default;
+                prog.Int("uHas", maps.Has);
+                if (maps.Normal != 0) { GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, maps.Normal); }
+                if (maps.Surface != 0) { GL.ActiveTexture(TextureUnit.Texture3); GL.BindTexture(TextureTarget.Texture2D, maps.Surface); }
                 GL.ActiveTexture(TextureUnit.Texture1);
                 GL.BindTexture(TextureTarget.Texture2D, tex);
             }
@@ -879,7 +918,7 @@ public partial class ModelViewport : GLControl
         GL.ActiveTexture(TextureUnit.Texture0);
     }
 
-    string?[] _matTex = []; int[] _matGl = []; EyeLayer[] _matEye = [];   // per-frame scratch (one allocation per model size, not per frame)
+    string?[] _matTex = []; int[] _matGl = []; EyeLayer[] _matEye = []; (int Normal, int Surface, int Has)[] _matMaps = [];   // per-frame scratch (one allocation per model size, not per frame)
 
     readonly List<float> _lines = new(4096);
 
@@ -993,7 +1032,7 @@ public partial class ModelViewport : GLControl
         try
         {
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, msFbo);
-            DrawScene(w, h);
+            Draw(w, h);
             GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, msFbo);
             GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, resFbo);
             GL.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);

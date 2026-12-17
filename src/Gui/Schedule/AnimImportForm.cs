@@ -626,7 +626,7 @@ public sealed class AnimImportForm : ImportWindow
         {
             var textures = MainForm.GameTextureLibrary(_studio);
             _vp.Textures = textures;
-            ((Preview.Textures.TextureLibrary)textures).PrefetchAsync(r.Target.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
+            ((Preview.Textures.TextureLibrary)textures).PrefetchAsync(r.Target.Materials.SelectMany(Preview.PreviewPictures.Colours)).Wait();
         }
         ShowInPreview(r);
         Built(Inputs(), r);

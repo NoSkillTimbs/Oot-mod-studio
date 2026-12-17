@@ -118,9 +118,11 @@ public sealed partial class MainForm
         if (model != null)
         {
             var names = model.Materials.Select(m => m.Albedo).OfType<string>().Distinct().ToList();
+            var drawn = model.Materials.SelectMany(PreviewPictures.Colours).Distinct().ToList();
+            var all = drawn.Concat(model.Materials.SelectMany(PreviewPictures.Maps)).Distinct().ToList();   // (the maps are read while it shows)
             _status.Text = $"Loading {names.Count} texture(s)…";
-            stamps = await Task.Run(() => textures.Freshen(names));   // files written since they were last read
-            try { await textures.PrefetchAsync(names); } catch (Exception e) { Log("Texture loading stopped: " + e.Message); }
+            stamps = await Task.Run(() => textures.Freshen(all));   // files written since they were last read
+            try { await textures.PrefetchAsync(drawn); } catch (Exception e) { Log("Texture loading stopped: " + e.Message); }
             var missing = names.Where(n => textures.GetError(n) != null).ToList();
             if (missing.Count > 0) Log($"{model.Name}: {missing.Count} of {names.Count} textures aren't in the game files ({string.Join(", ", missing.Take(3))}{(missing.Count > 3 ? ", …" : "")}); those parts use a flat colour.");
             _status.Text = "";
@@ -157,7 +159,7 @@ public sealed partial class MainForm
         if (!GlSupport.Available) return null;
         try
         {
-            var vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette };
+            var vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette, MapsFollow = true };
             StyleViewport(vp);
             frame.Stage.Controls.Clear();
             frame.Stage.Controls.Add(vp);
@@ -178,6 +180,9 @@ public sealed partial class MainForm
         }
     }
 
+    /// Previews are lit with the maps: as picked, else unless this PC draws the light 3D previews.
+    bool PreviewMapsOn => _cfg.PreviewMaps ?? !ModelViewport.Light;
+
     /// The dropdowns and switches along the bottom of the preview, a centred row per group: how it is viewed, what the game
     /// draws on it, and the skeleton's tools while the skeleton shows. The view switches are shared by all previews.
     void AddPreviewToggles(PreviewFrame frame, LiveViewport live)
@@ -186,10 +191,20 @@ public sealed partial class MainForm
         var textured = new ToggleField("Textured", _cfg.PreviewTextured);
         var skeleton = new ToggleField("Skeleton", _cfg.PreviewSkeleton);
         var wire = new ToggleField("Wireframe", false);
+        var show = new PreviewMapsPicker(vp);
+        live.Shows = show;
+        show.SetMaps(PreviewMapsOn ? PreviewMaps.All : PreviewMaps.None);
+        show.Enabled = _cfg.PreviewTextured;
         vp.Textured = _cfg.PreviewTextured; vp.ShowSkeleton = _cfg.PreviewSkeleton;
         live.Textured = textured; live.Skeleton = skeleton;
         // one setting for every preview: each one's viewport follows, and so does each one's own switch
-        textured.CheckedChanged += (_, _) => { _cfg.PreviewTextured = textured.Checked; _cfg.Save(); foreach (var v in _viewports) { v.Viewport.Textured = textured.Checked; if (v.Textured != null) v.Textured.Checked = textured.Checked; } };
+        textured.CheckedChanged += (_, _) => { _cfg.PreviewTextured = textured.Checked; _cfg.Save(); foreach (var v in _viewports) { v.Viewport.Textured = textured.Checked; if (v.Textured != null) v.Textured.Checked = textured.Checked; if (v.Shows != null) v.Shows.Enabled = textured.Checked; } };
+        // with or without maps is kept; looking at one map is for now. Each preview follows, as with the switches
+        show.Picked += (_, _) =>
+        {
+            if (vp.Maps is PreviewMaps.All or PreviewMaps.None) { _cfg.PreviewMaps = vp.Maps == PreviewMaps.All; _cfg.Save(); }
+            foreach (var v in _viewports) v.Shows?.SetMaps(vp.Maps);
+        };
         skeleton.CheckedChanged += (_, _) => { _cfg.PreviewSkeleton = skeleton.Checked; _cfg.Save(); foreach (var v in _viewports) { v.Viewport.ShowSkeleton = skeleton.Checked; if (v.Skeleton != null) v.Skeleton.Checked = skeleton.Checked; } };
         wire.CheckedChanged += (_, _) => vp.Wireframe = wire.Checked;
         // the "as in game" switches (detail level, worn tunic, gear): they read the shown model's place
@@ -198,7 +213,7 @@ public sealed partial class MainForm
         live.GameBar = gameBar;
         foreach (var t in new[] { textured, gameBar.Colours, wire, skeleton }) t.Margin = new Padding(3, 0, 3, 0);
         var rows = new CentredRows { Padding = new Padding(0, 2, 0, 2) };
-        rows.Row(textured, gameBar.Colours, wire, skeleton);
+        rows.Row(textured, show, gameBar.Colours, wire, skeleton);
         rows.Row(gameBar);
         // the skeleton editor's controls, while the skeleton shows (SkeletonBar; saving: MainForm.JointSave.cs)
         rows.Row(new SkeletonBar(vp, JointSaves(vp)));
@@ -231,6 +246,7 @@ public sealed partial class MainForm
     {
         public ModelViewport Viewport { get; } = viewport;
         public ToggleField? Textured, Skeleton;
+        public PreviewMapsPicker? Shows;
         public PreviewGameBar? GameBar;
         public string Scope = GameScope;
         /// What the shown model is the model of (ShowInViewport).

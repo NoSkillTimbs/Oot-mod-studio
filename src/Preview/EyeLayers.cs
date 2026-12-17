@@ -61,14 +61,15 @@ public static class EyeLayers
         && texture("_a0") is { } iris && texture("_a1") is { } white && texture("_gn3") is { } mask ? (iris, white, mask) : null;
 
     /// The material parameters that make a character's eyes theirs: most share one blue iris texture. LookParam turns its
-    /// hue (x) and scales its saturation (y) and brightness (z), 0.5 leaving each as it is, and is the size of the iris on
-    /// the eyeball (w); TintParam is a warm colour over the iris. Read off the game's 88 eye materials and its official
-    /// screenshots: with both, Zelda's (0.4) come out green as in the game and Sheik's (0.89) red; a size of 0.5 leaves
-    /// the white around the iris seen there.
-    public const string LookParam = "ns_param_color2", TintParam = "ns_param_color1";
+    /// hue (x) and scales its saturation (y) and brightness (z), 0.5 leaving each as it is; TintParam is the colour of the
+    /// extra light on the ring around the pupil; the larger PupilParam, the smaller the pupil; the larger SizeParam, the
+    /// smaller the iris (0: no white at all, as the Zora have). Read off the game's 88 eye materials and measured in its
+    /// official screenshots (adult and child Link, Zelda, Saria and Darunia, whose numbers differ most, come out within a
+    /// tenth; colours with the scene's light taken out): an estimate, not the game's shader.
+    public const string LookParam = "ns_param_color2", TintParam = "ns_param_color1", PupilParam = "ns_param_scalar2", SizeParam = "ns_param_scalar3";
 
-    /// An eyeball's <see cref="LookParam"/> and <see cref="TintParam"/>.
-    public sealed record EyeLook(System.Numerics.Vector4 Iris, System.Numerics.Vector3 Tint)
+    /// An eyeball's own colours and sizes: the parameters above.
+    public sealed record EyeLook(System.Numerics.Vector4 Iris, System.Numerics.Vector3 Tint, float Pupil = 1, float Size = 1)
     {
         /// The iris image as it is, over the whole eyeball: what a picture of the finished eye needs.
         public static readonly EyeLook Plain = new(new(0.5f, 0.5f, 0.5f, 1), System.Numerics.Vector3.One);
@@ -78,28 +79,47 @@ public static class EyeLayers
         public static EyeLook? From(Func<string, byte[]?> param)
         {
             static System.Numerics.Vector4? V(byte[]? b) => b is { Length: >= 16 } ? new(BitConverter.ToSingle(b, 0), BitConverter.ToSingle(b, 4), BitConverter.ToSingle(b, 8), BitConverter.ToSingle(b, 12)) : null;
-            return V(param(LookParam)) is { } look ? new(look, V(param(TintParam)) is { } t ? new(t.X, t.Y, t.Z) : System.Numerics.Vector3.One) : null;
+            static float F(byte[]? b) => b is { Length: >= 4 } ? BitConverter.ToSingle(b, 0) : 1;
+            return V(param(LookParam)) is { } look
+                ? new(look, V(param(TintParam)) is { } t ? new(t.X, t.Y, t.Z) : System.Numerics.Vector3.One, F(param(PupilParam)), F(param(SizeParam))) : null;
         }
     }
+
+    /// Distances from the eyeball's middle, in widths of its picture. In the iris picture: where the pupil and the iris
+    /// end; on the eyeball: the pupil's and the iris's edge where their parameter is 1.
+    const float PicturePupil = 0.18f, PictureIris = 0.33f, PupilAtOne = 0.053f, IrisAtOne = 0.235f;
+    /// The mask is half grey this far out.
+    const float MaskHalf = 0.27f;
+
+    /// How much further out (or in) than <paramref name="r"/> the iris picture is read, for a pupil and iris that large.
+    static float PictureScale(float r, float pupil, float iris) =>
+        r <= pupil ? PicturePupil / pupil
+        : r <= iris ? (PicturePupil + (r - pupil) / (iris - pupil) * (PictureIris - PicturePupil)) / r
+        : PictureIris / r;
 
     /// The eyeball as one image: the iris, in the character's colour and size, on the white where the mask is white.
     /// (The game also moves the iris with the view, for depth; that can't be in an image.)
     public static (int W, int H, byte[] Rgba) ComposeEyeball((int W, int H, byte[] Rgba) iris, (int W, int H, byte[] Rgba) white, (int W, int H, byte[] Rgba) mask, EyeLook? look)
     {
         var l = (look ?? EyeLook.Plain).Iris;
-        float size = Math.Clamp(l.W, 0.1f, 2f);
-        iris = (iris.W, iris.H, Recoloured(iris.Rgba, l.X - 0.5f, l.Y * 2, l.Z * 2, (look ?? EyeLook.Plain).Tint));
+        bool own = look != null && look != EyeLook.Plain;
+        // the iris ends at the eyeball's rim at the latest, and is wider than its pupil
+        float wide = look is { Size: > 0.01f } ? Math.Min(0.5f, IrisAtOne / look.Size) : 0.5f, masked = own ? Math.Max(0, look!.Size) * MaskHalf / IrisAtOne : 1;
+        float pupil = Math.Min(PupilAtOne / Math.Max(0.01f, Math.Abs(look?.Pupil ?? 1)), wide * 0.9f);
+        if (own) iris = (iris.W, iris.H, Recoloured(iris, l.X - 0.5f, l.Y * 2, l.Z * 2, look!.Tint));
         int w = Math.Max(iris.W, Math.Max(white.W, mask.W)), h = Math.Max(iris.H, Math.Max(white.H, mask.H));
         var px = new byte[w * h * 4];
         Parallel.For(0, h, y =>
         {
-            float v = ((y + 0.5f) / h - 0.5f) / size + 0.5f;
+            float v = (y + 0.5f) / h - 0.5f;
             for (int x = 0; x < w; x++)
             {
                 int at = (y * w + x) * 4;
-                float u = ((x + 0.5f) / w - 0.5f) / size + 0.5f;
-                float k = u is < 0 or > 1 || v is < 0 or > 1 ? 0 : SampleAt(mask, u, v, 0) / 255f;
-                for (int c = 0; c < 3; c++) px[at + c] = (byte)MathF.Round(Sample(white, x, y, w, h, c) * (1 - k) + (k > 0 ? SampleAt(iris, u, v, c) * k : 0));
+                float u = (x + 0.5f) / w - 0.5f;
+                float k = SampleAt(mask, u * masked + 0.5f, v * masked + 0.5f, 0) / 255f;
+                if (own) k = Math.Clamp(k * 2 - 0.5f, 0, 1);   // a firmer edge than the mask's
+                float s = own && k > 0 ? PictureScale(Math.Max(1e-4f, MathF.Sqrt(u * u + v * v)), pupil, wide) : 1;
+                for (int c = 0; c < 3; c++) px[at + c] = (byte)MathF.Round(Sample(white, x, y, w, h, c) * (1 - k) + (k > 0 ? SampleAt(iris, u * s + 0.5f, v * s + 0.5f, c) * k : 0));
                 px[at + 3] = 255;
             }
         });
@@ -125,19 +145,22 @@ public static class EyeLayers
     static float Linear(float s) => s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
     static byte Srgb(float l) => (byte)MathF.Round(255 * Math.Clamp(l <= 0.0031308f ? l * 12.92f : 1.055f * MathF.Pow(l, 1 / 2.4f) - 0.055f, 0, 1));
 
-    /// The picture with its hue turned (1 = all the way round), its saturation and brightness scaled, then tinted (linear).
-    static byte[] Recoloured(byte[] rgba, float turn, float saturation, float brightness, System.Numerics.Vector3 tint)
+    /// The picture with its hue turned (1 = all the way round), its saturation and brightness scaled, then the extra light (linear) on
+    /// the ring: none on the pupil, full from a fifth of the picture out.
+    static byte[] Recoloured((int W, int H, byte[] Rgba) iris, float turn, float saturation, float brightness, System.Numerics.Vector3 tint)
     {
-        var px = (byte[])rgba.Clone();
-        Parallel.For(0, px.Length / 4, i =>
+        var px = (byte[])iris.Rgba.Clone();
+        Parallel.For(0, iris.W * iris.H, i =>
         {
+            float fx = (i % iris.W + 0.5f) / iris.W - 0.5f, fy = (i / iris.W + 0.5f) / iris.H - 0.5f;
+            float ring = Math.Clamp((MathF.Sqrt(fx * fx + fy * fy) - 0.1f) / 0.1f, 0, 1);
             float r = px[i * 4] / 255f, g = px[i * 4 + 1] / 255f, b = px[i * 4 + 2] / 255f;
             float max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
             float hue = d <= 0 ? 0 : max == r ? (g - b) / d : max == g ? 2 + (b - r) / d : 4 + (r - g) / d;
             float s = Math.Clamp((max <= 0 ? 0 : d / max) * saturation, 0, 1), v = Math.Clamp(max * brightness, 0, 1);
             hue = (hue / 6 + turn) % 1; if (hue < 0) hue++;
             float Channel(float n) { float k = (n + hue * 6) % 6; return v - v * s * Math.Max(0, Math.Min(k, Math.Min(4 - k, 1))); }
-            px[i * 4] = Srgb(Linear(Channel(5)) * tint.X); px[i * 4 + 1] = Srgb(Linear(Channel(3)) * tint.Y); px[i * 4 + 2] = Srgb(Linear(Channel(1)) * tint.Z);
+            px[i * 4] = Srgb(Linear(Channel(5)) * (1 + ring * tint.X)); px[i * 4 + 1] = Srgb(Linear(Channel(3)) * (1 + ring * tint.Y)); px[i * 4 + 2] = Srgb(Linear(Channel(1)) * (1 + ring * tint.Z));
         });
         return px;
     }

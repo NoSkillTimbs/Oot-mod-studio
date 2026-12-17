@@ -138,7 +138,7 @@ public sealed class PreviewGameBar : CentredRows
         if (scene == null) { GameDrawScene.Clear(_vp); _vp.Invalidate(); return; }
         // the armour's textures, before it is drawn (the viewport would otherwise decode them while drawing)
         if (_vp.Textures is Preview.Textures.TextureLibrary lib)
-            try { await lib.PrefetchAsync(scene.Bound.SelectMany(b => b.Model.Materials).Select(x => x.Albedo).OfType<string>().Distinct().ToList()); } catch (Exception) { }
+            try { await lib.PrefetchAsync(scene.Bound.SelectMany(b => b.Model.Materials).SelectMany(PreviewPictures.Colours).Distinct().ToList()); } catch (Exception) { }
         if (ticket != _ticket || IsDisposed || !ReferenceEquals(_vp.Model, model)) return;
         scene.Apply(_vp);
         Notes = scene.Notes;

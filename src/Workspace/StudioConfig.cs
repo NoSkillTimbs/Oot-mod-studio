@@ -46,6 +46,8 @@ public sealed class StudioConfig
     public List<string> ShortcutAskedBuilds { get; set; } = [];
     public bool PreviewTextured { get; set; } = true;
     public bool PreviewSkeleton { get; set; }
+    /// Previews are lit with the textures' normal, roughness, metal and occlusion maps (null: unless light 3D is on).
+    public bool? PreviewMaps { get; set; }
     /// The 3D preview's dragged size, as parts of its frame's height: the room above it and its height (0: by itself).
     public float PreviewTop { get; set; }
     public float PreviewShare { get; set; }

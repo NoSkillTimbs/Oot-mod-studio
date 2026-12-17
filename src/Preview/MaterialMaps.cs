@@ -18,5 +18,25 @@ public static class MaterialMaps
         return all.Find(t => !Repeated(t)) ?? all.FirstOrDefault();
     }
 
+    /// The three in one picture as glTF keeps them: occlusion in red, roughness in green, metal in blue (a missing one:
+    /// white, white and black); null without any.
+    public static DecodedTexture? Together(DecodedTexture? occlusion, DecodedTexture? roughness, DecodedTexture? metal)
+    {
+        DecodedTexture?[] from = [occlusion, roughness, metal];
+        if (from.All(t => t == null)) return null;
+        int w = from.Max(t => t?.Width ?? 0), h = from.Max(t => t?.Height ?? 0);
+        var px = new byte[w * h * 4];
+        Parallel.For(0, h, y =>
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int o = (y * w + x) * 4;
+                for (int c = 0; c < 3; c++) px[o + c] = from[c] is { } t ? (byte)MathF.Round(EyeLayers.Sample((t.Width, t.Height, t.Rgba), x, y, w, h, 0)) : c == 2 ? (byte)0 : (byte)255;
+                px[o + 3] = 255;
+            }
+        });
+        return new DecodedTexture("", w, h, px, false, "");
+    }
+
     static bool Repeated(string texture) => texture.Contains("_Tile_", StringComparison.Ordinal) || texture.Contains("Detail", StringComparison.Ordinal);
 }

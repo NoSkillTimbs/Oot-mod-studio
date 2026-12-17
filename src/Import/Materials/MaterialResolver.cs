@@ -203,10 +203,13 @@ public static class MaterialResolver
                 edit.Slots.Add(s == borrowed.AlbedoSampler || IsColourSlot(s) ? new SlotPlan { Sampler = s, Source = SlotSource.BaseColour }
                     : !flat && borrowed.Name == game.Name || input.IsCommon(t) || IsThickness(s) && input.GameHas(t) ? new SlotPlan { Sampler = s, Source = SlotSource.Keep, GameTexture = t }
                     : FlatSlot(s, t, input));
-            // a painted eyeball is the eye as it should look: the game mustn't turn its colour or change its size again
-            if (from == BaseColourSource.FileImage && baseGame == null && Preview.EyeLayers.Eyeball(borrowed.Name, borrowed.Texture) != null
+            // a painted eyeball is the eye as it should look: the game mustn't turn its colour or lay its own iris on it
+            if (from == BaseColourSource.FileImage && baseGame == null && Preview.EyeLayers.Eyeball(borrowed.Name, borrowed.Texture) is { } layers
                 && borrowed.ColourParams.TryGetValue(Preview.EyeLayers.LookParam, out var look) && look.Length == 16)
             {
+                for (int i = 0; i < edit.Slots.Count; i++)
+                    if (borrowed.Texture(edit.Slots[i].Sampler) == layers.Mask)
+                        edit.Slots[i] = new SlotPlan { Sampler = edit.Slots[i].Sampler, Source = SlotSource.Neutral, Neutral = NeutralMap.Black };
                 edit.Params[Preview.EyeLayers.LookParam] = Preview.EyeLayers.EyeLook.Bytes(Preview.EyeLayers.EyeLook.Plain.Iris);
                 if (borrowed.ColourParams.TryGetValue(Preview.EyeLayers.TintParam, out var warm) && warm.Length == 16)
                     edit.Params[Preview.EyeLayers.TintParam] = Preview.EyeLayers.EyeLook.Bytes(System.Numerics.Vector4.One);

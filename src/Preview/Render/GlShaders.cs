@@ -76,7 +76,17 @@ internal static class GlShaders
         uniform int uMaskSrgb;   // 1: the mask texture is sRGB-decoded by GL; re-encode to read the stored value
         uniform vec3 uShadowColour;     // linear
         uniform float uShadowStrength;
+        uniform sampler2D uNormalMap;    // red, green: the slope across and up the picture (blue follows from them)
+        uniform sampler2D uSurfaceMap;   // occlusion, roughness, metal
+        uniform int uHas;    // the maps this material has: 1 normal, 2 occlusion, 4 roughness, 8 metal
+        uniform int uShow;   // 0 the lit model; by itself, unlit: 1 colour, 2 normal, 3 roughness, 4 metal, 5 occlusion
         out vec4 oColor;
+        vec3 slope() { vec2 xy = texture(uNormalMap, vUv).rg * 2.0 - 1.0; return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); }
+        // the light a glossy or metal part mirrors: a bright sky over a dark floor, blurred by the roughness
+        vec3 around(vec3 R, float rough) {
+            float w = mix(0.06, 0.9, rough);
+            return mix(vec3(0.16, 0.15, 0.14), vec3(0.72, 0.75, 0.82), smoothstep(-w, w, R.y));
+        }
         vec3 toDisplay(vec3 c) {
             c = clamp(c, 0.0, 1.0);
             if (uLegacyCurve != 0) return pow(c, vec3(1.0 / 2.2));
@@ -84,6 +94,8 @@ internal static class GlShaders
         }
         void main() {
             if (uFlat.a > 0.0) { oColor = uFlat; return; }
+            vec3 dpx = dFdx(vWorld), dpy = dFdy(vWorld);   // (before anything is cut out: they need the pixels next to it)
+            vec2 dux = dFdx(vUv), duy = dFdy(vUv);
             if (uEyeLayer == 1) {
                 float m = texture(uAlbedo, vUv).r;
                 if (uMaskSrgb != 0) m = toDisplay(vec3(m)).r;
@@ -118,7 +130,42 @@ internal static class GlShaders
             vec3 V = normalize(uEye - vWorld);
             if (dot(N, V) < 0.0) N = -N;           // two-sided lighting (culling is off)
             vec3 c = base.rgb;
-            if (uLit != 0) {
+            if (uShow != 0) {
+                if (uShow == 1) c = toDisplay(c);
+                else if ((uHas & (uShow == 2 ? 1 : uShow == 3 ? 4 : uShow == 4 ? 8 : 2)) == 0) c = vec3(0.10, 0.10, 0.13) * (0.7 + 0.6 * max(dot(N, uLightDir), 0.0));   // it has none
+                else if (uShow == 2) c = slope() * 0.5 + 0.5;
+                else { vec3 s = texture(uSurfaceMap, vUv).rgb; c = vec3(uShow == 3 ? s.g : uShow == 4 ? s.b : s.r); }
+                oColor = vec4(c, 1.0);
+                return;
+            }
+            if (uLit != 0 && uHas != 0) {
+                if ((uHas & 1) != 0) {
+                    // across and down the picture on the surface, from how both change on the screen (mirrored halves too)
+                    vec3 px = cross(dpy, N), py = cross(N, dpx);
+                    vec3 T = px * dux.x + py * duy.x, B = px * dux.y + py * duy.y;
+                    float most = max(dot(T, T), dot(B, B));
+                    if (most > 0.0) { vec3 n = slope(); N = normalize((T * n.x - B * n.y) * inversesqrt(most) + N * n.z); }
+                }
+                vec3 s = texture(uSurfaceMap, vUv).rgb;
+                float ao = (uHas & 2) != 0 ? s.r : 1.0, rough = (uHas & 4) != 0 ? clamp(s.g, 0.08, 1.0) : 0.6, metal = (uHas & 8) != 0 ? s.b : 0.0;
+                float nv = max(dot(N, V), 0.02), nl = max(dot(N, uLightDir), 0.0);
+                vec3 H = normalize(uLightDir + V);
+                float nh = max(dot(N, H), 0.0), a = rough * rough;
+                vec3 f0 = mix(vec3(0.04), base.rgb, metal);
+                vec3 sun = vec3(1.0, 0.97, 0.92) * 0.85;
+                vec3 amb = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.45, 0.52), 0.5 + 0.5 * N.y) * ao;
+                // GGX highlight (times pi: the light is as strong as the plain shading's)
+                float k = nh * nh * (a * a - 1.0) + 1.0;
+                vec3 F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+                vec3 spec = F * (a * a / (k * k)) * 0.5 / mix(2.0 * nl * nv, nl + nv, a) * nl;
+                // what it mirrors of its surroundings (Karis' fit)
+                vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+                float e = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+                vec2 ab = vec2(-1.04, 1.04) * e + r.zw;
+                vec3 mirror = around(reflect(-V, N), rough) * (f0 * ab.x + ab.y) * ao;
+                c = base.rgb * (1.0 - metal) * (amb + sun * nl) + sun * spec + mirror;
+            }
+            else if (uLit != 0) {
                 float hemi = 0.5 + 0.5 * N.y;
                 vec3 amb = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.45, 0.52), hemi);
                 float d = max(dot(N, uLightDir), 0.0);
