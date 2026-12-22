@@ -38,6 +38,9 @@ public sealed class BuiltModel
     byte[]? _clothBytes;
     PreviewModel? _madeFrom;
 
+    /// The model's own hair on the player's simulated strands; null when it has none (or a made-from character's cloth comes).
+    public Physics.HairStrands? Hair { get; private init; }
+
     /// The built model for a prepared plan. Cheap enough to redo on every change in the import screen (about a second).
     /// <param name="physics">bring the made-from character's cloth physics when she has a cloth file</param>
     /// <param name="gameWeights">copy the target's own skin weights (only without cloth physics: they have none of her
@@ -130,6 +133,15 @@ public sealed class BuiltModel
             notes.Add($"weights: {moved:N0} vertices re-weighted at the {plan.HandJoints.Count} joint(s) moved by hand ({string.Join(", ", plan.HandJoints.Keys)})");
         }
 
+        // 4b3. hair of its own: on the strands the player's cloth file simulates
+        Physics.HairStrands? hair = null;
+        if (physics && cloth == null && Physics.HairStrands.On && plan.WritesAsSwap && Physics.HairStrands.Plan(studio, plan, merge) is { } found)
+        {
+            hair = found; merge = merge.Placed(hair.Binds);
+            parts = hair.Weigh(parts, plan.Source, merge, out int swinging);
+            notes.Add($"physics: {hair.Strands.Count(s => !s.Tail)} strand(s) of hair{(hair.Strands.Any(s => s.Tail) ? " and the tail" : "")} move ({string.Join(", ", hair.Strands.Select(s => s.Name))}; {swinging:N0} vertices)" + (hair.Stiff.Count > 0 ? $"; {hair.Stiff.Count} more stay stiff" : ""));
+        }
+
         // 4c. each part's weight count as it will be written: the game draws a material only with the weight counts its
         // own models use (BfresBuilder.SkinCountFor), so a vertex with more keeps its strongest ones, here as in the file
         {
@@ -150,7 +162,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            _clothBytes = cloth, _madeFrom = her,
+            _clothBytes = cloth, _madeFrom = her, Hair = hair,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;
@@ -166,6 +178,7 @@ public sealed class BuiltModel
     /// Her cloth file rewritten for the built skeleton and its place in the mod; null without cloth physics.
     public (byte[] Bphcl, string RomfsPath, List<string> Warnings, int Renamed)? WriteCloth()
     {
+        if (Hair != null) return (Hair.Write(Merge), Hair.RomfsPath, [], 0);
         if (_clothBytes == null || _madeFrom == null) return null;
         var r = ClothTransplant.Rewrite(_clothBytes, Merge, _madeFrom);
         return (r.Bphcl, ClothTransplant.RomfsPath(Plan.RomfsPath), r.Warnings, r.Renamed.Count);
@@ -501,7 +514,7 @@ public sealed class BuiltModel
 
     internal static MeshData WithWeightsOf(MeshData fm, int[] bi, float[] bw) => WithWeights(fm, bi, bw);
 
-    static MeshData WithWeights(MeshData fm, int[] bi, float[] bw)
+    internal static MeshData WithWeights(MeshData fm, int[] bi, float[] bw)
     {
         var c = new MeshData
         {

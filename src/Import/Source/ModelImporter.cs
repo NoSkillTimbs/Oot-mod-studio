@@ -314,6 +314,7 @@ public static class ModelImporter
         var nodePose = new Matrix4x4?[model.Bones.Count];
         foreach (var (node, i) in boneIndex) if (joints.Contains(node) && meshShift.Count == 0) nodePose[i] = Rigid(ConvertMatrix(global[node], axes, unit));
         SourceRepair.Run(model, nodePose);
+        ShadowPatches.Flatten(model);
 
         // ------------------------------------------------------------------ unit sanity (files without reliable units)
         var (min, max) = Bounds(model);

@@ -67,7 +67,7 @@ public static class Cli
                                                            Link's voice cues <- the closest clips of that character's
                                                            voice bank; --plan prints the mapping without writing
           import <fbx|glb|obj|dae|blend|zobj|pak|o2r|zip|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
-                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|oot|real] [--keep-proportions] [--no-cutscenes]
+                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|game|oot|real] [--keep-proportions] [--no-cutscenes]
                  [--reshape | --n64-proportions 0..1] [--n64-face-stretch F] [--n64-big-head] [--no-physics]
                  [--goron-tunic <model>] [--zora-tunic <model>]   another outfit of the character for that tunic (Adult Link)
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
@@ -316,7 +316,7 @@ public static class Cli
                     Import.Rig.RigFitter.Options? fitOpt = null;
                     string? np = Opt(args, "--n64-proportions"), nf = Opt(args, "--n64-face-stretch"); bool bigHead = Flag(args, "--n64-big-head"), reshape = Flag(args, "--reshape");
                     string? sizeWord = Opt(args, "--size");
-                    var size = sizeWord == null ? (Import.Rig.SizeRule?)null : Import.Rig.ImportFit.Parse(sizeWord) ?? throw new ArgumentException($"--size {sizeWord}: say hip, height or oot");
+                    var size = sizeWord == null ? (Import.Rig.SizeRule?)null : Import.Rig.ImportFit.Parse(sizeWord) ?? throw new ArgumentException($"--size {sizeWord}: say hip, height, game, oot or real");
                     bool keepProportions = Flag(args, "--keep-proportions"), noCutscenes = Flag(args, "--no-cutscenes");
                     if (np != null || nf != null || bigHead || reshape)
                         fitOpt = new Import.Rig.RigFitter.Options

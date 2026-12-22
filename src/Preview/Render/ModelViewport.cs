@@ -120,6 +120,9 @@ public partial class ModelViewport : GLControl
         }
     }
 
+    /// The camera goes along with a clip that travels (a run, a roll, a climb).
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool FollowTravel { get; set; }
+
     /// While set, a new model is seen from where the last one was (the same model read again), not framed afresh.
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool KeepView { get; set; }
 
@@ -198,6 +201,7 @@ public partial class ModelViewport : GLControl
     {
         SetStyle(ControlStyles.Selectable, true);
         TabStop = true;
+        MemoryTidy.Start();   // what models and textures leave behind goes back to Windows when the app is idle
     }
 
     /// The light 3D mode for every viewport made from now on, and for the frame rate of all: no MSAA, at most 30 frames
@@ -261,6 +265,10 @@ public partial class ModelViewport : GLControl
         var s = new Matrix4x4[w.Length];
         for (int i = 0; i < w.Length; i++) s[i] = m.Bones[i].InverseBind * w[i];
         _world = w; _skin = s; _skinDirty = true;
+        _wentTo = default;
+        int hips = !FollowTravel ? -1 : m.Bone("Waist") is var b and >= 0 ? b : m.Bones.Count > 0 ? 0 : -1;
+        if (hips < 0 || _bounds is not { } size) Camera.StayPut();
+        else { _wentTo = w[hips].Translation - m.Bones[hips].BindWorld.Translation; Camera.Follow(default, _wentTo, size.Max.Y - size.Min.Y); }
         if (!_animate) Invalidate();
     }
 
@@ -761,6 +769,7 @@ public partial class ModelViewport : GLControl
     }
 
     (Vector3 Min, Vector3 Max)? _bounds;
+    Vector3 _wentTo;   // where a travelling clip took the hips: the shadow goes along
     bool[] _hiddenScratch = [];
 
     void DrawShadow(Matrix4x4 vp)
@@ -772,7 +781,7 @@ public partial class ModelViewport : GLControl
         float minR = MathF.Max(ext.Y, MathF.Max(ext.X, ext.Z)) * 0.18f;
         _shadowProg!.Use();
         _shadowProg.Mat("uViewProj", vp);
-        _shadowProg.Vec3("uCenter", new Vector3(c.X, b.Min.Y + MathF.Max(ext.Y, 1e-3f) * 0.001f, c.Z));
+        _shadowProg.Vec3("uCenter", new Vector3(c.X + _wentTo.X, b.Min.Y + MathF.Max(ext.Y, 1e-3f) * 0.001f, c.Z + _wentTo.Z));
         GL.Uniform2(_shadowProg["uRadius"], MathF.Max(rx, minR), MathF.Max(rz, minR));
         _shadowProg.Float("uStrength", _bgMode == ViewportBackground.Vignette ? 0.65f : 0.5f);
         GL.Enable(EnableCap.Blend);

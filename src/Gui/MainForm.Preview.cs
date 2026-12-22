@@ -159,7 +159,7 @@ public sealed partial class MainForm
         if (!GlSupport.Available) return null;
         try
         {
-            var vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette, MapsFollow = true };
+            var vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette, MapsFollow = true, FollowTravel = true };
             StyleViewport(vp);
             frame.Stage.Controls.Clear();
             frame.Stage.Controls.Add(vp);

@@ -15,17 +15,34 @@ public sealed class OrbitCamera
     /// Radius of the scene (used for adaptive near/far planes).
     public float SceneRadius { get; set; } = 1f;
 
+    Vector3 _with;   // how far it goes along with a travelling character; the view the user made (Target) stays theirs
+    Vector3 LooksAt => Target + _with;
+
+    /// Goes along with a character that travels: its hips at rest and now. Moves on the spot (a sway, a crouch) leave
+    /// the picture still.
+    public void Follow(Vector3 rest, Vector3 now, float height)
+    {
+        var off = now - rest; var flat = new Vector2(off.X, off.Z);
+        if (!float.IsFinite(off.LengthSquared())) { _with = Vector3.Zero; return; }
+        float free = height * 0.1f, far = flat.Length();
+        flat = far > free ? flat * ((far - free) / far) : Vector2.Zero;
+        float up = MathF.CopySign(MathF.Max(0, MathF.Abs(off.Y) - height * 0.1f), off.Y);
+        _with = new(flat.X, up, flat.Y);
+    }
+
+    public void StayPut() => _with = Vector3.Zero;
+
     public Vector3 Eye
     {
         get
         {
             float cp = MathF.Cos(Pitch);
             var dir = new Vector3(cp * MathF.Sin(Yaw), MathF.Sin(Pitch), cp * MathF.Cos(Yaw));
-            return Target + dir * Distance;
+            return LooksAt + dir * Distance;
         }
     }
 
-    public Matrix4x4 View => Matrix4x4.CreateLookAt(Eye, Target, Vector3.UnitY);
+    public Matrix4x4 View => Matrix4x4.CreateLookAt(Eye, LooksAt, Vector3.UnitY);
 
     public (float Near, float Far) Planes
     {

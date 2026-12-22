@@ -541,7 +541,13 @@ public static class RigFitter
         float floor = target.Bounds().Min.Y, want = 0, have = 0; bool giant = anyScale;
         if (rule is SizeRule.HipHeight or SizeRule.OotRelative && TooTall(fit, target, floor, rule == SizeRule.HipHeight)) { rule = SizeRule.StandingHeight; giant = true; }
         if (rule == SizeRule.OotRelative) return null;
-        if (rule == SizeRule.HipHeight)
+        if (rule == SizeRule.GameHeight)
+        {
+            int tn = target.Bone("Head");
+            if (tn < 0 || !fit.Joints.TryGetValue("Head", out var neck)) return SizeTo(SizeRule.StandingHeight, fit, target, anyScale);
+            want = target.Bones[tn].BindWorld.Translation.Y - floor; have = neck.Y - floor;
+        }
+        else if (rule == SizeRule.HipHeight)
         {
             string[] hips = ["Leg_1_L", "Leg_1_R"];
             var t = hips.Select(target.Bone).Where(b => b >= 0).Select(b => target.Bones[b].BindWorld.Translation.Y).ToList();
@@ -582,11 +588,11 @@ public static class RigFitter
         float s = want / have;
         // neither its file's size nor the fit's is one a character can have here (a cat whose stub legs were stretched to Link's)
         if (rule == SizeRule.RealHeight && (s < 0.5f || s > 2f) && TooTall(fit, target, floor, false, 1.2f)) return SizeTo(SizeRule.StandingHeight, fit, target, true);
-        if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
+        if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : rule == SizeRule.GameHeight ? "game character's height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
         if (MathF.Abs(s - 1) < 1e-4f) return null;
         float before = fit.Scale;
         Rescale(fit, target, s);
-        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
+        return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : rule == SizeRule.GameHeight ? "neck" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
     }
 
     /// The height (metres) a figure gets on a character its joints can't be matched to: the character's own, or the file's

@@ -108,6 +108,12 @@ public static class BoneMapper
             string nm = src.Bones[i].Name;
             if (tgtIndex.TryGetValue(nm, out int t) || tgtIndex.TryGetValue(StripNamespace(nm), out t)) { Set(i, t, 1f, "same name as the game bone"); exact++; }
         }
+        // "Waist" is the game's name for the pelvis; above a bone named as the hips it is the lower back, which would
+        // otherwise have no joint of its own and leave the whole bend to the ribs
+        if (!RigFitter.IsGameModel(src) && tgtIndex.TryGetValue("Waist", out int pelvis))
+            for (int i = 0; i < n; i++)
+                if (map.SourceToTarget[i] == pelvis && Enumerable.Range(0, n).Any(h => h != i && map.SourceToTarget[h] < 0 && sk.IsAncestor(h, i) && NameClassifier.Classify(src.Bones[h].Name) is { Part: Part.Hips }))
+                { Set(i, -1, 0, null!); exact--; }
 
         // the user's own picks come before any name
         foreach (var (game, own) in src.BoneChoice)

@@ -388,7 +388,7 @@ public static class ClothCollidables
         return ci;
     }
 
-    static void WriteShape(ClothFile cf, int ci, Capsule cap)
+    internal static void WriteShape(ClothFile cf, int ci, Capsule cap)
     {
         var t = cf.Tag;
         int sh = t.SlotItem(cf.ItemObj(ci).Offset + cf.Fld(cf.ItemObj(ci), "shape").Offset);

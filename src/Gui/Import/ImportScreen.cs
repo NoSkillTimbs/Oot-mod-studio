@@ -68,8 +68,8 @@ public sealed partial class ImportScreen : ImportWindow
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
     // off by default: an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
-    // on: the model keeps its own height from the file (a tall character stands taller than Link); off: its hips at
-    // the game character's hip height. N64 models always use hip height (their units aren't a real size)
+    // on: the model keeps its own height from the file (a tall character stands taller than Link); off: as tall as
+    // the game character (its neck at theirs). N64 models always use hip height (their units aren't a real size)
     readonly ToggleField _realHeight = new("Keep its own height", true);
     readonly ToggleField _voice = new("Replace Link's voice", true) { Visible = false };   // shown by ShowVoiceToggle
     readonly ToggleField _watch, _rebuildOnSave;
@@ -153,7 +153,7 @@ public sealed partial class ImportScreen : ImportWindow
         // the words beside a switch say what it does; the whole story is in its tooltip
         static void Explain(ToggleField t, string words) { Ui.Tip(t, words); foreach (Control c in t.Controls) Ui.Tip(c, words); }
         Explain(_keepHead, "Uses your model's body with the game's own face, eyes and teeth. Turn it on if your file's face can't move.");
-        Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: its hips are put at the game character's hip height, so its steps match the animations.");
+        Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: it is made as tall as the character it replaces (its neck where theirs is), whatever its ears or hat add.");
         Explain(_playAsColours, "Off: the outfit is green, red and blue for the three tunics, as in the game. On: the colours the Nintendo 64 mod chose for each tunic, where it sets one.");
         Explain(_n64Proportions, Import.Rig.RigFitter.Options.N64ProportionsHelp);
         Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
@@ -175,7 +175,7 @@ public sealed partial class ImportScreen : ImportWindow
         // for a model from outside the game there is nothing to borrow
         bool outside = _madeFrom.Romfs == null;
         string? looksLike = outside ? null : _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(_madeFrom.Romfs!, StringComparer.OrdinalIgnoreCase))?.DisplayName ?? "own model";
-        _fileTile.Value = Path.GetFileName(name); _fileTile.Changeable = !swap;
+        _fileTile.Value = !swap && File.Exists(session.Source.File) ? Outfits.Title(session.Source.File) : Path.GetFileName(name); _fileTile.Changeable = !swap;
         _fileTile.Note = swap ? "From the game" : n64 ? "Nintendo 64 model" : looksLike != null ? $"Made from {looksLike}" : session.Source.Bones.Count == 0 ? "No skeleton: may bend roughly" : "From outside the game";
         _moreOptions = new SideSection(AdvancedWords, _advanced);
         _whatItDid = new SideSection(DetailsWords, _details);

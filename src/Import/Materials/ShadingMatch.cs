@@ -82,6 +82,11 @@ public static class ShadingMatch
     /// Beyond this <see cref="SkinDistance"/> an image is no skin colour the game has.
     public const double SkinColourLimit = 20;
 
+    /// A pink or magenta: red first and blue at least 12% over green (linear). No game skin is (human, Zora, Goron all
+    /// have green over blue or blue first): a cartoon pink (blue 18% over green) passed <see cref="SkinColourLimit"/>
+    /// at 14.9 and the skin shader glowed it blood red. Dark skin (2%) stays skin.
+    public static bool IsPink(Vector3 albedoLinear) => albedoLinear.X > albedoLinear.Z && albedoLinear.Z > albedoLinear.Y * 1.12f;
+
     /// The mean linear colour of an image's opaque texels (all texels when none is opaque).
     public static Vector3 MeanLinear(RgbaImage img)
     {

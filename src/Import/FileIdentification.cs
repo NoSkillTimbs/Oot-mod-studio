@@ -281,6 +281,9 @@ public static class FileIdentification
         // a pack of one hat: the hat, not the fireball beside it
         bool hat = Item.Headwear.Named(full); bool Hat((string Name, long Size) m) => hat && Item.Headwear.Named(m.Name);
         var pick = models.OrderByDescending(Hat).ThenBy(m => Extra(m.Name)).ThenByDescending(Dressed).ThenByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
+        // one folder per outfit, the same file name in each: the first outfit, not whichever file is the biggest
+        if (pick.Name.IndexOf('/') is > 0 and var cut)
+            pick = models.Where(m => m.Name.IndexOf('/') is > 0 and var c && m.Name.AsSpan(c).SequenceEqual(pick.Name.AsSpan(cut)) && m.Size > 0.5 * pick.Size).MinBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
         string inner = inFolder ? System.IO.Path.Combine(full, pick.Name.Replace('/', System.IO.Path.DirectorySeparatorChar)) : pick.Name;
         string where = inFolder ? "folder" : "archive";
         string why = $"the {where} has no romfs/ or exefs/ and holds the model {System.IO.Path.GetFileName(pick.Name)}"

@@ -452,26 +452,39 @@ public static class CutsceneRetarget
         return res;
     }
 
-    /// Moves a foot-plant mark by where the new ankle lands against the old one: on each frame, the frame where the old
-    /// ankle comes nearest the mark's place (its contact, within 3 cm) gives the move (new ankle minus old, in Root's
-    /// frame); a frame whose mark the old ankle never reaches (the mark sliding between plants) takes the move of the
-    /// nearest frame that has one, and a clip with no contact at all moves by the two ankles' rest difference.
-    static void MoveFootMarks(Vector3[][] tr, int mark, Vector3[] oldAnkle, Vector3[] newAnkle, Map map)
+    /// Moves a foot-plant mark by where the new ankle lands against the old one, one move per plant (see the body);
+    /// a plant the old ankle never reaches takes the nearest plant's move, a clip with no contact the ankles' rest difference.
+    static void MoveFootMarks(Vector3[][] tr, int mark, Vector3[] oldAnkle, Vector3[] newAnkle, Map map, bool loop = false)
     {
+        // A mark holds still in the world from one reset to the next (one plant): Link's run clips step it by Root's
+        // motion back each frame and jump it ahead when the next plant is chosen. Each plant gets ONE move (the new
+        // ankle minus the old at that plant's contact, the frame of the plant where the old ankle is nearest the mark),
+        // so the moved mark stays as still as the game's. A move per frame made it slide up to 1 cm a frame under the
+        // planted foot and jump 1.5 cm at the loop seam (Move_Run): the foot IK pulled the foot along, a jerk per loop.
         int nf = tr.Length;
-        var moves = new Vector3?[nf];
+        if (nf == 0) return;
+        const float Reset = 0.3f;   // a jump of more than 30 cm in a frame starts the next plant
+        var seg = new int[nf]; int n = 0;
+        for (int f = 1; f < nf; f++) { if (Vector3.Distance(tr[f][mark], tr[f - 1][mark]) > Reset) n++; seg[f] = n; }
+        int count = n + 1;
+        if (loop && count > 1 && Vector3.Distance(tr[0][mark], tr[nf - 1][mark]) <= Reset)
+        {   // the last plant goes on past the seam into the first
+            for (int f = 0; f < nf; f++) if (seg[f] == n) seg[f] = 0;
+            count = n;
+        }
+        var moves = new Vector3?[count]; var bestD = new float[count];
+        Array.Fill(bestD, 0.03f);
         for (int f = 0; f < nf; f++)
         {
-            int best = -1; float bestD = 0.03f;
-            for (int g = 0; g < nf; g++) { float d = Vector3.Distance(oldAnkle[g], tr[f][mark]); if (d < bestD) { bestD = d; best = g; } }
-            if (best >= 0) moves[f] = newAnkle[best] - oldAnkle[best];
+            float d = Vector3.Distance(oldAnkle[f], tr[f][mark]);
+            if (d < bestD[seg[f]]) { bestD[seg[f]] = d; moves[seg[f]] = newAnkle[f] - oldAnkle[f]; }
         }
         var rest = RestInRoot(map.To, map.To.Bone(map.To.Bones[mark].Name.Replace("Ph_Pred_", "")))
                  - RestInRoot(map.From, map.From.Bone(map.To.Bones[mark].Name.Replace("Ph_Pred_", "")));
         for (int f = 0; f < nf; f++)
         {
-            var move = moves[f];
-            for (int k = 1; move == null && k < nf; k++) move = (f - k >= 0 ? moves[f - k] : null) ?? (f + k < nf ? moves[f + k] : null);
+            var move = moves[seg[f]];
+            for (int k = 1; move == null && k < count; k++) move = (seg[f] - k >= 0 ? moves[seg[f] - k] : null) ?? (seg[f] + k < count ? moves[seg[f] + k] : null);
             tr[f][mark] += move ?? rest;
         }
     }
@@ -605,7 +618,7 @@ public static class CutsceneRetarget
                 dstAnkle[k][f] = Vector3.Transform(tPos[ankle] - tPos[tRoot], Quaternion.Inverse(tWorld[tRoot]));
         }
         }
-        for (int k = 0; k < feet.Count; k++) MoveFootMarks(tr, feet[k].Mark, srcAnkle[k], dstAnkle[k], map);
+        for (int k = 0; k < feet.Count; k++) MoveFootMarks(tr, feet[k].Mark, srcAnkle[k], dstAnkle[k], map, clip.Loop);
         return new RetargetResult
         {
             Target = to, FrameCount = clip.FrameCount, Fps = 30, Rotation = rot, Translation = tr, Driven = driven, BaseScale = SizeScales(map),

@@ -36,6 +36,9 @@ public sealed class SkeletonMerge
         public string? MadeFromName { get; init; }
         /// Added bones only: give the bone a smooth skinning matrix (vertices are weighted to it).
         public bool Smooth { get; init; }
+        /// Laid somewhere new on purpose (<see cref="Placed"/>): the writer writes its turn too. A target bone without
+        /// this keeps the file's own turn, whatever <see cref="Rotation"/> says (a swap leaves placeholders there).
+        public bool Turned { get; init; }
     }
 
     public required IReadOnlyList<Bone> Bones { get; init; }
@@ -54,6 +57,26 @@ public sealed class SkeletonMerge
 
     public IEnumerable<Bone> AddedBones => Bones.Skip(TargetBoneCount);
     public int Index(string mergedName) { for (int i = 0; i < Bones.Count; i++) if (Bones[i].Name == mergedName) return i; return -1; }
+
+    /// The same skeleton with the named bones at new model-space binds; the bones under them that aren't named come along.
+    public SkeletonMerge Placed(IReadOnlyDictionary<string, Matrix4x4> binds)
+    {
+        var bones = new List<Bone>(); var changed = new HashSet<int>();
+        for (int i = 0; i < Bones.Count; i++)
+        {
+            var b = Bones[i]; bool named = binds.TryGetValue(b.Name, out var w);
+            if (!named && !changed.Contains(b.Parent)) { bones.Add(b); continue; }
+            var up = b.Parent >= 0 ? bones[b.Parent].BindWorld : Matrix4x4.Identity;
+            var (s, r, t) = (b.Scale, b.Rotation, b.Translation);
+            if (named) Decompose(Matrix4x4.Invert(up, out var iu) ? w * iu : w, out s, out r, out t);
+            else w = Matrix4x4.CreateScale(s) * Matrix4x4.CreateFromQuaternion(r) * Matrix4x4.CreateTranslation(t) * up;
+            changed.Add(i);
+            bones.Add(new() { Name = b.Name, Parent = b.Parent, Scale = s, Rotation = r, Translation = t, BindWorld = w, Visible = b.Visible, Added = b.Added, MadeFromName = b.MadeFromName, Smooth = b.Smooth, Turned = named || b.Turned });
+        }
+        var res = new SkeletonMerge { Bones = bones, TargetBoneCount = TargetBoneCount, FromMadeFrom = FromMadeFrom, Renamed = Renamed, SizeRatio = SizeRatio };
+        res.Notes.AddRange(Notes); res.ExtraSmooth.UnionWith(ExtraSmooth);
+        return res;
+    }
 
     /// The merged name of a made-from bone (as the rewritten cloth file names it); null when it has no counterpart.
     public string? ClothName(string madeFromBone) => FromMadeFrom.TryGetValue(madeFromBone, out int i) ? Bones[i].Name : null;

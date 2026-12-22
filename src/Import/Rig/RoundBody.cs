@@ -46,10 +46,13 @@ public static class RoundBody
         (float Arm, float Leg) Of(MeshData m, int v) => made ? default : Share(m, v, parts);
         var (lo, hi) = made ? Box(src.Meshes.SelectMany(m => m.Positions)) : BodyBox(src, parts); if (hi.X < lo.X) return false;
         var c = (lo + hi) / 2; var half = (hi - lo) / 2; const int K = MeshData.MaxInfluences;
+        var onLeft = Sides(src, parts, c.X);
+        // the side of a corner's limb: its bones' own (big feet reach across the middle), not where the corner sits
+        bool Left(MeshData m, int v) => made ? m.Positions[v].X >= c.X : LeftShare(m, v, parts, onLeft) >= 0.5f;
         // 0 left arm, 1 right arm, 2 left leg, 3 right leg
         var limb = new List<Vector3>[4]; for (int i = 0; i < 4; i++) limb[i] = [];
         foreach (var m in src.Meshes)
-            for (int v = 0; v < m.VertexCount; v++) { var (a, l) = Of(m, v); if (a + l >= 0.5f) limb[(a >= l ? 0 : 2) + (m.Positions[v].X >= c.X ? 0 : 1)].Add(m.Positions[v]); }
+            for (int v = 0; v < m.VertexCount; v++) { var (a, l) = Of(m, v); if (a + l >= 0.5f) limb[(a >= l ? 0 : 2) + (Left(m, v) ? 0 : 1)].Add(m.Positions[v]); }
         var bones = new List<SourceBone>();
         int Add(string name, int parent, Vector3 at) { bones.Add(new SourceBone { Name = name, Parent = parent, BindWorld = Matrix4x4.CreateTranslation(at) }); return bones.Count - 1; }
         Vector3 Up(float y) => c + new Vector3(0, y * half.Y, 0);
@@ -68,6 +71,8 @@ public static class RoundBody
             }
             else (root, tip) = arm ? (c + new Vector3(side * 0.9f * half.X, 0, 0), c + new Vector3(side * 1.2f * half.X, 0, 0))
                                    : (c + new Vector3(side * 0.4f * half.X, -0.9f * half.Y, 0), c + new Vector3(side * 0.4f * half.X, -1.1f * half.Y, 0));
+            // an arm turns about a point inside the ball: about its edge, a raised stub would come off it
+            if (arm) { float x = c.X + side * MathF.Min(MathF.Abs(root.X - c.X), 0.45f * half.X); root = new(x, root.Y, float.Lerp(root.Z, c.Z, 0.5f)); }
             // a foot pointing forward is still stood on: the leg goes down to it
             if (!arm) { float floor = limb[i].Count > 0 ? limb[i].Min(p => p.Y) : tip.Y; root = new(root.X, MathF.Max(root.Y, floor + 0.15f * half.Y), root.Z); tip = new(root.X, floor + 0.03f * half.Y, root.Z); }
             if (Vector3.Distance(root, tip) < 0.05f * half.Y) tip = root + (arm ? new Vector3(side, 0, 0) : new Vector3(0, -1, 0)) * 0.05f * half.Y;
@@ -80,7 +85,7 @@ public static class RoundBody
             var bi = new int[m.VertexCount * K]; var w = new float[m.VertexCount * K];
             for (int v = 0; v < m.VertexCount; v++)
             {
-                var (a, l) = Of(m, v); int at = v * K, k = 0, side = m.Positions[v].X >= c.X ? 0 : 1;
+                var (a, l) = Of(m, v); int at = v * K, k = 0, side = Left(m, v) ? 0 : 1;
                 void Put(int b, float x) { if (x > 0.004f) { bi[at + k] = b; w[at + k++] = x; } }
                 float body = MathF.Max(0, 1 - a - l); if (made) Put(hips, 1); else { Put(hips, body / 2); Put(chest, body / 2); } Put(first[side], a); Put(first[2 + side], l);
             }
@@ -126,6 +131,36 @@ public static class RoundBody
                 if (ArmName.IsMatch(name)) { r[i] = Part.Arm; break; }
             }
         return r;
+    }
+
+    /// Which bones are the left side's: by the nearest name that says so, else by where the bone sits.
+    static bool[] Sides(SourceModel src, Part[] parts, float middle)
+    {
+        var r = new bool[src.Bones.Count];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = src.Bones[i].BindWorld.Translation.X >= middle;
+            for (int b = i, n = 0; b >= 0 && n++ < r.Length && parts[b] != Part.Body; b = src.Bones[b].Parent)
+            {
+                bool l = LeftName.IsMatch(src.Bones[b].Name), rt = RightName.IsMatch(src.Bones[b].Name);
+                if (l != rt) { r[i] = l; break; }
+            }
+        }
+        return r;
+    }
+
+    /// How much of a corner's arm or foot share is the left side's.
+    static float LeftShare(MeshData m, int v, Part[] parts, bool[] left)
+    {
+        const int K = MeshData.MaxInfluences; float l = 0, all = 0;
+        if (m.Weights.Length < (v + 1) * K) return 0;
+        for (int k = 0; k < K; k++)
+        {
+            float w = m.Weights[v * K + k]; int b = m.BoneIndices[v * K + k];
+            if (w <= 0 || b < 0 || b >= parts.Length || parts[b] == Part.Body) continue;
+            all += w; if (left[b]) l += w;
+        }
+        return all > 0 ? l / all : 0;
     }
 
     /// The shares of a vertex that follow the arms and the feet.

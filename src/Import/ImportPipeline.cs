@@ -564,7 +564,7 @@ public static class ImportPipeline
             // the mod's kept adjustments (Fit.ImportAdjust: steps removed, fixes approved, clips ignored), replayed
             var adjust = Fit.ImportAdjust.For(modelRoot, plan.RomfsPath, out var adjustProblem);
             if (adjustProblem != null) physicsWarnings.Add($"clip fixes: {Fit.ImportAdjust.FileName} couldn't be read ({adjustProblem}); the automatic fixes are made as for a new import");
-            var done = FinishPlayer(studio, plan, req, modelRel, modelPlain, clothRel, clothBytes, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
+            var done = FinishPlayer(studio, plan, req, modelRel, modelPlain, built.Hair == null ? clothRel : null, built.Hair == null ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
             finished = done;
             clipsChecked = done.Clips;
             if (done.Clips is { } clips && (clips.Steps.Any() || adjust.Steps.Count > 0) && adjustProblem == null
@@ -574,7 +574,7 @@ public static class ImportPipeline
             // the import's own eyes kept off the game's eye-look controllers (after the finish: the mask fit reads Eyeball_L/R)
             if (!RigFitter.IsGameModel(plan.Source) && Swap.NpcAnimBake.EyesOffLookControl(modelPlain) is { } eyesOff)
             { modelPlain = eyesOff; physicsNotes.Add("eyes: the model's eyeball bones (Eyeball_Q/W) and the eyelid helpers its own lids hang under (Ph_Eyelid_*_Q/W) renamed, so the game's eye-look control and lid helpers don't turn its own eyes and lids"); }
-            if (clothRel != null) clothBytes = done.Final(clothRel);
+            if (clothRel != null && built.Hair == null) clothBytes = done.Final(clothRel);
             if (clothPack != null || asSwap || done.Produced.Contains(packRel, StringComparer.OrdinalIgnoreCase)) packPlain = done.Final(packRel);
             foreach (var p in done.Produced.Where(p => !p.Equals(modelRel, StringComparison.OrdinalIgnoreCase) && !p.Equals(clothRel, StringComparison.OrdinalIgnoreCase) && !p.Equals(packRel, StringComparison.OrdinalIgnoreCase)))
                 finishedOthers.Add((p, done.Final(p)!));
@@ -585,7 +585,7 @@ public static class ImportPipeline
             {
                 // the set copies for the finished model: a turned attach point's tracks left out (its turn holds in game)
                 (modelPlain, var turnedByHand) = Swap.ImportEquipment.OnRebuild(modelPlain, modelRoot, asPlayerSwap.Fmdb);
-                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => done.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Order(StringComparer.Ordinal).ToList();
+                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => done.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Concat(built.Hair?.Bones ?? []).Distinct().Order(StringComparer.Ordinal).ToList();
                 // the cutscene re-fit (+30 s for Link's 96 archives) is skipped when everything it is made from is what
                 // the previous build of this model had and its files are still there as written (CutsceneKey)
                 cutArchives = Swap.ModelSwap.ImportCutscenes(studio, asPlayerSwap);
@@ -604,7 +604,7 @@ public static class ImportPipeline
             physicsWarnings.AddRange(done.Warnings);
             // B6: the hair's own ranges are kept beside the mod, as every other path keeps them; the cloth is made again
             // from the made-from character by every build, so it counts as a plan's own copy (a rebuild starts afresh)
-            if (done.Kept is { } kept && clothRel != null)
+            if (done.Kept is { } kept && clothRel != null && built.Hair == null)
                 try { Swap.PlayerFinish.Keep(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, kept); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { physicsWarnings.Add($"hair over the equipment: the hair's own ranges couldn't be kept in the mod ({e.Message}); a later fit starts from the ranges in the file"); }
         }
@@ -660,7 +660,7 @@ public static class ImportPipeline
         {
             // her cloth file under the target's name (raw .bphcl, as the game ships them); the previous copy is backed up
             output.ClothFile = Add(cloth.RomfsPath, Task.FromResult(clothBytes ?? cloth.Bphcl));   // raw, as its name says (never compressed)
-            physicsNotes.Add($"physics: her cloth file installed as {cloth.RomfsPath}{(cloth.Renamed > 0 ? $" ({cloth.Renamed} of her bones renamed ..._MF where {plan.TargetName} uses the name)" : "")}");
+            if (built.Hair == null) physicsNotes.Add($"physics: her cloth file installed as {cloth.RomfsPath}{(cloth.Renamed > 0 ? $" ({cloth.Renamed} of her bones renamed ..._MF where {plan.TargetName} uses the name)" : "")}");
             physicsWarnings.AddRange(cloth.Warnings);
             if (skelReport.Smooth > 281) physicsWarnings.Add($"physics: the model uses {skelReport.Smooth} skinning matrices, more than any game model checked (about 281); if the game shows it broken, build with the physics transplant off.");
             // the actor pack names the cloth meshes the game simulates: without hers listed, her hair stays solid
@@ -669,7 +669,7 @@ public static class ImportPipeline
                 physicsNotes.AddRange(clothPack.Notes);
                 physicsWarnings.AddRange(clothPack.Warnings);
             }
-            else physicsWarnings.Add($"physics: {plan.TargetName}'s actor pack still lists his own cloth meshes ({noPack}); her hair and cloth may not move in game.");
+            else if (built.Hair == null) physicsWarnings.Add($"physics: {plan.TargetName}'s actor pack still lists his own cloth meshes ({noPack}); her hair and cloth may not move in game.");
         }
         // the player's pack once, as every step left it (the cloth list, the hair's shapes, the tunics' G_Body)
         if (packPlain != null)

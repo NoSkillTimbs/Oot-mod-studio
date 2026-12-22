@@ -483,8 +483,8 @@ public static class MaterialResolver
         // the game has (human, Zora, Goron); the material's own name or the made-from's still decide alone.
         string notSkin = "";
         if (role is Role.Skin or Role.Face && RoleOf(name) == Role.None && (madeFrom == null || RoleOf(madeFrom) == Role.None)
-            && colour is { } c && ShadingMatch.SkinDistance(c) > ShadingMatch.SkinColourLimit)
-        { role = Role.None; notSkin = ", not skin-coloured"; }
+            && colour is { } c && (ShadingMatch.SkinDistance(c) > ShadingMatch.SkinColourLimit || ShadingMatch.IsPink(c)))
+        { role = Role.None; notSkin = ShadingMatch.IsPink(c) ? ", pink, not skin" : ", not skin-coloured"; }
         // the game's eye shader (Mt_Eye_Inner) draws the iris from Link's eye layout and the game moves it at run time:
         // an eye with its own texture and UVs (not made from a game eye) shows nothing through it in game (only while a
         // mask is worn). It borrows a plain material instead, which just shows its image.

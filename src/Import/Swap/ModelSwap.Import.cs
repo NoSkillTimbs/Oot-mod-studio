@@ -27,6 +27,10 @@ namespace OotModStudio.Import.Swap;
 /// ModelInfo / AnimationParam / pouch part of PlanPlayerPack is the same rule written twice).
 public static partial class ModelSwap
 {
+    /// Also names the fitted sets in the game's own AnimationParam. Off until seen in the game: Dark Link's pack has a
+    /// file of the same name, and he may read this one.
+    public static bool OwnSetsOnly { get; set; } = Environment.GetEnvironmentVariable("OMS_OWNSETS") == "1";
+
     /// The name an import's set copies and model take: Import__Adult_01_Animation, Player_Import_Adult.
     public const string ImportName = "Import";
 
@@ -110,6 +114,9 @@ public static partial class ModelSwap
         var actorDoc = Clone(Doc(pack.Before, actorKey) ?? Doc(pack.Game, actorKey) ?? throw new InvalidDataException($"{packPath} has no {actorKey}"));
         if (actorDoc.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) actorDoc["Components"] = comps = new Dictionary<string, object?>(StringComparer.Ordinal);
         Put(files, mi, miDoc, pack.Before); Put(files, ap, apDoc, pack.Before);
+        // the game's own AnimationParam names the fitted copies too: something reads it until the player is set up again
+        // (the pause menu, the ocarina), and Link's face clips as stored pulled the model's face down and shut its eyes
+        if (OwnSetsOnly && Ref(gameComps, "AnimationRef") is var gameAp && gameAp != ap) Put(files, gameAp, apDoc, pack.Before);
         comps["ModelInfoRef"] = ResourcePaths.PackRef(mi); comps["AnimationRef"] = ResourcePaths.PackRef(ap);
         // size: measured; the player gets no RetargetScale (the game fits the clips to the model's height itself)
         var sizeClips = PlanSize(B, plan, pack, player, comps, model, B.Game(targetModel)!, PlayerScales, out float ownPelvis, out float linkPelvis, out double factor);
@@ -135,6 +142,7 @@ public static partial class ModelSwap
             var pMi = Clone(Doc(pp.Game, Ref(gpComps, "ModelInfoRef")) ?? miDoc);
             pMi["FmdbName"] = F; pMi["ModelProjectName"] = player;
             Put(pp.Files, mi, pMi, pp.Before); Put(pp.Files, ap, apDoc, pp.Before);
+            if (OwnSetsOnly && Ref(gpComps, "AnimationRef") is var gamePap && gamePap != ap) Put(pp.Files, gamePap, apDoc, pp.Before);
             pComps["ModelInfoRef"] = ResourcePaths.PackRef(mi); pComps["AnimationRef"] = ResourcePaths.PackRef(ap);
             var (gpRs, gpRsDoc) = GameRetargetScale(pp, pouch);
             SwapSize.Apply(PlayerScales, pp.Files, pp.Before, pComps, pp.Game, gpRs, sizeClips, ownPelvis, linkPelvis, gpRsDoc, factor, F);
@@ -281,6 +289,8 @@ public static partial class ModelSwap
         if (cutscenes.Count > 0)
         {
             var linkPlain = B.Game(plan.TargetModel)!;
+            // the model's own hair rests where the model has it in cutscenes too
+            var still = SwapTracks.Unbind(leaveOut.Where(b => b.StartsWith("Ph_", StringComparison.Ordinal)));
             // each thread its own copies of the two models (the bake reads them; nothing shared between threads)
             using var models = new ThreadLocal<(Preview.PreviewModel From, Preview.PreviewModel To)>(() => (Preview.PreviewModelLoader.Load(linkPlain), Preview.PreviewModelLoader.Load(model)));
             var baked = new (string, byte[]?)[cutscenes.Count];
@@ -292,7 +302,7 @@ public static partial class ModelSwap
                     lock (warn) src = B.Game(a);   // the game dump is read one file at a time
                     if (src == null) { warn.Add($"{a} not found: left as it is"); return; }
                     var (from, to) = models.Value;
-                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true, turns: turns)); }
+                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true, turns: turns)); if (still.Count > 0) baked[i] = (a, SwapTracks.RenameArchive(baked[i].Item2!, Path.GetFileName(a).Replace(".bfres.zs", ""), still)); }
                     catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{a}: couldn't be retargeted ({e.Message}); the game's clips play as they are"); }
                     lock (baked) progress?.Report((++done / (double)Math.Max(1, total), a));
                 });

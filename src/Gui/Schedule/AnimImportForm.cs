@@ -197,7 +197,7 @@ public sealed class AnimImportForm : ImportWindow
         if (!GlSupport.EnsureProbed()) { Notes("3D preview unavailable: this PC's graphics driver has no OpenGL 3.3."); return; }
         try
         {
-            _vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette, Visible = false };
+            _vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Vignette, Visible = false, FollowTravel = true };
             Frame.Stage.Controls.Add(_vp);
             EnableDrop(Frame.Stage);
             _vp.PlayToggleRequested += (_, _) => { if (_pause.Enabled) _pause.PerformClick(); };

@@ -86,6 +86,15 @@ public static class SkeletonWriter
                     fl = b.Translation == Vector3.Zero ? fl | 0x08000000u : fl & ~0x08000000u;
                     w.Write(at + 0x2C, U32(fl));
                 }
+                // a bone laid along something else (a strand of hair): its turn too
+                var was = euler ? Preview.BfresMath.FromEulerXYZ(F(d, src + 0x3C), F(d, src + 0x40), F(d, src + 0x44)) : new Quaternion(F(d, src + 0x3C), F(d, src + 0x40), F(d, src + 0x44), F(d, src + 0x48));
+                if (b.Turned && MathF.Abs(Quaternion.Dot(Quaternion.Normalize(was), b.Rotation)) < 1 - 1e-6f)
+                {
+                    if (euler) { var e = EulerXYZ(b.Rotation); w.Write(at + 0x3C, Floats(e.X, e.Y, e.Z)); }
+                    else { w.Write(at + 0x3C, Floats(b.Rotation.X, b.Rotation.Y, b.Rotation.Z)); w.Write(at + 0x48, BitConverter.GetBytes(b.Rotation.W)); }
+                    uint fl = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(src + 0x2C)) & ~0x0C000000u;
+                    w.Write(at + 0x2C, U32(b.Translation == Vector3.Zero ? fl | 0x08000000u : fl));
+                }
                 short rigid = BinaryPrimitives.ReadInt16LittleEndian(d.AsSpan(src + 0x26));
                 if (rigid >= 0 && shift > 0) w.Write(at + 0x26, I16((short)(rigid + shift)));
                 int newSmooth = addedSmooth.IndexOf(i);

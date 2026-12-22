@@ -105,7 +105,7 @@ public sealed partial class ImportScreen
         On(_keepColors, (s, on) => s with { KeepColours = on });
         On(_playAsColours, (s, on) => s with { PlayAsColours = on });
         On(_n64Proportions, (s, on) => s with { N64Proportions = on ? RigFitter.Options.DefaultN64Proportions : null });
-        On(_realHeight, (s, on) => s with { Size = on ? SizeRule.RealHeight : SizeRule.HipHeight });
+        On(_realHeight, (s, on) => s with { Size = on ? SizeRule.RealHeight : SizeRule.GameHeight });
         On(_voice, (s, on) => s with { Voice = on });
         On(_gameWeights, (s, on) => s with { GameWeights = on });   // from then on the switch is the user's
         _madeFrom.Changed += async () => await Choose(s => s with { MadeFrom = _madeFrom.Romfs, FlatDetail = new Dictionary<string, bool>() });

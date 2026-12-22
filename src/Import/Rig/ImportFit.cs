@@ -13,6 +13,9 @@ public enum SizeRule
     /// Its own height from the file, in metres, kept (the game's units are about a metre): a 1.97 m character stands
     /// taller than Link, a short one shorter. Only for files whose units are real sizes (not N64 models).
     RealHeight,
+    /// The head joint (the neck) at the game character's: it stands as tall as the character it replaces, whatever its
+    /// ears, hat or hair add on top ("Keep its own height" off).
+    GameHeight,
 }
 
 /// The import's fit choices, in one place (the seam the import screen, the command line, the build record and the
@@ -34,13 +37,14 @@ public static class ImportFit
     public static RigFitter.Options Reshape(float strength = RigFitter.Options.DefaultN64Proportions) => new() { MatchN64Proportions = Math.Clamp(strength, 0, 1) };
 
     /// The build record's word for a size (<see cref="BuildSettings.Size"/>), and back (null: an unknown word or none).
-    public static string Word(SizeRule s) => s switch { SizeRule.StandingHeight => "height", SizeRule.OotRelative => "oot", SizeRule.RealHeight => "real", _ => "hip" };
+    public static string Word(SizeRule s) => s switch { SizeRule.StandingHeight => "height", SizeRule.OotRelative => "oot", SizeRule.RealHeight => "real", SizeRule.GameHeight => "game", _ => "hip" };
     public static SizeRule? Parse(string? word) => word?.Trim().ToLowerInvariant() switch
     {
         "hip" or "hips" or "hip-height" or "hipheight" => SizeRule.HipHeight,
         "height" or "standing" or "standing-height" or "standingheight" or "head" => SizeRule.StandingHeight,
         "oot" or "relative" or "oot-relative" or "ootrelative" => SizeRule.OotRelative,
         "real" or "real-height" or "realheight" or "own-height" => SizeRule.RealHeight,
+        "game" or "game-height" or "gameheight" or "neck" => SizeRule.GameHeight,
         _ => null,
     };
 
@@ -50,6 +54,7 @@ public static class ImportFit
         SizeRule.StandingHeight => "standing height (its head top at the game character's)",
         SizeRule.OotRelative => "OoT's relative size (as tall as it was next to Link in OoT)",
         SizeRule.RealHeight => "real height (its own height from the file, taller or shorter than the game character)",
+        SizeRule.GameHeight => "the game character's height (its neck where the game character's is)",
         _ => "hip height (its hips at the game character's, so its stride matches the clips)",
     };
 }

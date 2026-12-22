@@ -46,6 +46,14 @@ public static partial class Outfits
                 var pick = g.OrderByDescending(f => Path.GetExtension(f).Equals(ext, StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => new FileInfo(f).Length).First();
                 if (FileIdentification.AnimationOnly(pick) == null) list.Add(new(new(pick), g.Key));
             }
+            var folders = Folders(file);
+            // the mod's copy, or one opened long ago: the archive is unpacked again to look
+            if (folders.Count == 0 && archive != null && IsArchive(archive) && File.Exists(archive) && ManyFolders(archive))
+            {
+                string there = ModelOf(archive); long size = new FileInfo(file).Length;
+                folders = Folders(there).Append(new(new(there), FolderOutfit(Path.GetDirectoryName(there)!).Name)).Where(f => new FileInfo(f.Look.File).Length != size).ToList();
+            }
+            list.AddRange(folders.Where(f => !list.Any(l => l.Look == f.Look)));
             if (archive != null && Path.GetDirectoryName(Path.GetFullPath(archive)) is { } shelf)
                 foreach (var a in Directory.EnumerateFiles(shelf).Where(f => IsArchive(f) && SameCharacter(Path.GetFileNameWithoutExtension(archive), Path.GetFileNameWithoutExtension(f))).Take(12))
                     list.Add(new(new(a), Path.GetFileNameWithoutExtension(a).Split(" - ")[^1]));
@@ -53,6 +61,55 @@ public static partial class Outfits
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return list;
     }
+
+    /// One folder per outfit, the model under the same name in each ("Racing/model.fbx", "Casual/source/model.gltf").
+    static List<Found> Folders(string file)
+    {
+        var own = new DirectoryInfo(Path.GetDirectoryName(file)!);
+        // never out into the folder where unpacked archives lie side by side
+        static bool Shared(string dir) => new[] { AppPaths.Temp, Path.GetTempPath() }.Any(t => Path.TrimEndingDirectorySeparator(Path.GetFullPath(t)).Equals(dir, StringComparison.OrdinalIgnoreCase));
+        for (int up = 0; up < 3 && own.Parent != null && !Shared(own.Parent.FullName); up++, own = own.Parent)
+        {
+            string inside = Path.GetRelativePath(own.FullName, file); var mine = FolderOutfit(own.FullName);
+            var found = own.Parent.EnumerateDirectories().Take(60).Where(d => d.FullName != own.FullName && File.Exists(Path.Combine(d.FullName, inside)))
+                .Select(d => (Dir: d, Is: FolderOutfit(d.FullName)))
+                .Where(d => mine.Who != null ? d.Is.Who == mine.Who : d.Is.Who == null && SameCharacter(own.Name, d.Dir.Name))
+                .OrderBy(d => d.Dir.Name, StringComparer.OrdinalIgnoreCase).Select(d => new Found(new(Path.Combine(d.Dir.FullName, inside)), d.Is.Name)).ToList();
+            if (found.Count > 0) return found;
+        }
+        return [];
+    }
+
+    /// Whose outfit a folder holds and its name: as its info.json says ("chara", "outfit"), else the folder's own name.
+    static (string? Who, string Name) FolderOutfit(string folder)
+    {
+        string name = Regex.Replace(Path.GetFileName(folder), @"^\d+[ _-]+(?=\D)", "");
+        try
+        {
+            string info = Path.Combine(folder, "info.json");
+            if (File.Exists(info) && new FileInfo(info).Length < 4 << 20 && System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(info)) is System.Text.Json.Nodes.JsonObject o && o["chara"]?.ToString() is { Length: > 0 } who)
+                return (who, (o["outfit"] as System.Text.Json.Nodes.JsonObject)?["name"]?.ToString() is { Length: > 0 } n ? n : name);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { }
+        return (null, name);
+    }
+
+    /// What to call a model: its info.json's character and outfit when it has one beside it, else its file name.
+    public static string Title(string file)
+    {
+        try
+        {
+            string info = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)) ?? "", "info.json");
+            if (File.Exists(info) && new FileInfo(info).Length < 4 << 20 && System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(info)) is System.Text.Json.Nodes.JsonObject o
+                && o["name"] is System.Text.Json.Nodes.JsonValue n && n.ToString() is { Length: > 0 and < 80 } who)
+                return (o["outfit"] as System.Text.Json.Nodes.JsonObject)?["name"]?.ToString() is { Length: > 0 and < 80 } outfit ? $"{who} ({outfit})" : who;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { }
+        return Path.GetFileName(file);
+    }
+
+    static bool ManyFolders(string archive) => (FileIdentification.ListArchive(archive) ?? []).Where(e => FileIdentification.IsSourceModelFile(e.Name))
+        .GroupBy(e => Path.GetFileName(e.Name), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
 
     /// Written beside the mod's copy of a model that came out of an archive: that archive, so its neighbours are still found.
     const string ArchiveFileName = ".archive";
