@@ -27,24 +27,99 @@ public static class Loc
 
     static int Column => Math.Max(0, Array.FindIndex(Languages, l => l.Code == Current) - 1);   // data columns skip English
 
-    /// The text in the current language; English (and anything unknown) comes back as it is.
-    public static string T(string english)
+    /// The text in the current language; English (and anything unknown) comes back as it is. A text the app composed
+    /// ("3 mods changed") is found by its pattern ("{0} mod{1} changed"), else part by part (lines, " · " pieces).
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(english))]
+    public static string? T(string? english)
     {
         if (Current == "en" || string.IsNullOrEmpty(english) || english == AppName) return english;
-        if (LocData.Table.TryGetValue(english, out var row) && Column < row.Length && row[Column].Length > 0) return row[Column];
-        return english;
+        string lang = Current;
+        if (_cache.TryGetValue((lang, english), out var had)) return had;
+        string result = Translate(english, 0);
+        if (_cache.Count > 20_000) _cache.Clear();
+        _cache[(lang, english)] = result;
+        return result;
     }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string), string> _cache = new();
+
+    static string? Exact(string english)
+    {
+        int column = Column;
+        return LocData.Table.TryGetValue(english, out var row) && column < row.Length && row[column].Length > 0 ? row[column] : null;
+    }
+
+    static string Translate(string s, int depth)
+    {
+        if (Exact(s) is { } hit) return hit;
+        if (depth > 3 || s.Length < 2) return s;
+        // a log line's time stays in front
+        if (s.Length > 11 && s[0] == '[' && s[9] == ']' && s[10] == ' ') return s[..11] + Translate(s[11..], depth + 1);
+        foreach (var p in Patterns.Value)
+        {
+            if (!s.Contains(p.Anchor, StringComparison.Ordinal) || p.Regex.Match(s) is not { Success: true } m) continue;
+            if (Exact(p.English) is not { } form) continue;
+            for (int i = 0; i < p.Holes.Length; i++)
+                form = form.Replace("{" + p.Holes[i] + "}", Translate(m.Groups[i + 1].Value, depth + 1));
+            return form;
+        }
+        string trimmed = s.Trim();
+        if (trimmed.Length != s.Length && trimmed.Length > 0) { int at = s.IndexOf(trimmed, StringComparison.Ordinal); return s[..at] + Translate(trimmed, depth + 1) + s[(at + trimmed.Length)..]; }
+        // a heading the window shows in capitals ("CHANGES"): found by its ordinary form
+        if (s.Any(char.IsLetter) && s == s.ToUpperInvariant() && UpperKeys.Value.TryGetValue(s, out var plain) && Exact(plain) is { } cased) return cased.ToUpperInvariant();
+        // symbols around a text ("✦ Guide", "Animations ▾", "Refresh…"): the words are translated, the symbols stay
+        int lead = 0, tail = s.Length;
+        while (lead < s.Length && !char.IsLetterOrDigit(s[lead]) && s[lead] != '{') lead++;
+        while (tail > lead && !char.IsLetterOrDigit(s[tail - 1]) && s[tail - 1] != '}') tail--;
+        if (tail > lead && (lead > 0 || tail < s.Length))
+        {
+            string core = s[lead..tail], suffix = s[tail..];
+            string done = Translate(core, depth + 1);
+            if (done == core && suffix.Length > 0 && Exact(core + suffix.TrimEnd()) is { } withSuffix) return s[..lead] + withSuffix;
+            if (done != core) return s[..lead] + done + suffix;
+        }
+        // "Label: what it says" (Into: Player, Game: Ocarina of Time): the label and the rest each on their own
+        if (s.IndexOf(": ", StringComparison.Ordinal) is int colon and > 1 && Exact(s[..(colon + 1)]) is { } label)
+            return label + " " + Translate(s[(colon + 2)..], depth + 1);
+        foreach (var separator in new[] { "\r\n", "\n", " · " })
+            if (s.Contains(separator, StringComparison.Ordinal))
+                return string.Join(separator, s.Split(separator).Select(part => Translate(part, depth + 1)));
+        return s;
+    }
+
+    static readonly Lazy<Dictionary<string, string>> UpperKeys = new(() =>
+    {
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var k in LocData.Table.Keys) if (!k.Contains('{') && k.Length < 60) d.TryAdd(k.ToUpperInvariant(), k);
+        return d;
+    });
+
+    sealed record Pattern(string English, System.Text.RegularExpressions.Regex Regex, string[] Holes, string Anchor);
+
+    static readonly System.Text.RegularExpressions.Regex Hole = new(@"\{(\d+)\}");
+    static readonly Lazy<Pattern[]> Patterns = new(() => LocData.Table.Keys
+        .Select(k =>
+        {
+            var parts = Hole.Split(k);   // literal, number, literal, number…
+            var literals = parts.Where((_, i) => i % 2 == 0).ToArray();
+            if (literals.Length < 2 || literals.Sum(l => l.Count(char.IsLetter)) < 3) return null;   // a near-empty pattern would match anything
+            var holes = parts.Where((_, i) => i % 2 == 1).ToArray();
+            string rx = "^" + string.Join("(.*?)", literals.Select(System.Text.RegularExpressions.Regex.Escape)) + "$";
+            return new Pattern(k, new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.Singleline), holes, literals.MaxBy(l => l.Length)!);
+        })
+        .OfType<Pattern>().OrderByDescending(p => Hole.Replace(p.English, "").Length).ToArray());
 
     /// The control's text in English, whatever the language: code that finds a control by its words (a label, a status
     /// line) compares this, never <c>Text</c>, which is the translation while another language is on.
     public static string En(Control c) =>
-        _orig.TryGetValue(c, out var o) && o.Text != null && c.Text == T(o.Text) ? o.Text : c.Text;
+        _orig.TryGetValue(c, out var o) && o.Text != null && c.Text == o.TextShown ? o.Text : c.Text;
 
     /// A menu item's English text, the same way.
-    public static string En(ToolStripItem i) => _items.TryGetValue(i, out var e) && i.Text == T(e) ? e : i.Text;
+    public static string En(ToolStripItem i) => _items.TryGetValue(i, out var e) && i.Text == e.Shown ? e.En : i.Text;
 
     // ---- controls ----
-    static readonly ConditionalWeakTable<ToolStripItem, string> _items = new();
+    sealed class ItemText { public string En = "", Shown = ""; }
+    static readonly ConditionalWeakTable<ToolStripItem, ItemText> _items = new();
 
     /// A drop-down menu that is shown: its items (and theirs) are translated, each remembering its English text.
     static void Menu(ToolStripItemCollection items)
@@ -52,12 +127,12 @@ public static class Loc
         foreach (ToolStripItem i in items)
         {
             if (i is ToolStripSeparator) continue;
-            if (!(_items.TryGetValue(i, out var e) && i.Text == T(e))) { _items.Remove(i); if (!string.IsNullOrEmpty(i.Text)) _items.Add(i, i.Text); }
-            if (_items.TryGetValue(i, out var en)) { Seen(en); var t = T(en); if (i.Text != t) i.Text = t; }
+            if (!(_items.TryGetValue(i, out var e) && i.Text == e.Shown)) { _items.Remove(i); if (!string.IsNullOrEmpty(i.Text)) _items.Add(i, new ItemText { En = i.Text, Shown = i.Text }); }
+            if (_items.TryGetValue(i, out var en)) { Seen(en.En); var t = T(en.En); if (i.Text != t) i.Text = t; en.Shown = t; }
             if (i is ToolStripDropDownItem d && d.HasDropDownItems) Menu(d.DropDownItems);
         }
     }
-    sealed class Orig { public string? Text, Access, Placeholder; }
+    sealed class Orig { public string? Text, Access, Placeholder, TextShown, AccessShown, PlaceShown; }
     static readonly ConditionalWeakTable<Control, Orig> _orig = new();
     static readonly HashSet<string> _seen = [];
     static bool _busy;
@@ -101,12 +176,34 @@ public static class Loc
     {
         if (_orig.TryGetValue(c, out _)) return;
         _orig.Add(c, new Orig());
+        if (c is ComboBox { DropDownStyle: ComboBoxStyle.DropDownList } combo)
+        {
+            combo.FormattingEnabled = true;
+            combo.Format += (_, e) => { if (Current != "en" && (e.Value ?? e.ListItem)?.ToString() is { } item) e.Value = T(item); };
+        }
+        if (c is DataGridView grid)
+            grid.CellFormatting += (_, e) => { if (Current != "en" && e.Value is string cell) { e.Value = T(cell); e.FormattingApplied = true; } };
         c.ControlAdded += (_, e) => { if (e.Control != null) Walk(e.Control); };
         if (Translatable(c)) c.TextChanged += (_, _) => { if (!_busy) Apply(c); };
         Apply(c);
     }
 
     /// Takes the control's text as English (unless it is the translation put there before) and shows it translated.
+    /// Column headings of the lists and grids, each keeping its English.
+    static readonly ConditionalWeakTable<object, ItemText> _headings = new();
+    static void Columns(Control c)
+    {
+        if (c is DataGridView grid)
+            foreach (DataGridViewColumn col in grid.Columns) col.HeaderText = Heading(col, col.HeaderText);
+        else if (c is ListView list)
+            foreach (ColumnHeader col in list.Columns) col.Text = Heading(col, col.Text);
+    }
+    static string Heading(object column, string now)
+    {
+        if (!(_headings.TryGetValue(column, out var h) && now == h.Shown)) { h = new ItemText { En = now }; _headings.AddOrUpdate(column, h); }
+        return h.Shown = T(h.En);
+    }
+
     static void Apply(Control c)
     {
         if (!_orig.TryGetValue(c, out var o) || c.IsDisposed) return;
@@ -116,26 +213,26 @@ public static class Loc
             if (Translatable(c))
             {
                 var now = c.Text ?? "";
-                if (!(o.Text != null && now == T(o.Text))) o.Text = now;
-                if (o.Text is { Length: > 0 } en) { Seen(en); var t = T(en); if (c.Text != t) c.Text = t; }
+                if (!(o.Text != null && now == o.TextShown)) o.Text = now;
+                if (o.Text is { Length: > 0 } en) { Seen(en); var t = T(en); if (c.Text != t) c.Text = t; o.TextShown = t; }
             }
             if (c is not LanguageButton && !string.IsNullOrEmpty(c.AccessibleName))
             {
                 var an = c.AccessibleName;
-                if (!(o.Access != null && an == T(o.Access))) o.Access = an;
-                Seen(o.Access!); var t = T(o.Access!); if (c.AccessibleName != t) c.AccessibleName = t;
+                if (!(o.Access != null && an == o.AccessShown)) o.Access = an;
+                Seen(o.Access!); var t = T(o.Access!); if (c.AccessibleName != t) c.AccessibleName = t; o.AccessShown = t;
             }
             if (c is TextBox tb && !string.IsNullOrEmpty(tb.PlaceholderText))
             {
-                if (!(o.Placeholder != null && tb.PlaceholderText == T(o.Placeholder))) o.Placeholder = tb.PlaceholderText;
-                Seen(o.Placeholder!); var t = T(o.Placeholder!); if (tb.PlaceholderText != t) tb.PlaceholderText = t;
+                if (!(o.Placeholder != null && tb.PlaceholderText == o.PlaceShown)) o.Placeholder = tb.PlaceholderText;
+                Seen(o.Placeholder!); var t = T(o.Placeholder!); if (tb.PlaceholderText != t) tb.PlaceholderText = t; o.PlaceShown = t;
             }
         }
         catch { /* a control that is going away */ }
         finally { _busy = was; }
     }
 
-    static void ApplyAll(Control c) { Apply(c); foreach (Control ch in c.Controls) ApplyAll(ch); }
+    static void ApplyAll(Control c) { Apply(c); Columns(c); foreach (Control ch in c.Controls) ApplyAll(ch); }
 
     /// Picks the language (a code from <see cref="Languages"/>), translates the open windows and tells the controls
     /// that paint their own words (the banner) through <see cref="Changed"/>.
@@ -146,6 +243,8 @@ public static class Loc
         Current = code;
         foreach (Form f in Application.OpenForms) ApplyAll(f);
         Changed?.Invoke();
+        // the controls that paint their own words measure and draw them again
+        foreach (Form f in Application.OpenForms) { f.PerformLayout(); f.Invalidate(true); }
     }
 
     /// Only the start: sets the language without telling anyone (nothing exists yet).
@@ -157,7 +256,7 @@ public static class Loc
     /// Every English text met so far that has no translation (one per line), for the data to be filled in.
     public static string Missing()
     {
-        lock (_seen) return string.Join("\n", _seen.Where(s => s != AppName && !LocData.Table.ContainsKey(s)).OrderBy(s => s, StringComparer.Ordinal));
+        lock (_seen) return string.Join("\n", _seen.Where(s => s != AppName && !LocData.Table.ContainsKey(s) && T(s) == s).OrderBy(s => s, StringComparer.Ordinal));
     }
 }
 
