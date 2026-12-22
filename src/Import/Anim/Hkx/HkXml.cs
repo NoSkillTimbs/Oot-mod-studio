@@ -4,7 +4,7 @@ using System.Xml.Linq;
 
 namespace OotModStudio.Import.Anim.Hkx;
 
-/// Havok XML files, both flavours found in Skyrim mods:
+/// Havok XML files, both flavours:
 ///  * XML tagfiles (&lt;hktagfile version="1"&gt;, written by hkxcmd and the Havok tools): &lt;class&gt; definitions, then
 ///    &lt;object id="#0001" type="…"&gt; with members as &lt;int|real|string|ref|byte|bool|vec4|vec12|array|struct name="…"&gt;;
 ///    reals as "x3f2aaaab" (IEEE bits) with the decimal in a comment; members at their default are left out.

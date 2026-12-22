@@ -69,7 +69,7 @@ public sealed class SourceClip
     }
 }
 
-/// Reads animations with AssimpNet (and Blender for .blend); HKX (Havok: Skyrim LE/SE packfiles and XML) with
+/// Reads animations with AssimpNet (and Blender for .blend); HKX (Havok packfiles and XML) with
 /// <see cref="Hkx.HkxConvert"/>, finding the race's skeleton.hkx next to the animation's folders unless one is given.
 public static class SourceAnimationReader
 {

@@ -7,8 +7,10 @@ using OotModStudio.Preview.Render;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// "Import animation": an animation from another game or tool (FBX, GLB/glTF, DAE, .blend, Skyrim HKX) or from another
+/// "Import animation": an animation from another game or tool (FBX, GLB/glTF, DAE, .blend, HKX) or from another
 /// game character, put on a character. Across the top: the animation, the character, what it plays instead of, the mod.
+/// The column asks for one of them at a time, beside the preview, and then shows the options; a tile goes back to its
+/// question.
 /// The preview is made again by itself after every change; Save writes what it shows into the mod's copy of the
 /// character's animation set.
 public sealed class AnimImportForm : ImportWindow
@@ -29,22 +31,33 @@ public sealed class AnimImportForm : ImportWindow
 
     // across the top
     readonly RouteTile _fileTile = new("Your animation"), _whoTile = new("Character"), _playsTile = new("Plays instead of"), _intoTile = new("Saves into");
-    readonly Panel _whoHost = new(), _whoList, _playsList, _gameList;
-    readonly ClipPicker _plays = new(), _gameClips = new();
-    readonly Panel _gameWho = new() { Dock = DockStyle.Left, Width = 250 };
+
+    // the column's questions, one at a time
+    internal enum Step { Start, Game, Who, Move, Options }
+    Step? _open;   // one the user went back to; null: the first that has no answer yet
+    readonly Panel _stepBox = new() { Dock = DockStyle.Fill, Tag = "card", Padding = new Padding(14, 10, 14, 12) };
+    readonly Label _stepTitle = new() { Dock = DockStyle.Top, AutoSize = false, Height = 28, UseMnemonic = false, Font = Theme.UiFont(12f, FontStyle.Bold) };
+    readonly Label _stepHint = new() { Dock = DockStyle.Top, AutoSize = false, Height = 28, UseMnemonic = false, Tag = "muted" };
+    readonly Button _stepBack = new() { Text = "Back", Dock = DockStyle.Bottom, Height = 34 };
+    readonly Panel _whoHost = new() { Dock = DockStyle.Fill }, _playsHost = new() { Dock = DockStyle.Fill }, _gameHost = new() { Dock = DockStyle.Fill };
+    readonly FlowLayoutPanel _startHost = NewColumn();
+    readonly Button _openFile = new() { Text = "Open a file…", Size = new Size(320, 44), Tag = "primary", Margin = new Padding(0, 4, 0, 8) };
+    readonly Button _fromGame = new() { Text = "Take one from a game character…", Size = new Size(320, 44), Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
+    readonly ClipPicker _plays = new() { Dock = DockStyle.Fill, Grouped = true }, _gameClips = new() { Dock = DockStyle.Fill };
+    readonly Panel _gameWho = new() { Dock = DockStyle.Top, Height = 230, Padding = new Padding(0, 0, 0, 10) };
     CharacterPicker? _whoPick, _gamePick;
-    readonly Button _asNew = new() { Text = "Add it as a new animation instead", AutoSize = false, Height = 34, Dock = DockStyle.Bottom, UseMnemonic = false };
+    readonly Button _asNew = new() { Text = "Add it as a new animation instead", AutoSize = false, Height = 38, Dock = DockStyle.Bottom, UseMnemonic = false };
     GameCatalog? _catalog;
 
     // the column
-    readonly FlowLayoutPanel _look = NewColumn(), _several = NewColumn(), _named = NewColumn(), _hkx = NewColumn(), _more = NewColumn(), _did = NewColumn();
+    readonly FlowLayoutPanel _look = NewColumn(), _several = NewColumn(), _named = NewColumn(), _hkx = NewColumn(), _did = NewColumn();
     readonly ComboBox _clip = new() { Width = 310, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Animation in the file" };
     readonly TextBox _newName = new() { Width = 310, AccessibleName = "Name of the new animation" };
-    readonly ToggleField _loop = new("Repeat", true), _inPlace = new("Stay on the spot", false), _matchRest = new("Straighten the pose", false);
+    readonly ToggleField _loop = new("Repeat", true), _inPlace = new("Stay on the spot", false), _matchRest = new("Fix twisted arms and legs", false);
     readonly ComboBox _archive = new() { Width = 310, DropDownStyle = ComboBoxStyle.DropDownList, FormattingEnabled = true, AccessibleName = "Animation set" };
     readonly Label _skeletonNote = NewNote();
     readonly Button _browseSkeleton = new() { Text = "Choose its skeleton…", AutoSize = true };
-    readonly Button _convertHkx = new() { Text = "Convert a Skyrim animation (.hkx)…", AutoSize = true };
+    readonly Button _convertHkx = new() { Text = "Convert an .hkx animation…", AutoSize = true };
     readonly TextBox _notes = new() { Multiline = true, ReadOnly = true, WordWrap = true, Width = 310, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 8.5f) };
 
     // the preview
@@ -52,6 +65,7 @@ public sealed class AnimImportForm : ImportWindow
     readonly TrackBar _scrub = new() { Dock = DockStyle.Fill, TickStyle = TickStyle.None, AccessibleName = "Frame", Enabled = false };
     readonly Label _at = new() { Dock = DockStyle.Right, Width = 90, TextAlign = ContentAlignment.MiddleCenter, Tag = "muted" };
     readonly FlowLayoutPanel _empty = NewColumn();
+    readonly Panel _playBar = new() { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(22, 4, 22, 8), Visible = false };
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 33 }, _settle = new() { Interval = 350 };
     ModelViewport? _vp;
 
@@ -85,48 +99,48 @@ public sealed class AnimImportForm : ImportWindow
         _studio = studio; _modRoot = modRoot; _log = log;
         Text = replace != null ? $"Import animation: replace {replace.Clip}" : "Import animation";
 
-        // ---- the lists the tiles open
-        _whoList = NewFlyout(_whoHost, new Size(360, 440));
-        var plays = new Panel(); _plays.Dock = DockStyle.Fill;
-        plays.Controls.Add(_plays); plays.Controls.Add(_asNew);
-        _playsList = NewFlyout(plays, new Size(460, 480));
-        var game = new Panel(); _gameClips.Dock = DockStyle.Fill;
-        game.Controls.Add(_gameClips); game.Controls.Add(_gameWho);
-        _gameList = NewFlyout(game, new Size(720, 480));
+        // ---- the column's questions
+        _startHost.Dock = DockStyle.Fill;
+        _startHost.Controls.AddRange([_openFile, _fromGame, NewHeading("Other tools"), _convertHkx]);
+        _playsHost.Controls.AddRange([_plays, _asNew]);
+        _gameHost.Controls.AddRange([_gameClips, _gameWho]);
+        _stepBox.Controls.AddRange([_startHost, _gameHost, _whoHost, _playsHost, _stepBack, _stepHint, _stepTitle]);
+        SideBox.Controls.Add(_stepBox);
 
-        // ---- the column
+        // ---- the options, once they are answered
         _several.Controls.AddRange([NewHeading("Animation in the file"), _clip]);
-        _named.Controls.AddRange([NewHeading("Name of the new animation"), _newName]);
-        _hkx.Controls.AddRange([NewHeading("Skyrim skeleton"), _skeletonNote, _browseSkeleton]);
-        _more.Controls.AddRange([NewHeading("Animation set for a new animation"), _archive, NewHeading("Other tools"), _convertHkx]);
+        _named.Controls.AddRange([NewHeading("Name of the new animation"), _newName, NewHeading("Animation set for a new animation"), _archive]);
+        _hkx.Controls.AddRange([NewHeading("Its skeleton"), _skeletonNote, _browseSkeleton]);
         _did.Controls.Add(_notes);
-        Side.Controls.AddRange([Headline, _look, NewRule(), _several, _named, NewHeading("Options"), _loop, _inPlace, _matchRest, _hkx, new SideSection("More options", _more), new SideSection("What the app did", _did)]);
+        Side.Controls.AddRange([Headline, _look, NewRule(), _several, _named, NewHeading("Options")]);
+        void Option(ToggleField t, string words)
+        {
+            t.BackColor = Color.Transparent;
+            var note = NewNote(words); note.Margin = new Padding(2, 0, 0, 8);
+            Side.Controls.Add(t); Side.Controls.Add(note);
+        }
+        Option(_loop, "It starts again when it ends, as walking and standing do.");
+        Option(_inPlace, "For a walk or run made moving forward: the game moves the character itself.");
+        Option(_matchRest, "Turn it on when limbs point the wrong way in the preview.");
+        Side.Controls.AddRange([_hkx, new SideSection("What the app did", _did)]);
         _several.Visible = _named.Visible = _hkx.Visible = false;
-        foreach (var t in new[] { _loop, _inPlace, _matchRest }) t.BackColor = Color.Transparent;
-        static void Explain(ToggleField t, string words) { Ui.Tip(t, words); foreach (Control c in t.Controls) Ui.Tip(c, words); }
-        Explain(_loop, "On: it starts again when it ends, as walking and standing do. Off: it plays once.");
-        Explain(_inPlace, "On: the character doesn't travel, for a walk or run made moving forwards (the game moves the character itself).");
-        Explain(_matchRest, "Turn it on when arms or legs point the wrong way: limbs are then aimed as in your file instead of turned by the same amount. Set by itself for Skyrim files.");
 
         // ---- the preview, with how to start while there is no animation yet
-        var open = new Button { Text = "Open an animation…", AutoSize = true, Tag = "primary", Anchor = AnchorStyles.None, Margin = new Padding(0, 10, 0, 0) };
-        open.Click += (_, _) => Browse();
         _empty.Controls.AddRange([new Label { Text = "Drop an animation here", AutoSize = true, Font = Theme.UiFont(15f, FontStyle.Bold), Anchor = AnchorStyles.None },
-            new Label { Text = "FBX, glTF, DAE, Blender or Skyrim .hkx", AutoSize = true, Tag = "muted", Anchor = AnchorStyles.None }, open]);
+            new Label { Text = "FBX, glTF, DAE, Blender or .hkx", AutoSize = true, Tag = "muted", Anchor = AnchorStyles.None }]);
         Frame.Stage.Controls.Add(_empty);
         Frame.Stage.Layout += (_, _) => _empty.Location = new Point((Frame.Stage.Width - _empty.Width) / 2, (Frame.Stage.Height - _empty.Height) / 2);
         var bar = new Panel { Dock = DockStyle.Fill, Tag = "card", Padding = new Padding(6, 4, 6, 4) };
         bar.Controls.AddRange([_scrub, _at, _pause]);
-        var play = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(22, 4, 22, 8) };
-        play.Controls.Add(bar);
+        _playBar.Controls.Add(bar);
 
         Buttons.Controls.AddRange([SaveButton, CloseButton]);
         CloseButton.Click += (_, _) => Close();   // shown beside the main window, not over it
         var close = new Button { Text = "Close", AutoSize = true, Tag = "primary" };
         var another = new Button { Text = "Import another", AutoSize = true };
-        close.Click += (_, _) => Close(); another.Click += (_, _) => { Saved.Visible = false; Browse(); };
+        close.Click += (_, _) => Close(); another.Click += (_, _) => { Saved.Visible = false; GoTo(Step.Start); };
         DoneButtons.Controls.AddRange([close, another]);
-        Assemble(new RouteLine(_fileTile, _whoTile, _playsTile, _intoTile), play);
+        Assemble(new RouteLine(_fileTile, _whoTile, _playsTile, _intoTile), _playBar);
 
         // ---- what starts as asked
         if (targetModel != null) { _target = targetModel; FillArchives(); }
@@ -149,23 +163,20 @@ public sealed class AnimImportForm : ImportWindow
 
     void Hook()
     {
-        _fileTile.Pressed += () =>
-        {
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Open a file…", null, (_, _) => Browse());
-            menu.Items.Add("Take one from a game character…", null, (_, _) => BeginInvoke(() => OpenFlyout(_gameList, _fileTile))).Enabled = _catalog != null;
-            menu.Closed += (_, _) => { if (IsHandleCreated && !IsDisposed) BeginInvoke(menu.Dispose); else menu.Dispose(); };
-            menu.Show(_fileTile, new Point(0, _fileTile.Height));
-        };
-        _whoTile.Pressed += () => { if (_whoPick != null) OpenFlyout(_whoList, _whoTile); };
-        _playsTile.Pressed += () => { if (_target.Length > 0) OpenFlyout(_playsList, _playsTile); else if (_whoPick != null) OpenFlyout(_whoList, _whoTile); };
+        // a tile opens its question again, and closes it
+        void Goes(RouteTile tile, Func<Step> to) => tile.Pressed += () => { if (!_writing) GoTo(Now == to() ? null : to()); };
+        Goes(_fileTile, () => Step.Start);
+        Goes(_whoTile, () => Step.Who);
+        Goes(_playsTile, () => _target.Length > 0 ? Step.Move : Step.Who);
+        _openFile.Click += (_, _) => Browse();
+        _fromGame.Click += (_, _) => GoTo(Step.Game);
+        _stepBack.Click += (_, _) => GoTo(_open == Step.Game ? Step.Start : null);
         _intoTile.Pressed += () => { if (!_writing) ModPicker.Show(_intoTile, _studio, "Save the animation into which mod?", mod => { _chosenMod = mod; Changed(); }); };
-        _plays.Picked += r => { CloseFlyout(); SetReplace(r.Archive.Path, r.Clip.Name, r.Clip.Loop); };
-        _asNew.Click += (_, _) => { CloseFlyout(); SetNew(); };
+        _plays.Picked += r => { _open = null; SetReplace(r.Archive.Path, r.Clip.Name, r.Clip.Loop); };
+        _asNew.Click += (_, _) => { _open = null; SetNew(); };
         _gameClips.Picked += r =>
         {
-            CloseFlyout();
-            if (_gamePick?.Selected is { } from) { _readNo++; _reading = false; SetSource(r.Archive.Path, r.Clip.Name, from.ModelPaths.First(p => p.EndsWith(".zs"))); }
+            if (_gamePick?.Selected is { } from) { _open = null; _readNo++; _reading = false; SetSource(r.Archive.Path, r.Clip.Name, from.ModelPaths.First(p => p.EndsWith(".zs"))); }
         };
         _clip.SelectedIndexChanged += (_, _) => { if (!_filling) { Suggest(); Changed(); } };
         _newName.TextChanged += (_, _) => Changed();
@@ -181,8 +192,8 @@ public sealed class AnimImportForm : ImportWindow
             else { if (_result is { } r && _frame >= r.Loaded.FrameCount) _frame = 0; _timer.Start(); }
             ShowPlaying();
         };
-        _timer.Tick += (_, _) => Step(1);
-        _scrub.Scroll += (_, _) => { _timer.Stop(); ShowPlaying(); _frame = _scrub.Value; Step(0); };
+        _timer.Tick += (_, _) => Advance(1);
+        _scrub.Scroll += (_, _) => { _timer.Stop(); ShowPlaying(); _frame = _scrub.Value; Advance(0); };
         _settle.Tick += async (_, _) => { _settle.Stop(); await BuildAsync(); };
         Activated += (_, _) => RefreshWrite();   // another mod may have been chosen in the main window
         AllowDrop = true;
@@ -203,6 +214,46 @@ public sealed class AnimImportForm : ImportWindow
             _vp.PlayToggleRequested += (_, _) => { if (_pause.Enabled) _pause.PerformClick(); };
         }
         catch (Exception ex) { _vp = null; Notes("3D preview unavailable: " + ex.Message); }
+    }
+
+    // ------------------------------------------------------------------ the column's questions
+
+    /// What the column shows: the question the user went back to, else the first without an answer, else the options.
+    internal Step Now => _open ?? (_source.Length == 0 ? Step.Start : _target.Length == 0 ? Step.Who : _use == Use.Unset ? Step.Move : Step.Options);
+
+    /// Opens a question (null: back to where the window was), ready to type in its search box.
+    internal void GoTo(Step? step)
+    {
+        _open = step;
+        ShowStep();
+        if (!Visible) return;
+        Control? host = Now switch { Step.Who => _whoHost, Step.Move => _playsHost, Step.Game => _gameWho, _ => null };
+        if (host != null) SelectNextControl(host, true, true, true, false);
+    }
+
+    void ShowStep()
+    {
+        var now = Now;
+        (_stepTitle.Text, _stepHint.Text) = now switch
+        {
+            Step.Start => ("Start with an animation", "Open a file, or drop it on the preview."),
+            Step.Game => ("Take one from the game", "Choose a character, then one of its animations."),
+            Step.Who => ("Choose who moves like this", _catalog == null ? "Reading the characters…" : ""),
+            Step.Move => ("Choose what it replaces", "It plays wherever the game uses this one."),
+            _ => ("", ""),
+        };
+        _stepHint.Visible = _stepHint.Text.Length > 0;
+        _startHost.Visible = now == Step.Start; _gameHost.Visible = now == Step.Game; _whoHost.Visible = now == Step.Who; _playsHost.Visible = now == Step.Move;
+        _stepBack.Visible = _open != null;
+        _fromGame.Enabled = _catalog != null;
+        _stepBox.Visible = now != Step.Options; Side.Visible = now == Step.Options;
+        _fileTile.Current = now is Step.Start or Step.Game; _whoTile.Current = now == Step.Who; _playsTile.Current = now == Step.Move;
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape && _open != null) { GoTo(null); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 
     // ------------------------------------------------------------------ the characters and their animations
@@ -227,7 +278,7 @@ public sealed class AnimImportForm : ImportWindow
         _catalog = catalog;
         var all = ImportScreen.Characters(catalog);
         _whoPick = new CharacterPicker(all) { Dock = DockStyle.Fill, Selected = EntryOf(_target) };
-        _whoPick.Picked += e => { CloseFlyout(); SetCharacter(e.ModelPaths.First(p => p.EndsWith(".zs"))); };
+        _whoPick.Picked += e => { _open = null; SetCharacter(e.ModelPaths.First(p => p.EndsWith(".zs"))); };
         _gamePick = new CharacterPicker(all) { Dock = DockStyle.Fill };
         _gamePick.Picked += e => _gameClips.Show(ClipsOf(e));
         _whoHost.Controls.Add(_whoPick); _gameWho.Controls.Add(_gamePick);
@@ -248,7 +299,9 @@ public sealed class AnimImportForm : ImportWindow
             .OrderBy(r => r.Archive.Name.StartsWith("Dm_", StringComparison.Ordinal)).ThenBy(r => ClipWords.Rank(r.Clip.Name)).ThenBy(r => r.Clip.Name.Length).ThenBy(r => r.Clip.Name, StringComparer.OrdinalIgnoreCase);
     }
 
-    void FillPlays() { if (EntryOf(_target) is { } e) _plays.Show(ClipsOf(e, _archive.Items.Cast<string>())); else _plays.Show([]); }
+    void FillPlays() { if (EntryOf(_target) is { } e) _plays.Show(ClipsOf(e, _archive.Items.Cast<string>())); else _plays.Show([]); SuggestMoves(); }
+    /// A running animation most likely replaces a running one: those are listed first.
+    void SuggestMoves() { if (_use == Use.Unset) _plays.Group = ClipWords.Says(_clip.Text) ?? ClipWords.Says(Path.GetFileNameWithoutExtension(_source)); }
 
     void FillArchives()
     {
@@ -300,6 +353,7 @@ public sealed class AnimImportForm : ImportWindow
     string _suggested = "";
     void Suggest()
     {
+        SuggestMoves();
         if (_newName.Text.Length > 0 && _newName.Text != _suggested) return;
         _newName.Text = _suggested = _clip.Text.Length > 0 ? AnimImporter.Sanitize(_clip.Text) : "";
     }
@@ -348,7 +402,7 @@ public sealed class AnimImportForm : ImportWindow
             _clip.SelectedIndex = 0;
             _filling = false;
             Notes($"{name}: {sk.Joints.Count} joints, {sk.Clips.Count} animation(s) ({sk.Space})\r\n" + string.Join("\r\n", sk.Clips.Select(c => $"  {c.Name}: {c.FrameCount} frames ({c.Seconds:0.##} s)").Concat(sk.Warnings)));
-            // a Skyrim rest pose isn't the character's: retarget by where the limbs point
+            // an .hkx file's rest pose isn't the character's: retarget by where the limbs point
             if (IsHkx(file)) _matchRest.Checked = true;
             Suggest();
             Changed();
@@ -391,7 +445,7 @@ public sealed class AnimImportForm : ImportWindow
             else anim ??= f;
         }
         if (skeleton != null) _skeleton = skeleton;
-        if (anim != null) { Saved.Visible = false; _source = anim.Trim(); _sourceModel = null; _filling = true; _clip.Items.Clear(); _filling = false; }
+        if (anim != null) { Saved.Visible = false; _open = null; _source = anim.Trim(); _sourceModel = null; _filling = true; _clip.Items.Clear(); _filling = false; }
         if (anim != null || skeleton != null && IsHkx(_source)) _ = ReadSource();
         else if (skeleton != null) { Notes($"{Path.GetFileName(skeleton)} is a skeleton (no animation): it's used for the .hkx animation you open next."); RefreshWrite(); }
     }
@@ -500,6 +554,8 @@ public sealed class AnimImportForm : ImportWindow
         else if (_saved) ShowHeadline("Saved", "good");
         else ShowHeadline(ImportScreen.StatusText(things.Count, false), things.Count > 0 ? "warn" : "good");
         ShowThings(things);
+        _playBar.Visible = _result != null;
+        ShowStep();
     }
 
     /// The preview is about to be made again by itself.
@@ -631,7 +687,7 @@ public sealed class AnimImportForm : ImportWindow
         ShowInPreview(r);
         Built(Inputs(), r);
         _timer.Stop(); ShowPlaying();
-        _frame = frame; Step(0); _scrub.Value = Math.Clamp((int)frame, 0, _scrub.Maximum);
+        _frame = frame; Advance(0); _scrub.Value = Math.Clamp((int)frame, 0, _scrub.Maximum);
     }
 
     /// Renders the window offscreen after an import (screenshots for docs): the window, with the 3D preview drawn into it.
@@ -662,7 +718,7 @@ public sealed class AnimImportForm : ImportWindow
         f.Close();
     }
 
-    void Step(float df)
+    void Advance(float df)
     {
         if (_result == null || _binding == null || _pose == null) return;
         var clip = _result.Loaded;

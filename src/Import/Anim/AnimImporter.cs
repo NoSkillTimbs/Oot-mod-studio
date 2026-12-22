@@ -127,7 +127,7 @@ public static class AnimImporter
             rt.Notes.Insert(0, $"source: {Path.GetFileName(q.Source)} '{sc.Name}', {sc.FrameCount} frames ({sc.Seconds:0.##} s), {sk.Joints.Count} joints, {sk.Space}");
             plays = $"{sc.Name} ({Path.GetFileName(q.Source)})";
             if (!q.MatchRestPose && q.Source.EndsWith(".hkx", StringComparison.OrdinalIgnoreCase))
-                rt.Notes.Add("tip: Skyrim's rest pose and bone axes differ from the game's; Match rest pose (--match-rest) follows the source's limbs much more closely");
+                rt.Notes.Add("tip: an .hkx file's rest pose and bone axes differ from the game's; Match rest pose (--match-rest) follows the source's limbs much more closely");
         }
         cancel.ThrowIfCancellationRequested();
         progress?.Report((0.6, "encoding"));

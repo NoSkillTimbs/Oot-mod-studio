@@ -20,7 +20,7 @@ public enum FileKind
     GameModel,
     /// A Switch game texture (.bntx / .bntx.zs).
     GameTexture,
-    /// A Havok animation or skeleton (Skyrim .hkx).
+    /// A Havok animation or skeleton (.hkx).
     HavokAnimation,
     /// A model from another tool or game: FBX, glTF/GLB, OBJ, DAE, MMD .pmx, .blend/.blend1, N64 .zobj, ModLoader64 .pak; or a
     /// folder / archive with no mod in it that holds one (<see cref="FileIdentity.InnerPath"/>).

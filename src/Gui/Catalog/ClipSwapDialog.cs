@@ -72,7 +72,7 @@ public sealed class ClipSwapDialog : FooterDialog
         var cancel = AddButton("Cancel");
         cancel.DialogResult = DialogResult.Cancel;
         CancelButton = cancel;
-        Ui.Tip(_file, "Opens the Import animation window for an FBX, GLB/glTF, DAE, .blend or Skyrim .hkx file, set to replace this animation.");
+        Ui.Tip(_file, "Opens the Import animation window for an FBX, GLB/glTF, DAE, .blend or .hkx file, set to replace this animation.");
         _repaint = _list.Invalidate;
         Theme.Changed += _repaint;
         FormClosed += (_, _) => Release();

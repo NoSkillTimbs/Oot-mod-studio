@@ -160,7 +160,7 @@ public sealed partial class MainForm
                         var q = new AnimImportRequest
                         {
                             Source = f, TargetModel = model, TargetArchive = writeSet, Name = clipName,
-                            // other games' rest poses differ (Skyrim's above all): follow the source's limbs
+                            // other games' rest poses differ: follow the source's limbs
                             MatchRestPose = f.EndsWith(".hkx", StringComparison.OrdinalIgnoreCase),
                         };
                         // built on the mod's copy of the set (its earlier imports stay), then written back into it

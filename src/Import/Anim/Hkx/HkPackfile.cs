@@ -4,7 +4,7 @@ using System.Text;
 
 namespace OotModStudio.Import.Anim.Hkx;
 
-/// A Havok binary packfile (Skyrim LE/SE: hk_2010.2.0-r1, 32- or 64-bit pointers, little-endian).
+/// A Havok binary packfile (hk_2010.2.0-r1, 32- or 64-bit pointers, little-endian).
 ///
 /// Layout: a 0x40-byte header (magic 57E0E057 10C0C010, file version, layout rules {pointer size, little endian,
 /// reuse padding, empty base class}, section count, contents section/offset, contents class name section/offset,
@@ -104,7 +104,7 @@ public sealed class HkPackfile : IHkDocument
 
     public readonly record struct Member(int Off32, int Off64, int Size = 4);
 
-    /// Members this reader knows, for hk_2010 (Skyrim). Offsets with 32-bit / 64-bit pointers.
+    /// Members this reader knows, for hk_2010. Offsets with 32-bit / 64-bit pointers.
     public static readonly Dictionary<string, Dictionary<string, Member>> Layouts = new()
     {
         ["hkRootLevelContainer"] = new() { ["namedVariants"] = new(0, 0) },

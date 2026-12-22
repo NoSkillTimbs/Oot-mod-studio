@@ -11,7 +11,7 @@ public static class HkxCli
                                                            what's in a Havok file: classes, skeletons (bones), animations
                                                            (duration, frames, tracks, compression), bindings, annotations
           hkx convert <file.hkx> <out.glb|.fbx|.blend> [--skeleton <skeleton.hkx>] [--anim N] [--no-root-motion]
-                                                           Skyrim (hk_2010) animation -> glTF binary (Y up, metres); .fbx
+                                                           .hkx (hk_2010) animation -> glTF binary (Y up, metres); .fbx
                                                            and .blend go through headless Blender. The skeleton is found
                                                            by walking up to ...\character assets\skeleton.hkx
           hkx survey <folder> [--limit N] [--csv <file>]   read every .hkx under a folder and count what decodes

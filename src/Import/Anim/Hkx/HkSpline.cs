@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace OotModStudio.Import.Anim.Hkx;
 
-/// Decoder for hkaSplineCompressedAnimation (Havok 2010; the format nearly all Skyrim animations use).
+/// Decoder for hkaSplineCompressedAnimation (Havok 2010; the format nearly all .hkx animations use).
 ///
 /// The animation is split into blocks of up to maxFramesPerBlock frames (neighbouring blocks share their boundary
 /// frame, so block b starts at frame b·(maxFramesPerBlock−1)). Each block (at blockOffsets[b] in data) holds:

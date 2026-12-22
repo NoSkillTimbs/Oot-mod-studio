@@ -18,7 +18,7 @@ public static partial class AnimCli
                                                            retarget a clip onto a game character and write it into
                                                            (a copy of) the character's archive; the source may be a
                                                            game archive (Model/X.anim.bfres.zs) with --source-model;
-                                                           for Skyrim .hkx the race's skeleton.hkx is found by walking
+                                                           for .hkx the character's skeleton.hkx is found by walking
                                                            up from the file, or give it with --skeleton
                                                            "Swap animation" from the command line: replace clip X
                                                            of a character with the game's clip Z of another:

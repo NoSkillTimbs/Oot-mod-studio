@@ -757,7 +757,7 @@ public static class NameClassifier
     public static Slot? Classify(string raw)
     {
         string name = raw;
-        // Skyrim / Havok biped: "NPC L UpperArm [LUar]": the bracketed short tag repeats the name
+        // Havok biped: "NPC L UpperArm [LUar]": the bracketed short tag repeats the name
         if (name.EndsWith(']') && name.LastIndexOf('[') is int tag and > 0) name = name[..tag].TrimEnd();
         int k = Math.Max(name.LastIndexOf(':'), name.LastIndexOf('|'));
         if (k >= 0) name = name[(k + 1)..];

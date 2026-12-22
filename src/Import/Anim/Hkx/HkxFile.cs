@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace OotModStudio.Import.Anim.Hkx;
 
-/// A skeleton from an hkaAnimationContainer (Havok's own space: Skyrim is Z up, game units).
+/// A skeleton from an hkaAnimationContainer (Havok's own space: Z up, game units).
 public sealed class HkxSkeleton
 {
     public required string Name { get; init; }
@@ -114,7 +114,7 @@ public sealed class HkxFile
         if (HkPackfile.IsPackfile(data)) return new HkPackfile(data);
         if (HkXml.IsXml(data)) return new HkXml(data);
         if (data.Length >= 8 && (data.AsSpan(4, 4).SequenceEqual("TAG0"u8) || data.AsSpan(4, 4).SequenceEqual("TAG "u8)))
-            throw new NotSupportedException("This is a Havok binary tagfile (TAG0, Havok 2012+ games such as Fallout 4 or Elden Ring): only packfiles (Skyrim LE/SE) and XML are read for animations.");
+            throw new NotSupportedException("This is a Havok binary tagfile (TAG0, Havok 2012 and later): only packfiles (Havok 2010) and XML are read for animations.");
         throw new InvalidDataException("Not a Havok file (no packfile magic, XML or tagfile header).");
     }
 

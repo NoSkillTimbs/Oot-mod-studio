@@ -9,7 +9,7 @@ namespace OotModStudio.Gui;
 public sealed class RouteTile : Panel
 {
     readonly Label _caption = Line("muted"), _value = Line(null), _note = Line("muted");
-    bool _hot, _changeable = true, _warn;
+    bool _hot, _changeable = true, _warn, _current;
     static Label Line(string? tag) => new() { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Tag = tag };
 
     public RouteTile(string caption)
@@ -41,6 +41,8 @@ public sealed class RouteTile : Panel
     public string Note { get => _note.Text; set { _note.Text = value; Say(); } }
     /// The note needs attention: it and the tile's edge are in the warning colour.
     public bool Warn { get => _warn; set { _warn = value; _note.Tag = value ? "warn" : "muted"; Theme.Apply(_note); Invalidate(); } }
+    /// The window is asking for this one now: its edge is lit.
+    public bool Current { get => _current; set { if (_current != value) { _current = value; Invalidate(); } } }
     /// False: it only says what is so (a swap's model).
     public bool Changeable { get => _changeable; set { _changeable = value; TabStop = value; Cursor = value ? Cursors.Hand : Cursors.Default; Invalidate(); } }
 
@@ -66,7 +68,7 @@ public sealed class RouteTile : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        bool lit = _changeable && Enabled && (_hot || Focused);
+        bool lit = _changeable && Enabled && (_hot || Focused || _current);
         using (var p = new Pen(lit ? Theme.Accent : _warn ? Theme.Warn : Theme.Border, Metrics.Px(this, lit || _warn ? 2 : 1)) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset })
             e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         if (!_changeable) return;
@@ -197,12 +199,16 @@ public sealed class ClipPicker : Panel
 {
     readonly TextBox _search = new() { Dock = DockStyle.Top, PlaceholderText = "Search animations (run, wait, jump…)", AccessibleName = "Search animations" };
     readonly ListBox _list = new() { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Animations" };
+    /// "All moves", then the kinds of move the character has (standing, walking, running…).
+    readonly ComboBox _groups = new() { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, Visible = false, AccessibleName = "Kind of move" };
+    List<string> _kinds = [];
     List<ClipRef> _all = [];
     bool _filling;
 
     public ClipPicker()
     {
-        Controls.Add(_list); Controls.Add(_search);
+        Controls.Add(_list); Controls.Add(_search); Controls.Add(_groups);
+        _groups.SelectedIndexChanged += (_, _) => { if (!_filling) Fill(); };
         RoomyRows.Attach(_list, o => o is ClipRef r ? (ClipWords.Text(r.Clip.Name), CatalogRules.ShortArchive(r.Archive.Name).Replace('_', ' ')) : ("", ""));
         _search.TextChanged += (_, _) => Fill();
         _search.KeyDown += (_, e) =>
@@ -220,8 +226,28 @@ public sealed class ClipPicker : Panel
 
     internal string Search { get => _search.Text; set => _search.Text = value; }
     internal IReadOnlyList<ClipRef> Listed => [.. _list.Items.Cast<ClipRef>()];
+    /// Set: a list of the kinds of move stands over the search box.
+    public bool Grouped { get; set; }
+    /// The kind of move listed; null, or one the character doesn't have: all.
+    internal string? Group
+    {
+        get => _groups.SelectedIndex > 0 ? _kinds[_groups.SelectedIndex - 1] : null;
+        set { if (_groups.Items.Count > 0) _groups.SelectedIndex = value == null ? 0 : _kinds.IndexOf(value) + 1; }
+    }
+
     /// The character's animations, in this order.
-    public void Show(IEnumerable<ClipRef> clips) { _all = [.. clips]; _search.Text = ""; Fill(); }
+    public void Show(IEnumerable<ClipRef> clips)
+    {
+        _all = [.. clips];
+        _filling = true;
+        _search.Text = "";
+        _groups.Items.Clear();
+        _kinds = Grouped ? [.. _all.Select(r => ClipWords.Says(r.Clip.Name)).OfType<string>().Distinct()] : [];
+        if (_kinds.Count > 1) { _groups.Items.Add("All moves"); _groups.Items.AddRange([.. _kinds]); _groups.SelectedIndex = 0; }
+        _groups.Visible = _kinds.Count > 1;
+        _filling = false;
+        Fill();
+    }
     internal void Pick(ClipRef r) => Take(r);
 
     void Fill()
@@ -230,7 +256,7 @@ public sealed class ClipPicker : Panel
         var words = _search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         _list.BeginUpdate();
         _list.Items.Clear();
-        _list.Items.AddRange([.. _all.Where(r => { string t = $"{ClipWords.Text(r.Clip.Name)} {r.Archive.Name}"; return words.All(w => t.Contains(w, StringComparison.OrdinalIgnoreCase)); })]);
+        _list.Items.AddRange([.. _all.Where(r => Group is not { } g || ClipWords.Says(r.Clip.Name) == g).Where(r => { string t = $"{ClipWords.Text(r.Clip.Name)} {r.Archive.Name}"; return words.All(w => t.Contains(w, StringComparison.OrdinalIgnoreCase)); })]);
         _list.EndUpdate();
         _filling = false;
     }

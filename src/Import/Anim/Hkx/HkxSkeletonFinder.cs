@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace OotModStudio.Import.Anim.Hkx;
 
-/// Finds the skeleton for a Skyrim animation. Animations carry only tracks; the skeleton lives in
+/// Finds the skeleton for an .hkx animation. Animations carry only tracks; the skeleton lives in
 /// meshes\actors\&lt;race&gt;\character assets\skeleton.hkx. Looks, in order: an explicit file; skeletons inside the
 /// animation file; skeleton*.hkx in the animation's folder and each folder above it (and their "character assets"
 /// subfolders); then, for a mod manager's mods folder, the same meshes\actors\&lt;race&gt; path in the other mods

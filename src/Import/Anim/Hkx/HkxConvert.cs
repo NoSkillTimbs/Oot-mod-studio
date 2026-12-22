@@ -9,20 +9,20 @@ namespace OotModStudio.Import.Anim.Hkx;
 /// Turns a Havok animation (plus its skeleton) into the studio's source skeleton, a .glb, or (through headless
 /// Blender) an .fbx / .blend.
 ///
-/// Space: Havok/Skyrim is Z up, character facing +Y, in game units (1 unit = 1/70 m ≈ 1.43 cm). glTF (and the studio's
+/// Space: Havok is Z up, character facing +Y, in game units (1 unit = 1/70 m ≈ 1.43 cm). glTF (and the studio's
 /// own export) is Y up, metres, facing +Z. The axis change (x, y, z) → (−x, z, y) is a proper rotation, so it is
 /// applied to every local transform: translations rotated and scaled, rotation axes rotated.
 public static class HkxConvert
 {
-    public const float SkyrimUnit = 1f / 70f;
+    public const float GameUnit = 1f / 70f;
 
     public sealed class Options
     {
         public string? Skeleton { get; init; }
         public int? Animation { get; init; }
         public bool RootMotion { get; init; } = true;
-        /// Metres per Havok unit (Skyrim: 1/70).
-        public float Unit { get; init; } = SkyrimUnit;
+        /// Metres per Havok unit (usually 1/70).
+        public float Unit { get; init; } = GameUnit;
     }
 
     /// A Havok animation bound to its skeleton.
@@ -36,7 +36,7 @@ public static class HkxConvert
         public required int[] TrackToBone { get; init; }
         public bool Additive { get; init; }
         public bool RootMotion { get; init; }
-        public float Unit { get; init; } = SkyrimUnit;
+        public float Unit { get; init; } = GameUnit;
         public string Name { get; init; } = "";
         public List<string> Notes { get; } = [];
 
@@ -274,7 +274,8 @@ public static class HkxConvert
         for (int i = 0; i < nb; i++)
         {
             Matrix4x4.Invert(restWorld[i], out var inv);
-            float[] m = [inv.M11, inv.M12, inv.M13, inv.M14, inv.M21, inv.M22, inv.M23, inv.M24, inv.M31, inv.M32, inv.M33, inv.M34, inv.M41, inv.M42, inv.M43, inv.M44];
+            // the last column exactly (0, 0, 0, 1): readers refuse a file with rounding noise there
+            float[] m = [inv.M11, inv.M12, inv.M13, 0, inv.M21, inv.M22, inv.M23, 0, inv.M31, inv.M32, inv.M33, 0, inv.M41, inv.M42, inv.M43, 1];
             Array.Copy(m, 0, ibm, i * 16, 16);
         }
         var skin = new JsonObject { ["name"] = string.IsNullOrEmpty(hs.Name) ? "skeleton" : hs.Name, ["joints"] = new JsonArray(Enumerable.Range(0, nb).Select(i => (JsonNode)i).ToArray()), ["inverseBindMatrices"] = Acc(ibm, "MAT4", nb) };
