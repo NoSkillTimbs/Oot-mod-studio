@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Temporary for the Phase 1 structural split: no Core file uses WinForms controls (only System.Drawing in a
+         handful of image/font helpers). Both TargetFramework and UseWindowsForms will be removed in Phase 2-3 when
+         OotModStudio.Core flips to pure net10.0. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- CA2255: RequiredTools.Register intentionally uses [ModuleInitializer] to wire runtime tool loading. -->
+    <NoWarn>MSB3277;NU1701;CA1416;WFO1000;CA2255</NoWarn>
+    <RootNamespace>OotModStudio</RootNamespace>
+    <AssemblyName>OotModStudio.Core</AssemblyName>
+    <Version>1.5.4</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src/**/*.cs"
+             Exclude="src/Gui/**/*.cs;src/Preview/Render/**/*.cs;src/Program.cs;src/Workspace/DesktopShortcut.cs;src/Workspace/NewBuildShortcut.cs;src/Workspace/SingleInstance.cs" />
+    <!-- Pure domain helpers with zero WinForms/OpenGL dependencies, kept in place for minimal merge-conflict risk. -->
+    <Compile Include="src/Gui/Catalog/PartGroups.cs;src/Gui/Catalog/ClipPlayback.cs;src/Preview/Render/JointPoses.cs" />
+  </ItemGroup>
+
+  <!-- ZstdSharp.Port, YamlDotNet and System.IO.Hashing: the versions the RESTBL Calculator was built against (its
+       restbl.deps.json), so its assemblies run on the app's copies. -->
+  <ItemGroup>
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.3" />
+    <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
+    <!-- Model import (FBX/glTF/GLB/OBJ/DAE). 5.0.0-beta1: 4.1.0's native assimp can't read glTF skins or embedded
+         textures. Its native assimp.dll lands in runtimes\win-x64\native\, where AssimpNet looks for it. -->
+    <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
+    <!-- Audio editor: reads .ogg files to import (MIT, managed). -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <!-- Audio editor: decodes the cutscene streams (BWAV codec 2, Nintendo Switch Opus) and makes Opus for its tests (BSD-3-Clause, managed). -->
+    <PackageReference Include="Concentus" Version="2.2.2" />
+  </ItemGroup>
+
+  <!-- The two required tools, Switch Toolbox and the RESTBL Calculator, are downloads of the user's own: none of their
+       libraries is in this source or in a build. The library compiles against reference copies of them (Private=false:
+       never copied to the output) and loads the user's copies at run time (Tools\RequiredTools.cs): Syroot from
+       Toolbox's Lib folder, the RESTBL engine from inside restbl.exe. The reference copies live outside the project, in
+       ToolRefs (default ../OotModStudio.Refs, set in Directory.Build.props); build/ToolRefs.targets downloads the
+       tools' official releases and takes them out when the folder is empty. -->
+  <Import Project="build/ToolRefs.targets" />
+  <ItemGroup>
+    <Reference Include="Syroot.NintenTools.NSW.Bfres"><HintPath>$(ToolRefs)toolbox/Syroot.NintenTools.NSW.Bfres.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.NintenTools.NSW.Bntx"><HintPath>$(ToolRefs)toolbox/Syroot.NintenTools.NSW.Bntx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.Maths"><HintPath>$(ToolRefs)toolbox/Syroot.Maths.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Syroot.BinaryData"><HintPath>$(ToolRefs)toolbox/Syroot.BinaryData.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RestblCalculator.Core"><HintPath>$(ToolRefs)restbl/RestblCalculator.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RstbSharp"><HintPath>$(ToolRefs)restbl/RstbSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SarcSharp"><HintPath>$(ToolRefs)restbl/SarcSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ZsDicSharp"><HintPath>$(ToolRefs)restbl/ZsDicSharp.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OotModStudio" />
+    <InternalsVisibleTo Include="OotModStudio.Tests" />
+  </ItemGroup>
+
+</Project>
