@@ -145,6 +145,7 @@ public static class CutsceneRetarget
             if (ocarina is { Moves: true } && OcarinaHold.Plays(clip, arc.Name)) ocarina.Apply(clip, rt, null);
             var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true, NoSegmentScaleCompensate = floats || map.Size != 1 });
             made[i] = (enc, floats ? 0 : KeepQuaternionTracks(enc, template, map, turns));
+            clip.Release();   // three sets are fitted at once, and each holds hundreds of clips
         });
         for (int i = 0; i < made.Length; i++)
         {

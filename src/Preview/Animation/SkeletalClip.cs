@@ -150,6 +150,7 @@ public sealed class SkeletalClip
         {
             if (_tracks == null)
             {
+                if (_released) throw new InvalidOperationException($"{Name}: its curves were let go of");
                 var t = new BoneTrack[_boneNames.Length];
                 for (int i = 0; i < t.Length; i++) t[i] = new BoneTrack(_anim.BoneAnims[i], _raw, _index, i);
                 _tracks = t;
@@ -157,6 +158,16 @@ public sealed class SkeletalClip
             return _tracks;
         }
     }
+
+    /// Lets go of the clip's curves, for a caller that is done with it and still holds the archive: unpacked, the clips of a
+    /// set take about ten times the file. Its name, length and bones stay; it can't be sampled any more.
+    internal void Release()
+    {
+        _tracks = null;
+        foreach (var b in _anim.BoneAnims ?? []) b.Curves = null;
+        _released = true;
+    }
+    bool _released;
 
     public int TrackIndex(string boneName) => Array.IndexOf(_boneNames, boneName);
 

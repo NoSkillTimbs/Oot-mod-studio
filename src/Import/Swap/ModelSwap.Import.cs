@@ -264,18 +264,23 @@ public static partial class ModelSwap
             var skeletons = bakeFrom.Values.Distinct(StringComparer.Ordinal).ToDictionary(p => p, p => B.Game(p), StringComparer.Ordinal);
             var setsBaked = new (string, byte[])[toBake.Count];
             var setWarn = new System.Collections.Concurrent.ConcurrentBag<string>();
+            Preview.Animation.ParsedArchives.Clear();   // the finish's fits are done with them; the sets are unpacked again here
             // each thread its own copies of the models, read once and not for every set
             using var loaded = new ThreadLocal<Dictionary<string, Preview.PreviewModel>>(() => new(StringComparer.Ordinal));
             Preview.PreviewModel Once(string name, byte[] bytes) => loaded.Value!.TryGetValue(name, out var m) ? m : loaded.Value[name] = Preview.PreviewModelLoader.Load(bytes);
-            Parallel.For(0, toBake.Count, Workspace.Throttle.HeavyOptions(cancel), i =>
+            var tooBig = new System.Collections.Concurrent.ConcurrentBag<int>();   // no memory left beside the others
+            void BakeSet(int i, bool alone)
             {
                 var (path, plain) = toBake[i];
                 toBake[i] = (path, null!);   // the copy is released once baked
                 setsBaked[i] = (path, plain);
                 if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
                 try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Once(bakeFrom[path], fromPlain), Once("", model), out _, false, importedFace: true, turns: turns)); }
+                catch (Exception e) when (!alone && (e is OutOfMemoryException || e is AggregateException a && a.Flatten().InnerExceptions.Any(x => x is OutOfMemoryException))) { toBake[i] = (path, plain); tooBig.Add(i); }
                 catch (Exception e) when (e is not OperationCanceledException) { setWarn.Add($"{path}: couldn't be baked onto the model ({e.Message}); its clips pull the model to {bakeFrom[path]}'s lengths"); }
-            });
+            }
+            Parallel.For(0, toBake.Count, Workspace.Throttle.HeavyOptions(cancel), i => BakeSet(i, alone: false));
+            foreach (int i in tooBig.Order()) { cancel.ThrowIfCancellationRequested(); GC.Collect(); BakeSet(i, alone: true); }
             outFiles.AddRange(setsBaked);
             res.Warnings.AddRange(setWarn.Order(StringComparer.Ordinal));
             s.Notes.Add($"animations: {toBake.Count - setWarn.Count} of {toBake.Count} set copies baked onto the model's own bones; the game plays them as stored");

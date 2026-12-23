@@ -45,6 +45,7 @@ public static class MemoryTidy
         {
             long now = Environment.TickCount64;
             var quiet = quietForTests ?? SinceInput();
+            if (quiet >= Quiet && Animation.ParsedArchives.DropUnused()) { Tidy(); return; }   // gigabytes, held and not garbage until now
             if (!Due(Held(), Volatile.Read(ref _inUse), quiet, TimeSpan.FromMilliseconds(now - _lastTidy))) return;
             Tidy();
         }
