@@ -79,7 +79,7 @@ public static class ModInspector
             if (!OotModStudio.Import.FileIdentification.IsArchiveName(source) && !OotModStudio.Import.FileIdentification.IsArchiveFile(source))
             {
                 try { Directory.Delete(temp, true); } catch { }
-                throw new InvalidDataException($"{Path.GetFileName(source)} isn't a mod archive (.zip, .7z or .rar) or a mod folder.");
+                throw new InvalidDataException($"{Path.GetFileName(source)} isn't a mod archive (.zip, .7z, .rar, .tar.gz …) or a mod folder.");
             }
             try { ExtractArchive(source, temp); }
             catch { try { Directory.Delete(temp, true); } catch { } throw; }   // no package to clean it up later
@@ -236,9 +236,26 @@ public static class ModInspector
     public static void ExtractArchive(string archive, string dest)
     {
         bool zip;
+        archive = Untarred(archive);
         using (var f = File.OpenRead(archive)) zip = f.ReadByte() == 'P' && f.ReadByte() == 'K';
-        if (zip) Containers.ZipNames.Extract(archive, dest);
-        else Extract7z(archive, dest);
+        if (!zip) { Extract7z(archive, dest); return; }
+        // a zip packed in a way Windows' own reader doesn't know (LZMA, Zstandard, AES): 7-Zip reads it
+        try { Containers.ZipNames.Extract(archive, dest); }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException && SevenZip() != null) { Extract7z(archive, dest); }
+    }
+
+    /// The .tar inside a .tar.gz / .tgz / .tar.xz …, unpacked once into the app's temp folder; any other archive is returned as it is.
+    internal static string Untarred(string archive)
+    {
+        if (!Regex.IsMatch(Path.GetFileName(archive), @"\.(tar\.\w+|tgz|tbz2|txz|tzst)$", RegexOptions.IgnoreCase) || SevenZip() == null) return archive;
+        var fi = new FileInfo(archive); if (!fi.Exists) return archive;
+        string dir = Path.Combine(AppPaths.Temp, $"tar_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}")))[..16]}");
+        if (Directory.Exists(dir) && Directory.GetFiles(dir) is [var there]) return there;
+        string part = dir + "." + Guid.NewGuid().ToString("N")[..8];
+        Directory.CreateDirectory(part); Extract7z(archive, part);
+        if (Directory.GetFiles(part) is not [_]) return archive;
+        try { Directory.Move(part, dir); } catch (IOException) when (Directory.Exists(dir)) { Directory.Delete(part, true); }
+        return Directory.GetFiles(dir) is [var tar] ? tar : archive;
     }
 
     /// The files in a .7z / .rar (7-Zip's listing): name ('/' separated) and size. Null when 7-Zip isn't installed.
@@ -247,7 +264,7 @@ public static class ModInspector
         var exe = SevenZip();
         if (exe == null) return null;
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "l", "-slt", "-ba", archive }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "l", "-slt", "-ba", "-p" + NoPassword, archive }) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         string text = p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
         p.WaitForExit();
@@ -266,14 +283,18 @@ public static class ModInspector
         return list;
     }
 
+    /// Given to 7-Zip so it says an archive is locked instead of waiting for someone to type.
+    const string NoPassword = "-none-";
+
     static void Extract7z(string archive, string dest)
     {
         var exe = SevenZip() ?? throw new InvalidOperationException($"{Path.GetExtension(archive)} archives need 7-Zip (7-zip.org). Install it, or extract the archive and import the folder.");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "x", archive, "-o" + dest, "-y" }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "x", archive, "-o" + dest, "-y", "-bso0", "-bsp0", "-p" + NoPassword }) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         string err = p.StandardError.ReadToEnd(); p.StandardOutput.ReadToEnd();
         p.WaitForExit();
+        if (p.ExitCode != 0 && err.Contains("password", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException($"{Path.GetFileName(archive)} is locked with a password. Unpack it with 7-Zip, then import the folder.");
         if (p.ExitCode != 0) throw new InvalidOperationException($"7-Zip couldn't extract {Path.GetFileName(archive)}: {err.Trim()}");
     }
 

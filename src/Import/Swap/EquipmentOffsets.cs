@@ -319,7 +319,7 @@ public static class EquipmentOffsets
     /// animation sets (ModelSwap) and the model's turn holds. Pod_A and the hands are turned by the clips themselves
     /// (the weapons flip on ladders, the back swings in attacks): their turn shows in the preview, and in game only
     /// their move holds.
-    public static readonly IReadOnlySet<string> TurnHeld = new HashSet<string>(["Head_2", "Pod_B"], StringComparer.Ordinal);
+    public static readonly IReadOnlySet<string> TurnHeld = new HashSet<string>(["Head_2", "Pod_B", OcarinaHold.Point], StringComparer.Ordinal);
 
     /// Below a hundredth of a degree on every axis: no turn.
     public static bool IsZeroTurn(Vector3 degrees) => MathF.Abs(degrees.X) < 0.01f && MathF.Abs(degrees.Y) < 0.01f && MathF.Abs(degrees.Z) < 0.01f;
@@ -363,7 +363,7 @@ public static class EquipmentOffsets
     static float RoundDeg(float degrees) => MathF.Round(degrees, 3);
 
     /// "Back (Pod_A)", "Left hand (Weapon_L)": an attach bone in plain words, its name after it.
-    public static string PlainName(string bone) => (bone switch
+    public static string PlainName(string bone) => bone == OcarinaHold.Point ? "Ocarina, while playing" : (bone switch
     {
         "Pod_A" => "Back",
         "Pod_B" => "Lower back",
@@ -382,6 +382,7 @@ public static class EquipmentOffsets
         "Weapon_L" => $"in {who} left hand",
         "Weapon_R" => $"in {who} right hand",
         "Head_2" => $"on {who} face",
+        OcarinaHold.Point => $"at {who} mouth",
         _ => $"on {who} {bone}",
     };
 
@@ -455,6 +456,15 @@ public static class EquipmentOffsets
             var sets = ModelSwap.WriteAnimSets(studio, plan, target);
             res.Written.AddRange(sets.Written);
             res.Notes.Add($"animation sets written again with Link's {string.Join(", ", held)} tracks left out, so the turn holds in game ({sets.Written.Count} archives)");
+        }
+        // the ocarina's place is in the clips it is played in: the sets, and the scenes it is played in for someone
+        var was = Points(target.Root, plan.Fmdb).GetValueOrDefault(OcarinaHold.Point); var now = points.GetValueOrDefault(OcarinaHold.Point);
+        if (!IsZero(now.Offset - was.Offset) || !SameTurn(now.Turn, was.Turn))
+        {
+            res.Written.AddRange(ModelSwap.WriteAnimSets(studio, plan, target).Written);
+            foreach (var path in studio.Vanilla?.Paths.Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.Contains("BlewOcarina", StringComparison.Ordinal) && p.EndsWith($"_{player}.anim.bfres.zs", StringComparison.Ordinal)).ToList() ?? [])
+                if (ModdedRomfs.Read(studio, path, target.Root) is { FromMod: true, Plain: var scene })
+                    res.Written.Add(ModWrites.Write(studio, target, path, OcarinaHold.Nudge(scene, player, now, p => ModdedRomfs.ReadGame(studio, p)?.Plain, was)));
         }
         SavePoints(target.Root, plan.Fmdb, points);   // the states as given (WriteModel kept the moves as set by hand)
         res.Notes.InsertRange(0, plan.Notes.Where(SwapFrames.IsAxesMessage));

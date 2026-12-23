@@ -102,7 +102,7 @@ A ReadyToRun (ahead-of-time compiled, faster start-up) build, framework-dependen
 dotnet publish -c Release -r win-x64 --self-contained false
 ```
 
-NuGet packages (restored by the build): ZstdSharp.Port, YamlDotNet, System.IO.Hashing, OpenTK, OpenTK.GLControl, BCnEncoder.Net, AssimpNet (5.0.0-beta1), NVorbis. See `NOTICE.md` for code adapted from other projects.
+NuGet packages (restored by the build): ZstdSharp.Port, YamlDotNet, System.IO.Hashing, OpenTK, OpenTK.GLControl, BCnEncoder.Net, AssimpNetter (6.0.6), NVorbis. See `NOTICE.md` for code adapted from other projects.
 
 Settings are stored under `%APPDATA%\OotModStudio` (and caches under `%LOCALAPPDATA%\OotModStudio`).
 

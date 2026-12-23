@@ -114,7 +114,7 @@ public sealed class HkxFile
         if (HkPackfile.IsPackfile(data)) return new HkPackfile(data);
         if (HkXml.IsXml(data)) return new HkXml(data);
         if (data.Length >= 8 && (data.AsSpan(4, 4).SequenceEqual("TAG0"u8) || data.AsSpan(4, 4).SequenceEqual("TAG "u8)))
-            throw new NotSupportedException("This is a Havok binary tagfile (TAG0, Havok 2012 and later): only packfiles (Havok 2010) and XML are read for animations.");
+            throw new NotSupportedException("This animation comes from a newer version of Havok (a tagfile, 2012 or later), which can't be read here yet. Convert it to .fbx or .glb with a tool made for its game and import that.");
         throw new InvalidDataException("Not a Havok file (no packfile magic, XML or tagfile header).");
     }
 

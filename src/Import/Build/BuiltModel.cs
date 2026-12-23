@@ -204,7 +204,7 @@ public sealed class BuiltModel
     {
         var t = plan.Target;
         int h2 = t.Bone(HeadGearSeat.Bone), head = t.Bone("Head");
-        if (h2 < 0 || head < 0) return null;
+        if (!HeadGearSeat.On || h2 < 0 || head < 0) return null;
         bool Under(int b, int a) { for (int n = 0; b >= 0 && b < t.Bones.Count && n < 512; b = t.Bones[b].Parent, n++) if (b == a) return true; return false; }
         const int K = MeshData.MaxInfluences;
         var pts = new List<System.Numerics.Vector3>();

@@ -57,6 +57,8 @@ public static class CutsceneRetarget
         public List<string> Kept { get; } = [];
         /// Quaternion tracks (Link's clavicles) copied from the game's clip unchanged (<see cref="KeepQuaternionTracks"/>).
         public int KeptTracks;
+        /// Where the ocarina is held in this archive's ocarina clips (null: it has none).
+        public OcarinaHold? Ocarina;
     }
 
     /// A bone the game's clip stores as a quaternion (mode 0x2000 clips mix them in: Link's clavicles, base w 0.7 and
@@ -128,6 +130,9 @@ public static class CutsceneRetarget
         // a turned joint no clip here moves (the model's own hair or cloth bones) gets a track of its own
         var free = turns is { Count: > 0 } ? turns.Keys.Where(n => arc.Skeletal.All(c => c.TrackIndex(n) < 0)).ToHashSet(StringComparer.Ordinal) : null;
         var templates = new Dictionary<string, FskaClip>(StringComparer.Ordinal); foreach (var c in existing) templates.TryAdd(c.Name, c);
+        // the ocarina, held in front of the mouth by a model whose hands don't bring it there
+        var ocarina = floats ? null : OcarinaHold.For(arc.Skeletal, arc.Name, from, to, (c, f) => Retarget(c, map, turns, free, f));
+        report.Ocarina = ocarina;
         // the clips are fitted side by side (a set has hundreds) and written in their order
         var made = new (FskaClip Clip, int Kept)?[arc.Skeletal.Count];
         Parallel.For(0, made.Length, Workspace.Throttle.CpuOptions(), i =>
@@ -135,6 +140,7 @@ public static class CutsceneRetarget
             var clip = arc.Skeletal[i];
             if (!templates.TryGetValue(clip.Name, out var template)) return;
             var rt = floats ? Floating.Make(clip, from, to) : Retarget(clip, map, turns, free);
+            if (ocarina is { Moves: true } && OcarinaHold.Plays(clip, arc.Name)) ocarina.Apply(clip, rt, null);
             var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true, NoSegmentScaleCompensate = floats || map.Size != 1 });
             made[i] = (enc, floats ? 0 : KeepQuaternionTracks(enc, template, map, turns));
         });
@@ -154,10 +160,12 @@ public static class CutsceneRetarget
     public sealed class Played(PreviewModel from, PreviewModel to)
     {
         readonly Map _map = new(from, to, importedFace: true);
+        OcarinaHold? _ocarina;
 
         public void Sample(SkeletalClip clip, float frame, Pose pose)
         {
             var r = Retarget(clip, _map, at: frame);
+            if (OcarinaHold.Plays(clip, "") && (_ocarina ??= OcarinaHold.For([clip], "", from, to, (c, f) => Retarget(c, _map, at: f))) is { Moves: true } hold) hold.Apply(clip, r, frame);
             pose.CopyFrom(Pose.Bind(to));
             for (int b = 0; b < r.Driven.Length; b++)
                 if (r.Driven[b]) { pose.Rotation[b] = r.Rotation[0][b]; pose.Translation[b] = r.Translation[0][b]; }

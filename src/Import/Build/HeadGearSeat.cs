@@ -24,6 +24,10 @@ namespace OotModStudio.Import.Build;
 /// Side to side Head_2 stays where it is (on the model's centre line).
 public static class HeadGearSeat
 {
+    /// Off: in play the game puts Head_2 back at its place on Link (at the Head joint), and the face hangs from it, so a moved
+    /// Head_2 drew the whole face as far below its place as the bone had been raised, until a clip set the face again.
+    public static bool On { get; set; }
+
     public const string Bone = "Head_2";
     public const string HoodModel = "Model/Armor_Child_Mask_Bunny.Armor_Child_Mask_Bunny.bfres.zs";
     /// The hood's underside over the crown after the move (m).

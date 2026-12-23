@@ -32,6 +32,9 @@ public static class LinkModels
         return parts.Length > 0 && (IsLinkName(parts[0]) || (parts.Length > 2 && IsLinkWord(parts[1])));
     }
 
+    /// Dark Link: the lists show him under Link, not before him by the alphabet.
+    public static bool IsDarkLink(string display) => display.StartsWith("Dark Link", StringComparison.Ordinal);
+
     /// A display name that is Link ("Link", "Young Link", "Dark Link", "Link (cutscene)").
     public static bool IsLinkDisplay(string display) => Regex.IsMatch(display, @"(^|\s)Link(?![a-z])");
 }

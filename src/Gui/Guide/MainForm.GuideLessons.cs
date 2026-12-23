@@ -22,7 +22,7 @@ public sealed partial class MainForm
         "Characters" => [DampeLesson(), RutoLesson()],   // the old tab names (a lesson asked for by them)
         "Items" => [ItemsLesson()],
         "Audio" => [AudioLesson()],
-        "Schedules" => [MidoLesson(), DayLesson(), TradeLesson()],
+        "Schedules" => [MidoLesson(), DayLesson(), TradeLesson(), AnimLesson()],
         _ => [],
     };
 
@@ -161,22 +161,55 @@ public sealed partial class MainForm
             Setting("Who does it replace?", "The character in the game who gets this model. Change it to put the model on someone else. Leave it on Ruto here.", ImportScreen.Part.Replaces),
             Setting("Borrow materials and voice from", "The game character your file was made from. The model keeps that character’s textures and colour settings. Pick **Nothing** for a model made from scratch. Leave it on Ruto here.", ImportScreen.Part.MadeFrom),
             Setting("Quality", "How detailed the model is. Models are made of triangles: more look smoother, but are more work for the game. Pick a size here; **More options** has a slider for an exact number. Leave it on **Game-like** here: that’s as detailed as the game’s own Ruto.", ImportScreen.Part.Quality),
+            Setting("Keep its own height", "On: a tall character stands taller than Link and a short one shorter. Off: it is made as tall as the character it replaces. Leave it on here.", ImportScreen.Part.Height),
             Setting("Keep the game’s head", "Uses your model’s body but the game’s own face, so eyes and mouth still move. Turn it on if your file has no working face. Leave it off here: Ruto’s file already has one.", ImportScreen.Part.Head),
             Setting("Use the game’s skin weights", "Makes your model bend the way the game’s own one does, hair and cloth too. The app turns it on when your file is an edit of this character. Turn it off if you moved the model’s weights yourself. Leave it on here.", ImportScreen.Part.Weights),
             Setting("Keep the file’s vertex colours", "Colours painted straight onto the model. The game uses them to shade skin and hair, not as paint. Turn it on only if you painted that shading yourself. Leave it off here.", ImportScreen.Part.Colours),
             Setting("Nintendo 64 options", "Only for characters made for the Nintendo 64 game. The first uses the tunic colours their mod chose, instead of green, red and blue. The second stretches them to Link’s exact size, which changes how they look. Leave both off here.", ImportScreen.Part.N64),
             Setting("Replace Link’s voice", "Gives Link this character’s voice as well as the looks. Turn it off to keep his own.", ImportScreen.Part.Voice),
+            Setting("Tunics", "For Link only. Picks what he wears in the Goron and Zora tunics, when your model came with other outfits or colours. **Show large** puts one in the preview.", ImportScreen.Part.Tunics),
             Setting("Watch the file", "With this on, the preview updates each time you save the file in Blender. **Rebuild** also updates the mod on each save, once you have built it. Leave both as they are here.", ImportScreen.Part.Watch),
             Setting("Parts", "The pieces of the model. Untick one to leave it out, like a hat. Pieces hidden in Blender start unticked. Leave them as they are here.", ImportScreen.Part.Parts),
             Setting("Materials", "Says where each piece gets its colours. **⚠** means none were found and it will be grey. **Use flat detail maps** removes the game’s fine surface pattern: try it if that pattern looks smeared. Leave it as it is here.", ImportScreen.Part.Materials),
             Setting("Bones", "Shows which bone of your file moves which part in game. There’s nothing to change here. If an arm or leg moves wrongly, look for it in this list, give its bone the game’s name in Blender, and save the file again.", ImportScreen.Part.Bones),
+            Setting("Move a joint", "You can fix the skeleton here: drag a joint in the preview. The model keeps its shape, and every move bends from the new spot. **Undo** puts it back.", ImportScreen.Part.Joints),
             Setting("Checks", "Lists problems in the file, then plays the character’s moves and looks for stretching and parts poking through. **Show** points at one, **Try to correct** fixes it, **Ignore** hides it. You can build either way.", ImportScreen.Part.Checks),
             Setting("Test animation", "Pick a move and the model in the preview plays it. Drag the preview to turn the model. Try a few before you build.", ImportScreen.Part.Animation),
+            Setting("Show the game’s own", "Switches the preview between your model and the character it replaces, to compare size and pose.", ImportScreen.Part.Compare),
+            Setting("Undo", "Takes back your last change here: a switch, a part, a correction or a moved joint. **Ctrl+Z** does the same.", ImportScreen.Part.Undo),
             new("Build it", "Press **Save to {mod}**. That’s a new mod for this lesson, switched off. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
                 { Window = Screen, Done = () => Screen()?.Result != null, Where = again, Clear = () => Screen()?.Column },
             new("Where it is", "Ruto is in **{mod}**, switched off. Close the import window, then turn the mod on in **Mods** to see her in game. To remove it, right-click it there and choose **Delete**.", () => null) { Window = Screen, Clear = () => Screen()?.Column, Instead = () => Screen()?.Result != null ? null : NothingMade },
         ])
         { Missing = CatalogMissing, Begin = () => NewGuideMod("Ruto") };
+    }
+
+    // ------------------------------------------------------------------ the animation import window
+
+    /// An animation window that isn't on screen (tests).
+    [ThreadStatic] internal static AnimImportForm? AnimScreenForTests;
+
+    GuideLesson AnimLesson()
+    {
+        static AnimImportForm? Screen() => AnimScreenForTests ?? Application.OpenForms.OfType<AnimImportForm>().FirstOrDefault();
+        const string again = "Press **Import animation…** to open the window again.";
+        GuideStep In(string title, string body, AnimImportForm.Part part) =>
+            new(title, body, () => Screen()?.Spot(part)) { Window = Screen, Where = again, Width = 470, Clear = () => Screen()?.Column };
+        return new("Schedules", "Import an animation", "The animation window", "It gives adult Malon a move taken from a character, in a test mod.",
+        [
+            FindInSchedules("adult Malon", GuideMalon),
+            new("Open the animation window", "Press **Import animation…**. It takes moves from a file made in another tool, or from a game character.", () => _schedules?.GuideImport)
+                { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => Screen() != null },
+            In("Across the top", "The animation, who it is for, what it plays instead of, and the mod it saves into. Click one to change it.", AnimImportForm.Part.Top),
+            In("Pick an animation", "**Open a file…** takes FBX, glTF, DAE, Blender or .hkx. For this lesson, press **Take one from a game character…**, pick someone, then one of their moves.", AnimImportForm.Part.Column) with
+                { Done = () => Screen()?.Now is AnimImportForm.Step.Move or AnimImportForm.Step.Options },
+            In("What it replaces", "Choose the move of Malon’s that yours plays instead of. Or press **Add it as a new animation instead**.", AnimImportForm.Part.Column) with
+                { Done = () => Screen()?.Now == AnimImportForm.Step.Options },
+            In("Options", "**Repeat** plays it over and over. **Stay on the spot** stops it walking away. **Fix twisted arms and legs** helps when limbs look wrong.", AnimImportForm.Part.Column),
+            In("Watch it", "The preview plays the result. Use **Pause** and the slider under it to look at one frame.", AnimImportForm.Part.Preview),
+            In("Save it", "Press **Save**. It goes into **{mod}**, which stays switched off. Turn it on in **Mods** to see it in game.", AnimImportForm.Part.Save),
+        ])
+        { Missing = CatalogMissing, Begin = () => NewGuideMod("Animation") };
     }
 
     // ------------------------------------------------------------------ Audio

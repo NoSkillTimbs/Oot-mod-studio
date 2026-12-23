@@ -227,6 +227,9 @@ public static partial class ModelSwap
         return Convert.ToHexString(h.GetHashAndReset());
     }
 
+    /// The archive the game loads with a model project (materials, and for adult Link his rest pose as a clip).
+    internal static string FirstPose(string project) => $"Model/{project}.anim.bfres.zs";
+
     /// The files of the swap besides the model and the packs, made for the finished <paramref name="model"/> (plain,
     /// after the player's finish moved its attach points): each set copy (the archive renamed, with the tracks of
     /// <paramref name="leaveOut"/> unbound) and its events, and Link's cutscene archives re-fitted onto the model (at their own paths, as a swap writes them).
@@ -266,6 +269,13 @@ public static partial class ModelSwap
             if (maker.Make(f.Source!) is not { } plain) continue;
             if (bakeFrom.ContainsKey(f.RomfsPath)) toBake.Add((f.RomfsPath, plain));
             else outFiles.Add((f.RomfsPath, plain));
+        }
+        // the project's own archive (Model/Player_Adult.anim) loads with every model filed under the player's name: its one
+        // skeletal clip is Link's rest pose, face included. Always from the game's file: the mod's is an earlier fit
+        if (OwnSetsOnly && FirstPose(plan.ModelProject) is var first && B.Game(first) is { } firstPlain && Preview.Animation.AnimationArchive.Load(firstPlain).Skeletal.Count > 0)
+        {
+            toBake.Add((first, firstPlain));
+            bakeFrom[first] = plan.TargetModel;
         }
         if (toBake.Count > 0)
         {
@@ -313,6 +323,10 @@ public static partial class ModelSwap
         else if (!plan.Options.Cutscenes) s.Warnings.Add("cutscenes: left out (asked): Link's cutscene clips will pull the model's joints to his lengths in cutscenes");
         if (leaveOut.Count > 0) s.Notes.Add($"Link's tracks for {string.Join(", ", leaveOut)} are left out of the set copies: those attach points are turned in the model, and his clips would put his own turn back over it");
         s.Notes.AddRange(res.Notes); s.Warnings.AddRange(res.Warnings);
+        // the ocarina at the user's own place (the equipment editor), over the one the bake gave it
+        var ocarina = plan.Ocarina ?? EquipmentOffsets.Points(plan.ModRoot, plan.Fmdb).GetValueOrDefault(OcarinaHold.Point);
+        if (ocarina.State == EquipmentOffsets.State.HandSet)
+            for (int i = 0; i < outFiles.Count; i++) outFiles[i] = (outFiles[i].Item1, OcarinaHold.Nudge(outFiles[i].Item2, plan.TargetActor, ocarina, B.Game));
         return outFiles;
     }
 }

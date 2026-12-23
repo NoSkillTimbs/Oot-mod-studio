@@ -21,7 +21,7 @@ namespace OotModStudio.Import.Physics;
 ///    tied to triangles on that edge: a bone in the middle would swing a lock out there like the end of a lever;
 ///  * a particle that rests inside one of the body's shapes is made thinner, or doesn't collide with that shape.
 /// The bones' bind poses move with the strand (<see cref="Binds"/>); the player's clips must leave them alone
-/// (<see cref="Bones"/>), since the cloth takes its rest from where the animation puts them.
+/// (<see cref="Still"/>), since the cloth takes its rest from where the animation puts them.
 public sealed class HairStrands
 {
     /// A strand of the file's hair, in the game's space.
@@ -63,6 +63,9 @@ public sealed class HairStrands
     /// Strands of the file that stay stiff: there was no free one for them.
     public required IReadOnlyList<string> Stiff { get; init; }
     public IEnumerable<string> Bones => Binds.Keys;
+    /// The bones the player's clips must leave alone: the strands' own, and those that carry a tail's from the hips (the
+    /// belt the strap hangs from: his clips turn it with his sword belt, which swung the tail out to one side).
+    public required IReadOnlyCollection<string> Still { get; init; }
     public string RomfsPath { get; private init; } = "";
     byte[] _cloth = [];
     /// The body under the hair: its corners in the game's space, each with the bone that holds it most.
@@ -295,7 +298,10 @@ public sealed class HairStrands
         var binds = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);
         foreach (var (_, slot, place) in pairs)
             foreach (var b in slot.Bones) binds[b] = place.Ties.TryGetValue(b, out var tie) ? place.On(tie.Side, tie.Share) : place.Bone(file.Model.Bones[file.Model.Bone(b)].BindWorld);
-        return new() { Strands = pairs.Select(p => p.Item1).ToList(), Binds = binds, Stiff = stiff, RomfsPath = path, _cloth = file.Cloth, _pairs = pairs };
+        var still = binds.Keys.ToHashSet(StringComparer.Ordinal); var bones = file.Model.Bones;
+        foreach (var b in pairs.Where(p => p.Item2.Tail).SelectMany(p => p.Item2.Bones))
+            for (int i = bones[file.Model.Bone(b)].Parent; i >= 0 && bones[i].Name.StartsWith("Ph_", StringComparison.Ordinal); i = bones[i].Parent) still.Add(bones[i].Name);
+        return new() { Still = still, Strands = pairs.Select(p => p.Item1).ToList(), Binds = binds, Stiff = stiff, RomfsPath = path, _cloth = file.Cloth, _pairs = pairs };
     }
 
     /// The two edges of a strand whose locks part: the middle of the locks on each side. Null for one that stays together.

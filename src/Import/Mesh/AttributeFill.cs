@@ -18,9 +18,12 @@ public static class AttributeFill
     /// (from the file, or the source character's own game data) are never overwritten. Returns null when nothing was needed.
     /// <param name="nearFor">optional: the search over a list of game parts, built once and shared between parts
     /// that borrow the same material (it is given the list this call searches)</param>
+    /// <param name="pictureOnSecond">the borrowed material reads its picture through the second UVs
+    /// (<see cref="Materials.GameMaterial.PictureOnSecondUvs"/>): the part's own first ones go there too</param>
     public static Report? FillFromGame(MeshData m, IReadOnlyList<MeshData> parts, IReadOnlyList<MeshData> allParts,
-                                       Func<IReadOnlyList<MeshData>, NearestVertex>? nearFor = null)
+                                       Func<IReadOnlyList<MeshData>, NearestVertex>? nearFor = null, bool pictureOnSecond = false)
     {
+        if (pictureOnSecond && m.Uv0.Length == m.VertexCount) { m.Uv1 = [.. m.Uv0]; m.Origins["_u1"] = AttributeOrigin.Source; }
         var src = parts.Count > 0 ? parts : allParts;
         bool needU1 = m.Uv1 == null && src.Any(p => p.Uv1 != null);
         bool needC = m.Colors == null && src.Any(p => p.Colors != null);

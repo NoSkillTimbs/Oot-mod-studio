@@ -1,4 +1,4 @@
-namespace OotModStudio.Gui;
+﻿namespace OotModStudio.Gui;
 
 /// The translations (Loc.cs): the English text, then its translation in each language after English, in the order of
 /// Loc.Languages: ja, fr, de, es, it, ko, zh-Hans, zh-Hant. An empty entry stays English.
@@ -9,7 +9,9 @@ static partial class LocData
     {
         var t = new Dictionary<string, string[]>(StringComparer.Ordinal);
         Add(t);
+        AddGuide(t);
         return t;
     }
     static partial void Add(Dictionary<string, string[]> t);
+    static partial void AddGuide(Dictionary<string, string[]> t);
 }

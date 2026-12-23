@@ -56,13 +56,13 @@ public static class FileIdentification
     // ------------------------------------------------------------------ the lists (lower case, with the dot)
 
     /// Model files the model importer reads (Blender's .blend1, .blend2 backups too: <see cref="IsBlend"/>).
-    public static readonly string[] ModelExtensions = [".fbx", ".gltf", ".glb", ".obj", ".dae", ".pmx", ".blend", ".zobj", ".o2r", ".otr", ".pak"];
+    public static readonly string[] ModelExtensions = [".fbx", ".gltf", ".glb", ".vrm", ".obj", ".dae", ".pmx", ".blend", ".zobj", ".o2r", ".otr", ".pak"];
     /// Image files made into textures, and found as a model's textures.
     public static readonly string[] ImageExtensions = [".png", ".tga", ".jpg", ".jpeg", ".bmp", ".gif", ".dds", ".tif", ".tiff", ".webp", ".psd"];
     /// Animation files the animation import reads (.blend backups too).
-    public static readonly string[] AnimationExtensions = [".fbx", ".glb", ".gltf", ".dae", ".blend", ".hkx"];
-    /// Mod packages.
-    public static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar"];
+    public static readonly string[] AnimationExtensions = [".fbx", ".glb", ".gltf", ".dae", ".blend", ".psa", ".hkx"];
+    /// Packages: mods and model downloads. All but .zip are read by 7-Zip.
+    public static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".tbz2", ".bz2", ".txz", ".xz", ".tzst", ".lzh", ".lha", ".cab", ".001"];
     /// 3DS character files.
     public static readonly string[] CtrExtensions = [".zar", ".gar", ".lzs", ".cmb", ".ctxb"];
     /// Files that travel with a model besides images: an OBJ's materials, a glTF's buffers.
@@ -128,6 +128,7 @@ public static class FileIdentification
         if (IsGameModelName(n)) return FileKind.GameModel;
         if (IsGameTextureName(n)) return FileKind.GameTexture;
         if (n.EndsWith(".hkx", StringComparison.OrdinalIgnoreCase)) return FileKind.HavokAnimation;
+        if (n.EndsWith(".psa", StringComparison.OrdinalIgnoreCase)) return FileKind.SourceAnimation;
         if (EndsWithAny(n, ".o2r", ".otr")) return FileKind.OtrPack;
         if (Has(CtrExtensions, Ext(n))) return FileKind.Ctr3ds;
         if (IsSourceModelFile(n)) return FileKind.SourceModel;
@@ -157,6 +158,8 @@ public static class FileIdentification
                     ? "not a ModLoader64 pak (Unreal Engine and Quake paks are other formats)" : null;
                 return new(full, kind, reason, CompanionFiles(full).Select(c => c.Source).ToList(), null);
             }
+            case FileKind.SourceAnimation:
+                return new(full, kind, "an Unreal animation", [], null);
             case FileKind.Unknown:
                 return ByContent(full);
             default:
@@ -176,7 +179,7 @@ public static class FileIdentification
         if (Ascii(4) == "glTF") return As(FileKind.SourceModel, "a binary glTF");
         if (Ascii(18) == "Kaydara FBX Binary") return As(FileKind.SourceModel, "an FBX");
         if (h.Length >= 12 && IsMl64Pak(full)) return As(FileKind.SourceModel, "a ModLoader64 pak");
-        if (IsArchiveMagic(h)) return As(FileKind.ArchiveMod, "a zip / 7z / rar archive");
+        if (IsArchiveMagic(h)) return ListArchive(full) is { } inside ? IdentifyContainer(full, inside, FileKind.ArchiveMod, inFolder: false) : As(FileKind.ArchiveMod, "a zip / 7z / rar archive");
         if (IsZstd(h)) return As(FileKind.Unknown, "a zstd-compressed file that isn't named like a game model or texture");
         if (Ascii(4) == "Yaz0") return As(FileKind.Unknown, "a Yaz0-compressed file (N64 / 3DS data) the studio doesn't open on its own");
         return As(FileKind.Unknown, "not a mod, dump, model, animation or texture");
@@ -197,11 +200,13 @@ public static class FileIdentification
     public static bool IsZstdUnderPlainName(string romfsPath, ReadOnlySpan<byte> head) =>
         !romfsPath.EndsWith(".zs", StringComparison.OrdinalIgnoreCase) && Containers.GameZstd.IsZstd(head);
 
-    /// Zip ("PK"), 7z ("7z¼¯'"), RAR ("Rar!").
+    /// Zip ("PK"), 7z ("7z¼¯'"), RAR ("Rar!"), gzip, bzip2, xz, cabinet.
     public static bool IsArchiveMagic(ReadOnlySpan<byte> h) =>
         (h.Length >= 4 && h[0] == 'P' && h[1] == 'K' && h[2] is 3 or 5 or 7)
         || (h.Length >= 6 && h[0] == '7' && h[1] == 'z' && h[2] == 0xBC && h[3] == 0xAF && h[4] == 0x27 && h[5] == 0x1C)
-        || (h.Length >= 4 && h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!');
+        || (h.Length >= 4 && h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!')
+        || (h.Length >= 3 && h[0] == 0x1F && h[1] == 0x8B && h[2] == 8) || (h.Length >= 4 && h[0] == 'B' && h[1] == 'Z' && h[2] == 'h' && h[3] is >= (byte)'1' and <= (byte)'9')
+        || (h.Length >= 6 && h[0] == 0xFD && h[1] == '7' && h[2] == 'z' && h[3] == 'X' && h[4] == 'Z' && h[5] == 0) || h.StartsWith("MSCF"u8);
 
     /// A file that is a zip / 7z / rar by its bytes.
     public static bool IsArchiveFile(string path) => IsArchiveMagic(Head(path, 8));
@@ -242,6 +247,7 @@ public static class FileIdentification
     {
         try
         {
+            if (Mods.ModInspector.Untarred(archive) is var tar && tar != archive) return Mods.ModInspector.List7z(tar);
             if (Head(archive, 2) is [(byte)'P', (byte)'K'])
             {
                 using var z = Containers.ZipNames.Open(archive);
@@ -262,15 +268,20 @@ public static class FileIdentification
                                   || EndsWithAny(e.Name, GameFileExtensions));
         if (mod) return new(full, modKind, null, [], null);
         var models = useful.Where(e => IsSourceModelFile(e.Name) && !IsBlendBackupOfAnother(e.Name, useful)).ToList();
+        // motions beside the model ("Animations/walk.fbx") are not what is imported
+        if (models.Where(m => !ModelPackage.IsMotion(m.Name)).ToList() is { Count: > 0 } still) models = still;
         if (models.Count == 0)
         {
+            if (useful.Select(e => e.Name).Where(ModelPackage.IsMotion).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } motion)
+                return new(full, FileKind.SourceAnimation, $"the {(inFolder ? "folder" : "archive")} holds motions and no model", [], inFolder ? System.IO.Path.Combine(full, motion.Replace('/', System.IO.Path.DirectorySeparatorChar)) : motion);
             var packed = useful.Where(e => IsArchiveName(e.Name)).ToList();
             if (packed.Count > 0 && packed.Count >= 0.5f * useful.Count)
                 return new(full, modKind, $"it holds {packed.Count} more archive{(packed.Count == 1 ? "" : "s")} ({string.Join(", ", packed.Take(3).Select(e => System.IO.Path.GetFileName(e.Name)))}{(packed.Count > 3 ? ", …" : "")}); extract it and pick one of those", [], null);
             return new(full, modKind, null, [], null);
         }
         // a character with its weapons, effects and hats beside it: the character
-        static bool Extra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // (what goes with a character: ModelPackage lists those apart)
+        static bool Extra(string n) => IsExtra(n);
         // of several bodies, one whose textures are there ("GKS_base" for GKS_body, with GKD_body and GKL_body beside it)
         var images = useful.Select(e => System.IO.Path.GetFileName(e.Name)).Where(n => ImageExtensions.Contains(Ext(n).ToLowerInvariant())).ToList(); long most = models.Max(m => m.Size);
         bool Dressed((string Name, long Size) m)
@@ -293,6 +304,9 @@ public static class FileIdentification
         return new(full, FileKind.SourceModel, why, inFolder ? CompanionFiles(inner).Select(c => c.Source).ToList() : [], inner);
     }
 
+    /// A weapon, an effect, a missile: a model that goes with a character, by its name or folder.
+    internal static bool IsExtra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// "x.blend1" next to "x.blend": the backup isn't a model of its own.
     static bool IsBlendBackupOfAnother(string name, List<(string Name, long Size)> all) =>
         IsBlend(name) && !Ext(name).Equals(".blend", StringComparison.OrdinalIgnoreCase)
@@ -310,7 +324,7 @@ public static class FileIdentification
             switch (ext)
             {
                 case ".gltf": return GltfAnimationOnly(File.ReadAllBytes(file));
-                case ".glb":
+                case ".glb": case ".vrm":
                 {
                     var h = Head(file, 20);
                     if (h.Length < 20 || Encoding.ASCII.GetString(h, 0, 4) != "glTF") return null;

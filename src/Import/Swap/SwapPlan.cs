@@ -178,6 +178,8 @@ public sealed class SwapPlan
     public Dictionary<string, Vector3> AttachOffsets { get; } = new(StringComparer.Ordinal);
     /// Equipment attach bones the new model turns (bone -> degrees, <see cref="EquipmentOffsets.Point.Turn"/>).
     public Dictionary<string, Vector3> AttachTurns { get; } = new(StringComparer.Ordinal);
+    /// The user's place for the ocarina while it is played (<see cref="OcarinaHold.Nudge"/>); null: not looked up.
+    public EquipmentOffsets.Point? Ocarina { get; set; }
     /// The equipment is fitted when the new model is made (<see cref="SwapOptions.FitEquipment"/>); its moves then
     /// fill <see cref="AttachOffsets"/> and <see cref="EquipmentFitted"/> says what the fit found.
     public bool FitsEquipment { get; internal set; }

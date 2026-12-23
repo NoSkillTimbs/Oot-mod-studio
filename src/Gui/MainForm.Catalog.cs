@@ -188,7 +188,7 @@ public sealed partial class MainForm
         public readonly ComboBox PlayOn = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
         public int PlayOnGeneration, EquipGeneration;
         // equipment (characters)
-        public readonly ComboBox Sword = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 }, Shield = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 }, Mask = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+        public readonly ComboBox Sword = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 }, Shield = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 }, Mask = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 }, Ocarina = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
         public readonly ToggleField Drawn = new("Drawn (in hand)", false);
         public readonly Label EquipNote = new() { Dock = DockStyle.Top, Height = 30, Tag = "muted", AutoEllipsis = true };
         // modded models: the selected entry as the enabled mods change it (first in the load order wins)
@@ -250,6 +250,7 @@ public sealed partial class MainForm
             playback.Insert(0, Row(new Label { Text = "Play on", AutoSize = true, Padding = new Padding(0, 6, 4, 0) }, v.PlayOn));
             playback.Insert(1, v.Player.Note);
             foreach (var c in new[] { v.Sword, v.Shield, v.Mask }) c.SelectedIndexChanged += async (_, _) => await UpdateEquipment(v);
+            v.Ocarina.SelectedIndexChanged += async (_, _) => { await ShowOcarinaClip(v); await UpdateEquipment(v); };
             v.Drawn.CheckedChanged += async (_, _) => await UpdateEquipment(v);
 
             // Equipment (right panel sub-tab): label | picker, one per line, then the in-hand switch, the note, and
@@ -257,7 +258,7 @@ public sealed partial class MainForm
             var equip = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 6, 4, 4), Visible = false, AutoScroll = true };
             var grid = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            foreach (var (label, pick) in new[] { ("Sword", v.Sword), ("Shield", v.Shield), ("Mask", v.Mask) })
+            foreach (var (label, pick) in new[] { ("Sword", v.Sword), ("Shield", v.Shield), ("Mask", v.Mask), ("Ocarina", v.Ocarina) })
             {
                 pick.Dock = DockStyle.Fill; pick.Margin = new Padding(0, 2, 0, 2); pick.AccessibleName = label;
                 grid.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
@@ -729,6 +730,7 @@ public sealed partial class MainForm
         v.Mask.Items.Add(new EquipItem("", "None"));
         foreach (var m in _catalog.Masks.Where(m => m.Variant == "Worn")) v.Mask.Items.Add(new EquipItem(m.EquipmentId, m.DisplayName));
         v.Mask.SelectedItem = v.Mask.Items.Cast<EquipItem>().FirstOrDefault(x => x.Id == prevMask) ?? v.Mask.Items[0];
+        FillOcarina(v);
     }
 
     /// Attaches the picked sword, shield and mask. Filling the pickers changes them several times in a row and
@@ -779,6 +781,12 @@ public sealed partial class MainForm
                     notes.Add("Masks are made for Young Link's head; swapped onto him, Position moves and turns it on the face.");
             }
         }
+        if (await OcarinaAttached(v, target, user, notes) is { } ocarina)
+        {
+            list.Add(ocarina.Attachment);
+            live.Add((ocarina, EquipmentSlot.Tool));
+        }
+        if (Stale()) return;
         v.Viewport.Attachments.Clear();
         v.Viewport.Attachments.AddRange(list);
         EquipAttached(v, live);

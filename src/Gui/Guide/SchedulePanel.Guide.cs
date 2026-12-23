@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Guide;
+﻿using OotModStudio.Gui.Guide;
 using OotModStudio.Schedule;
 
 namespace OotModStudio.Gui.Schedule;
@@ -8,6 +8,7 @@ public sealed partial class SchedulePanel
 {
     internal CharacterSchedule? GuideShown => _current;
     internal GuideSpot? GuideList => ListTag() is { } tag && _list.RectOf(tag) is { } r ? new(_list, r) : GuideSpot.Of(_list);
+    internal GuideSpot? GuideImport => GuideSpot.Of(_importDay);
     internal GuideSpot? GuideTabs => GuideSpot.Of(_tabs);
     internal GuideSpot? GuideSwap => GuideSpot.Of(_swap);
     internal GuideSpot? GuideUndo => GuideSpot.Of(_undo);

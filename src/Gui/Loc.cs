@@ -185,7 +185,46 @@ public static class Loc
             grid.CellFormatting += (_, e) => { if (Current != "en" && e.Value is string cell) { e.Value = T(cell); e.FormattingApplied = true; } };
         c.ControlAdded += (_, e) => { if (e.Control != null) Walk(e.Control); };
         if (Translatable(c)) c.TextChanged += (_, _) => { if (!_busy) Apply(c); };
+        if (c is Label or Button)
+        {
+            c.TextChanged += (_, _) => Fit(c);
+            c.SizeChanged += (_, _) => Fit(c);
+        }
         Apply(c);
+        Fit(c);
+    }
+
+    /// A label or button of a fixed size whose words need more room than that gets a slightly smaller font (down to
+    /// three quarters), and its own font back when they fit again.
+    static readonly ConditionalWeakTable<Control, Sized> _sized = new();
+    sealed class Sized { public Font? Own, Small; }
+    static bool _fitting;
+    static readonly Dictionary<(Font, float), Font> _smallFonts = new();
+    static void Fit(Control c)
+    {
+        if (_fitting || c.IsDisposed || c.AutoSize || c.Width <= 0 || c.Height <= 0 || c is not (Label or Button)) return;
+        var s = _sized.GetOrCreateValue(c);
+        if (s.Small == null || !ReferenceEquals(c.Font, s.Small)) { s.Own = c.Font; s.Small = null; }
+        var own = s.Own!;
+        bool Fits(Font f)
+        {
+            var need = System.Windows.Forms.TextRenderer.MeasureText(c.Text, f, new Size(c.Width, int.MaxValue), TextFormatFlags.WordBreak);
+            return need.Width <= c.Width + 4 && need.Height <= c.Height + 4;
+        }
+        _fitting = true;
+        try
+        {
+            if (string.IsNullOrEmpty(c.Text) || Fits(own)) { if (s.Small != null) { c.Font = own; s.Small = null; } return; }
+            Font? pick = null;
+            for (float k = 0.95f; k >= 0.74f; k -= 0.05f)
+            {
+                // kept and never disposed: other controls may take a label's font as their own
+                if (!_smallFonts.TryGetValue((own, k), out pick)) _smallFonts[(own, k)] = pick = new Font(own.FontFamily, own.Size * k, own.Style, own.Unit);
+                if (Fits(pick)) break;
+            }
+            c.Font = s.Small = pick!;
+        }
+        finally { _fitting = false; }
     }
 
     /// Takes the control's text as English (unless it is the translation put there before) and shows it translated.

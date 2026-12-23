@@ -43,6 +43,7 @@ public static class ImportEquipment
             made.Add((path, Move(have, had, points, path == import.NewModel ? report : null)));
         }
         var plan = ModelSwap.PlanImport(studio, import.Player, target.Root, made[0].Plain, null, new ModelSwap.ImportSwapOptions { CutsceneFilter = a => ModdedRomfs.Override(target.Root, a) != null });
+        plan.Plan.Ocarina = points.GetValueOrDefault(OcarinaHold.Point);
         var held = Held(points);
         var turns = ImportSettings.HandTurnsOf(BuildRecords.ForMod(target.Root).GetValueOrDefault(ResourcePaths.Model(import.Player, import.Player))?.Build);
         foreach (var (path, plain) in ModelSwap.ImportFiles(studio, plan, made[0].Plain, held, turns: turns))

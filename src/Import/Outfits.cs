@@ -183,17 +183,23 @@ public static partial class Outfits
         foreach (var m in src.Materials) { m.AlbedoFile = Other(m.AlbedoFile); m.NormalFile = Other(m.NormalFile); m.EmissiveFile = Other(m.EmissiveFile); }
     }
 
+    /// Where an archive is unpacked, once: the app's temp folder.
+    public static string FolderOf(string file)
+    {
+        var info = new FileInfo(file);
+        return Path.Combine(AppPaths.Temp, $"outfit_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..12]}");
+    }
+
     /// The model file itself; an archive is unpacked once into the app's temp folder.
     public static string ModelOf(string file)
     {
         if (!IsArchive(file)) return file;
-        var info = new FileInfo(file);
-        string to = Path.Combine(AppPaths.Temp, $"outfit_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..12]}");
+        string to = FolderOf(file);
         var id = FileIdentification.Identify(file);
         if (id.Kind != FileKind.SourceModel || id.InnerPath == null) throw new InvalidDataException($"{Path.GetFileName(file)} holds no character model");
         string inner = Path.GetFullPath(Path.Combine(to, id.InnerPath.Replace('/', Path.DirectorySeparatorChar)));
         if (!inner.StartsWith(Path.GetFullPath(to) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException($"{Path.GetFileName(file)} names a file outside itself");
-        if (!File.Exists(inner)) { Directory.CreateDirectory(to); Mods.ModInspector.ExtractArchive(file, to); }
+        if (!File.Exists(inner)) { Directory.CreateDirectory(to); ModelPackage.Unpack(file, to); }
         return File.Exists(inner) ? inner : throw new FileNotFoundException($"{id.InnerPath} wasn't in {Path.GetFileName(file)}");
     }
 

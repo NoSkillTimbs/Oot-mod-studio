@@ -34,6 +34,13 @@ public sealed partial class MainForm
             if (await UnpackPakModel(sourceFile) is not { } unpacked) return null;
             sourceFile = unpacked; original = null;
         }
+        // an archive opened or dropped on the screen: what is picked from it
+        while (preloaded == null && FileIdentification.IsArchiveName(sourceFile) && File.Exists(sourceFile))
+        {
+            if (await UnpackPackage(sourceFile) is not { } got) return null;
+            if (got.Motions.Length > 0) { await ImportMotions(got.Motions); return null; }
+            sourceFile = got.Archive ?? got.Model!; original = null;
+        }
         var stages = new ImportSession.GameStages(_studio);
 
         // ---- read the source once (terminal progress bar)
@@ -178,7 +185,7 @@ public sealed partial class MainForm
     /// The characters a model can come from: skinned characters with a packed model file.
     List<CatalogEntry> SwapCandidates() =>
         _catalog!.Entries.Where(e => e.Kind == CatalogKind.Character && e.Skinned && e.ModelPaths.Any(p => p.EndsWith(".zs")))
-            .OrderBy(e => CatalogRules.CharacterGroup(e)).ThenBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+            .OrderBy(e => CatalogRules.CharacterGroup(e)).ThenBy(e => Catalog.LinkModels.IsDarkLink(e.DisplayName)).ThenBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// The panel's sources for the selected character: ranked by fit (SwapFit), "in your mods" from the load order,
     /// and onto Link the ones that can't become him greyed with the reason ("checking…" until the actors are read).

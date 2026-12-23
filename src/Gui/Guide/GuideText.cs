@@ -1,4 +1,4 @@
-namespace OotModStudio.Gui.Guide;
+﻿namespace OotModStudio.Gui.Guide;
 
 /// The guide's text: words with **bold** runs and "• " lines, broken to a width and drawn.
 public sealed class GuideText
@@ -25,7 +25,7 @@ public sealed class GuideText
             }
             int x = left;
             bool on = false;
-            foreach (var word in (bullet ? para[2..] : para).Split(' '))
+            foreach (var (word, gap) in Words(bullet ? para[2..] : para))
             {
                 // a word is one or more parts, bold and not, kept together
                 var parts = new List<(string Text, bool Bold, int Width)>();
@@ -38,19 +38,39 @@ public sealed class GuideText
                 int w = parts.Sum(p => p.Width);
                 if (x > left && x + w > width) { x = left; y += line; }
                 foreach (var p in parts) { _words.Add(new(p.Text, p.Bold, new Point(x, y))); x += p.Width; }
-                x += space;
+                if (gap) x += space;
             }
             y += line;
         }
         Height = y;
     }
 
+    /// The pieces a line may break between, and whether a space follows. Chinese and Japanese are written without
+    /// spaces, so there a line may break before any character except a closing mark.
+    static IEnumerable<(string Word, bool Gap)> Words(string para)
+    {
+        static bool Wide(char c) => c is >= '\u2E80' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF' or >= '\uFF00' and <= '\uFF60';
+        const string closing = "、。，．：；！？）」』】》〉’”…*", opening = "（「『【《〈“";
+        foreach (var word in para.Split(' '))
+        {
+            int start = 0;
+            for (int i = 1; i < word.Length; i++)
+                if ((Wide(word[i]) || Wide(word[i - 1])) && closing.IndexOf(word[i]) < 0 && opening.IndexOf(word[i - 1]) < 0)
+                {
+                    yield return (word[start..i], false);
+                    start = i;
+                }
+            yield return (word[start..], true);
+        }
+    }
+
+    // the whole text is translated before it gets here: single words must not be translated again
     static readonly TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-    static int Measure(string s, Font f) => TextRenderer.MeasureText(s, f, Size.Empty, Flags).Width;
+    static int Measure(string s, Font f) => System.Windows.Forms.TextRenderer.MeasureText(s, f, Size.Empty, Flags).Width;
 
     public void Draw(Graphics g, Point at, Color ink)
     {
-        foreach (var w in _words) TextRenderer.DrawText(g, w.Text, w.Bold ? _bold : _font, new Point(at.X + w.At.X, at.Y + w.At.Y), ink, Flags);
+        foreach (var w in _words) System.Windows.Forms.TextRenderer.DrawText(g, w.Text, w.Bold ? _bold : _font, new Point(at.X + w.At.X, at.Y + w.At.Y), ink, Flags);
     }
 
     /// The text without its marks (screen readers).

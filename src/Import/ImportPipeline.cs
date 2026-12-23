@@ -41,6 +41,8 @@ public sealed class ImportPlan
     public required List<Materials.GameMaterial> TargetMaterials { get; init; }
     /// Every material decision of this import (src/Import/Materials): the preview and the build read only this.
     public required Materials.MaterialPlan Materials { get; set; }
+    /// What this import was checked for, with what was put right and what to look at.
+    public IReadOnlyList<Check.ImportCheck.Item> Checks { get; init; } = [];
     /// Objects of the file left out of the model (the import screen's Parts list; starts as the objects hidden in
     /// Blender). The preview, the checks and the build skip their meshes.
     public HashSet<string> LeftOut { get; } = new(StringComparer.Ordinal);
@@ -208,6 +210,7 @@ public static class ImportPipeline
         RigMapping map;
         FittedModel fit;
         RigFitter.Options? opt = null;
+        List<string> moved = [];
         // the shape first: what the model is and where its joints must be; the bones are matched to that
         ShapeReview? shape = null;
         if (rigidFit == null && !RigFitter.IsGameModel(src)) ShapeReview.DropHeapedSkeleton(src);
@@ -244,6 +247,9 @@ public static class ImportPipeline
         if (src.Bones.Count == 0 && target.Bone("Arm_1_L") >= 0 && target.Bone("Leg_1_L") >= 0)
             using (ImportTimer.Time("fit/auto rig")) AutoRig.Apply(src);
         using (ImportTimer.Time("fit/bone map")) map = BoneMapper.Map(src, target, ball ? null : shape);
+        // laid over the character: joints of the file that can't be right are moved to where its limbs really bend
+        if (!ball && !RigFitter.IsGameModel(src) && !src.FromN64 && !src.AutoRigged)
+            using (ImportTimer.Time("fit/articulation")) moved = Articulation.Read(src, map, target, shape).Correct(src, map, target);
         if (!ball) shape?.Settle(map, target);
         // what isn't the body's (a guitar at its feet, a basket in its hand): rides where it sits, or starts left out
         List<string> props = [];
@@ -263,8 +269,10 @@ public static class ImportPipeline
                            : n64Proportions is { } np0 ? new RigFitter.Options { MatchN64Proportions = np0 } : DefaultFit(src, targetName, size));
         using (ImportTimer.Time("fit/rig fit"))
             fit = RigFitter.Fit(src, map, target, targetName, opt, ball ? null : shape);
+        if (opt is { SnapJoints: false, KeepSourceSize: false } && Check.ShapeKept.Of(src, fit).Warning is { } changed) fit.Warnings.Add(changed);
         if (like != null && RigFitter.SizeLike(fit, src, like, target) is { } sameSize) fit.Notes.Add(sameSize);   // an outfit of that model: a hat or a hood is no other height
         fit.Warnings.AddRange(props);
+        fit.Notes.AddRange(moved);
         if (target.Bone("Arm_1_L") >= 0 && !src.FromN64 && shape?.Kind == BodyKind.Round && !fit.Whole) fit.Warnings.Insert(0, RoundBody.Advice);
         }
         if (shape != null) { fit.Notes.Insert(0, shape.Summary); if (shape.Kind == BodyKind.Other && target.Bone("Arm_1_L") >= 0) fit.Warnings.Insert(0, shape.Summary); }
@@ -291,6 +299,15 @@ public static class ImportPipeline
             if (repaired > 0) fit.Warnings.Add($"{repaired:N0} vertices had stray skin weights and were repaired (they would have pulled away from the body when animated)");
         }
         tRepair.Dispose();
+        // what earlier models went wrong in, looked for in this one
+        var checks = src.Checks.ToList();
+        if (!RigFitter.IsGameModel(src) && rigidFit == null)
+            using (ImportTimer.Time("fit/checks"))
+            {
+                var onIt = Check.ImportCheck.Fit(src, map, fit, target, moved); checks.AddRange(onIt);
+                fit.Warnings.AddRange(onIt.Where(c => c.Text != null && c.State == Check.ImportCheck.State.Look && !fit.Warnings.Contains(c.Text)).Select(c => c.Text!));
+                fit.Notes.AddRange(onIt.Where(c => c.Text != null && c.State == Check.ImportCheck.State.Fixed && !c.Name.StartsWith("elbows", StringComparison.Ordinal)).Select(c => c.Text!));
+            }
 
         // Vertex colours in this game are shading masks (skin, face, hair), not paint. A file's own colours (Blender
         // adds plain white to everything) are dropped unless asked for, so the game's masks are used instead. Dropping
@@ -343,14 +360,17 @@ public static class ImportPipeline
         for (int pi = 0; pi < fit.Meshes.Count; pi++)
         {
             var m = fit.Meshes[pi];
-            string tmat = materials.For(pi).Borrowed;
+            var resolved = materials.For(pi);
+            string tmat = resolved.Borrowed;
+            // a file's own picture under a material that reads it through the second UVs; a game model keeps its own sets
+            bool second = !RigFitter.IsGameModel(src) && resolved.BaseFrom != Materials.BaseColourSource.Game && targetMats.FirstOrDefault(t => t.Name == tmat)?.PictureOnSecondUvs == true;
             var parts = tplShapes.Where(t => t.Material == tmat && t.Mesh.Lods.Count > 0).Select(t => t.Mesh.Mesh).ToList();
             var r = AttributeFill.FillFromGame(m, parts, allParts, list =>
             {
                 string key = ReferenceEquals(list, allParts) ? " all parts" : tmat;
                 if (!nearByMaterial.TryGetValue(key, out var nv)) nearByMaterial[key] = nv = new AttributeFill.NearestVertex(list);
                 return nv;
-            });
+            }, second);
             if (r == null) continue;
             filledParts++;
             if (r.Far > r.Filled * 0.05)
@@ -364,7 +384,7 @@ public static class ImportPipeline
         var plan = new ImportPlan
         {
             SourceFile = sourceFile, RomfsPath = romfsPath, TargetName = targetName, Source = src, Target = target, TemplatePlain = plain,
-            Mapping = map, Fitted = fit, Budget = budget, VanillaStats = stats,
+            Checks = checks, Mapping = map, Fitted = fit, Budget = budget, VanillaStats = stats,
             MadeFrom = madeFrom, TargetMaterials = targetMats, Materials = materials, KeepFileColours = keepFileColors, PlayAsColours = playAsColours,
             // the reshape's strength only when the fit snapped an N64 model and reshaped it (a rebuild then asks for it again)
             N64Proportions = opt is { SnapJoints: true, MatchN64Proportions: > 0 } && src.FromN64 && (fitOptions != null || n64Proportions is > 0) ? opt.MatchN64Proportions : opt is { SnapJoints: true } && n64Proportions is { } given ? given : null,
@@ -585,7 +605,7 @@ public static class ImportPipeline
             {
                 // the set copies for the finished model: a turned attach point's tracks left out (its turn holds in game)
                 (modelPlain, var turnedByHand) = Swap.ImportEquipment.OnRebuild(modelPlain, modelRoot, asPlayerSwap.Fmdb);
-                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => done.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Concat(built.Hair?.Bones ?? []).Distinct().Order(StringComparer.Ordinal).ToList();
+                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => done.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Concat(built.Hair?.Still ?? []).Distinct().Order(StringComparer.Ordinal).ToList();
                 // the cutscene re-fit (+30 s for Link's 96 archives) is skipped when everything it is made from is what
                 // the previous build of this model had and its files are still there as written (CutsceneKey)
                 cutArchives = Swap.ModelSwap.ImportCutscenes(studio, asPlayerSwap);

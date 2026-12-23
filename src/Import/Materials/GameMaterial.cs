@@ -26,6 +26,9 @@ public sealed class GameMaterial
     public Dictionary<string, byte[]> TexSrtParams { get; } = new(StringComparer.Ordinal);
     /// The shader options set on the material (name → value; options left at their default are not listed).
     public Dictionary<string, string> Options { get; } = new(StringComparer.Ordinal);
+    /// The shader reads the base colour picture through the second UVs (Young Link's and the Kokiri's tunic cloth: a small
+    /// tile there, their masks on the first ones). Another model's picture is laid out for its own first UVs.
+    public bool PictureOnSecondUvs => Options.GetValueOrDefault("ns_texture0_texcoord") == "1" && Options.GetValueOrDefault("ns_texcoord1_mapping") == "1";
     /// The shader reads the vertex colour attribute _c0 (<see cref="PreviewMaterial.VertexColours"/>).
     public bool ReadsVertexColours { get; set; }
 

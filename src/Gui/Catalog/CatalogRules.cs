@@ -85,7 +85,7 @@ public static class CatalogRules
     {
         var q = found.Where(e => kinds.Contains(e.Kind) && e.Error == null && e.ModelPaths.Count > 0)
                      .Where(e => group == AllGroups || GroupOf(e, characters) == group || (!characters && GroupOf(e, false, false) == group));
-        return (characters ? q.OrderBy(e => CharacterGroup(e).Rank) : q.OrderBy(e => e.Kind)).ThenBy(e => e.DisplayName).ToList();
+        return (characters ? q.OrderBy(e => CharacterGroup(e).Rank) : q.OrderBy(e => e.Kind)).ThenBy(e => LinkModels.IsDarkLink(e.DisplayName)).ThenBy(e => e.DisplayName).ToList();
     }
 
     /// Text of the Type / Kind column, with the mark for an entry an enabled mod changes.

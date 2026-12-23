@@ -23,7 +23,7 @@ public sealed class AttachPositionPanel : Panel
     public readonly Button AutoFit = new() { Text = "Auto-fit", AutoSize = true, UseMnemonic = false, AccessibleName = "Auto-fit equipment" };
     public readonly Button Save = new() { Text = "Save…", AutoSize = true, UseMnemonic = false, Tag = "primary" };
     public readonly WhyLine Why = new();
-    readonly Label _empty = new() { Text = "Attach a sword, shield or mask above to move where it sits.", AutoSize = false, Tag = "muted", UseMnemonic = false };
+    readonly Label _empty = new() { Text = "Attach a sword, shield, mask or ocarina above to move where it sits.", AutoSize = false, Tag = "muted", UseMnemonic = false };
     /// What set the picked point's position ("Auto-fitted", "Set by hand", "Reset to Link's place"…): card 6.
     readonly Label _state = new() { AutoSize = false, Tag = "muted", UseMnemonic = false, AccessibleName = "How this attach point was set" };
     /// Which swap in which mod Save writes ("Editing Dampe_001 on Adult Link in “Player”"), the same from the

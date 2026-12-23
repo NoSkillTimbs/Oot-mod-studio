@@ -22,6 +22,21 @@ public sealed partial class ImportScreen
         _checkStep.Controls.Add(_checksPanel);
     }
 
+    /// What every import is checked for (<see cref="ImportCheck"/>): what was put right and what to look at, then how many
+    /// were fine. Under the animation checks' line, above their findings.
+    List<Control> FileChecks()
+    {
+        var all = _session.Plan?.Checks ?? []; var r = new List<Control>(); if (all.Count == 0) return r;
+        Label Line(string text, string? tag, int top) => new() { Text = text, AutoSize = true, MaximumSize = new Size(Px(320), 0), UseMnemonic = false, Tag = tag, Margin = new Padding(3, Px(top), 3, 0) };
+        foreach (var c in all.Where(c => c.State != ImportCheck.State.Fine && c.Text != null).OrderByDescending(c => c.State))
+            r.Add(Line((c.State == ImportCheck.State.Fixed ? "Fixed: " : "Look at this: ") + c.Text, c.State == ImportCheck.State.Fixed ? null : "warn", 6));
+        int fine = all.Count(c => c.State == ImportCheck.State.Fine);
+        var sum = Line($"{fine} of {all.Count} checks of the model itself found nothing.", "muted", 6); r.Add(sum);
+        _checkTip.SetToolTip(sum, string.Join("\r\n", all.Select(c => $"{(c.State == ImportCheck.State.Fine ? "✓" : c.State == ImportCheck.State.Fixed ? "Fixed" : "Look")}  {c.Name}")));
+        return r;
+    }
+    readonly OwnedToolTip _checkTip = new() { InitialDelay = 400, AutoPopDelay = 30000 };
+
     /// Plays the target's own animations on the built model (off the UI thread) and lists what it finds.
     async Task RunChecks()
     {
@@ -50,6 +65,7 @@ public sealed partial class ImportScreen
         while (c.Controls.Count > 1) { var x = c.Controls[1]; c.Controls.RemoveAt(1); x.Dispose(); }
         _findingCount = res?.Findings.Count(x => !_ignored.Contains(x.Key)) ?? 0;
         ShowStatus();
+        c.Controls.AddRange([.. FileChecks()]);
         if (res != null)
         {
             string who = Target?.DisplayName ?? "the character";

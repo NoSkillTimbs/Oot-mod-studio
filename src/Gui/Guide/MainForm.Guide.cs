@@ -1,4 +1,4 @@
-using OotModStudio.Gui.Guide;
+﻿using OotModStudio.Gui.Guide;
 using OotModStudio.Gui.Schedule;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Games;
@@ -27,7 +27,7 @@ public sealed partial class MainForm
         {
             if (_guide != null) return _guide;
             // a window parked in another one (tests) has nothing on screen to put windows over
-            _guide = new GuideSession(this, offscreen: !TopLevel) { Fill = text => text.Replace("{mod}", GuideModName) };
+            _guide = new GuideSession(this, offscreen: !TopLevel) { Fill = text => Loc.T(text).Replace("{mod}", GuideModName) };
             _guide.Ended += (lesson, _) => { GuideKeeps.Ran(lesson.Tab); RestoreAfterGuide(); };
             Disposed += (_, _) => _guide.Dispose();
             return _guide;
@@ -96,7 +96,7 @@ public sealed partial class MainForm
         if (Lessons.Busy) { Lessons.Dismiss(); return; }
         if (!GuideKeeps.Asks(tab)) { RunGuide(tab); return; }
         var lessons = LessonsFor(tab);
-        Lessons.Ask(new GuideCard(GuideKeeps.WasRun(tab) ? $"Run the {tab} guide again?" : $"Run the {tab} guide?",
+        Lessons.Ask(new GuideCard(GuideKeeps.WasRun(tab) ? $"Run the {Loc.T(tab)} guide again?" : $"Run the {Loc.T(tab)} guide?",
             lessons.Count == 1 ? lessons[0].Does : $"It has {lessons.Count} lessons. You pick one.",
             [new("No", () => Answer(false)), new("Run it", () => Answer(true), Primary: true)])
         { Tick = "Do not show again", RingOnly = true, Cancel = () => Answer(false), Width = 430 }, () => GuideSpot.Of(_guidePill), focus: true);

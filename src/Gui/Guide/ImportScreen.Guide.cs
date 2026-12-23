@@ -1,11 +1,11 @@
-using OotModStudio.Gui.Guide;
+﻿using OotModStudio.Gui.Guide;
 
 namespace OotModStudio.Gui;
 
 // what the guide's import lesson points at in the import window
 public sealed partial class ImportScreen
 {
-    internal enum Part { Replaces, MadeFrom, Quality, Head, Weights, Colours, N64, Voice, Watch, Parts, Materials, Bones, Checks, Animation, Build }
+    internal enum Part { Replaces, MadeFrom, Quality, Head, Weights, Colours, N64, Voice, Watch, Parts, Materials, Bones, Checks, Animation, Build, Height, Tunics, Joints, Compare, Undo }
 
     Control[] Of(Part p) => p switch
     {
@@ -23,6 +23,11 @@ public sealed partial class ImportScreen
         Part.Bones => [_rigText],
         Part.Checks => [_fileProblems, _checksStatus],
         Part.Animation => [_clipPick],
+        Part.Height => [_realHeight],
+        Part.Tunics => [_outfits],
+        Part.Joints => [_pause, _clipPick],   // under the preview: the whole preview leaves the box no room
+        Part.Compare => [_compare],
+        Part.Undo => [_undo],
         _ => [SaveButton],
     };
 
@@ -35,6 +40,8 @@ public sealed partial class ImportScreen
         Part.N64 => _forN64,
         Part.Voice => _voiceOffered,
         Part.Watch => _canWatch,
+        Part.Height => !_forN64,
+        Part.Tunics => HasTunics,
         _ => true,
     };
     internal GuideSpot? Spot(Part p) => GuideSpot.Around(Of(p));

@@ -97,6 +97,8 @@ public sealed class SourceModel
     public List<MeshData> Meshes { get; } = [];
     public List<SourceMaterial> Materials { get; } = [];
     public List<string> Warnings { get; } = [];
+    /// What the file was checked for when it was read (<see cref="Check.ImportCheck.Source"/>).
+    public List<Check.ImportCheck.Item> Checks { get; } = [];
     public int TriangleCount => Meshes.Sum(m => m.TriangleCount);
     /// Triangles the file holds that the reader chose not to make meshes of (an N64 file's zero-area, invisible or
     /// parked stand-in triangles; the game draws them, unseen). A pack's self-check counts them as present.

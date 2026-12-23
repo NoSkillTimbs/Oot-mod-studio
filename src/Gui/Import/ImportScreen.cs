@@ -294,9 +294,10 @@ public sealed partial class ImportScreen : ImportWindow
 
     static string RomfsOf(CatalogEntry e) => e.ModelPaths.First(p => p.EndsWith(".zs"));
 
-    /// A model file the importer reads (FBX, glTF, OBJ, DAE, .blend/.blend1, N64 .zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr).
+    /// A model file the importer reads (FBX, glTF, OBJ, DAE, .blend/.blend1, N64 .zobj, ModLoader64 .pak, Ship of Harkinian .o2r/.otr),
+    /// or an archive that holds one.
     public static bool IsModelFile(string path) =>
-        FileIdentification.IsSourceModelFile(path);
+        FileIdentification.IsSourceModelFile(path) || FileIdentification.IsArchiveName(path);
 
     /// The open-file filter for model files: every type <see cref="IsModelFile"/> takes (.blend1 included).
     public static string ModelFileFilter
@@ -304,7 +305,8 @@ public sealed partial class ImportScreen : ImportWindow
         get
         {
             string pats = FileIdentification.ModelPatterns;
-            return $"3D models ({pats})|{pats}|ModLoader64 mods (*.pak)|*.pak|All files|*.*";
+            string packed = FileIdentification.Patterns(FileIdentification.ArchiveExtensions);
+            return $"3D models and archives|{pats};{packed}|3D models ({pats})|{pats}|ModLoader64 mods (*.pak)|*.pak|All files|*.*";
         }
     }
 

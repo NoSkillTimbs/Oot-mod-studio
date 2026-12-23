@@ -34,11 +34,11 @@ https://github.com/Nominom/BCnEncoder.NET/blob/master/UNLICENSE
 ## NVorbis (MIT)
 Used for: reading .ogg files. Copyright (c) 2020 Andrew Ward. https://github.com/NVorbis/NVorbis/blob/master/LICENSE
 
-## AssimpNet and the assimp native library (BSD-3-Clause for assimp)
+## AssimpNetter and the assimp native library (BSD-3-Clause for assimp)
 Used for: reading 3D model files. assimp: Copyright (c) 2006-2026, assimp team.
 https://github.com/assimp/assimp/blob/master/LICENSE
-AssimpNet: Copyright (c) 2012-2020 AssimpNet - Nicholas Woodfield. Licence: MIT (5.0.0-beta1,
-https://www.nuget.org/packages/AssimpNet/5.0.0-beta1/License).
+AssimpNetter: Copyright (c) 2012-2020 AssimpNet - Nicholas Woodfield, Copyright (c) 2024-2026 AssimpNetter -
+Stefan Koch. Licence: MIT (6.0.6, https://www.nuget.org/packages/AssimpNetter/6.0.6/License).
 
 ## .NET, CommunityToolkit.HighPerformance and GLFW
 Included with the built app. .NET and CommunityToolkit: MIT, (c) .NET Foundation and Contributors. GLFW: zlib/libpng

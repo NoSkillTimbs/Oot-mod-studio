@@ -1,4 +1,4 @@
-using OotModStudio.Catalog;
+﻿using OotModStudio.Catalog;
 using OotModStudio.Import.Anim;
 using OotModStudio.Mods;
 using OotModStudio.Preview;
@@ -13,7 +13,7 @@ namespace OotModStudio.Gui.Schedule;
 /// question.
 /// The preview is made again by itself after every change; Save writes what it shows into the mod's copy of the
 /// character's animation set.
-public sealed class AnimImportForm : ImportWindow
+public sealed partial class AnimImportForm : ImportWindow
 {
     readonly Studio _studio;
     readonly Func<string?> _modRoot;

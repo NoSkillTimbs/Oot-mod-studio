@@ -150,7 +150,18 @@ public static class BoneMapper
         for (int i = 0; i < n; i++)
             if (assigned[i] == null && structural.Slots[i] is { } g && !named.Contains(g.Key) && !sk.IsEnd(i) && !(g.Part == Part.Finger && handed.Contains(g.Side))) assigned[i] = g with { Geometric = true };
 
-        // no head: a bone named as the face carries it (a small knight: hips, body, face)
+        // an elbow or knee on top of the joint above it (a helper there that points at the elbow) can't bend anything:
+        // where another bone of that name is further down, that one is it
+        foreach (var (part, above) in new[] { (Part.Forearm, Part.UpperArm), (Part.Calf, Part.Thigh) })
+            foreach (int side in new[] { 1, -1 })
+            {
+                var tops = Enumerable.Range(0, n).Where(i => assigned[i] is { } a && a.Part == above && a.Side == side && !a.Twist).ToList(); if (tops.Count == 0) continue;
+                var here = Enumerable.Range(0, n).Where(i => map.SourceToTarget[i] < 0 && assigned[i] is { } a && a.Part == part && a.Side == side).ToList();
+                var top = sk.Pos(tops.MinBy(sk.Depth)); bool On(int i) => Vector3.Distance(sk.Pos(i), top) < 0.02f * sk.Height;
+                if (here.Any(On) && here.Any(i => !On(i) && assigned[i] is { Twist: false })) foreach (int i in here.Where(On)) assigned[i] = null;
+            }
+
+        // no head: a bone named as the face carries it (small armoured knights: hips, body, face)
         bool Has(Part p) => assigned.Any(a => a is { } x && x.Part == p);
         int Own(string word) => Enumerable.Range(0, n).Where(i => assigned[i] == null && map.SourceToTarget[i] < 0 && sk.Weighted[i] && NameClassifier.Tokenize(src.Bones[i].Name).Contains(word)).OrderBy(sk.Depth).DefaultIfEmpty(-1).First();
         if (!Has(Part.Head) && Own("face") is >= 0 and var fc)
@@ -774,7 +785,7 @@ public static class NameClassifier
         }
         if (tokens.Count == 0) return null;
         if (tokens[0] is "ph" or "phys" or "dyn" or "spring" or "jiggle") return null;   // the game's physics bones (Ph_*), spring bones
-        if (tokens.Any(t => t is "mch" or "ik" or "pole" or "ctrl" or "target" or "twistctrl" or "nub" or "end" or "tip" or "null" or "dummy")) return null;
+        if (tokens.Any(t => t is "mch" or "ik" or "pole" or "look" or "lookat" or "aim" or "ctrl" or "target" or "twistctrl" or "nub" or "end" or "tip" or "null" or "dummy")) return null;
         int side = 0;
         var words = new List<string>();
         var digits = new List<string>();

@@ -513,7 +513,8 @@ public sealed partial class MainForm
     {
         var p = Pos(v);
         foreach (var l in p.Live)
-            l.Attachment.Offset = GearMatrix(v, l) * LiveOffset(l, p.Edit.GetValueOrDefault(l.Bone), p.EditTurns.GetValueOrDefault(l.Bone));
+            l.Attachment.Offset = l.Bone == OcarinaHold.Point ? OcarinaOffset(l, p.Edit.GetValueOrDefault(l.Bone), p.EditTurns.GetValueOrDefault(l.Bone))
+                                : GearMatrix(v, l) * LiveOffset(l, p.Edit.GetValueOrDefault(l.Bone), p.EditTurns.GetValueOrDefault(l.Bone));
         v.Viewport?.Invalidate();
     }
 
@@ -522,7 +523,7 @@ public sealed partial class MainForm
     {
         var p = Pos(v);
         p.Live = live.Select(x => x.Live).ToList();
-        p.Items = live.GroupBy(x => x.Live.Bone).ToDictionary(g => g.Key, g => g.Select(x => SlotWord(x.Slot)).Distinct().ToList(), StringComparer.Ordinal);
+        p.Items = live.GroupBy(x => x.Live.Bone).ToDictionary(g => g.Key, g => g.Select(x => x.Live.Bone == OcarinaHold.Point ? "ocarina" : SlotWord(x.Slot)).Distinct().ToList(), StringComparer.Ordinal);
         p.Panel.SetPoints(live.Select(x => x.Live.Bone).Distinct().ToList());
         ShowEquipValue(v);
         ApplyEquipOffsets(v);

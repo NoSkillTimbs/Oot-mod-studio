@@ -28,14 +28,16 @@
        restbl.deps.json), so its assemblies run on the app's copies. -->
   <ItemGroup>
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <!-- 18.1.2 or newer: older ones crash on a crafted YAML file (GHSA-r5w3-c3gf-w53h). Same assembly version as the RESTBL
+         Calculator's 18.1.0. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.3" />
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="OpenTK.GLControl" Version="4.0.2" />
     <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />
-    <!-- Model import (FBX/glTF/GLB/OBJ/DAE). 5.0.0-beta1: 4.1.0's native assimp can't read glTF skins or embedded
-         textures. Its native assimp.dll lands in runtimes\win-x64\native\, where AssimpNet looks for it. -->
-    <PackageReference Include="AssimpNet" Version="5.0.0-beta1" />
+    <!-- Model import (FBX/glTF/GLB/OBJ/DAE). AssimpNetter carries on AssimpNet, whose last release (5.0.0-beta1) misread some glTF
+         skins and colours and crashed on some .glb. Its native assimp.dll lands in runtimes\win-x64\native\. -->
+    <PackageReference Include="AssimpNetter" Version="6.0.6" />
     <!-- Audio editor: reads .ogg files to import (MIT, managed). -->
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <!-- Audio editor: decodes the cutscene streams (BWAV codec 2, Nintendo Switch Opus) and makes Opus for its tests (BSD-3-Clause, managed). -->

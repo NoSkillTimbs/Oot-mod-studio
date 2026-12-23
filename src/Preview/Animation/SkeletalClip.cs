@@ -161,10 +161,13 @@ public sealed class SkeletalClip
     public int TrackIndex(string boneName) => Array.IndexOf(_boneNames, boneName);
 
     /// Maps any time value onto the clip: looping clips wrap into [0, FrameCount), others clamp to [0, FrameCount].
+    /// Exactly FrameCount stays the clip's own last key, looping or not: a run's Root is a whole cycle ahead there, and
+    /// copies baked with the first frame in its place threw the player forward on every loop.
     public float WrapFrame(float frame)
     {
         if (float.IsNaN(frame)) return 0;
         if (FrameCount <= 0) return 0;
+        if (frame == FrameCount) return frame;
         if (Loop) { float r = frame % FrameCount; return r < 0 ? r + FrameCount : r; }
         return Math.Clamp(frame, 0, FrameCount);
     }

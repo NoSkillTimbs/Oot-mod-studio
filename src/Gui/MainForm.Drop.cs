@@ -157,6 +157,11 @@ public sealed partial class MainForm
         string path = id.Path;
         switch (id.Kind)
         {
+            // archives inside an archive: which one
+            case FileKind.ArchiveMod when id.Reason != null && File.Exists(path):
+                Log($"{Path.GetFileName(path)}: {id.Reason}.");
+                await ImportFromArchive(id);
+                break;
             case FileKind.FolderMod:
             case FileKind.ArchiveMod:
                 ShowTab("Mods");
@@ -204,13 +209,15 @@ public sealed partial class MainForm
             case FileKind.SourceModel or FileKind.OtrPack when id.InContainer:
                 Log($"{Path.GetFileName(path)}: {id.Reason}; importing the model.");
                 if (Directory.Exists(path)) await ImportSourceModel(id.InnerPath!);
-                else await ImportModelFromArchive(id);
+                else await ImportFromArchive(id);
                 break;
             case FileKind.SourceModel or FileKind.OtrPack: await ImportSourceModel(path); break;
             case FileKind.Image: await DropImageTexture(path); break;
             case FileKind.SourceAnimation:
                 Log($"{Path.GetFileName(path)}: {id.Reason}; opening the animation import.");
-                await ImportAnimationFile(id.InnerPath ?? path);
+                if (id.InContainer && File.Exists(path)) await ImportFromArchive(id);
+                else if (id.InContainer && !FileIdentification.IsSourceModelFile(id.InnerPath!)) await ImportMotions([.. Directory.EnumerateFiles(Path.GetDirectoryName(id.InnerPath!)!, "*" + Path.GetExtension(id.InnerPath!)).Order(StringComparer.OrdinalIgnoreCase)]);
+                else await ImportAnimationFile(id.InnerPath ?? path);
                 break;
             case FileKind.HavokAnimation: await ImportAnimationFile(path); break;
             case FileKind.Ctr3ds:
@@ -235,33 +242,6 @@ public sealed partial class MainForm
         var into = CurrentTabName == "Model files" && _modelAnims.Selected != null ? _modelAnims : _chars.Selected != null ? _chars : null;
         if (into != null) await QuickImportAnimations(into, [path]);
         else OpenAnimationImport(null, path);
-    }
-
-    /// A zip / 7z / rar with no mod in it that holds a model: unpacked into the app's temp folder (the model's
-    /// textures and data with it) and the model imported from there, as a drop of the model itself would.
-    async Task ImportModelFromArchive(FileIdentity id)
-    {
-        string temp = Path.Combine(AppPaths.Temp, "drop_" + Guid.NewGuid().ToString("N"));
-        bool keep = false;
-        try
-        {
-            await Task.Run(() => { Directory.CreateDirectory(temp); ModInspector.ExtractArchive(id.Path, temp); });
-            string inner = Path.GetFullPath(Path.Combine(temp, id.InnerPath!.Replace('/', Path.DirectorySeparatorChar)));
-            if (!inner.StartsWith(temp + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(inner))
-            { Reject(id.Path, $"{Path.GetFileName(id.Path)}: {id.InnerPath} wasn't found in the unpacked archive."); return; }
-            var model = await Task.Run(() => FileIdentification.Identify(inner));
-            if (model.Kind == FileKind.SourceAnimation)
-            {
-                keep = true;   // the animation window reads it after this returns
-                await ImportAnimationFile(inner);
-            }
-            else { _fromArchive = id.Path; await ImportSourceModel(inner); }
-        }
-        finally
-        {
-            _fromArchive = null;
-            if (!keep) try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
     }
 
     /// A DDS (or PNG, TGA...) dropped: encoded as the game texture of its name, Tex/&lt;name&gt;.bntx.zs, into the mod,

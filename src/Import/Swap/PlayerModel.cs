@@ -134,6 +134,7 @@ public static class PlayerModel
         HashSet<int>? drawnOn = null;
         foreach (var name in moves.Keys.Concat(turns.Keys).Concat(had?.Keys ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
+            if (name == OcarinaHold.Point) continue;   // in the clips, not the model
             var delta = moves.GetValueOrDefault(name);
             var turn = turns.GetValueOrDefault(name);
             var old = had?.GetValueOrDefault(name) ?? default;

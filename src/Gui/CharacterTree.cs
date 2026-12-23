@@ -175,8 +175,16 @@ public class FoldingTree : ListBox
     }
 
     /// The kind a heading belongs to (the Models list under All: "Characters", "Items"…): a small gold line names it
-    /// above the first of its headings. Null (or a null answer): no such lines.
+    /// above the first of its headings, and folds them all away (open until the user closes it). Null (or a null answer): no
+    /// such lines.
     public Func<string, string?>? SectionOf { get; set; }
+
+    /// A heading whose entries stay in the order they were given, each a row of its own ("Recently edited"). It starts open;
+    /// its entries may be listed under their own heading too.
+    public string? KeptOrder { get => _kept; set { if (value == _kept) return; _kept = value; if (value != null && !_shut.Contains("G:" + value)) _open.Add("G:" + value); } }
+    string? _kept;
+    /// The row last picked, by its key: an entry listed twice stays picked where the user clicked it.
+    string? _pickedKey;
 
     /// Every heading and sublist open, as while <see cref="Filter"/> is set (a search the host ran itself).
     public bool OpenAll { get; set; }
@@ -194,12 +202,16 @@ public class FoldingTree : ListBox
         {
             bool fresh = !Equals(value, _selected);
             _selected = value;
+            if (fresh) _pickedKey = null;
             if (value == null) { _filling = true; SelectedIndex = -1; _filling = false; return; }
+            // listed already (under "Recently edited"): its other heading stays as the user has it
+            if (Items.Cast<Row>().Any(r => r.Entry != null && Equals(r.Entry.Tag, value))) { LayRows(reveal: fresh); return; }
             foreach (var (group, names) in _tree)
                 foreach (var (name, variants) in names)
                     if (variants.Any(v => Equals(v.Tag, value)))
                     {
                         string gk = "G:" + group, nk = "N:" + group + "/" + name;
+                        if (fresh && SectionOf?.Invoke(group) is { } sec) _shut.Remove("S:" + sec);
                         if (fresh) { _shut.Remove(gk); _shut.Remove(nk); }
                         if (!_shut.Contains(gk)) _open.Add(gk);
                         if (variants.Count > 1 && !_shut.Contains(nk)) _open.Add(nk);
@@ -227,8 +239,8 @@ public class FoldingTree : ListBox
             || e.Search.Contains(f, StringComparison.OrdinalIgnoreCase) || e.Group.Contains(f, StringComparison.OrdinalIgnoreCase);
         _tree = _all.Where(Match).GroupBy(e => e.Group)
             .OrderBy(g => _groupOrder?.Invoke(g.Key) ?? 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (g.Key, g.GroupBy(e => e.Name)
-                .OrderBy(n => !IsLink(n.Key)).ThenBy(n => n.Key.EndsWith("townsfolk", StringComparison.Ordinal)).ThenBy(n => n.Key, NaturalOrder.Instance)
+            .Select(g => (g.Key, g.Key == _kept ? g.Select(e => (e.Name, new List<TreeEntry> { e })).ToList() : g.GroupBy(e => e.Name)
+                .OrderBy(n => !IsLink(n.Key)).ThenBy(n => Catalog.LinkModels.IsDarkLink(n.Key)).ThenBy(n => n.Key.EndsWith("townsfolk", StringComparison.Ordinal)).ThenBy(n => n.Key, NaturalOrder.Instance)
                 .Select(n => (n.Key, n.OrderBy(e => e.Order ?? "0|" + e.Variant, NaturalOrder.Instance).ToList())).ToList()))
             .ToList();
         LayRows();
@@ -248,16 +260,20 @@ public class FoldingTree : ListBox
         var anchor = keep ?? (TopIndex >= 0 && TopIndex < Items.Count && Items[TopIndex] is Row first ? new RowAnchor(first.Key, 0) : null);
         bool searching = _filter.Length > 0 || OpenAll;
         var rows = new List<Row>();
-        string? section = null;
+        string? section = null; bool so = true;
+        int plain = _tree.Count(t => t.Group != _kept);
         foreach (var (group, names) in _tree)
         {
             if (SectionOf?.Invoke(group) is { } sec && sec != section)
             {
                 section = sec;
-                rows.Add(new Row { Kind = Kind.Section, Text = sec.ToUpperInvariant(), Key = "S:" + sec });
+                so = searching || !_shut.Contains("S:" + sec);
+                rows.Add(new Row { Kind = Kind.Section, Text = sec.ToUpperInvariant(), Key = "S:" + sec, Depth = -1, Open = so,
+                                   Right = _tree.Where(t => SectionOf(t.Group) == sec).Sum(t => t.Names.Sum(n => n.Variants.Count)).ToString() });
             }
+            if (!so && SectionOf?.Invoke(group) == section) continue;
             string gk = "G:" + group;
-            bool go = searching || _open.Contains(gk) || _tree.Count == 1;
+            bool go = searching || _open.Contains(gk) || group != _kept && plain == 1 && !_shut.Contains(gk);
             rows.Add(new Row { Kind = Kind.Heading, Text = group, Key = gk, Right = names.Sum(n => n.Variants.Count).ToString(), Open = go });
             if (!go) continue;
             foreach (var (name, variants) in names)
@@ -280,7 +296,8 @@ public class FoldingTree : ListBox
         BeginUpdate();
         Items.Clear();
         Items.AddRange(rows.ToArray());
-        int sel = rows.FindIndex(r => r.Entry != null && Equals(r.Entry.Tag, _selected));
+        int sel = rows.FindIndex(r => r.Entry != null && Equals(r.Entry.Tag, _selected) && r.Key == _pickedKey);
+        if (sel < 0) sel = rows.FindIndex(r => r.Entry != null && Equals(r.Entry.Tag, _selected));
         SelectedIndex = sel;   // (this scrolls the pick into view: the place is set again below)
         if (Items.Count > 0) TopIndex = Math.Clamp(top, 0, Items.Count - 1);
         if (reveal && sel >= 0 && (sel < TopIndex || sel >= TopIndex + Math.Max(1, ClientSize.Height / ItemHeight))) TopIndex = Math.Max(0, sel - 3);
@@ -293,8 +310,7 @@ public class FoldingTree : ListBox
     /// Opens or closes a heading where it is: it stays on its line in view, its rows open below it.
     void Toggle(Row r, bool? open = null)
     {
-        if (r.Kind == Kind.Section) return;   // a kind's gold line: nothing to fold
-        bool now = open ?? !_open.Contains(r.Key);
+        bool now = open ?? (r.Kind == Kind.Section ? _shut.Contains(r.Key) : !_open.Contains(r.Key));
         if (now) { _open.Add(r.Key); _shut.Remove(r.Key); } else { _open.Remove(r.Key); _shut.Add(r.Key); }
         int line = Items.IndexOf(r) is int i and >= 0 ? i - TopIndex : 0;
         LayRows(new RowAnchor(r.Key, line));
@@ -343,6 +359,7 @@ public class FoldingTree : ListBox
     {
         base.OnSelectedIndexChanged(e);
         if (_filling || SelectedIndex < 0 || Items[SelectedIndex] is not Row { Entry: { } en }) return;
+        _pickedKey = ((Row)Items[SelectedIndex]!).Key;
         if (Equals(en.Tag, _selected)) return;
         _selected = en.Tag;
         SelectedChanged?.Invoke(en.Tag);
@@ -388,9 +405,9 @@ public class FoldingTree : ListBox
         bool hov = e.Index == _hoverRow;
         if (r.Kind == Kind.Section)
         {
-            using (var back = new SolidBrush(Theme.Surface)) g.FillRectangle(back, e.Bounds);
-            int sx = e.Bounds.X + 2 * Shell2.Metrics.S(this);
+            using (var back = new SolidBrush(sel || hov ? Theme.Mix(Theme.Surface, Theme.Text, .08f) : Theme.Surface)) g.FillRectangle(back, e.Bounds);
             using var small = new Font(Font.FontFamily, Font.Size * .82f, FontStyle.Bold);
+            int sx = e.Bounds.X + 2 * Shell2.Metrics.S(this); sx += Chevron(g, sx, e.Bounds.Bottom - small.Height / 2f - 1, r.Open, Theme.Gold);
             var tr = new Rectangle(sx, e.Bounds.Y, e.Bounds.Width - sx, e.Bounds.Height);
             TextRenderer.DrawText(g, r.Text, small, tr, Theme.Gold, TextFormatFlags.Bottom | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             int tw = TextRenderer.MeasureText(g, r.Text, small).Width;
@@ -406,16 +423,7 @@ public class FoldingTree : ListBox
         int x = b.X + 2 * s + r.Depth * 2 * s;
         if (heading)
         {
-            // the chevron: down when open, right when shut
-            float c = Shell2.Metrics.L(Font) * .3f, cx = x + c, cy = b.Y + b.Height / 2f;
-            var smooth = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var p = new Pen(Theme.Text, Math.Max(1.5f, Shell2.Metrics.Px(this, 2) * .9f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
-                g.DrawLines(p, r.Open
-                    ? [new PointF(cx - c, cy - c / 2), new PointF(cx, cy + c / 2), new PointF(cx + c, cy - c / 2)]
-                    : [new PointF(cx - c / 2, cy - c), new PointF(cx + c / 2, cy), new PointF(cx - c / 2, cy + c)]);
-            g.SmoothingMode = smooth;
-            x += (int)(2 * c) + s;
+            x += Chevron(g, x, b.Y + b.Height / 2f, r.Open, Theme.Text);
         }
         int rw = r.Right.Length > 0 ? TextRenderer.MeasureText(g, r.Right, Font).Width : 0;
         if (rw > 0) TextRenderer.DrawText(g, r.Right, Font, new Rectangle(b.Right - rw - s, b.Y, rw, b.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.Right);
@@ -424,6 +432,20 @@ public class FoldingTree : ListBox
         var ink = heading ? Theme.Text : r.Entry?.Gold == true ? Theme.Gold : sel || hov ? Theme.Text : Theme.Muted;
         TextRenderer.DrawText(g, text, Font, new Rectangle(x, b.Y, b.Right - rw - 2 * s - x, b.Height), ink,
             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+    }
+
+    /// The fold arrow at x, round cy: down when open, right when shut. Returns the room it takes.
+    int Chevron(Graphics g, int x, float cy, bool open, Color ink)
+    {
+        float c = Shell2.Metrics.L(Font) * .3f, cx = x + c;
+        var smooth = g.SmoothingMode;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var p = new Pen(ink, Math.Max(1.5f, Shell2.Metrics.Px(this, 2) * .9f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+            g.DrawLines(p, open
+                ? [new PointF(cx - c, cy - c / 2), new PointF(cx, cy + c / 2), new PointF(cx + c, cy - c / 2)]
+                : [new PointF(cx - c / 2, cy - c), new PointF(cx + c / 2, cy), new PointF(cx - c / 2, cy + c)]);
+        g.SmoothingMode = smooth;
+        return (int)(2 * c) + Shell2.Metrics.S(this);
     }
 
     protected override void OnFontChanged(EventArgs e) { _bold?.Dispose(); _bold = null; base.OnFontChanged(e); FitRows(); }

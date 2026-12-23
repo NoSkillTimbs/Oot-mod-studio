@@ -97,9 +97,16 @@ public static class SourceAnimationReader
             progress?.Report((0.4, $"{hk.Joints.Count} joints, {hk.Clips.Count} animation(s)"));
             return hk;
         }
+        if (Path.GetExtension(file).Equals(".psa", StringComparison.OrdinalIgnoreCase))
+        {
+            progress?.Report((0.1, "Reading " + Path.GetFileName(file)));
+            var ps = PsaReader.Load(file); progress?.Report((0.4, $"{ps.Joints.Count} joints, {ps.Clips.Count} animation(s)"));
+            return ps;
+        }
         string read = file;
         if (Source.BlendConverter.IsBlend(file)) read = BlendAnimExport.ToGlb(file, progress);
-        string ext = Path.GetExtension(read).ToLowerInvariant();
+        if (Source.GltfPlain.IsGltf(read)) read = Source.GltfPlain.Prepared(read, Path.Combine(OotModStudio.Workspace.AppPaths.Local, "blend_cache"), out _);
+        string ext = Path.GetExtension(read).ToLowerInvariant(); if (ext == ".vrm") ext = ".glb";
         progress?.Report((0.1, "Reading " + Path.GetFileName(file)));
         A.Scene scene;
         using (var ctx = new A.AssimpContext())
@@ -234,7 +241,7 @@ public static class SourceAnimationReader
         return (axes, unit, string.Join(", ", how));
     }
 
-    static Matrix4x4 ToNum(A.Matrix4x4 m) => new(m.A1, m.B1, m.C1, m.D1, m.A2, m.B2, m.C2, m.D2, m.A3, m.B3, m.C3, m.D3, m.A4, m.B4, m.C4, m.D4);
+    static Matrix4x4 ToNum(Matrix4x4 m) => Matrix4x4.Transpose(m);
 
     static Vector3 Lerp3(List<A.VectorKey> keys, double t, Vector3 fallback)
     {
@@ -248,7 +255,7 @@ public static class SourceAnimationReader
                 return Vector3.Lerp(V(keys[i].Value), V(keys[i + 1].Value), u);
             }
         return V(keys[^1].Value);
-        static Vector3 V(A.Vector3D v) => new(v.X, v.Y, v.Z);
+        static Vector3 V(Vector3 v) => new(v.X, v.Y, v.Z);
     }
 
     static Quaternion Slerp(List<A.QuaternionKey> keys, double t, Quaternion fallback)
@@ -263,7 +270,7 @@ public static class SourceAnimationReader
                 return Quaternion.Normalize(Quaternion.Slerp(Q(keys[i].Value), Q(keys[i + 1].Value), u));
             }
         return Q(keys[^1].Value);
-        static Quaternion Q(A.Quaternion q) => Quaternion.Normalize(new Quaternion(q.X, q.Y, q.Z, q.W));
+        static Quaternion Q(Quaternion q) => Quaternion.Normalize(new Quaternion(q.X, q.Y, q.Z, q.W));
     }
 
     static A.Node Common(A.Node a, A.Node b)

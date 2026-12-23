@@ -1,5 +1,6 @@
 ﻿using OotModStudio.Catalog;
 using OotModStudio.Gui.Shell2;
+using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
@@ -277,16 +278,42 @@ public sealed partial class MainForm
             string tip = e.Id + (mod != null ? $"\nShown as {mod} changes it" : "") + (kind <= ModelChip.Enemies ? $"\n{CatalogRules.KindLabel(e, true, false)}" : "");
             entries.Add(new TreeEntry(heading, name, variant, e, right, Gold: mod != null, Tip: tip, Search: e.Id + " " + e.DisplayName));
         }
+        // what was worked on last, on top (a search shows only what it found)
+        var recent = search.Length > 0 ? [] : RecentRows(shown);
+        entries.InsertRange(0, recent);
+        m.List.KeptOrder = RecentHeading;
         m.List.OpenAll = search.Length > 0;   // what a search found shows opened
         m.List.SectionOf = chip == ModelChip.All ? h => sections.TryGetValue(h, out var k) ? ModelChips.Label(k) : null : null;
         m.Filling = true;
         try
         {
-            m.List.SetEntries(entries, h => (sections.TryGetValue(h, out var k) ? ModelChips.Rank(k) * 1000 : 0) + HeadingOrder(h));
+            m.List.SetEntries(entries, h => h == RecentHeading ? -1 : (sections.TryGetValue(h, out var k) ? ModelChips.Rank(k) * 1000 : 0) + HeadingOrder(h));
             var sel = m.Shown?.Selected;
             m.List.SelectedTag = sel != null && shown.Contains(sel) ? sel : null;
         }
         finally { m.Filling = false; }
+    }
+
+    internal const string RecentHeading = "Recently edited";
+    const int RecentShown = 8;
+
+    /// The models among <paramref name="shown"/> edited last in the user's own mods, newest first, with when and where.
+    List<TreeEntry> RecentRows(IReadOnlyList<CatalogEntry> shown)
+    {
+        var rows = new List<TreeEntry>();
+        List<LibraryMod> mods;
+        try { mods = [.. _studio.Library.Mods]; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return rows; }
+        var byPath = new Dictionary<string, CatalogEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in shown) foreach (var p in e.ModelPaths) byPath.TryAdd(p, e);
+        var had = new HashSet<CatalogEntry>();
+        foreach (var edit in RecentModels.Of(mods))
+        {
+            if (!byPath.TryGetValue(edit.RomfsPath, out var e) || !had.Add(e)) continue;
+            string ago = RecentModels.Ago(edit.At, DateTime.Now);
+            rows.Add(new TreeEntry(RecentHeading, e.DisplayName, "", e, "", Gold: true, Tip: $"{e.Id}\nEdited {ago} in {edit.Mod}"));
+            if (rows.Count == RecentShown) break;
+        }
+        return rows;
     }
 
     /// A row's heading: people by where the game places them (Link first); creatures as horses or animals; enemies,

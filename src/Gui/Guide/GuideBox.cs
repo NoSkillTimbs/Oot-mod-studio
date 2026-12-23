@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui.Guide;
@@ -75,8 +75,8 @@ public sealed class GuideBox : Form
     Parts Measure(GuideCard card, int room)
     {
         int width = Math.Min(Px(card.Width), room), inner = width - Px(48);
-        var title = new GuideText(card.Title, _title, _title, inner - Px(40));
-        var body = new GuideText(card.Body, _body, _bold, inner - Px(12));
+        var title = new GuideText(Loc.T(card.Title), _title, _title, inner - Px(40));
+        var body = new GuideText(Loc.T(card.Body), _body, _bold, inner - Px(12));
         int y = Px(20), titleY = y;
         y += title.Height - Px(3);
         y += Px(8);

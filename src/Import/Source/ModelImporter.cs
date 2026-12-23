@@ -66,16 +66,24 @@ public static class ModelImporter
             file = BlendConverter.ToGlb(file, progress);
             foreach (var h in BlendConverter.HiddenObjects(file)) model.HiddenInFile.Add(h);
         }
+        // what the reader gets wrong in a glTF file is written plainly first (a cached copy)
+        bool gltf = GltfPlain.IsGltf(file);
+        if (gltf)
+        {
+            List<string> plain;
+            using (ImportTimer.Time("read/plain gltf")) file = GltfPlain.Prepared(file, Path.Combine(AppPaths.Local, "blend_cache"), out plain);
+            model.Warnings.AddRange(plain.Where(x => x.Contains("where its bones rest", StringComparison.Ordinal) || x.StartsWith(GltfPlain.Failed, StringComparison.Ordinal)));
+        }
         // GLB colour layers stored as normalized integers (Blender's) read as NaN in AssimpNet, and of skin weights split
         // over two sets (more than 4 per vertex) it keeps only the last: use a copy with float colours and one skin set
-        if (Path.GetExtension(file).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+        if (Path.GetExtension(file).ToLowerInvariant() is ".glb" or ".vrm")
             using (ImportTimer.Time("read/glb colour fix"))
             {
                 file = GlbColorFix.Prepared(file, Path.Combine(AppPaths.Local, "blend_cache"), out var skinNote);
                 foreach (var line in (skinNote ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     if (line.Contains("largest", StringComparison.Ordinal) || line.StartsWith("shape keys", StringComparison.Ordinal)) model.Warnings.Add(line);
             }
-        string ext = Path.GetExtension(file).ToLowerInvariant();
+        string ext = Path.GetExtension(file).ToLowerInvariant(); if (ext == ".vrm") ext = ".glb";
         progress?.Report((0.02, "Reading " + Path.GetFileName(file)));
 
         A.Scene scene;
@@ -86,9 +94,13 @@ public static class ModelImporter
             ctx.SetConfig(new A.Configs.FBXImportEmbeddedTexturesConfig(true));
             ctx.SetConfig(new A.Configs.NormalSmoothingAngleConfig(75));      // a file without normals: round over gentle bends only (a low-poly cheek smoothed over its edge went grey)
             ctx.SetConfig(new A.Configs.SortByPrimitiveTypeConfig(A.PrimitiveType.Point | A.PrimitiveType.Line));
+            ctx.SetConfig(new A.Configs.BooleanPropertyConfig("PP_FID_IGNORE_TEXTURECOORDS", true));   // a part whose every corner takes one spot of a palette image: else its layout was thrown away
             var steps = A.PostProcessSteps.Triangulate | A.PostProcessSteps.JoinIdenticalVertices | A.PostProcessSteps.SortByPrimitiveType
                       | A.PostProcessSteps.GenerateSmoothNormals | A.PostProcessSteps.CalculateTangentSpace | A.PostProcessSteps.FlipUVs
                       | A.PostProcessSteps.FindInvalidData | A.PostProcessSteps.ValidateDataStructure;
+            // joining looks at place, direction and layout only: the pages of a closed book took each other's bones. A glTF file
+            // lists its vertices joined already (one that doesn't is still joined)
+            if (gltf && GltfPlain.Indexed(file)) steps &= ~A.PostProcessSteps.JoinIdenticalVertices;
             try { using (ImportTimer.Time("read/assimp")) scene = ctx.ImportFile(AsciiReadable(ext == ".dae" ? ColladaReadable(file) : file), steps); }
             catch (A.AssimpException e) { throw new InvalidDataException($"Couldn't read {Path.GetFileName(file)}: {e.Message}", e); }
         }
@@ -133,18 +145,25 @@ public static class ModelImporter
         // A skin that binds joints already bound by another mesh at another rest place (three.js exports: the head meshes
         // bound to a copy of the skeleton near the origin, the tail with Hip at the origin) is moved as a whole onto
         // the kept binds: one correction per mesh, from the first such joint, also given to the joints only it binds
-        // (her face bones), so they sit on the kept head (ImportBindSpaceTests)
+        // (her face bones), so they sit on the kept head (ImportBindSpaceTests). A mesh weighted to no joint another mesh
+        // binds (eyebrows, on brow joints alone) goes by a shared joint its skin only lists: listed first, it would own
+        // the most joints and be taken for the kept space itself
         var meshShift = new Dictionary<int, Matrix4x4>();
+        bool Weighted(A.Bone b) => b.VertexWeights.Any(w => w.Weight > 0);
+        bool Shared(A.Bone b, int mi) => nodeByName.TryGetValue(b.Name ?? "", out var bn) && bindOwner.GetValueOrDefault(bn, mi) != mi;
         foreach (var (n, mi) in meshNodes)
+        {
+            bool listed = !scene.Meshes[mi].Bones.Any(b => Shared(b, mi) && Weighted(b));
             foreach (var b in scene.Meshes[mi].Bones)
             {
                 if (meshShift.ContainsKey(mi)) break;
-                if (!nodeByName.TryGetValue(b.Name ?? "", out var bn) || bindOwner.GetValueOrDefault(bn, mi) == mi) continue;
-                if (!b.VertexWeights.Any(w => w.Weight > 0) || !Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var invOff)) continue;
+                if (!Shared(b, mi) || !listed && !Weighted(b) || !Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var invOff)) continue;
+                var bn = nodeByName[b.Name ?? ""];
                 var here = invOff * global[n];
                 if (Near(here, bindFromOffset[bn]) || !Matrix4x4.Invert(here, out var invHere)) continue;
                 meshShift[mi] = invHere * bindFromOffset[bn];
             }
+        }
         // a mesh bound only to joints such a mesh also binds, at the same rest place (her eyebrows on the face bones of
         // the copy), moves with it; meshes already in the kept space (the body, the most joints) never do
         var binds = new Dictionary<int, Dictionary<A.Node, Matrix4x4>>();
@@ -155,14 +174,29 @@ public static class ModelImporter
                 if (nodeByName.TryGetValue(b.Name ?? "", out var bn) && Matrix4x4.Invert(ToNum(b.OffsetMatrix), out var io)) d.TryAdd(bn, io * global[n]);
         }
         int reference = bindOwner.Count == 0 ? -1 : bindOwner.GroupBy(x => x.Value).OrderByDescending(g => g.Count()).First().Key;
-        var anchored = new HashSet<int>(binds.Keys.Where(mi => mi == reference || !meshShift.ContainsKey(mi) &&
-            binds[mi].Any(j => bindOwner[j.Key] != mi && Near(j.Value, bindFromOffset[j.Key]))));
+        // only a joint that carries some of the mesh's skin holds it in place; without one, most of the joints it lists do.
+        // (AssimpNetter also lists joints a mesh doesn't use: a root at the origin of both skeletons left her eyebrows on the floor)
+        bool Anchored(int mi)
+        {
+            var shared = binds[mi].Where(j => bindOwner[j.Key] != mi).ToList(); if (shared.Count == 0) return false;
+            var used = scene.Meshes[mi].Bones.Where(b => b.VertexWeights.Any(w => w.Weight > 0)).Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
+            if (shared.Any(j => used.Contains(j.Key.Name))) return shared.Any(j => used.Contains(j.Key.Name) && Near(j.Value, bindFromOffset[j.Key]));
+            return shared.Count(j => Near(j.Value, bindFromOffset[j.Key])) * 2 > shared.Count;
+        }
+        // two meshes are in one space when they agree on every joint both list, not on some: the body and the hair can both
+        // list a root at the origin and still have the neck in different places
+        bool Together(int mi, int other)
+        {
+            var both = binds[mi].Where(j => binds[other].ContainsKey(j.Key)).ToList();
+            return both.Count > 0 && both.All(j => Near(j.Value, binds[other][j.Key]));
+        }
+        var anchored = new HashSet<int>(binds.Keys.Where(mi => mi == reference || !meshShift.ContainsKey(mi) && Anchored(mi)));
         for (bool grew = meshShift.Count > 0; grew;)
         {
             grew = false;
             foreach (var mi in binds.Keys.Where(m => !meshShift.ContainsKey(m) && !anchored.Contains(m)).ToList())
                 foreach (var (other, sh) in meshShift.ToList())
-                    if (binds[mi].Any(j => binds[other].TryGetValue(j.Key, out var o) && Near(j.Value, o))) { meshShift[mi] = sh; grew = true; break; }
+                    if (Together(mi, other)) { meshShift[mi] = sh; grew = true; break; }
         }
         foreach (var (bn, owner) in bindOwner)
             if (meshShift.TryGetValue(owner, out var shift)) bindFromOffset[bn] *= shift;
@@ -207,18 +241,34 @@ public static class ModelImporter
             model.Bones.Add(new SourceBone { Name = n.Name ?? $"bone{i}", Parent = parent, BindWorld = Rigid(ConvertMatrix(bw, axes, unit)) });
         }
         progress?.Report((0.5, $"{model.Bones.Count} bones"));
+        // every part's own bone lengths beside the kept ones
+        var torn = new List<string>();
+        if (boneIndex.Count > 1)
+        {
+            var at = bindWorld.Select(m => m.Translation).ToList();
+            float size = Vector3.Distance(at.Aggregate(Vector3.Min), at.Aggregate(Vector3.Max));
+            foreach (var (n, mi) in meshNodes)
+            {
+                var own = binds[mi].Where(j => boneIndex.ContainsKey(j.Key)).ToList();
+                var index = own.Select((j, i) => (j.Key, i)).ToDictionary(x => x.Key, x => x.i);
+                var held = scene.Meshes[mi].Bones.GroupBy(b => b.Name ?? "", StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(b => b.VertexWeights.Sum(w => w.Weight)), StringComparer.Ordinal);
+                int Up(A.Node j) { for (var p = ParentOf(j); p != null; p = ParentOf(p)) if (index.TryGetValue(p, out int i)) return i; return -1; }
+                float share = BindAgreement.Torn([.. own.Select(j => new BindAgreement.Joint(j.Value.Translation, at[boneIndex[j.Key]], Up(j.Key), held.GetValueOrDefault(j.Key.Name ?? "")))], size);
+                if (share > 0.02f) torn.Add($"{n.Name} ({share:P0})");
+            }
+        }
 
         // ------------------------------------------------------------------ materials
         var tMats = ImportTimer.Time("read/materials + texture files");
-        var texIndex = new TextureFinder(file, model.Warnings); var stoodIn = new HashSet<int>(); var mirrored = new Dictionary<int, (bool U, bool V)>(); var daeMirrors = ext == ".dae" ? DaeMirrors(file) : [];
+        var texIndex = new TextureFinder(gltf && !BlendConverter.IsBlend(model.File) ? model.File : file, model.Warnings); var stoodIn = new HashSet<int>(); var mirrored = new Dictionary<int, (bool U, bool V)>(); var daeMirrors = ext == ".dae" ? DaeMirrors(file) : [];
         var gltfAlpha = ext is ".glb" or ".gltf" ? GltfAlphaModes(file) : [];
         // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
         foreach (var m in scene.Materials)
         {
-            var sm = new SourceMaterial { Name = string.IsNullOrEmpty(m.Name) ? $"material{model.Materials.Count}" : m.Name };
-            if (m.HasColorDiffuse) sm.BaseColor = new Vector4(m.ColorDiffuse.R, m.ColorDiffuse.G, m.ColorDiffuse.B, m.ColorDiffuse.A);
+            var sm = new SourceMaterial { Name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name };
+            if (m.HasColorDiffuse) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
             // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
             if (gltfAlpha.TryGetValue(sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
@@ -234,6 +284,12 @@ public static class ModelImporter
             // an .obj's colour doesn't tint its texture (Blender and the rippers' own viewers don't): some carry random ones
             if (ext == ".obj" && alb != null && (sm.AlbedoFile != null || sm.EmbeddedAlbedo != null)) sm.BaseColor = Vector4.One;
             if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
+            // a converter's placeholder ("dummy_material_0") that names no texture at all (umodel's .gltf; its .fbx names one that
+            // never existed): the colour sheet beside the model, as for the .fbx
+            if (alb == null && TextureFinder.Placeholder(sm.Name) && texIndex.StandIn(sm.Name) is { } sheet)
+            {
+                sm.AlbedoFile = sheet; stoodIn.Add(model.Materials.Count); sm.BaseColor = Vector4.One; sm.FileTransparency = Preview.Transparency.Solid; sm.FileCutoff = null;
+            }
             // no colour texture linked (an FBX whose texture isn't wired to the material's colour, or an export without
             // one): an image the file names, else one named like the material or the model, else the folder's only image
             if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(sm.Name) is { } guess)
@@ -243,8 +299,8 @@ public static class ModelImporter
                 if (nrm == null) sm.NormalFile ??= texIndex.GuessNormal(sm.Name);
             }
             // glow (IMP-EMISSIVE): read so the material resolver can carry it or say it can't; black is no glow
-            if (m.HasColorEmissive && (m.ColorEmissive.R > 0.004f || m.ColorEmissive.G > 0.004f || m.ColorEmissive.B > 0.004f))
-                sm.EmissiveColor = new Vector3(m.ColorEmissive.R, m.ColorEmissive.G, m.ColorEmissive.B);
+            if (m.HasColorEmissive && (m.ColorEmissive.X > 0.004f || m.ColorEmissive.Y > 0.004f || m.ColorEmissive.Z > 0.004f))
+                sm.EmissiveColor = new Vector3(m.ColorEmissive.X, m.ColorEmissive.Y, m.ColorEmissive.Z);
             if (TexPath(m, A.TextureType.Emissive) is { } emi)
             {
                 if (Emb(emi) is { } ee) sm.EmbeddedEmissive = ee;
@@ -332,7 +388,7 @@ public static class ModelImporter
         }
         else if (!unitKnown && height > 30) fix = height > 300 ? 0.001f : 0.01f;
         else if (height > 25) fix = 0.01f;
-        else if (height > 0 && height < 0.02f) fix = 100;
+        else if (height > 0 && height < (model.Bones.Count >= 15 ? 0.1f : 0.02f)) fix = 100;   // nobody with a skeleton is under 10 cm tall
         if (fix != 1)
         {
             model.Warnings.Add($"model is {height:0.###} units tall after {how}; assumed {(fix < 1 ? fix == 0.01f ? "centimetres" : "millimetres" : "a 1/100 scale")} and rescaled by {fix}");
@@ -344,6 +400,9 @@ public static class ModelImporter
         progress?.Report((1, "Done"));
         // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
         if (texIndex.AnyStoodIn) MarkLayers.Apply(model, texIndex.MarkSheet(), stoodIn);
+        model.Checks.AddRange(Check.ImportCheck.Source(model));
+        model.Checks.Add(Check.ImportCheck.Placed(torn));
+        model.Warnings.AddRange(model.Checks.Where(c => c.Text != null).Select(c => c.Text!));
         if (!model.FromN64) ShadeNormals.Apply(model);
         return model;
     }
@@ -545,11 +604,7 @@ public static class ModelImporter
         return (axes, unit, known, string.Join(", ", how));
     }
 
-    static Matrix4x4 ToNum(A.Matrix4x4 m) => new(
-        m.A1, m.B1, m.C1, m.D1,
-        m.A2, m.B2, m.C2, m.D2,
-        m.A3, m.B3, m.C3, m.D3,
-        m.A4, m.B4, m.C4, m.D4);
+    static Matrix4x4 ToNum(Matrix4x4 m) => Matrix4x4.Transpose(m);
 
     /// A model-space bone matrix brought into the converted space: C^-1 * M * C with C = axes * unit.
     static Matrix4x4 ConvertMatrix(Matrix4x4 m, Matrix4x4 axes, float unit)
@@ -665,7 +720,7 @@ public static class ModelImporter
         {
             var p = mesh.Vertices[v];
             pos[v] = Vector3.Transform(new Vector3(p.X, p.Y, p.Z), Xf(v));
-            var q = mesh.HasNormals ? mesh.Normals[v] : new A.Vector3D(0, 1, 0);
+            var q = mesh.HasNormals ? mesh.Normals[v] : new Vector3(0, 1, 0);
             var nn = Vector3.TransformNormal(new Vector3(q.X, q.Y, q.Z), Nxf(v));
             nrm[v] = nn.LengthSquared() > 1e-20f && float.IsFinite(nn.X) ? Vector3.Normalize(nn) : Vector3.UnitY;
         }
@@ -688,7 +743,7 @@ public static class ModelImporter
         {
             var src = mesh.TextureCoordinateChannels[ch];
             var r = new Vector2[n];
-            for (int v = 0; v < n && v < src.Count; v++) r[v] = new Vector2(src[v].X, src[v].Y);
+            for (int v = 0; v < n && v < src.Count; v++) if (float.IsFinite(src[v].X + src[v].Y)) r[v] = new Vector2(src[v].X, src[v].Y);
             return r;
         }
         md.Uv0 = mesh.HasTextureCoords(0) ? Uv(0) : new Vector2[n];
@@ -696,7 +751,7 @@ public static class ModelImporter
         if (mesh.HasVertexColors(0))
         {
             var c = mesh.VertexColorChannels[0];
-            var cols = Enumerable.Range(0, n).Select(v => v < c.Count ? new Vector4(c[v].R, c[v].G, c[v].B, c[v].A) : Vector4.One).ToArray();
+            var cols = Enumerable.Range(0, n).Select(v => v < c.Count ? new Vector4(c[v].X, c[v].Y, c[v].Z, c[v].W) : Vector4.One).ToArray();
             // AssimpNet decodes some normalized-byte colour layers (Blender GLB) as NaN: invalid colours are rejected
             if (ValidColors(cols)) { md.Colors = cols; md.Origins["_c0"] = AttributeOrigin.Source; }
             else warnings.Add($"{md.Name}: the file's vertex colours couldn't be read (invalid values); the game's are used.");
@@ -838,6 +893,7 @@ public static class ModelImporter
         {
             var idx = Index();
             if (Sheet(material, ColourWords) is { } sheet) return (sheet, "named like the material");
+            if (EyePicture(material) is { } iris) return (iris, "the only picture of an eye");
             string? One(string stem) => idx.TryGetValue(stem.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
             foreach (var named in NamedInFile())
                 if (One(Path.GetFileNameWithoutExtension(named)) is { } f) return (f, "named in the file");
@@ -845,6 +901,18 @@ public static class ModelImporter
             if (One(Path.GetFileNameWithoutExtension(modelFile)) is { } mf) return (mf, "named like the model");
             var near = Directory.Exists(_dir) ? Directory.EnumerateFiles(_dir).Where(f => ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant())).Take(2).ToList() : [];
             return near.Count == 1 ? (near[0], "the only image next to the model") : null;
+        }
+
+        /// "4jtr01t0 eye_l" beside "t_4jtr01_iris": an eye takes the one picture of an iris there is, else the one of an eye.
+        string? EyePicture(string material)
+        {
+            static string[] Words(string s) => System.Text.RegularExpressions.Regex.Replace(s, "(?<=[a-z])(?=[A-Z])", "_").ToLowerInvariant().Split(['_', '-', ' ', '.', '#'], StringSplitOptions.RemoveEmptyEntries);
+            static bool Not(string[] w) => w.Any(x => x.Contains("lash") || x.Contains("brow") || x.Contains("lid") || x.Contains("shadow") || x.Contains("line") || x.Contains("highlight") || NormalWords.Contains(x) || x is "spc" or "spec" or "mask" or "emi" or "ctrl");
+            var m = Words(material); if (Not(m) || !m.Any(x => x is "eye" or "eyes" or "eyeball" or "iris" or "pupil")) return null;
+            var all = Index().Select(e => (Words: Words(e.Key), File: e.Value.OrderBy(f => f.Length).First())).Where(e => !Not(e.Words)).ToList();
+            foreach (var kind in new string[][] { ["iris"], ["eye", "eyes", "eyeball"] })
+                if (all.Where(e => e.Words.Any(kind.Contains)).ToList() is [var one]) return one.File;
+            return null;
         }
 
         static readonly string[] ColourWords = ["co", "col", "color", "colour", "alb", "albedo", "diff", "diffuse", "dif", "base", "basecolor", "bc", "d", "c"];
@@ -911,7 +979,9 @@ public static class ModelImporter
         public string? MarkSheet() => _stoodIn.Count == 0 ? null : Beside(["decal", "decals"]);
         public bool AnyStoodIn => _stoodIn.Count > 0;
         public bool StoodIn(string reference) => _stoodIn.Contains(reference);
-        string? StandIn(string reference) { var f = Beside(ColourWords); if (f != null) _stoodIn.Add(reference); return f; }
+        /// A material name a converter makes up when it has none.
+        public static bool Placeholder(string material) => System.Text.RegularExpressions.Regex.IsMatch(material, @"^dummy_?mat(erial)?[_ .]?\d*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        public string? StandIn(string reference) { var f = Beside(ColourWords); if (f != null) _stoodIn.Add(reference); return f; }
 
         /// The colour sheet in a Material or Texture folder beside the model's own folder, named like the model ("BLN_base"
         /// for Mesh\BLN_body.fbx): rips whose converter wrote placeholder names into the model. The first colour set.

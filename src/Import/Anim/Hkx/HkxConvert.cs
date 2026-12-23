@@ -91,10 +91,23 @@ public static class HkxConvert
         public HashSet<int> AnimatedBones() => TrackToBone.Where(b => b >= 0 && b < Skeleton.Bones.Length).Select(b => (int)b).ToHashSet();
     }
 
+    /// A Havok file that was read fine and holds something other than movement.
+    public sealed class NotAnAnimation(string message) : NotSupportedException(message);
+
+    static string? WhatItIs(HkxFile f)
+    {
+        if (f.Skeletons.Count > 0) return $"is a skeleton ({f.Skeletons[0].Bones.Length} bones), not an animation. Pick one of the animations made for it; the skeleton is found by itself when it sits beside them.";
+        var has = f.ClassCounts().Select(c => c.Class).ToHashSet();
+        if (has.Contains("hkbBehaviorGraph")) return "holds the rules for when animations play, not an animation. Pick a file from the animations folder instead.";
+        if (has.Contains("hkbCharacterData") || has.Contains("hkbProjectData")) return "lists a character's files, not an animation. Pick a file from the animations folder instead.";
+        return null;
+    }
+
     public static Scene Load(string hkx, Options? o = null)
     {
         o ??= new Options();
         var f = HkxFile.Load(hkx);
+        if (f.Animations.Count == 0 && WhatItIs(f) is { } other) throw new NotAnAnimation($"{Path.GetFileName(hkx)} {other}");
         if (f.Animations.Count == 0)
             throw new InvalidDataException($"{Path.GetFileName(hkx)} has no animation ({(f.Skeletons.Count > 0 ? $"it's a skeleton: {f.Skeletons[0].Bones.Length} bones" : "classes: " + string.Join(", ", f.ClassCounts().Select(c => c.Class).Take(6)))}).");
         int ai = o.Animation ?? 0;

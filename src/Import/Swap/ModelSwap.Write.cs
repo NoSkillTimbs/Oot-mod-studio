@@ -299,11 +299,13 @@ public static partial class ModelSwap
 
         byte[]? Missing(string warning) { res.Warnings.Add(warning); return null; }
 
+        byte[] Ocarina(byte[] archive) => plan.Ocarina is { } at && plan.Player is { } player ? OcarinaHold.Nudge(archive, player, at, B.Game) : archive;
+
         byte[]? Renamed(SwapSource.Renamed r)
         {
             if (r.Needs != null && !B.Exists(r.Needs)) return null;
             var src = r.GameCopy ? B.Game(r.From) : B.Current(r.From);
-            return src == null ? Missing(r.Missing) : SwapTracks.RenameArchive(src, r.NewName, r.Unbind);
+            return src == null ? Missing(r.Missing) : Ocarina(SwapTracks.RenameArchive(src, r.NewName, r.Unbind));
         }
 
         public byte[] Model()
@@ -409,7 +411,7 @@ public static partial class ModelSwap
             if (B.Game(f.From) is not { } src) return Missing($"{f.From} not found: the model plays none of its clips");
             _from ??= Preview.PreviewModelLoader.Load(B.Game(plan.TargetModel)!);
             _to ??= Preview.PreviewModelLoader.Load(Model());
-            return CutsceneRetarget.Bake(BfresNames.Rename(src, f.NewName), _from, _to, out _);
+            return Ocarina(CutsceneRetarget.Bake(BfresNames.Rename(src, f.NewName), _from, _to, out _));
         }
 
         byte[]? Cutscene(SwapSource.Cutscene c)
@@ -421,7 +423,7 @@ public static partial class ModelSwap
             {
                 var baked = CutsceneRetarget.Bake(src, _from, _to, out var report, plan.Options.CutsceneSize);
                 foreach (var k in report.Kept) res.Notes.Add($"{c.From}: {k} (kept as it is)");
-                return baked;
+                return Ocarina(baked);
             }
             catch (Exception e) { return Missing($"{c.From}: couldn't be retargeted ({e.Message}); the game's clips play as they are"); }
         }

@@ -121,6 +121,7 @@ public static partial class ModelSwap
             var r = turns.GetValueOrDefault(bone);
             bool turned = !EquipmentOffsets.IsZeroTurn(r);
             if (EquipmentOffsets.IsZero(d) && !turned) continue;
+            if (bone == OcarinaHold.Point) { plan.Ocarina = EquipmentOffsets.Point.Hand(d, r); continue; }   // in the clips, not the model
             if (!finalBones.Contains(bone)) { plan.Notes.Add($"equipment offset for {bone} left out: the new model has no {bone} bone"); continue; }
             if (sb.FirstOrDefault(b => b.Name == bone) is { Skinned: true }) { plan.Notes.Add($"equipment offset for {bone} left out: {bone} has skinned vertices, so moving it would move the mesh"); continue; }
             if (!EquipmentOffsets.IsZero(d)) plan.AttachOffsets[bone] = d;
