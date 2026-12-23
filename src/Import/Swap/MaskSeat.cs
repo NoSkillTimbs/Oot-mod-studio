@@ -84,7 +84,8 @@ public static class MaskSeat
             cancel.ThrowIfCancellationRequested();
             bool isHood = rel == HeadGearSeat.HoodModel;
             var own = isHood ? hood : face;
-            if (own == null && hand == null || leave(rel)) continue;
+            if (own == null && hand == null) continue;
+            if (leave(rel)) { warnings.Add($"masks: {Path.GetFileName(rel).Split('.')[0]} is this mod's own, so it wasn't moved onto the model's head"); continue; }
             var why = new List<string>();
             byte[]? made = null;
             try { if (Game(rel) is { } plain) made = Placed(plain, point, own ?? default, hand ?? default, why); }
@@ -100,11 +101,29 @@ public static class MaskSeat
         return res;
     }
 
-    /// Which masks of the mod at <paramref name="modRoot"/> come from another import than <paramref name="player"/>'s.
+    /// Which masks of the mod at <paramref name="modRoot"/> are not the ones <paramref name="player"/>'s import moved: another
+    /// import's or an item swap's, and any file that isn't as it was written here (put in by hand, or edited since).
     public static Func<string, bool> TheUsers(string modRoot, string player)
     {
-        string own = ResourcePaths.Model(player, player);
-        var others = BuildRecords.ForMod(modRoot).Where(r => r.Key != own).ToList();
-        return rel => others.Any(r => r.Key == rel || r.Value.Files.Contains(rel, StringComparer.OrdinalIgnoreCase));
+        string key = ResourcePaths.Model(player, player); var builds = BuildRecords.ForMod(modRoot);
+        var others = builds.Where(r => r.Key != key).ToList(); var own = builds.GetValueOrDefault(key);
+        return rel => others.Any(r => r.Key == rel || r.Value.Files.Contains(rel, StringComparer.OrdinalIgnoreCase))
+                      || ModdedRomfs.Override(modRoot, rel) is { } file && !(own?.Build?.Masks is { } mine ? mine.GetValueOrDefault(rel) == Sha(File.ReadAllBytes(file)) : own?.Files.Contains(rel, StringComparer.OrdinalIgnoreCase) == true);
+    }
+
+    static string Sha(byte[] file) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+
+    /// The masks among <paramref name="written"/> (as in the mod: packed), for the build's record. Null when there are none.
+    public static Dictionary<string, string>? Record(IEnumerable<(string Rel, byte[] File)> written)
+    {
+        var masks = Worn(written.Select(w => w.Rel)).ToHashSet(StringComparer.Ordinal);
+        return masks.Count == 0 ? null : written.Where(w => masks.Contains(w.Rel)).ToDictionary(w => w.Rel, w => Sha(w.File), StringComparer.Ordinal);
+    }
+
+    /// Takes the masks the import moved out of the mod: another model is worn now. The removed files, for the caller's undo.
+    public static List<ModWrite> TakeOut(Studio studio, ModTarget target, IEnumerable<string>? but = null)
+    {
+        var leave = TheUsers(target.Root, Player); var kept = but?.ToHashSet(StringComparer.Ordinal) ?? [];
+        return [.. Worn(studio.Vanilla?.Paths ?? []).Where(m => !kept.Contains(m) && ModdedRomfs.Override(target.Root, m) != null && !leave(m)).Select(m => ModWrites.Remove(target, m)).OfType<ModWrite>()];
     }
 }

@@ -27,7 +27,7 @@ public sealed partial class MainForm
         // Check GitHub used to send people to Update, and Update sent them back to Settings
         _toolboxButton = B(ToolboxButtonText(_cfg.ToolboxExe), InstallOrUpdateToolbox);
         _restblButton = B(RestblButtonText(_cfg.DataRoot), InstallOrUpdateRestbl);
-        var auto = new CheckBox { Text = "Tell me at start-up when an update is out (checks GitHub once a day)", AutoSize = true, Checked = _cfg.CheckToolUpdates };
+        var auto = new ToggleField("Tell me at start-up when an update is out (checks GitHub once a day)", _cfg.CheckToolUpdates);
         auto.CheckedChanged += (_, _) => { _cfg.CheckToolUpdates = auto.Checked; _cfg.Save(); };
         Stack(card.Body,
             auto,

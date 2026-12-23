@@ -49,7 +49,7 @@ public static class ArmourFit
         summary = "";
         var armour = PreviewModelLoader.Load(armourPlain);
         var sizes = Sizes(armour, wearer, link);
-        if (poses is { Count: > 0 }) Clearance(sizes, armour, wearer, link, poses);
+        if (poses is { Count: > 0 }) Clearance(sizes, armour, wearer, poses);
         var moved = Moves(armour, sizes, out float worst);
         var carries = new HashSet<int>();
         foreach (var me in armour.Meshes) for (int i = 0; i < me.Weights.Length && i < me.Bones.Length; i++) if (me.Weights[i] > 0) carries.Add(me.Bones[i]);
@@ -159,7 +159,7 @@ public static class ArmourFit
     /// rest frame. A quarter's scale is the one that clears 99% of those samples; never smaller than the wearer's rest limb over
     /// Link's, never more than Link's own piece (<see cref="MaxClear"/>). Between the quarters the scale is blended along the
     /// limb.
-    static void Clearance(Size[] sizes, PreviewModel armour, PreviewModel wearer, PreviewModel link, IReadOnlyList<Matrix4x4[]> poses)
+    static void Clearance(Size[] sizes, PreviewModel armour, PreviewModel wearer, IReadOnlyList<Matrix4x4[]> poses)
     {
         var axW = ClipCheck.Axes.Of(wearer);
         var bindW = wearer.Bones.Select(b => b.BindWorld).ToArray();

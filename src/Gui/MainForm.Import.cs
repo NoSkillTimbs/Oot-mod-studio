@@ -103,7 +103,9 @@ public sealed partial class MainForm
         public ModelViewport? CreateViewport(PreviewFrame frame) => form.CreateViewport(frame);
         public Task ShowInViewport(ModelViewport viewport, PreviewModel? model) => form.ShowInViewport(viewport, model, null);
         public ITextureSource GameTextures => form.Textures;
-        public Task<AnimationArchive?> LoadSet(AnimArchive set) => form.LoadArchive(set);
+        /// The game's own set, never the mod's: a mod that already has an import holds the set fitted to that one, and
+        /// fitted again to this one it squashed its shoulders and neck (and no clip passed as the character's own).
+        public Task<AnimationArchive?> LoadSet(AnimArchive set) => form.LoadArchive(set, useMods: false);
         /// No blocking chooser: the working mod (null when there is none; the screen asks through AskForModAsync).
         public ModTarget? AskForMod(string question) => form.WorkingMod;
 

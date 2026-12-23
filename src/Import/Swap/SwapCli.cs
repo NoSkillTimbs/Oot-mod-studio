@@ -36,19 +36,13 @@ public static class SwapCli
         var plan = ModelSwap.Plan(studio, args[0], args[1], mod, options);
         Console.Write(plan.Describe());
         if (planOnly) return 0;
-        SwapResult res;
         var into = ModWrites.For(studio, mod);
-        using (var writing = ModWrites.Open(studio, into, "the swap"))
+        var res = SwapRestore.Run<SwapResult>(studio, into, "the swap", args[1], () =>
         {
-            var point = SwapRestore.Begin(into);   // what the mod held before, for "Restore the game's model" (as the window's swap)
-            res = ModelSwap.Write(studio, plan, into, Progress());
-            writing.Commit();
-            if (!ModelSwap.WasCancelled(res))
-            {
-                SwapRestore.Record(into, point, [plan], writing.Written, args[1], out var problem);
-                if (problem != null) res.Warnings.Add(problem);
-            }
-        }
+            var r = ModelSwap.Write(studio, plan, into, Progress());
+            return (r, ModelSwap.WasCancelled(r) ? null : [plan]);
+        }, out var problem);
+        if (problem != null) res.Warnings.Add(problem);
         foreach (var w in res.Written) Console.WriteLine($"wrote {w.RomfsPath}{(w.Backup != null ? " (previous copy backed up)" : "")}");
         if (res.Unchanged.Count > 0) Console.WriteLine($"{res.Unchanged.Count} file(s) already as they should be (left alone)");
         foreach (var n in res.Notes.Except(plan.Notes)) Console.WriteLine("note: " + n);

@@ -180,13 +180,16 @@ public sealed class GameCatalog
     /// Why a catalog just built is not fit to keep (it could not read most of the game), or null. Not saved.
     [JsonIgnore] public string? Incomplete { get; private set; }
 
+    const string MeshCodec = "not a BFRES (mesh-codec?)";
+
     static string? IncompleteBecause(GameCatalog cat, bool strings, ActorIndex actors)
     {
         if (!strings) return "no external string table (Shader/ExternalBinaryString.bfres.zs)";
         if (cat.Entries.Count == 0) return "no models found";
-        int broken = cat.Entries.Count(e => e.Error != null);
-        if (broken * 2 > cat.Entries.Count) return $"{broken} of {cat.Entries.Count} models couldn't be read";
-        if (actors.Packs > 0 && actors.Failures.Count * 2 > actors.Packs) return $"{actors.Failures.Count} of {actors.Packs} actor packs couldn't be read";
+        // kept for good, so one unread file would leave its character out until the dump changes
+        int broken = cat.Entries.Count(e => e.Error is not (null or MeshCodec)) + cat.Archives.Count(a => a.Error is not (null or MeshCodec));
+        if (broken > 0) return $"{broken} of {cat.Entries.Count + cat.Archives.Count} models and animation sets couldn't be read";
+        if (actors.Failures.Count > 0) return $"{actors.Failures.Count} of {actors.Packs} actor packs couldn't be read";
         return null;
     }
 
@@ -232,11 +235,17 @@ public sealed class GameCatalog
             try
             {
                 var plain = dec.Decompress(e.ReadRaw());
-                scans[i] = BfresInfo.IsBfres(plain) ? new Scan(e, BfresScanner.Scan(plain, ext), null) : new Scan(e, null, "not a BFRES (mesh-codec?)");
+                scans[i] = BfresInfo.IsBfres(plain) ? new Scan(e, BfresScanner.Scan(plain, ext), null) : new Scan(e, null, MeshCodec);
             }
             catch (Exception ex) { scans[i] = new Scan(e, null, ex.Message); }
             progress?.Report((Interlocked.Increment(ref done), total, e.FileName));
         });
+        // a file that couldn't be read (a drive away for a moment, too little memory) is read once more, one at a time
+        foreach (int i in Enumerable.Range(0, scans.Length).Where(i => scans[i] is { Error: not null and not MeshCodec }))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { scans[i] = new Scan(toScan[i], BfresScanner.Scan(dec.Decompress(toScan[i].ReadRaw()), ext), null); } catch (Exception ex) { scans[i] = new Scan(toScan[i], null, ex.Message); }
+        }
 
         var modelPaths = new HashSet<string>(all.Select(e => e.RomfsPath), StringComparer.Ordinal);
         var actorIndex = ActorIndex.Build(packNames, p => src.ReadRomfs(p) is { } raw ? dec.Decompress(raw) : null, modelPaths.Contains, po,

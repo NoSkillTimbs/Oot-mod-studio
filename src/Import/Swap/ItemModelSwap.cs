@@ -478,18 +478,12 @@ public static class ItemSwapCli
         if (planOnly) return 0;
         string mod = Path.GetFullPath(args[2]);
         var into = ModWrites.For(studio, mod);
-        List<ModelSwap.Done> done;
-        using (var writing = ModWrites.Open(studio, into, "the item swap"))
+        var done = SwapRestore.Run<List<ModelSwap.Done>>(studio, into, "the item swap", args[1], () =>
         {
-            var point = SwapRestore.Begin(into);   // for "Restore the game's model", as the window's swap
-            done = ItemModelSwap.Run(studio, req, into, ItemModelSwap.Options(cutscenes));
-            writing.Commit();
-            if (!done.Any(d => d.Cancelled))
-            {
-                SwapRestore.Record(into, point, done.Select(d => d.Plan).ToList(), writing.Written, args[1], out var problem);
-                if (problem != null) o.WriteLine("warning: " + problem);
-            }
-        }
+            var d = ItemModelSwap.Run(studio, req, into, ItemModelSwap.Options(cutscenes));
+            return (d, d.Any(x => x.Cancelled) ? null : d.Select(x => x.Plan).ToList());
+        }, out var problem);
+        if (problem != null) o.WriteLine("warning: " + problem);
         int problems = 0;
         foreach (var d in done)
         {

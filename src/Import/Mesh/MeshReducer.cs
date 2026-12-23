@@ -102,7 +102,7 @@ public static class MeshReducer
     /// Welds identical vertices (position, normal, UVs, colours, weights within tolerance) and removes degenerate and duplicate triangles.
     public static MeshData Clean(MeshData m, float weldEpsilon = 1e-6f) => Weld(m, null, weldEpsilon, out _);
 
-    /// LOD chains for a whole model, reduced together per level (see <see cref="ReduceModel(IReadOnlyList{MeshData}, int, ReduceOptions?, IProgress{double}?)"/>).
+    /// LOD chains for a whole model, reduced together per level (see <c>ReduceModel</c>).
     /// LOD0 is reduced from the source; each further LOD from the previous one.
     public static List<LodMesh> BuildModelLods(IReadOnlyList<MeshData> meshes, int lod0Triangles, IReadOnlyList<float> ratios, ReduceOptions? o = null, IProgress<double>? p = null, bool sharedVertices = false)
     {

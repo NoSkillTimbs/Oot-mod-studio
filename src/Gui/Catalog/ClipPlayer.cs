@@ -96,6 +96,16 @@ public sealed class ClipPlayer
         BallForm.CheckedChanged += (_, _) => ApplyForm();
         Bar = BuildBar();
         AnimateSwitches = BuildSwitches();
+        // as tall as its words, and no room at all without any
+        void FitNote()
+        {
+            Note.Visible = Note.Text.Length > 0;
+            if (Note.AutoEllipsis || Note.Width < 40 || Note.Text.Length == 0) return;
+            int h = TextRenderer.MeasureText(Note.Text, Note.Font, new Size(Note.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2;
+            if (Note.Height != h) Note.Height = h;
+        }
+        Note.TextChanged += (_, _) => FitNote(); Note.SizeChanged += (_, _) => FitNote(); Note.FontChanged += (_, _) => FitNote();
+        FitNote();
     }
 
     // ------------------------------------------------------------------ what the tab places
@@ -166,6 +176,7 @@ public sealed class ClipPlayer
         Model = model; MadeFor = madeFor ?? model;
         Playback = playback ?? ClipPlayback.For(model, MadeFor, PlayerCharacter?.Invoke() == true);
         _clip = null; _binding = null; _faceClip = null; _vis = null; _clothSim = null; Current = null;
+        if (Viewport != null) { Viewport.TextureOverride = null; Viewport.MapOverride = null; }   // the last clip's face belongs to the last model
         _pose = model != null ? Pose.Bind(model) : null;
         Frame = 0;
         _scrub.Value = 0;
@@ -346,9 +357,11 @@ public sealed class ClipPlayer
         Viewport.SetPose(_pose);
         var cats = (_eyes.Checked ? MaterialChannelCategory.Eyes : 0) | (_mouth.Checked ? MaterialChannelCategory.Mouth : 0) | (_face.Checked ? MaterialChannelCategory.Face | MaterialChannelCategory.Other : 0);
         Viewport.TextureOverride = _faceClip?.AlbedoOverride(Frame, cats);
-        // Visibility: the model's defaults, switched by the clip's visibility track when it has one.
-        if (_vis != null) _vis.ApplyTo(Viewport.HiddenBones, Frame);
-        else if (Viewport.HiddenBones.Count == 0) foreach (var b in m.HiddenFor(BallForm.Checked)) Viewport.HiddenBones.Add(b);
+        Viewport.MapOverride = _faceClip?.MapOverride(Frame, cats);
+        // Visibility: the model's defaults on every frame, then what the clip's visibility track lists.
+        Viewport.HiddenBones.Clear();
+        Viewport.HiddenBones.UnionWith(m.HiddenFor(BallForm.Checked));
+        _vis?.ApplyOver(Viewport.HiddenBones, Frame);
         int f = (int)Frame;
         if (_scrub.Value != Math.Min(f, _scrub.Maximum)) _scrub.Value = Math.Clamp(f, 0, _scrub.Maximum);
         _counter.Set(f, _clip.FrameCount);
@@ -371,6 +384,8 @@ public sealed class ClipPlayer
         var row = new Panel { Dock = DockStyle.Bottom, Height = 36, BackColor = Color.Transparent };
         var player = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
         player.Controls.AddRange([_playPause, _scrub, _counter, _speed, _loop]);
+        // on one middle line, whatever each one's height
+        foreach (Control c in player.Controls) { c.Anchor = AnchorStyles.None; c.Margin = new Padding(c.Margin.Left, 0, c.Margin.Right, 0); }
         row.Controls.Add(player);
         void Fit()
         {
@@ -379,9 +394,9 @@ public sealed class ClipPlayer
             int fixedWidth = player.Controls.Cast<Control>().Where(c => c != _scrub).Sum(c => c.Width + c.Margin.Horizontal);
             int scrub = Math.Clamp(row.ClientSize.Width - fixedWidth - _scrub.Margin.Horizontal - 4, 48, 220);
             if (_scrub.Width != scrub) _scrub.Width = scrub;
-            player.Location = new Point(Math.Max(0, (row.ClientSize.Width - player.Width) / 2), 0);
+            player.Location = new Point(Math.Max(0, (row.ClientSize.Width - player.Width) / 2), Math.Max(0, (row.ClientSize.Height - player.Height) / 2));
         }
-        row.Resize += (_, _) => Fit(); player.SizeChanged += (_, _) => Fit();
+        row.Resize += (_, _) => Fit(); player.SizeChanged += (_, _) => Fit(); _loop.SizeChanged += (_, _) => Fit();
         Fit();
         return row;
     }
@@ -392,6 +407,20 @@ public sealed class ClipPlayer
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.Controls.Add(_eyes, 0, 0); grid.Controls.Add(_mouth, 1, 0);
         grid.Controls.Add(_face, 0, 1); grid.Controls.Add(_cloth, 1, 1);
+        // under each other where half the width would cut the words
+        ToggleField[] all = [_eyes, _mouth, _face, _cloth];
+        void Fit()
+        {
+            if (grid.Width < 40) return;
+            int across = all.Max(t => t.GetPreferredSize(Size.Empty).Width + t.Margin.Horizontal) * 2 <= grid.ClientSize.Width - grid.Padding.Horizontal ? 2 : 1;
+            if (grid.ColumnCount == across) return;
+            grid.SuspendLayout();
+            grid.ColumnCount = across; grid.RowCount = 4 / across;
+            grid.ColumnStyles[1].Width = across == 2 ? 50 : 0;
+            for (int i = 0; i < all.Length; i++) grid.SetCellPosition(all[i], new TableLayoutPanelCellPosition(i % across, i / across));
+            grid.ResumeLayout(true);
+        }
+        grid.Layout += (_, _) => Fit();
         var tips = new OwnedToolTip();   // the switches' grid owns it (disposed with it; nothing is given a tip after)
         tips.SetToolTip(_eyes, "Plays the eyes' animation (blinks, looking around)");
         tips.SetToolTip(_mouth, "Plays the mouth's animation (talking, expressions)");

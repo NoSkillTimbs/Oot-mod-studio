@@ -21,9 +21,9 @@ public sealed class JointSaveHost
 
 /// The skeleton editor's controls: one framed box (title, what is selected) at the right of the rows under a 3D preview
 /// (CentredRows.SetAside; under the rows when the free space at the right is too small), shown while its Skeleton switch is
-/// on, in three columns. Joint: the joint (a list by body part), all joints, handles, undo, redo, put back. Drag: Move / Turn,
-/// the axis a drag keeps to, which frames an edit applies to, poses, Save. Exact values: the selected joint's turn and
-/// place. The same as the keys on
+/// on. At its top, always in sight: undo, redo, put back, poses, Save. Under them, scrolling when the box is short, three
+/// columns. Joint: the joint (a list by body part), all joints, handles. Drag: Move / Turn, the axis a drag keeps to, which
+/// frames an edit applies to. Exact values: the selected joint's turn and place. The same as the keys on
 /// <see cref="ModelViewport"/> (G, R, X, Y, Z, Ctrl+Z, Ctrl+Y, Ctrl+S). In the import window the edits apply to every
 /// frame: they are part of the import and go into the mod with it.
 public sealed class SkeletonBar : AsideBox
@@ -47,6 +47,8 @@ public sealed class SkeletonBar : AsideBox
     readonly Button _undo = Btn("Undo"), _redo = Btn("Redo"), _back = Btn("Put back ▾"), _poses = Btn("Poses ▾"), _save = Btn("Save ▾");
     static readonly (JointScope Scope, int Blend)[] Frames = [(JointScope.Auto, 0), (JointScope.EveryFrame, 0), (JointScope.ThisFrame, 0), (JointScope.ThisFrame, 5), (JointScope.ThisFrame, 10), (JointScope.ThisFrame, 20)];
     bool _quiet, _saving;
+    /// Everything under the buttons.
+    readonly Panel _rest = new() { AutoScroll = true, BackColor = Color.Transparent };
 
     /// The line the bar shows (tests).
     public string Shown => "Skeleton: " + _what.Text;
@@ -59,13 +61,14 @@ public sealed class SkeletonBar : AsideBox
         _save.Tag = "primary";
         Tag = "card"; Visible = false;
         _all.BackColor = _handles.BackColor = Color.Transparent;   // over the card, not the window
+        Controls.AddRange([_undo, _redo, _back, _poses, _save, _rest]);
         MakeValues();
-        Controls.AddRange([_title, _what, _joint, _all, _handles, _tool, _axis, _frames, _capFrames, _undo, _redo, _back, _poses, _save]);
-        // column 1: the joint and what undoes edits; 2: how a drag works, poses and Save; 3: the exact numbers
-        var edit = Cap("Edit"); var capTool = Head("Tool"); var capAxis = Cap("Axis"); var capTurn = Head("Turn"); var capMove = Head("Move");
-        Controls.AddRange([edit, capTool, capAxis]);
-        _cols[0].AddRange([([Head("Joint")], 2), ([_joint], 4), ([_all], 0), ([_handles], 4), ([edit], 2), ([_undo, _redo], 4), ([_back], 0)]);
-        _cols[1].AddRange([([capTool], 2), ([_tool], 6), ([capAxis], 2), ([_axis], 6), ([_capFrames], 2), ([_frames], 8), ([_poses, _save], 0)]);
+        _rest.Controls.AddRange([_title, _what, _joint, _all, _handles, _tool, _axis, _frames, _capFrames]);
+        // column 1: the joint; 2: how a drag works; 3: the exact numbers
+        var capTool = Head("Tool"); var capAxis = Cap("Axis"); var capTurn = Head("Turn"); var capMove = Head("Move");
+        _rest.Controls.AddRange([capTool, capAxis]);
+        _cols[0].AddRange([([Head("Joint")], 2), ([_joint], 4), ([_all], 0), ([_handles], 4)]);
+        _cols[1].AddRange([([capTool], 2), ([_tool], 6), ([capAxis], 2), ([_axis], 6), ([_capFrames], 2), ([_frames], 8)]);
         _cols[2].AddRange([([capTurn], 2), .. Values(0), ([capMove], 2), .. Values(3)]);
         Theme.Apply(this);
         _joint.SelectedIndexChanged += (_, _) => { if (!_quiet) PickJoint(); };
@@ -176,14 +179,14 @@ public sealed class SkeletonBar : AsideBox
             name.DoubleClick += (_, _) => { if (box.Enabled) box.Value = 0; };
             Ui.Tip(name, "Double-click: back to 0.");
             Ui.Tip(box, k < 3 ? "The joint's turn about its own axis, in degrees." : "How far the joint is moved, in centimetres.");
-            Controls.AddRange([name, box, _unit[k]]);
+            _rest.Controls.AddRange([name, box, _unit[k]]);
         }
     }
 
     (Control[], int)[] Values(int first) => [([_name[first], _value[first], _unit[first]], 4), ([_name[first + 1], _value[first + 1], _unit[first + 1]], 4), ([_name[first + 2], _value[first + 2], _unit[first + 2]], 10)];
 
     static Label Cap(string text) => new() { Text = text, AutoSize = true, UseMnemonic = false, Tag = "muted", BackColor = Color.Transparent };
-    Label Head(string text) { var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Tag = "gold", BackColor = Color.Transparent }; Controls.Add(l); return l; }
+    Label Head(string text) { var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Tag = "gold", BackColor = Color.Transparent }; _rest.Controls.Add(l); return l; }
 
     // ------------------------------------------------------------------ the box's layout
 
@@ -196,14 +199,31 @@ public sealed class SkeletonBar : AsideBox
 
     int Wide(int across) => across switch { 3 => P(160) + P(172) + P(140) + 2 * P(16), 2 => P(160) + P(172) + P(16), _ => P(172) } + 2 * P(12);
 
-    public override void FitIn(int width)
+    Size _full;   // the box with everything in sight
+
+    public override Size FitIn(int width)
     {
         int n = width >= Wide(3) ? 3 : width >= Wide(2) ? 2 : 1;
-        if (n == _across) return;
-        _across = n; Lay();
+        if (n != _across) { _across = n; Lay(); }
+        return _full;
     }
 
-    /// Lays the three columns out and sizes the box to them. Done by hand: the controls' own Visible reads false while the
+    /// The buttons at the top, on one line where they fit; returns where they end.
+    int LayButtons(int pad, int width)
+    {
+        int x = pad, y = pad, h = Metrics.ClickH(this), gap = P(6);
+        foreach (var b in new[] { _undo, _redo, _back, _poses, _save })
+        {
+            if (Gone(b)) continue;
+            int w = TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + P(12);
+            if (x > pad && x + w > width - pad) { x = pad; y += h + gap; }
+            b.SetBounds(x, y, w, h);
+            x += w + gap;
+        }
+        return y + h;
+    }
+
+    /// Lays the three columns out and works out how big the box is with all of them in sight. Done by hand: the controls' own Visible reads false while the
     /// box is hidden, so a hidden control is told by <see cref="Gone"/>; the controls that are hidden leave no gap.
     void Lay()
     {
@@ -214,12 +234,16 @@ public sealed class SkeletonBar : AsideBox
         if (_across < 3) colW = [_across == 1 ? P(172) : P(160), P(172), _across == 1 ? P(172) : P(160)];
         int w = Wide(_across);
         if (_bold == null || _bold.Size != Font.Size || _bold.FontFamily.Name != Font.FontFamily.Name) { var old = _bold; _title.Font = _bold = new Font(Font, FontStyle.Bold); old?.Dispose(); }
+        int above = LayButtons(pad, w) + P(6);
+        // (what is under the buttons is placed where it has been scrolled to)
+        int down = _rest.AutoScrollPosition.Y;
         int line = Metrics.L(this);
         var tsize = _title.GetPreferredSize(Size.Empty);
-        _title.Location = new Point(pad, pad);
+        int first = P(2) + down;
+        _title.Location = new Point(pad, first);
         int sx = pad + tsize.Width + P(12), sh = Importing ? 2 * line : line;
-        _what.SetBounds(sx, pad + Math.Max(0, (tsize.Height - line) / 2), Math.Max(P(40), w - pad - sx), sh);
-        int top = pad + Math.Max(tsize.Height, sh) + P(6), bottom = top;
+        _what.SetBounds(sx, first + Math.Max(0, (tsize.Height - line) / 2), Math.Max(P(40), w - pad - sx), sh);
+        int top = first + Math.Max(tsize.Height, sh) + P(6), bottom = top;
         // twice: the natural height of each column, then again with the shorter columns' gaps stretched to match
         int[] extra = [0, 0, 0], ends = [0, 0, 0], joins = [0, 0, 0];
         for (int pass = 0; pass < 2; pass++)
@@ -250,6 +274,7 @@ public sealed class SkeletonBar : AsideBox
                     else if (shown.Length == 1 && (shown[0] is Label or ToggleField))
                     {
                         shown[0].Location = new Point(x, y);
+                        if (shown[0] is Label) shown[0].MaximumSize = new Size(colW[i], 0);   // long words go on in a second line
                         var own = shown[0].GetPreferredSize(Size.Empty); h = own.Height;
                         if (shown[0] is ToggleField) shown[0].Size = own;
                     }
@@ -272,10 +297,30 @@ public sealed class SkeletonBar : AsideBox
                 }
             }
         }
-        var size = new Size(w, bottom + pad);
+        _content = bottom - down + pad;
+        _above = above;
+        var full = new Size(w, above + _content + 1);
         Margin = new Padding(P(8), P(4), P(10), P(4));
-        if (Size != size) Size = size;
+        if (_full == full) { LayRest(); return; }
+        bool all = Size == _full || _full.IsEmpty || Parent is not CentredRows;   // (the rows' panel gives the box less height)
+        _full = full;
+        if (all) Size = full; else { LayRest(); Parent?.PerformLayout(); }
     }
+
+    int _content, _above;
+
+    /// The part that scrolls: what the buttons leave of the box, inside its frame.
+    void LayRest()
+    {
+        var at = new Rectangle(1, _above, Math.Max(1, Width - 2), Math.Max(1, Height - _above - 1));
+        if (_rest.Bounds != at) _rest.Bounds = at;
+        var min = new Size(0, _content);
+        if (_rest.AutoScrollMinSize != min) _rest.AutoScrollMinSize = min;
+        // it never needs one sideways: each bar only stays for the room the other one takes
+        if (_rest.HorizontalScroll.Visible) { _rest.AutoScroll = false; _rest.AutoScroll = true; }
+    }
+
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); LayRest(); }
 
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Lay(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Lay(); }

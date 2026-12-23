@@ -248,8 +248,8 @@ public sealed class ResourcePaths
         if (_referenced != null) return _referenced;
         string? key = CacheKey();
         lock (ReferencedCache) if (key != null && ReferencedCache.TryGetValue(key, out var known)) return _referenced = known;
-        var res = Read();
-        if (key != null)
+        var res = Read(out bool whole);
+        if (key != null && whole)   // a file that couldn't be read now may name something: looked at again next time
             lock (ReferencedCache)
             {
                 if (ReferencedCache.Count >= 64) ReferencedCache.Clear();   // another library's mods: a few kB each
@@ -258,13 +258,14 @@ public sealed class ResourcePaths
         return _referenced = res;
     }
 
-    Dictionary<string, string> Read()
+    Dictionary<string, string> Read(out bool whole)
     {
+        whole = true;
         var packs = new List<(string, IReadOnlyDictionary<string, byte[]>)>();
         foreach (var rel in _files.Where(f => f.StartsWith("Pack/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".pack.zs", StringComparison.OrdinalIgnoreCase)))
         {
             try { if (_readPlain(rel) is { } plain) packs.Add((rel, GameSarc.Read(plain))); }
-            catch { }   // a pack that can't be read refers to nothing
+            catch { whole = false; }   // a pack that can't be read refers to nothing
         }
         // an RSDB table is one BYML document: read as a pack with that one member
         var actorRows = new List<(string Table, byte[] Plain)>();
@@ -276,7 +277,7 @@ public sealed class ResourcePaths
                 packs.Add((rel, new Dictionary<string, byte[]> { [Path.GetFileName(rel)] = plain }));
                 if (IsActorTable(rel)) actorRows.Add((Path.GetFileName(rel).Split('.')[0], plain));
             }
-            catch { }
+            catch { whole = false; }
         }
         var res = Referenced(packs);
         // a new actor the mod registers in the game's actor tables (e.g. a new armour actor: rows in
@@ -295,7 +296,7 @@ public sealed class ResourcePaths
                 string bank = Path.GetFileName(rel)[..^".bars.zs".Length];
                 foreach (var cue in StreamedCues(plain)) res.TryAdd(Stream(cue), $"{bank} (sound {cue})");
             }
-            catch { }   // a bank that can't be read names nothing
+            catch { whole = false; }   // a bank that can't be read names nothing
         }
         return res;
     }

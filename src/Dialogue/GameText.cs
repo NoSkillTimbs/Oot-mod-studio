@@ -148,7 +148,7 @@ public static class GameText
         /// The mods that ship the archive, in load order, winner first (none: the text is the game's own).
         public IReadOnlyList<string> Mods { get; }
         /// The archive, unpacked: the game's own when no mod ships it, the one mod's copy when one does, else the
-        /// per-line merge (<see cref="MergeArchive"/>). Shared: never change it.
+        /// per-line merge (<c>MergeArchive</c>). Shared: never change it.
         public byte[] Plain { get; }
         /// The lines one mod's copy overrides in another's (empty unless two or more mods ship the archive).
         public IReadOnlyList<LineOverride> Overrides { get; }

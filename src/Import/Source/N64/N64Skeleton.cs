@@ -144,18 +144,11 @@ public sealed class N64Skeleton
 
     /// Player limbs (z64player.h PLAYER_LIMB_*, in limb-table order), worded so the bone mapper reads them: the decomp's
     /// L/R_SHOULDER is the upper arm, UPPER (the upper-body control joint) the spine and TORSO the chest drawn at it.
-    /// The decomp's names are in <see cref="LinkDecompNames"/>.
     public static readonly string[] LinkLimbNames =
     [
         "Root", "Waist", "LowerControl", "Thigh_R", "Shin_R", "Foot_R", "Thigh_L", "Shin_L", "Foot_L",
         "Spine_UpperControl", "Head", "Hat", "Collar", "UpperArm_L", "Forearm_L", "Hand_L", "UpperArm_R", "Forearm_R", "Hand_R",
         "Sheath", "Body",
-    ];
-
-    public static readonly string[] LinkDecompNames =
-    [
-        "ROOT", "WAIST", "LOWER", "R_THIGH", "R_SHIN", "R_FOOT", "L_THIGH", "L_SHIN", "L_FOOT", "UPPER", "HEAD", "HAT", "COLLAR",
-        "L_SHOULDER", "L_FOREARM", "L_HAND", "R_SHOULDER", "R_FOREARM", "R_HAND", "SHEATH", "TORSO",
     ];
 
     /// A standing rest pose for Link's limbs (Euler XYZ radians per limb): fast64's "Adult/Child Link" rest pose

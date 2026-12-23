@@ -628,7 +628,7 @@ public sealed partial class AnimImportForm : ImportWindow
             var r = await Task.Run(() => AnimImporter.Build(_studio, q, mod));
             if (IsDisposed) return;
             Notes(string.Join("\r\n", r.Notes) + $"\r\nstretch while playing: {r.Stretch:P1}");
-            ShowInPreview(r);
+            ShowInPreview(r, mod);
             _building = false;
             Built(q, r);
             _timer.Start(); ShowPlaying();
@@ -646,15 +646,17 @@ public sealed partial class AnimImportForm : ImportWindow
         }
     }
 
-    void ShowInPreview(AnimImportResult r)
+    string _texturesOf = "";
+    void ShowInPreview(AnimImportResult r, string? mod = null)
     {
         if (_vp != null)
         {
-            _vp.Textures ??= MainForm.GameTextureLibrary(_studio);   // the window's game textures (one shared budget, decoded once)
+            // an import in the mod brings pictures of its own; else the window's game textures (one shared budget, decoded once)
+            string of = mod != null && File.Exists(ShownModel.PathOf(_studio, _target, mod)) ? mod : "";
+            if (_vp.Textures == null || of != _texturesOf) { _vp.Textures = of.Length > 0 ? ShownModel.Textures(_studio, of) : MainForm.GameTextureLibrary(_studio); _texturesOf = of; }
             bool same = _vp.Visible && _vp.Model?.Name == r.Target.Name;
             var c = _vp.Camera; var view = (c.Yaw, c.Pitch, c.Distance, c.Target);
-            _vp.Model = r.Target;
-            foreach (var b in r.Target.DefaultHidden) _vp.HiddenBones.Add(b);
+            Preview.Render.PreviewScene.Put(_vp, r.Target);
             _empty.Visible = false;
             Frame.DrawsOval = false; _vp.Visible = true; MainForm.StyleViewport(_vp);
             if (same) (c.Yaw, c.Pitch, c.Distance, c.Target) = view; else _vp.FrameModel();
@@ -751,12 +753,16 @@ public sealed partial class AnimImportForm : ImportWindow
         {
             string archive = _builtArchive;
             var result = _result;
-            if (!AnimImporter.CanWriteTo(result, archive, mod.Root, out _) && _builtRequest is { } q)
+            // the set the character plays in that mod (a swap's or import's own copy), with what is already in it
+            var actors = EntryOf(_target)?.Actors;
+            var played = await Task.Run(() => PlayedSets.For(_studio, mod.Root).Where(archive, actors));
+            if (_builtRequest is { } q && (played.Path != result.Set || !AnimImporter.CanWriteTo(result, played.Path, mod.Root, out _)))
             {
-                Notes($"{_notes.Text}\r\nAdding it to {mod.Name}'s copy of {Path.GetFileName(archive).Split('.')[0]}, so the animations already imported there are kept…");
-                result = await Task.Run(() => AnimImporter.Build(_studio, q, mod.Root));
+                Notes($"{_notes.Text}\r\nAdding it to {mod.Name}'s copy of {Path.GetFileName(played.Path).Split('.')[0]}, so the animations already imported there are kept…");
+                result = await Task.Run(() => AnimImporter.BuildInto(_studio, q, mod, actors));
                 _result = result;
             }
+            archive = played.Path;
             // in a write session (review 3): installs and the install check wait for it; a throw fails it
             var f = await WorkingModWrite.InSessionAsync(_studio, mod, $"the animation import into {Path.GetFileName(archive).Split('.')[0]}",
                                                          _ => Task.Run(() => AnimImporter.Write(_studio, result, archive, mod)));

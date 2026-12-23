@@ -88,7 +88,7 @@ public sealed partial class MainForm
         m.List.Disposed += (_, _) => searchTimer.Dispose();
         m.List.SelectedChanged += async tag =>
         {
-            if (m.Filling || _charsView?.Filling == true || _itemsView?.Filling == true || tag is not CatalogEntry picked) return;
+            if (m.Filling || tag is not CatalogEntry picked) return;
             await PickModel(picked);
         };
         m.List.ContextRequested += (tag, at) => { if (tag is CatalogEntry entry) ExportMenu(entry).Show(m.List, at); };

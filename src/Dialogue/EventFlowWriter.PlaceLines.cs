@@ -23,7 +23,7 @@ public static partial class EventFlowWriter
 
     /// A place-lines flow: for each entry point, the actor talked to (Npc_EventStarter) is checked against each
     /// placement's instance in turn; the first that it is says that placement's lines (InitTalk, then one EventTalk
-    /// per line, as <see cref="Talk"/>); when it is none of them, the entry's fallback talk is played as a subflow
+    /// per line); when it is none of them, the entry's fallback talk is played as a subflow
     /// (the character's own talk, unchanged). Returns the flow and, per entry point, the flows it calls (for
     /// RSDB/GameAnalyzedEventInfo; the fallback flow's own subflows are the caller's to add).
     public static (byte[] Plain, IReadOnlyDictionary<string, IReadOnlyList<string>> SubFlows) PlaceLines(string flowName, string actor, IReadOnlyList<PlaceLinesEntry> entries, IReadOnlyList<PlaceLinesCase> cases)

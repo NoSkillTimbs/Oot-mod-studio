@@ -61,7 +61,11 @@ public sealed partial class MainForm : IPanelWidthStore
         l.SizeChanged += (_, _) => Fit(); l.FontChanged += (_, _) => Fit();
         return l;
     }
-    static FlowLayoutPanel Row(params Control[] cs) { var f = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = new Padding(0) }; f.Controls.AddRange(cs); return f; }
+    /// A row of buttons and boxes with a little room above and below.
+    static ActionRow Row(params Control[] cs) => new(cs) { Padding = new Padding(0, 3, 0, 3) };
+    /// The same as a one-line row that puts what doesn't fit into "⋯".
+    static ActionRow FoldingRow(params Control[] cs) { var r = Row(cs); r.Folds = true; return r; }
+    static ActionRow CentredRow(params Control[] cs) { var r = Row(cs); r.Centred = true; return r; }
     static Button Primary(string text, EventHandler click) { var b = Btn(text, click); b.Tag = "primary"; return b; }
 
     /// Adds controls top-to-bottom to a panel whose children are docked Top (docking stacks in reverse).
@@ -94,12 +98,12 @@ public sealed partial class MainForm : IPanelWidthStore
             _nupPath,
             // one action sets the game dump and opens it (Open used to only browse it, and a third button set it); a path
             // typed above is set and opened the same way
-            Row(_chooseDump = Primary("Choose romfs…", (_, _) => { if (PickFolder("Your dump's romfs folder", _cfg.GameRomfs) is { } f) SetupActions.SetRomfs(new SetupHost(this), f); }),
+            CentredRow(_chooseDump = Primary("Choose romfs…", (_, _) => { if (PickFolder("Your dump's romfs folder", _cfg.GameRomfs) is { } f) SetupActions.SetRomfs(new SetupHost(this), f); }),
                 Btn("Choose .nup…", (_, _) => { if (PickFile("NUP dumps (*.nup)|*.nup|All files|*.*") is { } f) SetupActions.SetDump(new SetupHost(this), f); }),
                 Btn("Use the path above", (_, _) => UseTypedDump(new SetupHost(this), _nupPath.Text))),
             _dumpTitle, _dumpPackages,
-            Row(_deep, Btn("Verify", async (_, _) => await NupVerify())),
-            Row(Btn("Extract all…", async (_, _) => await NupExtract("all", 0, null)),
+            CentredRow(_deep, Btn("Verify", async (_, _) => await NupVerify())),
+            CentredRow(Btn("Extract all…", async (_, _) => await NupExtract("all", 0, null)),
                 Btn("Models + shaders…", async (_, _) => await NupExtractModels()),
                 Btn("Browse in Models", (_, _) => { if (_nup != null) { AddModelSource(_nup.FilePath); ShowTab("Files", "Model files"); } })),
             Heading("Game files"));

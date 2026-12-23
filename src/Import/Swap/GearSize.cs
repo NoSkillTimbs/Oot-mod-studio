@@ -403,25 +403,24 @@ public static class GearSize
     }
 
     /// The actors whose packs in the mod point at a size copy of this swap.
-    static IEnumerable<string> CopiesInMod(Studio studio, string modRoot, string project, string swapFmdb)
+    static IEnumerable<string> CopiesInMod(Studio studio, string modRoot, string project, string swapFmdb) =>
+        PiecesInMod(studio, modRoot).Where(x => x.Model.StartsWith($"{project}.{swapFmdb}{Tag}_", StringComparison.Ordinal)).Select(x => x.Actor);
+
+    /// The worn pieces whose pack the mod has, and the model ("project.fmdb") each pack names.
+    static IEnumerable<(string Actor, string Model)> PiecesInMod(Studio studio, string modRoot)
     {
         foreach (var actor in Worn.Select(w => w.Actor).Concat(ModPackActors(modRoot)).Distinct(StringComparer.Ordinal))
         {
             if (KindOf(actor) == null || ModdedRomfs.Override(modRoot, ResourcePaths.ActorPack(actor)) == null) continue;
-            if (ModdedRomfs.Read(studio, ResourcePaths.ActorPack(actor), modRoot)?.Plain is { } p && Pointed(p, actor) is { } m && m.StartsWith($"{project}.{swapFmdb}{Tag}_", StringComparison.Ordinal)) yield return actor;
+            if (ModdedRomfs.Read(studio, ResourcePaths.ActorPack(actor), modRoot)?.Plain is { } p && Pointed(p, actor) is { } m) yield return (actor, m);
         }
     }
 
     /// The model project of the size copies the mod's packs point at for the swap <paramref name="swapFmdb"/>, or null.
     public static string? ProjectOfCopies(Studio studio, string modRoot, string swapFmdb)
     {
-        foreach (var actor in Worn.Select(w => w.Actor).Concat(ModPackActors(modRoot)).Distinct(StringComparer.Ordinal))
-        {
-            if (KindOf(actor) == null || ModdedRomfs.Override(modRoot, ResourcePaths.ActorPack(actor)) == null) continue;
-            if (ModdedRomfs.Read(studio, ResourcePaths.ActorPack(actor), modRoot)?.Plain is { } p && Pointed(p, actor) is { } m && m.IndexOf($".{swapFmdb}{Tag}_", StringComparison.Ordinal) is int i and > 0)
-                return m[..i];
-        }
-        return null;
+        string copy = $".{swapFmdb}{Tag}_";
+        return PiecesInMod(studio, modRoot).Select(x => x.Model).FirstOrDefault(m => m.IndexOf(copy, StringComparison.Ordinal) > 0) is { } found ? found[..found.IndexOf(copy, StringComparison.Ordinal)] : null;
     }
 
     static IEnumerable<string> ModPackActors(string modRoot)

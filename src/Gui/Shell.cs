@@ -1146,7 +1146,6 @@ public sealed class SubTabs : Control
     public IReadOnlyList<string> Items => _items;
 
     /// Changes a tab's caption (e.g. to show a count) without selecting it.
-    public void SetText(int index, string text) { if (index < _items.Count && _items[index] != text) { _items[index] = text; Invalidate(); } }
 
     void Fit()
     {

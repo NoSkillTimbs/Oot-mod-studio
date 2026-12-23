@@ -26,11 +26,10 @@ public sealed partial class SchedulePanel
     bool _asTextOn;
 
     // ---- the step view's own controls (the rest are SchedulePanel.cs's)
-    /// "Move ▸" on the selected step: the Move drawer, "This step" side (every drag gesture has a visible control).
-    readonly Button _moveStep = new() { Text = "Move ▸", AutoSize = true, Enabled = false };
-    readonly FlowLayoutPanel _standsRow = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 2, 0, 0) };
+    /// "Where it stands" and "Rows": their captions in one column, the chips beside them.
+    readonly Panel _standsRow = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 2, 0, 0) };
     string _chipsFor = "";
-    FlowLayoutPanel? _animRow;
+    ActionRow? _animRow;
 
     // ---- the place view
     string? _placeKey;
@@ -46,7 +45,7 @@ public sealed partial class SchedulePanel
     readonly Button _removePlace = new() { Text = "Remove this place", AutoSize = true };
     readonly Button _movePlace = new() { Text = "Move ▸", AutoSize = true };
     readonly Button _placeBack = new() { Text = "‹ Back", AutoSize = true };
-    readonly FlowLayoutPanel _otherPlaces = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+    readonly Panel _otherPlaces = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
 
     // ---- the row view
     (string Schedule, int Table)? _rowShown;
@@ -56,7 +55,7 @@ public sealed partial class SchedulePanel
     /// Today's Places page's "Story tables": pin this row, whatever the story flags; "and nowhere else" is a switch now.
     readonly Button _always = new() { Text = "Always use it", AutoSize = true };
     readonly ToggleField _onlyHere = new("and nowhere else", on: true);
-    readonly FlowLayoutPanel _rowPlaces = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+    readonly Panel _rowPlaces = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
     readonly ListView _rowSteps = SaysList();
     readonly ListView _rowSays = SaysList();
     readonly Button _rowBack = new() { Text = "‹ Back", AutoSize = true };
@@ -90,14 +89,14 @@ public sealed partial class SchedulePanel
     {
         // ---- the step (or nothing) view
         var nodePage = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 6, 10, 6) };
-        var animRow = _animRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
         _anim.Width = 190;
-        animRow.Controls.AddRange([Lbl("Plays"), _anim, _apply, Gap(), _moveStep, _keep, _remove, Gap(), _importDay]);
+        // (moving a step is the toolbar's "Move ▸")
+        var animRow = _animRow = new ActionRow(Lbl("Plays"), _anim, _apply) { Folds = true, Tips = _tips, Padding = new Padding(0, 3, 0, 3) }.More(_importDay, _keep).More(_remove);
         var saysBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 0) };
         _says.Columns.Add("Conversation", 140); _says.Columns.Add("Line", 260);
         _openLine.Text = "All lines ›";
         // "All lines ›" at the right of the list's title (the list keeps the height)
-        var saysHead = new Panel { Dock = DockStyle.Top, Height = 26 };
+        var saysHead = new Panel { Dock = DockStyle.Top, Height = 30 };
         _saysTitle.Dock = DockStyle.Fill;
         _openLine.Dock = DockStyle.Right;
         saysHead.Controls.Add(_saysTitle);
@@ -118,8 +117,7 @@ public sealed partial class SchedulePanel
         _says.SelectedIndexChanged += (_, _) => _openLine.Enabled = _says.SelectedItems.Count > 0;
         _openLine.Click += (_, _) => OpenSaid();
         _tips.SetToolTip(_openLine, "Shows the picked line among all the character's lines (the Lines view)");
-        _moveStep.Click += (_, _) => OpenDrawer(MoveSide.Step);
-        _tips.SetToolTip(_moveStep, "Move this step to another time or row, or into storage (the Move drawer; dragging the node does the same)");
+
         _nodeSub.IsLink = l => l == "Place" && StepPlace() != null;
         _nodeSub.LinkClicked += _ => { if (StepPlace() is { } p) ShowPlaceView(p.Key); };
         _whereNow.Cursor = Cursors.Hand;
@@ -162,6 +160,8 @@ public sealed partial class SchedulePanel
         talkPage.Controls.Add(_dialoguePage);
         talkPage.Controls.Add(_tagsSplit);
         talkPage.Controls.Add(tagsPage);
+        talkPage.Resize += (_, _) => PlaceTags();
+        _dialogue.Layout += (_, _) => { if (_tagsOver) CoverList(); };
         _main[0] = _dayBox; _main[1] = talkPage;
         var box = new TabBox { Dock = DockStyle.Fill };
         foreach (var p in _main) box.Controls.Add(p);
@@ -181,6 +181,34 @@ public sealed partial class SchedulePanel
         lower.Controls.Add(viewRow);
         ApplyInspector();
         return lower;
+    }
+
+    /// The tags lie over the line list: the window is too narrow to put them beside it.
+    bool _tagsOver;
+
+    /// The tags beside the lines while the list and the editor keep their room; else over the list, under its search row,
+    /// with the editor they go into still in sight.
+    void PlaceTags()
+    {
+        if (_main[1] is not { } talk || _pages[3] is not { } tags || talk.ClientSize.Width <= 0) return;
+        bool on = _dialogue.TagsShown, over = talk.ClientSize.Width - tags.Width - _tagsSplit.Width < Shell2.Metrics.Lines(this, 36);
+        if (_tagsOver) over = talk.ClientSize.Width - _tagsWide - _tagsSplit.Width < Shell2.Metrics.Lines(this, 36);
+        if (over != _tagsOver)
+        {
+            _tagsOver = over;
+            if (over) { _tagsWide = tags.Width; tags.Dock = DockStyle.None; tags.BringToFront(); }
+            else { tags.Width = _tagsWide; tags.Dock = DockStyle.Right; talk.Controls.SetChildIndex(tags, talk.Controls.Count - 1); }
+        }
+        _tagsSplit.Visible = on && !over;
+        if (over) CoverList();
+    }
+    int _tagsWide;
+
+    void CoverList()
+    {
+        var (talk, tags) = (_main[1], _pages[3]);
+        var at = talk.RectangleToClient(_dialogue.RectangleToScreen(_dialogue.ListArea));
+        if (tags.Bounds != at) tags.Bounds = at;
     }
 
     void ViewNote(bool lines) => _viewNote.Text = lines
@@ -212,8 +240,7 @@ public sealed partial class SchedulePanel
     {
         var page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 6), Visible = false };
         _placeSays.Columns.Add("Label", 90); _placeSays.Columns.Add("Line", 300);
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 2, 0, 2) };
-        buttons.Controls.AddRange([_linesHere, _newLineHere, _removePlace, _movePlace, _placeBack]);
+        var buttons = new ActionRow(_placeBack, _linesHere, _newLineHere) { Folds = true, Tips = _tips, Padding = new Padding(0, 3, 0, 3) }.More(_movePlace).More(_removePlace);
         var others = Kicker("OTHER PLACES");
         var lines = new Panel { Dock = DockStyle.Fill };
         lines.Controls.Add(_placeSays);
@@ -248,9 +275,7 @@ public sealed partial class SchedulePanel
         var page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 6), Visible = false };
         _rowSteps.Columns.Add("When", 110); _rowSteps.Columns.Add("Plays", 220);
         _rowSays.Columns.Add("Conversation", 140); _rowSays.Columns.Add("Line", 260);
-        var pin = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        _onlyHere.Margin = new Padding(8, 4, 0, 4);
-        pin.Controls.AddRange([_always, _onlyHere, _rowBack]);
+        var pin = new ActionRow(_rowBack, _always, _onlyHere) { Padding = new Padding(0, 3, 0, 3) };
         // the steps and the lines share what is left, side by side
         var lists = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
@@ -294,7 +319,8 @@ public sealed partial class SchedulePanel
     {
         var head = new Panel { Dock = DockStyle.Top, Height = 34 };
         var title = new Label { Text = "MOVE", AutoSize = true, Font = Theme.TitleFont(10f), Tag = "gold", Location = new Point(0, 8) };
-        _drawerSwitch.Location = new Point(64, 4);
+        void PlaceSwitch() => _drawerSwitch.Location = new Point(Math.Max(64, title.Right + 8), 4);
+        title.SizeChanged += (_, _) => PlaceSwitch(); PlaceSwitch();
         head.Controls.Add(title);
         head.Controls.Add(_drawerSwitch);
         head.Controls.Add(_drawerClose);
@@ -304,23 +330,32 @@ public sealed partial class SchedulePanel
         _tips.SetToolTip(_drawerSwitch, "This step: move the selected step to another time or row, or keep it in storage. New Location: put the character somewhere else in the game.");
 
         // ---- "This step": the step, where it goes, storage (everything the storage box had)
-        var moveRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        moveRow.Controls.AddRange([Lbl("To time"), _moveTime, Lbl("To row"), _moveRow, _moveGo]);
-        var keepRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        keepRow.Controls.AddRange([_drawerKeep, _drawerRemove, Note("or drag the node: this drawer opens by itself")]);
+        static ActionRow Row(params Control[] cs) => new(cs) { Padding = new Padding(0, 2, 0, 2) };
+        var timeRow = Row(Lbl("To time"), _moveTime);
+        var moveRow = Row(Lbl("To row"), _moveRow, _moveGo);
+        ActionRow.Align(timeRow, moveRow);
+        var keepRow = Row(_drawerKeep, _drawerRemove, Note("or drag the node: this drawer opens by itself"));
         var storeHead = new Panel { Dock = DockStyle.Top, Height = 30 };
         storeHead.Controls.Add(new Label { Text = "drag a node out onto the timeline", Dock = DockStyle.Right, AutoSize = true, Tag = "muted", Padding = new Padding(0, 8, 0, 0) });
         storeHead.Controls.Add(_storageTitle);
-        // storage's tools in one wrapping block under the stored nodes: length, the game's animations, imported ones, import
-        FlowLayoutPanel Group(params Control[] cs) { var g = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 14, 0) }; g.Controls.AddRange(cs); return g; }
-        var storeTools = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 4, 0, 0) };
-        storeTools.Controls.AddRange([Group(Lbl("Length"), _length, Lbl("min"), _placeHere, _binRemove), Group(Lbl("Animation"), _newAnim, _newNode),
-            Group(Lbl("Imported"), _importedAnim, _newImported), Group(_importAnim, _clearImports)]);
+        // storage's tools in three columns under the stored nodes: what it is, its box, its buttons
+        ActionRow[] tools = [Row(Lbl("Length"), _length, Lbl("min")).Group(_placeHere, _binRemove), Row(Lbl("Animation"), _newAnim, _newNode), Row(Lbl("Imported"), _importedAnim, _newImported)];
+        foreach (var t in tools) { t.Folds = true; t.Tips = _tips; }
+        tools[2].More(_importAnim).More(_clearImports);
+        ActionRow.Align(tools);
+        var storeTools = new Panel { Dock = DockStyle.Bottom, Padding = new Padding(0, 4, 0, 0) };
+        foreach (var t in tools) { storeTools.Controls.Add(t); t.BringToFront(); }
+        // (one line each)
+        void FitTools() => storeTools.Height = storeTools.Padding.Vertical + tools.Sum(t => t.Padding.Vertical + Shell2.Metrics.ButtonH(storeTools));
+        storeTools.FontChanged += (_, _) => FitTools();
+        FitTools();
+        _length.Width = 142;   // with "min" as wide as the boxes under it
         // two columns (room at 1280 x 768): left, the step and where it goes; right, storage
         var left = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 12, 0) };
         left.Controls.Add(keepRow);
         left.Controls.Add(_movePlan);
         left.Controls.Add(moveRow);
+        left.Controls.Add(timeRow);
         left.Controls.Add(_moveTitle);
         _movePlan.Height = 36;
         var right = new Panel { Dock = DockStyle.Fill };
@@ -403,7 +438,6 @@ public sealed partial class SchedulePanel
         _placeKey = null; _rowShown = null;
         ShowInspector(InspectorView.Step);
         _drawerSwitch.SetText(1, _current == null ? "New Location" : PeopleNames.Name(_current.Character) + " · New Location");
-        _drawerSwitch.Location = new Point(64, 4);
         if (_drawerOpen && _drawerSide == MoveSide.Step) FillMoveStep();
     }
 
@@ -439,14 +473,14 @@ public sealed partial class SchedulePanel
         return day.Places[0];
     }
 
-    /// After the step view was filled: "Move ▸", the place and row buttons, the drawer's step side.
+    /// After the step view was filled: its buttons, the place and row buttons, the drawer's step side.
     void AfterNode()
     {
         if (_placePage == null) return;
         bool has = _timeline.Selected != null && _timeline.SelectedSchedule != null;
-        _moveStep.Enabled = _drawerKeep.Enabled = has;
+        _drawerKeep.Enabled = has;
         // the step view: what it plays and its buttons; nothing selected: where it stands and its rows (4.1, 4.4)
-        if (_animRow != null) foreach (Control c in _animRow.Controls) c.Visible = has || c == _importDay;
+        if (_animRow is { } row) foreach (Control c in row.Controls) if (c != _importDay && c != row.MoreButton) row.Show(c, has);
         _standsRow.Visible = !has;
         _drawerRemove.Enabled = _remove.Enabled;
         FillChips();
@@ -464,28 +498,33 @@ public sealed partial class SchedulePanel
         string sig = (_current?.Name ?? "") + "|" + string.Join(";", places.Select(p => p.Key + p.InGame + p.Unsaved)) + "|" + string.Join(";", rows.Select(r => r.Table.Index + (r.Area ?? r.Label)));
         if (sig == _chipsFor) return;
         _chipsFor = sig;
-        // one wrapping row (room at 1280 for the lines under it): "Where it stands [⌂ …]   Rows [Default] [After …]"
-        Chips(_standsRow, places.Count == 0 ? null : "Where it stands", places.Select(p => ("⌂ " + p.Where + (p.InGame ? "" : " · moved"), NpcDay.PlaceDetail(p), (Action)(() => ShowPlaceView(p.Key)))));
-        Chips(_standsRow, rows.Count == 0 ? null : "Rows", rows.Select(r => (Short(r.Area ?? r.Label, 26), $"{r.Area ?? r.Label}: its condition, its steps and its lines", (Action)(() => ShowRowView(_current!, r.Table.Index)))), keep: true);
+        Chips(_standsRow,
+            ("Where it stands", places.Select(p => ("⌂ " + p.Where + (p.InGame ? "" : " · moved"), NpcDay.PlaceDetail(p), (Action)(() => ShowPlaceView(p.Key))))),
+            ("Rows", rows.Select(r => (Short(r.Area ?? r.Label, 26), $"{r.Area ?? r.Label}: its condition, its steps and its lines", (Action)(() => ShowRowView(_current!, r.Table.Index))))));
     }
 
-    void Chips(FlowLayoutPanel row, string? title, IEnumerable<(string Text, string Tip, Action Go)> items, bool keep = false)
+    /// Rows of a caption and its chips, in place of the ones that were there; more chips than fit go on under the first.
+    /// A row without chips isn't shown.
+    void Chips(Panel host, params (string Title, IEnumerable<(string Text, string Tip, Action Go)> Items)[] rows)
     {
-        row.SuspendLayout();
-        if (!keep) foreach (Control c in row.Controls.Cast<Control>().ToList()) { row.Controls.Remove(c); c.Dispose(); }
-        if (title != null)
+        host.SuspendLayout();
+        foreach (Control c in host.Controls.Cast<Control>().ToList()) { host.Controls.Remove(c); c.Dispose(); }
+        List<ActionRow> made = [];
+        foreach (var (title, items) in rows)
         {
-            row.Controls.Add(Note(title));
-            foreach (var (text, tip, go) in items)
+            var chips = items.Select(i =>
             {
-                var b = new Button { Text = text, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 1, 6, 1) };
-                b.Click += (_, _) => go();
-                _tips.SetToolTip(b, tip);
-                row.Controls.Add(b);
-            }
+                var b = new Button { Text = i.Text, UseMnemonic = false };
+                b.Click += (_, _) => i.Go();
+                _tips.SetToolTip(b, i.Tip);
+                return b;
+            }).ToArray();
+            if (chips.Length > 0) made.Add(new ActionRow([Note(title), .. chips]) { KeepAll = true, Padding = new Padding(0, 2, 0, 2) });
         }
-        Theme.Apply(row);
-        row.ResumeLayout();
+        ActionRow.Align([.. made]);
+        foreach (var r in made) { host.Controls.Add(r); r.BringToFront(); }
+        Theme.Apply(host);
+        host.ResumeLayout();
     }
 
     static string Short(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
@@ -518,7 +557,7 @@ public sealed partial class SchedulePanel
             _placeFacts.Facts = [];
             _placeSays.EndUpdate();
             _linesHere.Enabled = _newLineHere.Enabled = _removePlace.Enabled = false;
-            Chips(_otherPlaces, null, []);
+            Chips(_otherPlaces);
             return;
         }
         _placeKicker.Text = $"PLACE · {places.IndexOf(p) + 1} OF {places.Count}";
@@ -541,7 +580,7 @@ public sealed partial class SchedulePanel
         bool own = _current is { InPack: false };
         _linesHere.Enabled = _newLineHere.Enabled = own;
         _removePlace.Enabled = own && _session.Places.Ready;
-        Chips(_otherPlaces, places.Count > 1 ? "Go to" : null, places.Where(x => x.Key != p.Key).Select(x => ("⌂ " + x.Where, NpcDay.PlaceDetail(x), (Action)(() => ShowPlaceView(x.Key)))));
+        Chips(_otherPlaces, ("Go to", places.Where(x => x.Key != p.Key).Select(x => ("⌂ " + x.Where, NpcDay.PlaceDetail(x), (Action)(() => ShowPlaceView(x.Key))))));
         if (_otherTitle != null) _otherTitle.Visible = places.Count > 1;
     }
 
@@ -612,7 +651,7 @@ public sealed partial class SchedulePanel
             {
                 _rowKicker.Text = "ROW"; _rowName.Text = "This row is gone"; _rowSentence.Text = "It was undone or swapped away. Pick another row, or press Esc.";
                 _always.Enabled = _onlyHere.Enabled = false;
-                Chips(_rowPlaces, null, []);
+                Chips(_rowPlaces);
                 return;
             }
             var row = day.Rows.First(x => x.Table.Index == t.Index);
@@ -626,8 +665,8 @@ public sealed partial class SchedulePanel
             _always.Text = home.Count > 0 ? $"Always at {string.Join(" and ", home)}" : "Always use it";
             _always.Enabled = !s.InPack && _session.Places.Ready;
             _onlyHere.Enabled = _always.Enabled && home.Count > 0;
-            Chips(_rowPlaces, row.Places.Count == 0 ? "No place goes with this row's flag: it plays wherever the character stands." : "Shows at",
-                row.Places.Select(p => ("⌂ " + p.Where, NpcDay.PlaceDetail(p), (Action)(() => ShowPlaceView(p.Key)))));
+            Chips(_rowPlaces, ("Shows at", row.Places.Select(p => ("⌂ " + p.Where, NpcDay.PlaceDetail(p), (Action)(() => ShowPlaceView(p.Key))))));
+            if (row.Places.Count == 0) { var none = new ActionRow(Note("No place goes with this row's flag: it plays wherever the character stands.")); _rowPlaces.Controls.Add(none); Theme.Apply(none); }
             foreach (var seg in Timeline.Segments(t))
                 _rowSteps.Items.Add(new ListViewItem([$"{ScheduleEntry.Clock(seg.Start)}–{ScheduleEntry.Clock(seg.End)}", Facts(s.Character)?.BoundClip(seg.Entry.Animation) ?? seg.Entry.Animation]) { Tag = seg.Start % Timeline.Day });
             foreach (var (conv, file, label, text) in _dialogue.LinesOfRow(s.Character, s.Name, t.Index))

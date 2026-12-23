@@ -771,7 +771,7 @@ public static class EquipmentFit
                 // distance that clears every pose; the least deep one when none does
                 // distance that clears every pose, raised a little when that clears it sooner (a coat that flares out
                 // lower down); the least deep place when none does
-                var outward = Outward(model, b);
+                var outward = Outward(model);
                 var up = Vector3.UnitY;
                 float bestLen = float.MaxValue;
                 foreach (float u in new[] { 0f, 0.03f, 0.06f, 0.09f })
@@ -1013,7 +1013,7 @@ public static class EquipmentFit
     }
 
     /// Straight out from the body for a back or hip attach point, in rest model space: the model's back, level.
-    static Vector3 Outward(PreviewModel m, int bone) => new(0, 0, -Front(m));
+    static Vector3 Outward(PreviewModel m) => new(0, 0, -Front(m));
 
     /// +1 when the model faces +Z (its toes in front of its ankles), else −1.
     static float Front(PreviewModel m)

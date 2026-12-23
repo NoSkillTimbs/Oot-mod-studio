@@ -1,11 +1,12 @@
 using OotModStudio.Dialogue;
+using OotModStudio.Gui.Shell2;
 
 namespace OotModStudio.Gui.Schedule;
 
 /// Asks for the label of a new line (pre-filled with the next free name of the file's pattern). For a character
 /// placed somewhere new it first asks where the line is said: at one of those places (lines of its own there, the
 /// default: a line no conversation uses is never shown in the game), or nowhere yet (a label in the file only).
-internal sealed class NewLineDialog : Form
+internal sealed class NewLineDialog : FooterDialog
 {
     readonly ComboBox _where = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly IReadOnlyList<(string Key, string Title)> _places;
@@ -15,8 +16,7 @@ internal sealed class NewLineDialog : Form
     readonly TextBox _label = new() { BorderStyle = BorderStyle.FixedSingle };
     readonly CheckBox _copy = new() { AutoSize = true };
     readonly Label _problem = new() { Tag = "warn", AutoEllipsis = true };
-    readonly Button _ok = new() { Text = "Add line", Tag = "primary", DialogResult = DialogResult.OK };
-    readonly Button _cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel };
+    readonly Button _ok, _cancel;
     readonly DialogueStore _store;
     readonly string _file;
 
@@ -27,37 +27,30 @@ internal sealed class NewLineDialog : Form
     {
         _store = store; _file = file; _places = places ?? [];
         Text = "New line";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-        StartPosition = FormStartPosition.CenterParent;
-        Font = Theme.UiFont(9.5f);
-        ClientSize = new Size(440, 176);
+
         string shortFile = file.EndsWith(".msbt", StringComparison.Ordinal) ? file[..^5] : file;
-        var intro = new Label { Text = $"Label of the new line in {shortFile}", AutoEllipsis = true, Bounds = new Rectangle(14, 12, 412, 20) };
-        _label.Bounds = new Rectangle(14, 36, 412, 24);
+        var intro = new Label { Text = $"Label of the new line in {shortFile}", UseMnemonic = false };
         _label.Text = store.NextLabel(file, selected != null && selected.File == file ? selected.Label : null);
-        _copy.Location = new Point(14, 68);
+
         _copy.Text = selected != null ? $"Start with a copy of {selected.Label}'s text" : "Start with a copy of the selected line";
         _copy.Enabled = selected != null;
-        _problem.Bounds = new Rectangle(14, 94, 412, 36);
-        var note = new Label { Tag = "muted", Text = "Letters, digits and underscores.", Bounds = new Rectangle(14, 94, 412, 36) };
-        _ok.Bounds = new Rectangle(232, 136, 96, 28);
-        _cancel.Bounds = new Rectangle(334, 136, 92, 28);
-        Controls.AddRange([intro, _label, _copy, _problem, note, _ok, _cancel]);
+        // what is wrong with the label, or what it may be, in the same place
+        var note = new Label { Tag = "muted", Text = "Letters, digits and underscores.", Dock = DockStyle.Fill };
+        _problem.Dock = DockStyle.Fill;
+        var words = new Panel();
+        words.Controls.AddRange([_problem, note]);
+        List<(Control, double)> rows = [(intro, 0), (_label, 0), (_copy, 0), (words, 2.2)];
         if (_places.Count > 0)
         {
-            // "Where is it said?" above the rest, which moves down
-            int dy = 58;
-            ClientSize = new Size(ClientSize.Width, ClientSize.Height + dy);
-            foreach (Control c in Controls) c.Top += dy;
-            var ask = new Label { Text = "Where is it said?", Bounds = new Rectangle(14, 12, 412, 20) };
-            _where.Bounds = new Rectangle(14, 34, 412, 24);
+            rows.InsertRange(0, [(new Label { Text = "Where is it said?" }, 0), (_where, 0)]);
             foreach (var (_, title) in _places) _where.Items.Add(title.Replace("  ·  Experimental", ""));
             _where.Items.Add(Nowhere);
             _where.SelectedIndex = 0;
-            Controls.AddRange([ask, _where]);
             _where.SelectedIndexChanged += (_, _) => Check();
         }
+        Stack(28, [.. rows]);
+        _ok = AddButton("Add line", primary: true); _ok.DialogResult = DialogResult.OK;
+        _cancel = AddButton("Cancel"); _cancel.DialogResult = DialogResult.Cancel;
         AcceptButton = _ok; CancelButton = _cancel;
         _label.TextChanged += (_, _) => Check();
         void Check()
@@ -78,11 +71,5 @@ internal sealed class NewLineDialog : Form
         Theme.Apply(this);
         Check();
         Shown += (_, _) => { _label.Focus(); _label.SelectAll(); };
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Font.Dispose();
-        base.Dispose(disposing);
     }
 }

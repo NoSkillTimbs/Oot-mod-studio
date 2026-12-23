@@ -265,10 +265,11 @@ public static class ModelImporter
         // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
+        bool madeUpTints = ext == ".gltf" && UmodelTints(file);
         foreach (var m in scene.Materials)
         {
             var sm = new SourceMaterial { Name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name };
-            if (m.HasColorDiffuse) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
+            if (m.HasColorDiffuse && !madeUpTints) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
             // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
             if (gltfAlpha.TryGetValue(sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
@@ -535,9 +536,9 @@ public static class ModelImporter
     /// outside it ("刻晴/刻晴.pmx", an MMD download) becomes "??" and can't be opened. Such a file is read from a copy
     /// under an ASCII path, with the files it opens itself beside it (an OBJ's .mtl, a glTF's .bin, by their own names);
     /// textures are still found from the original folder (<see cref="TextureFinder"/> is given the real path).
-    /// A .dae with two slips some exporters make, put right in a copy: an accessor that names its array without the "#", and
-    /// an image path in a &lt;ref&gt; of its own (Collada 1.5 in a 1.4 file).
-    static string ColladaReadable(string file)
+    /// A .dae with slips some exporters make, put right in a copy: an accessor that names its array without the "#", and
+    /// an image path in a &lt;ref&gt; of its own (Collada 1.5 in a 1.4 file), picture layouts numbered from 1 (ColladaMax).
+    internal static string ColladaReadable(string file)
     {
         var text = File.ReadAllText(file);
         var s = System.Text.RegularExpressions.Regex.Replace(text, "(<accessor\\b[^>]*\\bsource=\")(?=[^\"#:/]+\")", "$1#");
@@ -545,6 +546,15 @@ public static class ModelImporter
         if (System.Text.RegularExpressions.Regex.IsMatch(s, @"<source>[^<]*</source>\s*<instance_image\b"))
             s = System.Text.RegularExpressions.Regex.Replace(s, @"<instance_image\b[^>]*/>", "").Replace("COLLADA version=\"1.5.0\"", "COLLADA version=\"1.4.1\"").Replace("http://www.collada.org/2008/03/COLLADASchema", "http://www.collada.org/2005/11/COLLADASchema");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"<init_from>\s*<ref>([^<]*)</ref>\s*</init_from>", "<init_from>$1</init_from>");
+        // layouts numbered from 1: with none at 0 Assimp joins the seams' corners, leaves the picture upside down and colours by its corner
+        const string Layout = "<input\\b(?=[^>]*\\bsemantic=\"TEXCOORD\")[^>]*>", Set = "(?<=\\bset=\")\\d+(?=\")";
+        var first = System.Text.RegularExpressions.Regex.Matches(s, Layout).Select(x => System.Text.RegularExpressions.Regex.Match(x.Value, Set) is { Success: true } n && int.TryParse(n.Value, out int k) ? k : 0).DefaultIfEmpty(0).Min();
+        if (first > 0)
+        {
+            string Down(System.Text.RegularExpressions.Match n) => int.TryParse(n.Value, out int k) && k >= first ? (k - first).ToString() : n.Value;
+            s = System.Text.RegularExpressions.Regex.Replace(s, Layout, x => System.Text.RegularExpressions.Regex.Replace(x.Value, Set, Down));
+            s = System.Text.RegularExpressions.Regex.Replace(s, "(?<=<bind_vertex_input\\b(?=[^>]*\\binput_semantic=\"TEXCOORD\")[^>]*\\binput_set=\")\\d+(?=\")", Down);
+        }
         if (s == text) return file;
         string dir = Path.Combine(AppPaths.Local, "unicode_read", Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16]);
         Directory.CreateDirectory(dir);
@@ -874,6 +884,14 @@ public static class ModelImporter
         return null;
     }
 
+    /// umodel gives a .gltf's materials the colours of a fixed row (grey, red, green, blue...) to tell them apart: a
+    /// face came out green, the skin purple.
+    static bool UmodelTints(string file)
+    {
+        try { using var f = new StreamReader(file); var head = new char[4096]; return new string(head, 0, f.ReadBlock(head)).Contains("UE Viewer (umodel)", StringComparison.Ordinal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// A folder a rip keeps its pictures in, by its name.
     internal static bool PictureFolder(string name) => ImageFolder.IsMatch(name);
     static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -892,6 +910,7 @@ public static class ModelImporter
         public (string Path, string Why)? Guess(string material)
         {
             var idx = Index();
+            if (MaterialFile(material) is { } written) return (written, "named in the material's own file");
             if (Sheet(material, ColourWords) is { } sheet) return (sheet, "named like the material");
             if (EyePicture(material) is { } iris) return (iris, "the only picture of an eye");
             string? One(string stem) => idx.TryGetValue(stem.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
@@ -901,6 +920,26 @@ public static class ModelImporter
             if (One(Path.GetFileNameWithoutExtension(modelFile)) is { } mf) return (mf, "named like the model");
             var near = Directory.Exists(_dir) ? Directory.EnumerateFiles(_dir).Where(f => ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant())).Take(2).ToList() : [];
             return near.Count == 1 ? (near[0], "the only image next to the model") : null;
+        }
+
+        /// umodel writes each material beside the model ("Material\X.mat": "Diffuse=X_Head_C"): an eyelash or an
+        /// eye takes another material's picture. A layer blended in ("_Br", "_Bb") stands for the colours of the same name.
+        string? MaterialFile(string material)
+        {
+            try
+            {
+                var dir = new DirectoryInfo(_dir);
+                foreach (var d in new[] { dir }.Concat(dir.EnumerateDirectories()).Concat(dir.Parent is { Parent: not null } up ? up.EnumerateDirectories() : []).Where(d => d == dir || PictureFolder(d.Name)))
+                {
+                    var f = Path.Combine(d.FullName, material + ".mat"); if (!File.Exists(f)) continue;
+                    if (File.ReadLines(f).Take(40).FirstOrDefault(l => l.StartsWith("Diffuse=", StringComparison.Ordinal))?[8..].Trim().ToLowerInvariant() is not { Length: > 0 } name) return null;
+                    var blend = System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_c");
+                    foreach (var n in new[] { blend, name }) if (Index().TryGetValue(n, out var l) && l.Count > 0) return l.OrderBy(x => x.Length).First();
+                    return null;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+            return null;
         }
 
         /// "4jtr01t0 eye_l" beside "t_4jtr01_iris": an eye takes the one picture of an iris there is, else the one of an eye.
@@ -981,7 +1020,23 @@ public static class ModelImporter
         public bool StoodIn(string reference) => _stoodIn.Contains(reference);
         /// A material name a converter makes up when it has none.
         public static bool Placeholder(string material) => System.Text.RegularExpressions.Regex.IsMatch(material, @"^dummy_?mat(erial)?[_ .]?\d*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        public string? StandIn(string reference) { var f = Beside(ColourWords); if (f != null) _stoodIn.Add(reference); return f; }
+        public string? StandIn(string reference) { var f = Beside(ColourWords) ?? Listed(); if (f != null) _stoodIn.Add(reference); return f; }
+
+        /// The colour sheet most of the material files beside the model name ("Other[0]=A_base" beside B_body.gltf): a
+        /// form that wears another one's colours.
+        string? Listed()
+        {
+            try
+            {
+                if (new DirectoryInfo(_dir).Parent is not { Parent: not null } up) return null;
+                var files = up.EnumerateDirectories().Where(d => PictureFolder(d.Name)).SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+                var sheets = files.Where(f => ImageExt.Contains(f.Extension.ToLowerInvariant()) && Path.GetFileNameWithoutExtension(f.Name).Split('_') is { Length: > 1 } w && ColourWords.Contains(w[^1].ToLowerInvariant())).GroupBy(f => Path.GetFileNameWithoutExtension(f.Name), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().FullName, StringComparer.OrdinalIgnoreCase);
+                if (sheets.Count == 0) return null;
+                return files.Where(f => f.Extension.Equals(".mat", StringComparison.OrdinalIgnoreCase)).Take(200).SelectMany(f => File.ReadLines(f.FullName).Take(40)).Select(l => l[(l.IndexOf('=') + 1)..].Trim()).Where(sheets.ContainsKey)
+                    .GroupBy(n => n, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => sheets[g.Key]).FirstOrDefault();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        }
 
         /// The colour sheet in a Material or Texture folder beside the model's own folder, named like the model ("BLN_base"
         /// for Mesh\BLN_body.fbx): rips whose converter wrote placeholder names into the model. The first colour set.
@@ -1069,6 +1124,9 @@ public static class ModelImporter
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
             Scan(_dir, 2);
+            // none there: in the picture folder beside the model's own ("Model\X.gltf" and "Texture\X_C.dds")
+            try { if (_byName.Count == 0 && new DirectoryInfo(_dir).Parent is { Parent: not null } up) foreach (var d in up.EnumerateDirectories().Where(d => PictureFolder(d.Name))) Scan(d.FullName, 1); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             return _byName;
         }
     }

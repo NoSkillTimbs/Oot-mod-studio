@@ -501,7 +501,7 @@ public static class SwapCheck
         progress?.Report((0.4, $"measuring {samples.Count} frames"));
         var bindWorld = m.World(bindPose);
         var bindSkin = m.Bones.Select(b => Matrix4x4.Identity).ToArray();
-        var baseline = groups.Select(g => Exposed(s, g, bindWorld, bindSkin, scale, null)).ToArray();
+        var baseline = groups.Select(g => Exposed(s, g, bindWorld, bindSkin, null)).ToArray();
         var stretchAt = new float[samples.Count][];
         var stretchGame = new float[samples.Count][];
         var exposed = new float[samples.Count][];
@@ -518,7 +518,7 @@ public static class SwapCheck
                 sg[b] = smp.TargetWorld != null && ti >= 0 ? Rel(smp.TargetWorld, ti, tp, tlen, scale) : 0;
             }
             stretchAt[k] = st; stretchGame[k] = sg;
-            exposed[k] = groups.Select(g => Exposed(s, g, smp.World, smp.Skin, scale, null)).ToArray();
+            exposed[k] = groups.Select(g => Exposed(s, g, smp.World, smp.Skin, null)).ToArray();
             var sp = new float[islands.Count];
             for (int q = 0; q < islands.Count; q++) sp[q] = Gap(s, islands[q], smp.Skin) - islands[q].RestGap;
             sep[k] = sp;
@@ -567,7 +567,7 @@ public static class SwapCheck
             if (at < 0) continue;
             var grp = groups[g]; var smp = samples[at]; var clip = clips[smp.Clip];
             var list = new List<(int, int)>();
-            Exposed(s, grp, smp.World, smp.Skin, scale, list);
+            Exposed(s, grp, smp.World, smp.Skin, list);
             var f = new CheckFinding
             {
                 Kind = CheckKind.Clipping, Key = "clip:" + grp.Limb, Clip = clip.Name, Archive = clip.Archive, Frame = smp.Frame, Amount = best,
@@ -874,7 +874,7 @@ public static class SwapCheck
     }
 
     /// Share of the group's covered limb vertices outside the cloth around them (0 when too little is covered).
-    static float Exposed(CheckSubject s, ClipGroup g, Matrix4x4[] world, Matrix4x4[] skin, float scale, List<(int, int)>? exposedOut)
+    static float Exposed(CheckSubject s, ClipGroup g, Matrix4x4[] world, Matrix4x4[] skin, List<(int, int)>? exposedOut)
     {
         const int A = 36;
         var m = s.Model;

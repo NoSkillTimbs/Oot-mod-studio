@@ -31,6 +31,8 @@ internal sealed class GpuModel : IDisposable
     }
 
     public PreviewModel Model { get; }
+    /// The bones its own file hides (worn gear and attachments; the character's are the viewport's).
+    public HashSet<string> DefaultHidden { get; }
     public Mesh[] Meshes { get; }
     public int BoneTexture { get; }
     public int BoneCount { get; private set; }
@@ -39,8 +41,9 @@ internal sealed class GpuModel : IDisposable
     public GpuModel(PreviewModel model)
     {
         Model = model;
+        DefaultHidden = model.DefaultHidden.ToHashSet(StringComparer.Ordinal);
         Meshes = new Mesh[model.Meshes.Count];
-        for (int i = 0; i < Meshes.Length; i++) Meshes[i] = Build(model.Meshes[i], model.Bones.Count);
+        for (int i = 0; i < Meshes.Length; i++) Meshes[i] = Build(model.Meshes[i], model.Bones.Count, model.Materials.ElementAtOrDefault(model.Meshes[i].Material));
         BoneTexture = GL.GenTexture();
         GL.BindTexture(TextureTarget.Texture2D, BoneTexture);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
@@ -49,8 +52,10 @@ internal sealed class GpuModel : IDisposable
         UploadBones(model.Bones.Count > 0 ? model.Skin(Pose.Bind(model)) : []);
     }
 
-    static Mesh Build(PreviewMesh m, int boneCount)
+    static Mesh Build(PreviewMesh m, int boneCount, PreviewMaterial? material)
     {
+        var uv = m.PictureUv ?? m.Uv0;
+        var move = MaterialMaps.PictureMove(material, m.PictureUv != null);   // the material's own tiling
         int n = m.Positions.Length, infl = Math.Max(1, m.Influences);
         var v = new Vtx[n];
         Span<ushort> b = stackalloc ushort[8];
@@ -74,7 +79,7 @@ internal sealed class GpuModel : IDisposable
             }
             v[i] = new Vtx
             {
-                P = m.Positions[i], N = i < m.Normals.Length ? m.Normals[i] : Vector3.UnitY, Uv = i < (m.PictureUv ?? m.Uv0).Length ? (m.PictureUv ?? m.Uv0)[i] : default,
+                P = m.Positions[i], N = i < m.Normals.Length ? m.Normals[i] : Vector3.UnitY, Uv = i < uv.Length ? Vector2.Transform(uv[i], move) : default,
                 B0 = b[0], B1 = b[1], B2 = b[2], B3 = b[3], B4 = b[4], B5 = b[5], B6 = b[6], B7 = b[7],
                 W0 = new Vector4(w[0], w[1], w[2], w[3]), W1 = new Vector4(w[4], w[5], w[6], w[7]),
                 C = col,

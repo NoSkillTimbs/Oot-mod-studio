@@ -34,7 +34,7 @@ public sealed partial class MainForm
             async Task<List<ReimportPlan.Item>?> Look()
             {
                 List<ReimportPlan.Item>? found = null; List<string> folders = [.. _cfg.SourceFolders, .. _cfg.ModelSources]; string library = _studio.Library.Root;
-                await _jobs.Run("reimport:look", "Looking for the source files", async job => found = await Task.Run(() => ReimportPlan.Of(who, folders, library, job.AsProgress())), new JobOptions(Terminal: true, Cancellable: false));
+                await _jobs.Run("reimport:look", "Looking for the source files", async job => found = await Task.Run(() => ReimportPlan.Of(who, folders, library, job.AsProgress(), shown: ReimportPlan.ShownBy(_studio))), new JobOptions(Terminal: true, Cancellable: false));
                 return found;
             }
             if (await Look() is not { } items || IsDisposed) return;

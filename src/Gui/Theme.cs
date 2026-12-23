@@ -230,7 +230,7 @@ public static class Theme
     static readonly Dictionary<(FontKind, float, FontStyle, float), Font> SharedFonts = [];
 
     /// The same typefaces as <see cref="UiFont(float, FontStyle)"/>, <see cref="TitleFont(float)"/> and
-    /// <see cref="BodyFont(float)"/>, but one shared instance per size: for painting and for controls that are rebuilt
+    /// <c>BodyFont(float)</c>, but one shared instance per size: for painting and for controls that are rebuilt
     /// often. Never dispose what this returns.
     public static Font Shared(FontKind kind, float size, FontStyle style = FontStyle.Regular) => SharedAt(kind, size, style, 1f);
 
@@ -278,7 +278,7 @@ public static class Theme
     public const string MoreGlyph = "⋯";
     static readonly ConditionalWeakTable<Button, object> MoreButtons = new();
 
-    /// A "more actions" button: a square 1.75 lines of its font, with three dots drawn from the line (the "⋯" glyph
+    /// A "more actions" button: a square as high as every button, with three dots drawn from the line (the "⋯" glyph
     /// is a few pixels in every font the program uses). Sized only from its font, so AutoScale's pass can't make it
     /// bigger. Any button Theme styles whose text is "⋯" becomes one too. It keeps its own size: put it where the
     /// layout leaves a control its size (a flow panel, an AutoSize cell, no Dock and not anchored to opposite
@@ -300,7 +300,7 @@ public static class Theme
         b.Padding = Padding.Empty;
         void Fit()
         {
-            int side = Shell2.Metrics.Lines(b, 1.75);
+            int side = Shell2.Metrics.ButtonH(b);
             if (b.Size != new Size(side, side)) b.Size = new Size(side, side);
         }
         b.FontChanged += (_, _) => Fit();
@@ -516,7 +516,7 @@ public static class Theme
                 // the Dark sky: pages and the window paint it, plain containers let it show through
                 // (a scrolling one stays solid: a see-through one smears as it scrolls)
                 if (c is TabPage or Form) Sky.Hook(c);
-                if (Sky.On && c.GetType() is var ty && (ty == typeof(Panel) || ty == typeof(FlowLayoutPanel) || ty == typeof(TableLayoutPanel) || c is Shell2.ContextBar)
+                if (Sky.On && c.GetType() is var ty && (ty == typeof(Panel) || ty == typeof(FlowLayoutPanel) || ty == typeof(TableLayoutPanel) || c is Shell2.ContextBar or ActionRow)
                     && c is not ScrollableControl { AutoScroll: true }) c.BackColor = Color.Transparent;
                 // a slider over the sky: see-through where Windows allows it (else it keeps the page colour)
                 if (Sky.On && c is TrackBar) try { c.BackColor = Color.Transparent; } catch (ArgumentException) { }

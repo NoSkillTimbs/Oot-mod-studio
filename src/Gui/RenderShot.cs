@@ -18,8 +18,7 @@ public static class RenderShot
         var vp = new ModelViewport { Dock = DockStyle.Fill, Background = ViewportBackground.Gradient, ShowGrid = false, Textures = textures };
         form.Controls.Add(vp);
         form.Show();
-        vp.Model = model; vp.Camera.Distance *= 0.85f;   // it fills a small picture
-        foreach (var b in model.DefaultHidden) vp.HiddenBones.Add(b);
+        PreviewScene.Put(vp, model); vp.Camera.Distance *= 0.85f;   // it fills a small picture
         string tmp = Path.Combine(Path.GetTempPath(), $"oms_{Guid.NewGuid():N}.png");
         try
         {
@@ -38,8 +37,7 @@ public static class RenderShot
         form.Controls.Add(vp);
         form.Show();
         Application.DoEvents();
-        vp.Model = model;
-        foreach (var b in model.DefaultHidden) vp.HiddenBones.Add(b);
+        PreviewScene.Put(vp, model);
         setup?.Invoke(vp);
         vp.SavePng(png, width, height);
         form.Close();

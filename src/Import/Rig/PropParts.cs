@@ -16,6 +16,7 @@ namespace OotModStudio.Import.Rig;
 /// What is left out keeps its line in the Parts list with the reason (<see cref="SourceModel.LooseParts"/>); a tick brings it back.
 public static class PropParts
 {
+    public const string SecondHands = "a second pair of hands beside the arms, for one move of its own game";
     public const string Marks = "a layer of marks (dirt, damage) whose texture isn't in the download";
     public const string Shine = "a layer of shine over the same surface (black and white), which the game draws itself";
     public const string Shut = "eyelids made shut, covering the eyes";
@@ -192,20 +193,56 @@ public static class PropParts
         if (parts.Count < 2) return;
         var big = parts[0]; var d = big.Hi - big.Lo; float near = 0.03f * d.Length(); if (!(near > 0)) return;
         (int, int, int) At(Vector3 p) => ((int)MathF.Floor(p.X / near), (int)MathF.Floor(p.Y / near), (int)MathF.Floor(p.Z / near));
-        HashSet<(int, int, int)>? cells = null;
+        HashSet<(int, int, int)>? cells = null; bool Blank(string part) => src.Meshes.Where(m => src.ObjectOf(m.Name) == part).All(Unpainted) && src.Meshes.Any(m => src.ObjectOf(m.Name) == big.Name && !Unpainted(m));
         foreach (var o in parts.Skip(1))
         {
             if (o.Tris > big.Tris / 4 || o.Tris < 100) continue;
             var off = Vector3.Abs(o.Lo - big.Lo) + Vector3.Abs(o.Hi - big.Hi);
-            // the top may be lower: the shape leaves tall hair out (Teen Gohan's)
-            if (off.X > 0.1f * d.X || MathF.Abs(o.Lo.Y - big.Lo.Y) > 0.05f * d.Y || MathF.Abs(o.Hi.Y - big.Hi.Y) > 0.15f * d.Y || off.Z > 0.4f * d.Z) continue;
+            // the top may be lower: the shape leaves tall hair out; much lower only when it follows all below it
+            float short_ = MathF.Abs(o.Hi.Y - big.Hi.Y) / d.Y;
+            if (off.X > 0.1f * d.X || MathF.Abs(o.Lo.Y - big.Lo.Y) > 0.05f * d.Y || short_ > 0.35f || off.Z > (Blank(o.Name) ? 0.7f : 0.4f) * d.Z) continue;
+            if (short_ > 0.15f && Along([.. big.Pts.Where(p => p.Y < o.Hi.Y)], o.Pts, near) < (Blank(o.Name) ? 0.6f : 0.85f)) continue;
             cells ??= big.Pts.Select(At).ToHashSet();
             int on = o.Pts.Count(p => { var (x, y, z) = At(p); for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) if (cells.Contains((x + a, y + b, z + c))) return true; return false; });
-            if (on > 0.95f * o.Pts.Count) src.LooseParts[o.Name] = Double;
+            if (on > (Blank(o.Name) ? 0.85f : 0.95f) * o.Pts.Count) src.LooseParts[o.Name] = Double;
         }
     }
 
-    /// Eyelids that are a part of their own and lie shut over open eyes in the file: its own game turns
+    /// The same inside one part: a file that names the body and its crude copy alike, told apart by the material only. Skin
+    /// or a coat over a whole figure lies along it too, so here the copy must also follow nearly all of the rest.
+    static void DoublesInside(SourceModel src)
+    {
+        var seen = src.Meshes.Where(m => !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && !src.HiddenInFile.Contains(src.ObjectOf(m.Name)) && m.TriangleCount > 0).ToList();
+        foreach (var m in seen.Where(m => m.TriangleCount >= 100 && src.Meshes.Count(x => src.ObjectOf(x.Name) == src.ObjectOf(m.Name)) > 1).ToList())
+        {
+            // of the corners the triangles use: a mesh may keep the whole part's
+            static List<Vector3> Used(MeshData x) => [.. x.Indices.Distinct().Select(i => x.Positions[i])];
+            var others = seen.Where(x => x != m && !src.LooseParts.ContainsKey(src.ObjectOf(x.Name))).ToList(); if (others.Sum(x => x.TriangleCount) < 4 * m.TriangleCount) continue;
+            var own = Used(m); var rest = others.SelectMany(Used).ToList();
+            Vector3 lo = rest.Aggregate(Vector3.Min), hi = rest.Aggregate(Vector3.Max), d = hi - lo, a = own.Aggregate(Vector3.Min), b = own.Aggregate(Vector3.Max), off = Vector3.Abs(a - lo) + Vector3.Abs(b - hi);
+            if (off.X > 0.1f * d.X || MathF.Abs(a.Y - lo.Y) > 0.05f * d.Y || MathF.Abs(b.Y - hi.Y) > 0.35f * d.Y) continue;
+            float near = 0.03f * d.Length(); bool blank = Unpainted(m) && !others.All(Unpainted); if (!(near > 0) || off.Z > (blank ? 0.7f : 0.4f) * d.Z || Along(own, rest, near) < (blank ? 0.85f : 0.95f) || Along([.. rest.Where(p => p.Y < b.Y)], own, near) < (blank ? 0.6f : 0.85f)) continue;
+            src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Double;
+        }
+    }
+
+    /// All of it on one spot of the picture: a shape nobody was meant to see in colour, when the rest of the model is painted.
+    static bool Unpainted(MeshData m)
+    {
+        if (m.Uv0.Length < m.VertexCount || m.Indices.Length == 0) return true;
+        Vector2 a = new(float.MaxValue), b = new(float.MinValue); foreach (var i in m.Indices) { a = Vector2.Min(a, m.Uv0[i]); b = Vector2.Max(b, m.Uv0[i]); }
+        return b.X - a.X < 0.01f && b.Y - a.Y < 0.01f;
+    }
+
+    /// The share of <paramref name="pts"/> with a point of <paramref name="of"/> about <paramref name="near"/> away.
+    static float Along(List<Vector3> pts, List<Vector3> of, float near)
+    {
+        (int, int, int) At(Vector3 p) => ((int)MathF.Floor(p.X / near), (int)MathF.Floor(p.Y / near), (int)MathF.Floor(p.Z / near));
+        var cells = of.Select(At).ToHashSet();
+        return pts.Count(p => { var (x, y, z) = At(p); for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) if (cells.Contains((x + a, y + b, z + c))) return true; return false; }) / (float)Math.Max(1, pts.Count);
+    }
+
+    /// Eyelids that are a part of their own and lie shut over open eyes in the file (some files): its own game turns
     /// them up, this one's blinks start from open eyes, so the cat slept through everything.
     static void ShutLids(SourceModel src)
     {
@@ -224,6 +261,8 @@ public static class PropParts
         {
             var m = src.Meshes[i]; if (m.Weights.Length < m.VertexCount * K || src.LooseParts.ContainsKey(src.ObjectOf(m.Name))) continue;
             var all = Enumerable.Range(0, m.TriangleCount).Where(t => Enumerable.Range(0, 3).All(c => On(m, m.Indices[t * 3 + c], lid) > 0.9f)).ToList(); var own = all.Count == 0 ? all : OffHand(src, i, all, 0);
+            // a mesh of its own for the lids, its rim on the head
+            if (own.Count < m.TriangleCount && m.TriangleCount < 0.2f * src.TriangleCount && m.Indices.Distinct().ToList() is var at && at.Average(v => On(m, v, lid)) > 0.4f && at.Average(v => On(m, v, eye)) < 0.05f) all = own = [.. Enumerable.Range(0, m.TriangleCount)];
             if (own.Count == 0 || own.Count < all.Count) continue;   // sewn to the face: lids like a person's
             int under = eyes.Count(e =>
             {
@@ -295,6 +334,14 @@ public static class PropParts
             float on = 0, all = 0; foreach (var m in o) for (int k = 0; k < m.Weights.Length && k < m.VertexCount * K; k++) { all += m.Weights[k]; if (Top(m.BoneIndices[k])) on += m.Weights[k]; }
             if (all > 0 && on >= 0.4f * all) src.LooseParts[o.Key] = Spare;
         }
+        // the same box inside the body's own part, by its material (a closed box all on the root, or right at the origin)
+        foreach (var m in src.Meshes.Where(m => m.TriangleCount <= 12 && total > 2000 && !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && src.Meshes.Any(x => x != m && src.ObjectOf(x.Name) == src.ObjectOf(m.Name))).ToList())
+        {
+            float on = 0, all = 0; foreach (var v in m.Indices.Distinct()) for (int k = 0; k < K && v * K + k < m.Weights.Length; k++) { all += m.Weights[v * K + k]; if (Top(m.BoneIndices[v * K + k])) on += m.Weights[v * K + k]; }
+            var at = m.Indices.Select(v => m.Positions[v]).ToList(); Vector3 a = at.Aggregate(Vector3.Min), b = at.Aggregate(Vector3.Max);
+            bool marker = total > 0 && ((a + b) / 2).Length() < 0.1f * (b - a).Length() && at.Distinct().Count() == 8;
+            if (all > 0 && on >= 0.4f * all || marker) src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Spare;
+        }
         // "FX_Tube", and a star between the feet (c_st1) and a shadow over the eyes (_10_kage1)
         var fx = src.Bones.Select(b => Regex.IsMatch(b.Name, "^((FX|EFF|VFX)_|c_st\\d+$)", RegexOptions.IgnoreCase)).ToArray();
         foreach (var o in src.Meshes.Select(m => src.ObjectOf(m.Name)).Distinct().Where(o => Regex.IsMatch(o, @"(?<![a-z])kage(?![a-z])", RegexOptions.IgnoreCase)).ToList()) if (src.Meshes.Any(m => src.ObjectOf(m.Name) != o)) src.LooseParts[o] = Effect;
@@ -304,10 +351,13 @@ public static class PropParts
     /// A card of a few triangles bigger than all the rest: a shadow or a glow.
     static void Cards(SourceModel src)
     {
-        Doubles(src);
-        Effects(src);
+        Doubles(src); DoublesInside(src);
+        Effects(src); LeaveOut(src, BoneMapper.SecondHands(src, [.. src.Bones.Select(b => NameClassifier.Classify(b.Name))]), SecondHands);
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)))
             if (o.All(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet)) src.LooseParts[o.Key] = Marks;
+            // the layer goes by the body's name, only its material is its own
+            else foreach (var m in o.Where(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet).ToList())
+                src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Marks;
         static Vector3 Span(IEnumerable<MeshData> l) { Vector3 a = new(float.MaxValue), b = new(float.MinValue); foreach (var m in l) foreach (var p in m.Positions) { a = Vector3.Min(a, p); b = Vector3.Max(b, p); } return b - a; }
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key)).ToList())
             if (o.Sum(m => m.TriangleCount) <= 4 && src.Meshes.Any(m => m.TriangleCount > 4) && Span(o).Length() > Span(src.Meshes.Where(m => src.ObjectOf(m.Name) != o.Key)).Length())

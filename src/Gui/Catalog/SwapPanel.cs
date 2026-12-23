@@ -636,7 +636,7 @@ public sealed class SwapPanel : Panel
         int l = L, s = S, w = ClientSize.Width, h = ClientSize.Height;
         if (w <= 0 || h <= 0) return;
         // under a side panel's title (no heading of its own) the host's padding is the gap above and below
-        int x = s, inner = Math.Max(1, w - 2 * s), y = _showHeading ? s : s / 2, button = (int)Math.Round(1.75 * l);
+        int x = s, inner = Math.Max(1, w - 2 * s), y = _showHeading ? s : s / 2, button = Metrics.ButtonH(this);
 
         if (_showHeading)
         {
@@ -671,10 +671,13 @@ public sealed class SwapPanel : Panel
             // the filter box and, at its right, "Only good fits" (one row: the list keeps its height)
             // (the switch is centred on the box's line: the row is the box's height)
             var ps = OnlyGood.GetPreferredSize(Size.Empty);
-            int sw = OnlyGood.Visible ? Math.Min(inner / 2, ps.Width) : 0, fh = Filter.PreferredHeight;
+            // (words longer than half the row get a row of their own under the box)
+            bool own = OnlyGood.Visible && ps.Width > inner / 2;
+            int sw = OnlyGood.Visible && !own ? ps.Width : 0, fh = Filter.PreferredHeight;
             Filter.SetBounds(x, y, inner - (sw > 0 ? sw + s : 0), fh);
             if (sw > 0) OnlyGood.SetBounds(x + inner - sw, y + (fh - ps.Height) / 2, sw, ps.Height);
             y += fh + s / 2;
+            if (own) { OnlyGood.SetBounds(x, y, Math.Min(inner, ps.Width), ps.Height); y += ps.Height + s / 2; }
         }
         if (DialogueSwitch.Visible)
         {
@@ -691,9 +694,19 @@ public sealed class SwapPanel : Panel
         _onOff.SetBounds(0, fy, inner, l + s / 2);
         fy += l + s / 2 + s / 4;
         // (items have no "From a 3D file…": the button takes the row)
-        int fileW = Math.Min(inner / 2, TextRenderer.MeasureText(_fromFile.Text, _fromFile.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 2 * l);
-        Primary.SetBounds(0, fy, Math.Max(0, inner - (fileW > 0 ? fileW + s : 0)), button);
-        _fromFile.SetBounds(inner - fileW, fy, fileW, button);
+        int fileW = TextRenderer.MeasureText(_fromFile.Text, _fromFile.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + 2 * l;
+        // (under each other when their words don't fit side by side)
+        if (_mode != Mode.Running && TextRenderer.MeasureText(Primary.Text, Primary.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + l + s + fileW > inner)
+        {
+            Primary.SetBounds(0, fy, inner, button);
+            fy += button + s / 2;
+            _fromFile.SetBounds(0, fy, inner, button);
+        }
+        else
+        {
+            Primary.SetBounds(0, fy, Math.Max(0, inner - fileW - s), button);
+            _fromFile.SetBounds(inner - fileW, fy, fileW, button);
+        }
         // while running: the meter and its line, with Cancel where From a 3D file was (wide enough for "Stopping…")
         int cancelW = Math.Min(inner / 3, Math.Max(TextRenderer.MeasureText("Cancel", CancelRun.Font, Size.Empty, TextFormatFlags.NoPrefix).Width,
                                                    TextRenderer.MeasureText("Stopping…", CancelRun.Font, Size.Empty, TextFormatFlags.NoPrefix).Width) + 2 * l);

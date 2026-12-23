@@ -371,11 +371,12 @@ public sealed partial class MainForm : IIntoList
         if (_readiness.Count == 0) _readiness = Readiness.Compute(_cfg, Detected(), null, _gameUpdate);
         // the rows are made again only when they (or their buttons, or the theme) changed since this checklist was last
         // filled: the setup drop-down rebuilt and re-themed every row on each opening (~0.1–0.2 s)
-        var actions = _readiness.ToDictionary(r => r, r => Readiness.ActionsFor(r, notAdded, off));
+        var actions = _readiness.ToDictionary(r => r, r => Actions(r));
+        IReadOnlyList<ReadinessAction> Actions(ReadinessRow r) => Readiness.ActionsFor(r, notAdded, off) is var a && panel == _setupCardPanel ? Readiness.InSettings(r, a) : a;
         if (!_setupThemeHooked) { _setupThemeHooked = true; OnTheme(() => _setupThemeGen++); }
         string key = _setupThemeGen + "\n" + string.Join("\n", _readiness.Select(r => r + " » " + string.Join(" | ", actions[r])));
         if (panel.Controls.Count > 0 && _setupFilled.TryGetValue(panel, out var was) && was == key) return;
-        panel.SetRows(_readiness, r => actions.TryGetValue(r, out var a) ? a : Readiness.ActionsFor(r, notAdded, off));
+        panel.SetRows(_readiness, r => actions.TryGetValue(r, out var a) ? a : Actions(r));
         Theme.Apply(panel);
         _setupFilled.AddOrUpdate(panel, key);
     }
@@ -419,6 +420,12 @@ public sealed partial class MainForm : IIntoList
     void SetupClicked(ReadinessRow row, ReadinessAction action)
     {
         _setupDrop?.Close();
+        if (action.Verb == ReadinessVerb.ShowSetting)
+        {
+            // focused, its box scrolls into view
+            (row.Item switch { SetupItem.GameDump => _sRomfs.TextLength > 0 || _sNup.TextLength == 0 ? _sRomfs : _sNup, SetupItem.SizeTable => _sData, SetupItem.Library => _sLibrary, _ => _sToolbox }).Focus();
+            return;
+        }
         // a dump set here is set (the catalog starts, the row shows a meter) but not opened: the user stays on the
         // welcome card, the Setup card or the page under the pill. The Workshop's own buttons open it.
         _ = Detected(scan: true);   // the Setup card lists PC recomps: their drive scan may start now

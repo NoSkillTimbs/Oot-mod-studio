@@ -73,6 +73,11 @@ public static class Cli
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
                                                            build a model into a mod (a game model path swaps that character in;
                                                            a ModLoader64 .pak: its model, or --entry names one of several)
+          rebuild-mod <mod folder> [romfs model path] [--keep-head]
+                                                           make a mod's model build(s) again from the saved build records
+          item-import <file> <item model or item name> <mod folder> [--scale s] [--rotate twist,tipUpDown,tipLeftRight]
+                 [--move along,across,up] [--flip] [--no-auto-place] [--not-worn] [--keep-colours] [--nearest-bones]
+                                                           a 3D file made into an item's model (exit 2: the check found problems)
           player-swap <character actor> child|adult <mod folder> [--plan] [--no-cutscenes] [--no-size] [--keep-axes] [--npc-dress] [--no-dialogue] [--no-equip-fit] [--no-hair-over-equip]
                                                            put a game character onto the player the retargeting way (her own
                                                            model + Link's bones, Link's animations retargeted); --plan only prints
@@ -84,6 +89,9 @@ public static class Cli
           link-cap off|on adult|child|dark <mod folder>     takes Link's cap off (his own hair from the opening, with its physics) or puts it back on
           equip-fit <mod folder> child|adult [--plan]       fit the equipment of the mod's player swap again (replaces the
                                                            positions it keeps, hand-set ones too); writes only its model
+          gear-size <mod folder> adult [--size <actor>=<percent> ...] [--fit] [--plan] [--gear-size-mode repoint|replace] [--pictures <folder>]
+                                                           sizes of the equipment of the mod's player swap (--fit: the smallest
+                                                           size with nothing through; --plan writes nothing)
           face-ghost-fix <mod folder> [--parts scatter,hint,eyes,softedge] [--child] [--undo]
                                                            best guess for the DLSS blur trail around Link's face: his head
                                                            set up like a swapped character's (default scatter,hint,eyes),
@@ -103,6 +111,10 @@ public static class Cli
                                                            textures and animations come from the mod's romfs (found from the
                                                            file's path, or --mod-romfs) first, then the game, as for export
           items swap ...                                   replace an item or weapon model (see `items` for options)
+          item-swap <target item> <source item> <mod folder> [--plan] [--no-cutscenes]
+                                                           an item given another item's model
+          face-transplant <import file> <target romfs model> <out mod folder> [--donor <actor>] [--before <mod folder>] [--renders <folder>]
+                                                           a game face fitted onto the import (test)
           expressions <made-from model> <target model> <out folder> [--clips A,B] [--no-render]
                                                            face check and blink/mouth renders for a swap
           bntx-test <png> <out.bntx.zs>                    encode a texture the way the game stores it

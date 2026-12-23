@@ -28,8 +28,8 @@ public static class PreviewPictures
     }
 
     /// The maps it is lit with.
-    public static IEnumerable<string> Maps(PreviewMaterial m) =>
-        new[] { MaterialMaps.Normal(m), MaterialMaps.Occlusion(m), MaterialMaps.Roughness(m), MaterialMaps.Metal(m) }.OfType<string>();
+    public static IEnumerable<string> Maps(PreviewMaterial material) => MaterialMaps.WithThePicture(material) is var m ?
+        new[] { MaterialMaps.Normal(m), MaterialMaps.Occlusion(m), MaterialMaps.Roughness(m), MaterialMaps.Metal(m) }.OfType<string>() : [];
 
     public static (string Iris, string White, string Mask)? Eyeball(PreviewMaterial m) => EyeLayers.Eyeball(m.Name, s => m.Textures.GetValueOrDefault(s));
 

@@ -1,4 +1,5 @@
-﻿using OotModStudio.Mods;
+﻿using OotModStudio.Gui.Shell2;
+using OotModStudio.Mods;
 using OotModStudio.Restbl;
 
 namespace OotModStudio.Gui;
@@ -6,7 +7,7 @@ namespace OotModStudio.Gui;
 /// Game update: scan the dump (or a newer dump) for a game version newer than the mods were made for, list what
 /// changed by folder, then each mod's fixes with ticks, a dry run and Apply. All the work runs off the UI thread;
 /// nothing reaches the emulator folders until the top bar's Install is pressed afterwards.
-public sealed class GameUpdateDialog : Form
+public sealed class GameUpdateDialog : FooterDialog
 {
     readonly Studio _studio;
     readonly GameUpdateService _svc;
@@ -27,9 +28,7 @@ public sealed class GameUpdateDialog : Form
     readonly TabControl _right = new() { Dock = DockStyle.Fill };
     readonly MagicMeter _bar = new() { Dock = DockStyle.Fill, Height = 14 };   // the magic meter, as every other loading bar
     readonly Label _progress = new() { AutoSize = false, Dock = DockStyle.Fill, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft };
-    readonly Button _dry = new() { Text = "Dry run", AutoSize = true, MinimumSize = new Size(96, 30), Enabled = false };
-    readonly Button _apply = new() { Text = "Apply", AutoSize = true, Tag = "primary", MinimumSize = new Size(96, 30), Enabled = false };
-    readonly Button _close = new() { Text = "Close", AutoSize = true, MinimumSize = new Size(96, 30), DialogResult = DialogResult.Cancel };
+    readonly Button _dry, _apply, _close;
 
     sealed record FromChoice(int? Version, string Text) { public override string ToString() => Text; }
 
@@ -38,21 +37,17 @@ public sealed class GameUpdateDialog : Form
         _studio = studio;
         _svc = new GameUpdateService(studio);
         Text = "Game update";
-        StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(1180, 760);
-        MinimumSize = new Size(820, 520);
-        Font = Theme.UiFont(9);
-        CancelButton = _close;
+        MaximizeBox = true;
+        WidestInL = 68;
+        MeasureBody = w => new Size(w == int.MaxValue ? 68 * Metrics.L(this) : w, 38 * Metrics.L(this));
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(14, 12, 14, 6) };
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(0, 0, 0, 6) };
         top.Controls.Add(_title);
         var statusHost = new Panel { Height = 64, Dock = DockStyle.Top, Width = 1100 };
         statusHost.Controls.Add(_status);
         top.Controls.Add(statusHost);
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top, Margin = new Padding(0, 4, 0, 0) };
-        row.Controls.AddRange([
-            new Label { Text = "Game dump", AutoSize = true, Tag = "muted", Margin = new Padding(0, 7, 6, 0) }, _dump, _pickDump,
-            new Label { Text = "Mods made for", AutoSize = true, Tag = "muted", Margin = new Padding(14, 7, 6, 0) }, _from, _scan]);
+        var row = new ActionRow(new Label { Text = "Game dump", AutoSize = true, Tag = "muted" }, _dump, _pickDump)
+            .Group(new Label { Text = "Mods made for", AutoSize = true, Tag = "muted" }, _from, _scan);
         top.Controls.Add(row);
         Ui.Tip(_pickDump, "Compare a newer dump (a game update) with the current one. The current dump stays set until you choose to switch.");
         Ui.Tip(_from, "The game version the mods were made for. Automatic: the old dump's newest version, or the newest version the RESTBL data knows.");
@@ -67,31 +62,31 @@ public sealed class GameUpdateDialog : Form
         _right.TabPages.Add(fixesPage);
         _right.TabPages.Add(logPage);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 380, Panel1MinSize = 220 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Panel1MinSize = 220 };
+        // a third for the changes, once the window has its size (set before, the fixes kept the few pixels of an unsized window)
+        void Share(object? s, EventArgs e) { if (split.Width < 600) return; split.SizeChanged -= Share; split.SplitterDistance = split.Width / 3; }
+        split.SizeChanged += Share;
         var changesLabel = new Label { Text = "What changed", Dock = DockStyle.Top, Tag = "gold", Height = 22, Font = Theme.UiFont(9.5f, FontStyle.Bold) };
         split.Panel1.Controls.Add(_changes);
         split.Panel1.Controls.Add(changesLabel);
-        split.Panel1.Padding = new Padding(14, 0, 4, 0);
+        split.Panel1.Padding = new Padding(0, 0, 4, 0);
         split.Panel2.Controls.Add(_right);
-        split.Panel2.Padding = new Padding(4, 0, 14, 0);
+        split.Panel2.Padding = new Padding(4, 0, 0, 0);
 
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 76, ColumnCount = 4, RowCount = 2, Padding = new Padding(14, 6, 14, 10) };
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 3; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        bottom.Controls.Add(_progress, 0, 0);
-        bottom.SetColumnSpan(_progress, 4);
-        bottom.Controls.Add(_bar, 0, 1);
-        bottom.Controls.Add(_dry, 1, 1);
-        bottom.Controls.Add(_apply, 2, 1);
-        bottom.Controls.Add(_close, 3, 1);
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(0, 6, 0, 0) };
+        _progress.Dock = DockStyle.Fill; _bar.Dock = DockStyle.Bottom;
+        bottom.Controls.Add(_progress);
+        bottom.Controls.Add(_bar);
+        _apply = AddButton("Apply", primary: true); _apply.Enabled = false;
+        _dry = AddButton("Dry run"); _dry.Enabled = false;
+        _close = AddButton("Close"); _close.DialogResult = DialogResult.Cancel;
+        AcceptButton = null; CancelButton = _close;
         Ui.Tip(_dry, "Work every ticked fix out (merges included) without writing anything, and show what would happen.");
         Ui.Tip(_apply, "Back up each file, then do the ticked fixes. Each fixed mod's mod.json records the new game version.");
 
-        Controls.Add(split);
-        Controls.Add(bottom);
-        Controls.Add(top);
+        Body.Controls.Add(split);
+        Body.Controls.Add(bottom);
+        Body.Controls.Add(top);
         Theme.Apply(this);
 
         _pickDump.Click += (_, _) => PickDump();

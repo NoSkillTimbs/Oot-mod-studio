@@ -123,11 +123,10 @@ public sealed class ItemImportDialog : FooterDialog
         File = file; _src = src; _game = game; _gameModel = gameModel; _start = start.Clone(); Placement = start.Clone();
         _colours.Checked = keepColours;
 
-        var fileRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
         var choose = new Button { Text = "Choose another file…", AutoSize = true, UseMnemonic = false };
         choose.Click += (_, _) => { if (chooseFile?.Invoke() is { } got) { File = got.File; _src = got.Model; Refresh3D(); } };
         choose.Enabled = chooseFile != null;
-        fileRow.Controls.AddRange([new Label { Text = "File:", AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 6, 4, 0) }, _fileLabel, choose]);
+        var fileRow = new ActionRow(new Label { Text = "File:", AutoSize = true, UseMnemonic = false }, _fileLabel, choose);
 
         var controls = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Fill };
         controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -135,7 +134,7 @@ public sealed class ItemImportDialog : FooterDialog
         controls.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         void Switch(string text, ToggleSwitch sw, Func<ItemPlacement, bool>? get, Action<ItemPlacement, bool>? set)
         {
-            controls.Controls.Add(new Label { Text = text, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 6, 8, 0) });
+            controls.Controls.Add(new Label { Text = text, AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) });
             controls.Controls.Add(sw);
             controls.Controls.Add(new Label { AutoSize = true });
             if (get != null) sw.Checked = get(Placement);
@@ -150,8 +149,11 @@ public sealed class ItemImportDialog : FooterDialog
         void Number(string text, decimal min, decimal max, int decimals, float factor, Func<ItemPlacement, float> get, Action<ItemPlacement, float> set)
         {
             var box = new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = decimals, Increment = decimals > 0 ? 0.5m : 5, Width = 90 };
-            var reset = new Button { Text = "Reset", AutoSize = true, UseMnemonic = false };
-            controls.Controls.Add(new Label { Text = text, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 6, 8, 0) });
+            int side = Shell2.Metrics.ClickH(this);
+            var reset = new Button { Text = "↺", Size = new Size(side, side), UseMnemonic = false, AccessibleName = "Reset " + text, Margin = new Padding(3, 1, 3, 1) };
+            Ui.Tip(reset, "Back to what it was when this window opened");
+            box.Anchor = AnchorStyles.Left;
+            controls.Controls.Add(new Label { Text = text, AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) });
             controls.Controls.Add(box);
             controls.Controls.Add(reset);
             _numbers.Add((box, get, set, factor));
@@ -165,7 +167,7 @@ public sealed class ItemImportDialog : FooterDialog
         Number("Twist (°)", -180, 180, 0, 1, p => p.Twist, (p, v) => p.Twist = v);
         Number("Tip up / down (°)", -180, 180, 0, 1, p => p.TipUpDown, (p, v) => p.TipUpDown = v);
         Number("Tip left / right (°)", -180, 180, 0, 1, p => p.TipLeftRight, (p, v) => p.TipLeftRight = v);
-        var resetAll = new Button { Text = "Reset everything", AutoSize = true, UseMnemonic = false };
+        var resetAll = new Button { Text = "Reset all", AutoSize = true, UseMnemonic = false, MinimumSize = new Size(Shell2.Metrics.ButtonW(this), Shell2.Metrics.ButtonH(this)), Margin = new Padding(0, Shell2.Metrics.S(this), 3, 3) };
         resetAll.Click += (_, _) => { Placement = new ItemPlacement { Worn = _start.Worn }; Fill(); Refresh3D(); };
         controls.Controls.Add(resetAll);
         controls.SetColumnSpan(resetAll, 3);
@@ -185,6 +187,7 @@ public sealed class ItemImportDialog : FooterDialog
         var scroll = _controlsScroll = new Panel { AutoScroll = true, Dock = DockStyle.Fill };
         scroll.Controls.Add(controls);
         _controls = controls;
+        controls.SizeChanged += (_, _) => SizeContent();   // (the rows grow after the window's font did)
         split.Controls.Add(view, 0, 0);
         split.Controls.Add(scroll, 1, 0);
         _split = split;
@@ -207,7 +210,11 @@ public sealed class ItemImportDialog : FooterDialog
     {
         if (_split == null || _controls == null || _controlsScroll == null) return;
         int want = _controls.GetPreferredSize(Size.Empty).Width + SystemInformation.VerticalScrollBarWidth + 4 * Shell2.Metrics.S(this);   // no sideways scroll bar
+        if (_split.ColumnStyles[1] is { SizeType: SizeType.Absolute } now && (int)now.Width == want) return;
         _split.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, want);
+        // moved aside while the column was narrower: back to the names' first letters
+        _split.PerformLayout();
+        _controlsScroll.AutoScrollPosition = new Point(0, -_controlsScroll.AutoScrollPosition.Y);
     }
 
     void Fill()
@@ -240,7 +247,7 @@ public sealed class ItemImportDialog : FooterDialog
         Notes.Text = string.Join("\r\n", lines.Select(l => "• " + l));
         if (Viewport != null)
         {
-            Viewport.Model = ItemPreview.Compose(_gameModel, _src, placed, _game.Length, Placement.Worn ? Headwear.Parts(_src) : null);
+            PreviewScene.Put(Viewport, ItemPreview.Compose(_gameModel, _src, placed, _game.Length, Placement.Worn ? Headwear.Parts(_src) : null));
             Viewport.FrameModel();
         }
     }

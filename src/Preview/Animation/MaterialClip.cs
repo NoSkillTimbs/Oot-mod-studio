@@ -56,7 +56,6 @@ public sealed class MaterialClip
     readonly RawCurveReader? _raw;
     List<TexturePatternChannel>? _patterns;
     List<ShaderParamChannel>? _params;
-    List<(string Material, CurveTrack? Curve, bool Constant)>? _vis;
 
     public string Name { get; }
     public int FrameCount { get; }
@@ -128,12 +127,20 @@ public sealed class MaterialClip
         return m => map.TryGetValue(m, out var t) ? t : null;
     }
 
+    /// The same for the maps (normal, occlusion, roughness, metal): material and sampler → texture name or null. Null when
+    /// the clip switches none.
+    public Func<string, string, string?>? MapOverride(float frame, MaterialChannelCategory categories = MaterialChannelCategory.All)
+    {
+        if (!TexturePatterns.Any(c => MaterialMaps.IsMap(c.Sampler))) return null;
+        var at = Sample(frame, categories);
+        return (m, s) => at.GetValueOrDefault(m)?.GetValueOrDefault(s);
+    }
+
     void Build()
     {
         if (_patterns != null) return;
         var patterns = new List<TexturePatternChannel>();
         var pars = new List<ShaderParamChannel>();
-        var vis = new List<(string, CurveTrack?, bool)>();
         foreach (var d in _anim.MaterialAnimDataList ?? [])
         {
             string mat = d.Name ?? "";
@@ -169,13 +176,8 @@ public sealed class MaterialClip
                 }
                 pars.Add(new ShaderParamChannel { Material = mat, Param = p.Name ?? "", Category = Classify(mat, p.Name ?? "", []), Curves = cs, Constants = ks });
             }
-            // Material visibility: a bool curve (VisalCurveIndex) or a constant (VisualConstantIndex).
-            if (d.VisalCurveIndex != ushort.MaxValue && d.VisalCurveIndex >= 0 && d.VisalCurveIndex < curves.Count)
-                vis.Add((mat, CurveTrack.FromCurve(curves[d.VisalCurveIndex], _raw), true));
-            else if (d.VisualConstantIndex != ushort.MaxValue && d.VisualConstantIndex >= 0 && d.VisualConstantIndex < consts.Count)
-                vis.Add((mat, null, consts[d.VisualConstantIndex].Value.Int32 != 0));
         }
-        _patterns = patterns; _params = pars; _vis = vis;
+        _patterns = patterns; _params = pars;
     }
 
     /// Classifies a channel by material, sampler/param and texture names.

@@ -89,6 +89,9 @@ public partial class ModelViewport : GLControl
     /// Per-material albedo override: material name -> texture name (null = use the material's own). Called per material per frame.
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<string, string?>? TextureOverride { get; set; }
+    /// The same for a material's maps, by sampler.
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<string, string, string?>? MapOverride { get; set; }
 
     /// CPU milliseconds spent in the last Render (bone upload + draw submission + swap).
     [Browsable(false)] public double LastFrameMilliseconds { get; private set; }
@@ -853,15 +856,16 @@ public partial class ModelViewport : GLControl
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2D, g.BoneTexture);
 
-        // hidden-bone lookup (character only)
-        bool anyHidden = character && HiddenBones.Count > 0;
+        // hidden-bone lookup: the character's as set, worn gear and attachments their own files' defaults
+        IReadOnlySet<string> hiddenBones = character ? HiddenBones : g.DefaultHidden;
+        bool anyHidden = hiddenBones.Count > 0;
         if (anyHidden)
         {
-            if (_hiddenScratch.Length != m.Bones.Count) _hiddenScratch = new bool[m.Bones.Count];
+            if (_hiddenScratch.Length < m.Bones.Count) _hiddenScratch = new bool[m.Bones.Count];
             for (int i = 0; i < m.Bones.Count; i++)   // a bone is hidden when it or any ancestor is listed (parents precede children)
             {
                 int p = m.Bones[i].Parent;
-                _hiddenScratch[i] = HiddenBones.Contains(m.Bones[i].Name) || (p >= 0 && p < i && _hiddenScratch[p]);
+                _hiddenScratch[i] = hiddenBones.Contains(m.Bones[i].Name) || (p >= 0 && p < i && _hiddenScratch[p]);
             }
         }
 
@@ -908,10 +912,12 @@ public partial class ModelViewport : GLControl
                 if (pass == 1) prog.Int("uMaskSrgb", matTex[mi] is { } mt && _texInfo.TryGetValue(mt, out var mi2) && mi2.Srgb ? 1 : 0);
                 var maps = pmat != null ? _matMaps[mi] : default;
                 prog.Int("uHas", maps.Has);
-                if (maps.Normal != 0) { GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, maps.Normal); }
-                if (maps.Surface != 0) { GL.ActiveTexture(TextureUnit.Texture3); GL.BindTexture(TextureTarget.Texture2D, maps.Surface); }
+                var lit = pmat != null ? MaterialMaps.WithThePicture(pmat) : null;
+                if (maps.Normal != 0) { GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, maps.Normal); BindEdges(2, lit, MaterialMaps.Sampler(lit!, "n")); }
+                if (maps.Surface != 0) { GL.ActiveTexture(TextureUnit.Texture3); GL.BindTexture(TextureTarget.Texture2D, maps.Surface); BindEdges(3, lit, MaterialMaps.Sampler(lit!, "ao") ?? MaterialMaps.Sampler(lit!, "rgh") ?? MaterialMaps.Sampler(lit!, "mt")); }
                 GL.ActiveTexture(TextureUnit.Texture1);
                 GL.BindTexture(TextureTarget.Texture2D, tex);
+                BindEdges(1, pmat, pmat != null && !EyeLayers.IsEyeName(pmat.Name) ? MaterialMaps.PictureSampler(pmat) : null);   // an eye's picture is made of three
             }
             GL.BindVertexArray(gm.Vao);
             var (count, offset) = gm.Lod(_lod);
@@ -924,6 +930,7 @@ public partial class ModelViewport : GLControl
             GL.DepthMask(true);
             prog.Int("uEyeLayer", 0);
         }
+        for (int unit = 1; unit <= 3; unit++) GL.BindSampler(unit, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
     }
 
@@ -1098,13 +1105,14 @@ public partial class ModelViewport : GLControl
             if (IsHandleCreated) MakeCurrent();
             foreach (var g in _gpu.Values) g.Dispose();
             foreach (var t in _texCache.Values) if (t != 0) GL.DeleteTexture(t);
+            ReleaseEdges();
             _meshProg?.Dispose(); _lineProg?.Dispose(); _bgProg?.Dispose(); _vigProg?.Dispose(); _shadowProg?.Dispose();
             if (_emptyVao != 0) GL.DeleteVertexArray(_emptyVao);
             if (_lineVao != 0) GL.DeleteVertexArray(_lineVao);
             if (_lineVbo != 0) GL.DeleteBuffer(_lineVbo);
         }
         catch (Exception ex) { Debug.WriteLine("ModelViewport release: " + ex.Message); }
-        _gpu.Clear(); _texCache.Clear(); _texInfo.Clear();
+        _gpu.Clear(); _texCache.Clear(); _texInfo.Clear(); _edgeSamplers.Clear();
         _meshProg = _lineProg = _bgProg = _vigProg = _shadowProg = null;
         _emptyVao = _lineVao = _lineVbo = 0;
         _glReady = false; _glFailed = false; _uploadedFor = null; _skinDirty = true;

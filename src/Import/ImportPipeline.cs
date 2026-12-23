@@ -61,7 +61,7 @@ public sealed class ImportPlan
     public float? N64Proportions { get; init; }
     /// The model keeps its own shape and proportions (<see cref="ImportFit.OwnShape"/>): the game's joints moved to its
     /// own, nothing snapped or stretched. Onto the player such a build is written like a player swap (its own model
-    /// name, the player's animation sets as retargeted copies: <see cref="Swap.ModelSwap.ImportAsSwap"/>).
+    /// name, the player's animation sets as retargeted copies: <c>ModelSwap.ImportAsSwap</c>).
     public bool OwnShape { get; init; }
     /// What the own-shape fit's one uniform scale matched (<see cref="SizeRule"/>); null for any other fit.
     public SizeRule? Size { get; init; }
@@ -521,7 +521,7 @@ public static class ImportPipeline
         // the outfits picked for the Goron and Zora tunics, each a model of its own
         var outfits = new Dictionary<string, Swap.ImportTunics.Outfit>(StringComparer.Ordinal);
         if (plan.TargetName == "Player_Adult" && chosen.Tunics.Count > 0)
-            using (ImportTimer.Time("build/outfits")) outfits = DressTunics(studio, plan, chosen, System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, physicsNotes, physicsWarnings, progress);
+            using (ImportTimer.Time("build/outfits")) outfits = DressTunics(studio, plan, chosen, System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, physicsWarnings, progress);
         progress?.Report((0.70, "writing the game model"));
         BuildResult result;
         try { using (ImportTimer.Time("build/bfres writer (incl. textures)")) result = new BfresBuilder().Build(req); }
@@ -584,7 +584,7 @@ public static class ImportPipeline
             // the mod's kept adjustments (Fit.ImportAdjust: steps removed, fixes approved, clips ignored), replayed
             var adjust = Fit.ImportAdjust.For(modelRoot, plan.RomfsPath, out var adjustProblem);
             if (adjustProblem != null) physicsWarnings.Add($"clip fixes: {Fit.ImportAdjust.FileName} couldn't be read ({adjustProblem}); the automatic fixes are made as for a new import");
-            var done = FinishPlayer(studio, plan, req, modelRel, modelPlain, built.Hair == null ? clothRel : null, built.Hair == null ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
+            var done = FinishPlayer(plan, req, modelRel, modelPlain, built.Hair == null ? clothRel : null, built.Hair == null ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
             finished = done;
             clipsChecked = done.Clips;
             if (done.Clips is { } clips && (clips.Steps.Any() || adjust.Steps.Count > 0) && adjustProblem == null
@@ -654,8 +654,11 @@ public static class ImportPipeline
         }
 
         // the animations changed by hand since the last build stay (swapped, imported, joints edited)
+        (PreviewModel, List<PreviewModel>)? keptFor = null;
+        (PreviewModel, List<PreviewModel>)? KeptFor() => keptFor ??= (PreviewModelLoader.Load(modelPlain),
+            [.. new[] { InMod(modelRel), InGame(plan.RomfsPath) }.OfType<byte[]>().Select(b => PreviewModelLoader.Load(b))]);
         for (int i = 0; i < swapFiles.Count; i++)
-            swapFiles[i] = (swapFiles[i].Rel, Anim.PlayedSets.KeepChanged(modelRoot, swapFiles[i].Rel, swapFiles[i].Plain, InMod, physicsNotes));
+            swapFiles[i] = (swapFiles[i].Rel, Anim.PlayedSets.KeepChanged(modelRoot, swapFiles[i].Rel, swapFiles[i].Plain, InMod, physicsNotes, KeptFor));
 
         // 4) into the mod, compressed with the game's dictionary
         progress?.Report((0.85, "compressing"));
@@ -727,6 +730,7 @@ public static class ImportPipeline
         output.Warnings.AddRange(physicsWarnings);
         var settings = chosen.ToRecord(plan, built.GameWeights);
         settings.Model = asSwap ? modelRel : null;
+        if (Swap.MaskSeat.For(plan.TargetName)) settings.Masks = Swap.MaskSeat.Record(ready);
         settings.CutsceneKey = cutHash != null ? cutKey : null; settings.CutsceneHash = cutHash;
         // what the fit did, where the import screen and the command line print a build's notes
         output.Notes.AddRange(plan.Fitted.Notes.Where(n => n.StartsWith("size:", StringComparison.Ordinal) || n.StartsWith("fit report", StringComparison.Ordinal) || n.StartsWith("N64 model reshaped", StringComparison.Ordinal)));
@@ -758,7 +762,7 @@ public static class ImportPipeline
     /// The outfits picked for the tunics (<see cref="ImportSettings.Tunics"/>) as game models: each file read, fitted like the
     /// model itself at its size, and written with pictures of its own. One that can't be read is a warning, and its tunic
     /// shows the model itself.
-    static Dictionary<string, Swap.ImportTunics.Outfit> DressTunics(Studio studio, ImportPlan plan, ImportSettings chosen, string modRoot, List<string> notes, List<string> warnings, IProgress<(double, string)>? progress)
+    static Dictionary<string, Swap.ImportTunics.Outfit> DressTunics(Studio studio, ImportPlan plan, ImportSettings chosen, string modRoot, List<string> warnings, IProgress<(double, string)>? progress)
     {
         var res = new Dictionary<string, Swap.ImportTunics.Outfit>(StringComparer.Ordinal);
         var made = new Dictionary<TunicLook, Swap.ImportTunics.Outfit>();
@@ -943,7 +947,7 @@ public static class ImportPipeline
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
 
-    static string HashOf(IEnumerable<byte[]> files)
+    internal static string HashOf(IEnumerable<byte[]> files)
     {
         using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         foreach (var f in files) { h.AppendData(BitConverter.GetBytes(f.Length)); h.AppendData(f); }
@@ -960,7 +964,10 @@ public static class ImportPipeline
         string texDir = System.IO.Path.Combine(modRomfs, "Tex");
         if (Directory.Exists(texDir))
             foreach (var f in Directory.EnumerateFiles(texDir, $"Mt_Imp*_{plan.TargetName}_Alb.bntx.zs")) legacy.Add(Rel(f));
-        return BuildRecords.Replace(modRomfs, plan.RomfsPath, written.Select(Rel).ToList(), settings, legacy);
+        // a mask somebody changed after the previous build moved it isn't that build's any more
+        string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!;
+        var masks = Swap.MaskSeat.For(plan.TargetName) ? Swap.MaskSeat.TheUsers(root, plan.TargetName) : null;
+        return BuildRecords.Replace(modRomfs, plan.RomfsPath, written.Select(Rel).ToList(), settings, legacy, masks == null ? null : rel => Swap.MaskSeat.Worn([rel]).Count > 0 && masks(rel));
     }
 
     /// The 3D import's adapter of <see cref="Swap.PlayerFinish"/>: the model just built (Link's placement), the cloth
@@ -972,7 +979,7 @@ public static class ImportPipeline
     /// counts as a plan's own copy.
     /// An own-shape import (written like a player swap) comes with its model under its own name (<paramref name="modelPath"/>)
     /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it).
-    static Swap.PlayerFinish.Outcome FinishPlayer(Studio studio, ImportPlan plan, BuildRequest req, string modelPath, byte[] modelBytes, string? clothPath, byte[]? clothBytes, byte[]? pack,
+    static Swap.PlayerFinish.Outcome FinishPlayer(ImportPlan plan, BuildRequest req, string modelPath, byte[] modelBytes, string? clothPath, byte[]? clothBytes, byte[]? pack,
                                                   Func<string, byte[]?> current, Func<string, byte[]?> game, Swap.FitPolicy policy, IReadOnlyDictionary<string, byte[]>? extra = null, Fit.ImportAdjust.Record? adjust = null,
                                                   IReadOnlyDictionary<string, Swap.ImportTunics.Outfit>? outfits = null)
     {

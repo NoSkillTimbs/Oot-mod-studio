@@ -10,13 +10,35 @@ namespace OotModStudio.Import.Rig;
 /// Hair/cloth/face bones the game doesn't share stay unmapped: their weights go to the nearest mapped ancestor.
 public static class BoneMapper
 {
+    /// The bones of a second pair of hands beside the arms, which fly off in one move of the game they are from (a
+    /// rocket punch): fingers and hand of a side with no upper arm above them, while the same side has an arm with both.
+    public static bool[] SecondHands(SourceModel src, IReadOnlyList<Slot?> slot)
+    {
+        var spare = new bool[slot.Count];
+        bool Under(int b, Func<int, bool> of) { for (int p = b, c = 0; p >= 0 && c++ < slot.Count; p = src.Bones[p].Parent) if (of(p)) return true; return false; }
+        foreach (int side in new[] { 1, -1 })
+        {
+            bool Is(int b, params Part[] parts) => slot[b] is { } s && s.Side == side && parts.Contains(s.Part);
+            var fingers = Enumerable.Range(0, slot.Count).Where(b => Is(b, Part.Finger) && Under(b, p => Is(p, Part.Hand))).ToList();
+            var off = fingers.Where(b => !Under(b, p => Is(p, Part.UpperArm))).ToList(); if (off.Count < 3 || fingers.Count - off.Count < 3) continue;
+            var tops = new HashSet<int>();
+            foreach (int b in off) { int top = b; for (int p = b, c = 0; p >= 0 && c++ < slot.Count; p = src.Bones[p].Parent) if (Is(p, Part.Forearm, Part.Hand)) top = p; tops.Add(top); }
+            for (int b = 0; b < spare.Length; b++) spare[b] |= Under(b, tops.Contains);
+        }
+        return spare;
+    }
+
     /// Corrects name slots by hierarchy: a twist/roll bone takes its parent's limb segment, and a finger word in the head is no finger.
     static void HierarchyFixups(SourceModel src, Slot?[] slotOf, int[] mapped)
     {
+        var second = SecondHands(src, slotOf); for (int i = 0; i < slotOf.Length; i++) if (second[i] && mapped[i] < 0) slotOf[i] = null;
         for (int i = 0; i < slotOf.Length; i++)
         {
-            if (mapped[i] >= 0 || slotOf[i] is not { } s) continue;
             int p = src.Bones[i].Parent;
+            // "L_Foreleg_a" under "L_UpperLeg_a" is the lower leg; anywhere else a foreleg is an animal's front one
+            if (mapped[i] < 0 && slotOf[i] == null && p >= 0 && slotOf[p] is { Part: Part.Thigh, Twist: false } up && NameClassifier.Tokenize(src.Bones[i].Name) is var ws && ws.Contains("foreleg") && !ws.Any(NameClassifier.Helper))
+                slotOf[i] = new Slot(Part.Calf, up.Side, 0, '\0');
+            if (mapped[i] >= 0 || slotOf[i] is not { } s) continue;
             if (IsTwistName(src.Bones[i].Name) && p >= 0 && slotOf[p] is { } ps && ps.Side == s.Side
                 && ps.Part is Part.UpperArm or Part.Forearm or Part.Thigh or Part.Calf && (ps.Part != s.Part || !s.Twist))
                 slotOf[i] = new Slot(ps.Part, s.Side, 0, '\0', Twist: true);
@@ -519,7 +541,7 @@ public static class BoneMapper
             foreach (var (_, ch) in legs)
             {
                 int side = SideOf(ch[Math.Min(ch.Count - 1, 1)]);
-                AssignLimb(sk, ch, side, r.Slots, [Part.Thigh, Part.Calf], [Part.Foot, Part.Toe]);
+                AssignLimb(sk, ch, side, r.Slots, [Part.Foot, Part.Toe]);
             }
 
             // spine + neck + head
@@ -557,7 +579,7 @@ public static class BoneMapper
                     if (handK < 0) handK = Enumerable.Range(0, path.Count).LastOrDefault(k => sk.Weighted[path[k]], path.Count - 1);
                     if (handK < 0) handK = path.Count - 1;
                     var arm = path.Take(handK + 1).ToList();
-                    AssignLimb(sk, arm, side, r.Slots, [Part.UpperArm, Part.Forearm], [Part.Hand], clavicle: true);
+                    AssignLimb(sk, arm, side, r.Slots, [Part.Hand], clavicle: true);
                     // fingers: live child chains of the hand
                     int hand = arm[^1];
                     var fingers = sk.Children[hand].Where(c => sk.Live[c] || sk.Children[c].Count > 0).ToList();
@@ -569,7 +591,7 @@ public static class BoneMapper
 
         /// Splits a limb chain: the two longest segments are the upper and lower limb; bones before them are
         /// clavicle (arms), between them twist helpers; the rest are end parts (hand / foot, toe).
-        static void AssignLimb(SrcSkel sk, List<int> ch, int side, Slot?[] slots, Part[] longParts, Part[] endParts, bool clavicle = false)
+        static void AssignLimb(SrcSkel sk, List<int> ch, int side, Slot?[] slots, Part[] endParts, bool clavicle = false)
         {
             if (ch.Count == 0) return;
             if (!clavicle && ch.Count <= 3)
@@ -763,7 +785,11 @@ public static class RigSlots
 /// Classifies a bone name from the common rigging conventions into a body slot (null: not a body bone).
 public static class NameClassifier
 {
-    static readonly string[] SkipWords = ["ik", "pole", "target", "ctrl", "control", "mch", "helper", "armature", "breast", "bust", "skirt", "hair", "cloth", "cape", "tail", "wing", "jiggle", "physics", "dyn", "sec", "weapon", "wpn", "prop", "attach", "socket", "root", "armor", "armour", "earring", "ear", "acce", "accessory", "belt", "ribbon", "bag", "pod", "sheath", "scabbard", "sleeve", "hem", "dress", "coat", "hood", "chain", "necklace", "scarf", "bandana", "pony", "braid", "bang", "fringe", "tie", "strap", "pouch", "assist", "elbowpad", "kneepad", "pad", "shield", "sword", "magic", "pauldron", "camera"];
+    static readonly string[] SkipWords = ["feather", "ik", "pole", "target", "ctrl", "control", "mch", "helper", "armature", "breast", "bust", "skirt", "hair", "cloth", "cape", "tail", "wing", "jiggle", "physics", "dyn", "sec", "weapon", "wpn", "prop", "attach", "socket", "root", "armor", "armour", "earring", "ear", "acce", "accessory", "belt", "ribbon", "bag", "pod", "sheath", "scabbard", "sleeve", "hem", "dress", "coat", "hood", "chain", "necklace", "scarf", "bandana", "pony", "braid", "bang", "fringe", "tie", "strap", "pouch", "assist", "elbowpad", "kneepad", "pad", "shield", "sword", "magic", "pauldron", "camera"];
+
+    /// Bones a rig works out from the others (Square Enix: "L_Knee_Spo", "R_StdWristRollKdi", a coat's "R_CollarA_b_Phy"):
+    /// named for a joint, but not it.
+    public static bool Helper(string token) => token is "spo" or "kdi" or "phy";
 
     public static Slot? Classify(string raw)
     {
@@ -785,7 +811,7 @@ public static class NameClassifier
         }
         if (tokens.Count == 0) return null;
         if (tokens[0] is "ph" or "phys" or "dyn" or "spring" or "jiggle") return null;   // the game's physics bones (Ph_*), spring bones
-        if (tokens.Any(t => t is "mch" or "ik" or "pole" or "look" or "lookat" or "aim" or "ctrl" or "target" or "twistctrl" or "nub" or "end" or "tip" or "null" or "dummy")) return null;
+        if (tokens.Any(t => Helper(t) || t is "mch" or "ik" or "pole" or "look" or "lookat" or "aim" or "ctrl" or "target" or "twistctrl" or "nub" or "end" or "tip" or "null" or "dummy")) return null;
         int side = 0;
         var words = new List<string>();
         var digits = new List<string>();
@@ -821,6 +847,8 @@ public static class NameClassifier
             int f = d[0] - '0';
             if (f is >= 0 and <= 4) { finger = "ABCDE"[f]; num = d.Length > 1 ? d[1] - '0' + 1 : 1; }
         }
+        // toes named like fingers ("L_FootIndex_a")
+        if (w.Contains("foot") && (finger != '\0' || w.Contains("finger"))) return side != 0 ? new Slot(Part.Toe, side, 0, '\0') : null;
         if (finger != '\0')
         {
             if (side == 0) return null;

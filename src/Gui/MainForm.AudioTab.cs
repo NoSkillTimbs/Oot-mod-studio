@@ -9,11 +9,8 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
 
-/// Audio swapping in Characters only reflects the characters involved in the mod (Dampé replaces Link: only Dampé and
-/// Link by default), like a filter that shows all the audio files when it is off. An Audio tab holds the overall
-/// changes, and a change made in Characters that alters something in the Audio tab is warned about and confirmed.
-///  * Characters › Audio: "Only the characters in this swap" (on by default, remembered): the sounds of the selected
-///    character and of the characters the working mod swaps it with (<see cref="AudioInvolved"/>).
+/// Audio swapping in Characters only reflects the characters involved in the mod; the Audio tab is for overall changes, and
+/// a change made in one place that alters something in the other is asked about first.
 ///  * the Audio tab (after Items): the same editor over every sound, no preview. Built when it is first shown; the
 ///    catalog is read in the background below the window's priority (Workspace.Throttle).
 ///  * the warning: an Apply from one place (or the voice swap, which is Characters') that alters sounds the other set
@@ -130,7 +127,7 @@ public sealed partial class MainForm
         if (_tabAudio != null || _audioPage is not { } page) return;
         page.SuspendLayout();
         var left = new SidePanel("Every sound", 30f, DockStyle.Left);
-        var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Origin = AudioOrigin.AudioTab, ShowsAnimations = false };
+        var panel = new AudioEditorPanel { Dock = DockStyle.Fill, Origin = AudioOrigin.AudioTab };
         panel.Languages.SetExtra(_cfg.AudioLanguages);
         panel.Languages.ExtraChanged += extra => { _cfg.AudioLanguages = extra.Count == 0 ? null : extra.Order(StringComparer.Ordinal).ToList(); _cfg.Save(); };
         left.Body.Controls.Add(panel);

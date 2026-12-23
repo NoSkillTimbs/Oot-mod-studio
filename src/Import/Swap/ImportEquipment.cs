@@ -48,17 +48,27 @@ public static class ImportEquipment
     /// Writes the model (and its tunic copies) with the points and the animation sets fitted to it, and keeps the points.
     public static SwapResult Apply(Studio studio, ModTarget target, SwappedPlayer import, IReadOnlyDictionary<string, EquipmentOffsets.Point> points)
     {
-        var had = EquipmentOffsets.Points(target.Root, import.Fmdb);
+        var had = EquipmentOffsets.Points(target.Root, import.Fmdb); string key = ResourcePaths.Model(import.Player, import.Player);
+        // what this can't read it would lose: nothing is written then
+        if (BuildRecords.Read(Path.Combine(target.Root, ".imports.json")) is { Unreadable: true } builds) throw new Workspace.LibraryFileUnreadableException(builds);
+        if (Anim.ClipSwap.ReadRecord(target.Root) is { Unreadable: true } clips) throw new Workspace.LibraryFileUnreadableException(clips);
         var res = new SwapResult(); var made = new List<(string Path, byte[] Plain)>(); var report = new PlayerModel.Report();
         foreach (var path in Models(target.Root, import))
         {
             var have = ModdedRomfs.Read(studio, path, target.Root)?.Plain ?? throw new FileNotFoundException($"{path} isn't in the mod.");
+            if (path == import.NewModel && MaskSeat.For(import.Player) && OnlyTheMasks(had, points) && MaskSeat.AtHead(PreviewModelLoader.Load(have)))
+            {
+                // the masks move by themselves: the model, its sets and its cutscenes stay as they are
+                EquipmentOffsets.Point? at = points.TryGetValue(EquipmentFit.FaceBone, out var hand) ? hand : null;
+                Finish(MaskSeat.Make(studio, PreviewModelLoader.Load(have), at, MaskSeat.TheUsers(target.Root, import.Player), res.Notes, res.Warnings), [], null);
+                return res;
+            }
             made.Add((path, Move(have, had, points, path == import.NewModel ? report : null)));
         }
         var plan = ModelSwap.PlanImport(studio, import.Player, target.Root, made[0].Plain, null, new ModelSwap.ImportSwapOptions { CutsceneFilter = a => ModdedRomfs.Override(target.Root, a) != null });
         plan.Plan.Ocarina = points.GetValueOrDefault(OcarinaHold.Point);
         var held = Held(points);
-        var turns = ImportSettings.HandTurnsOf(BuildRecords.ForMod(target.Root).GetValueOrDefault(ResourcePaths.Model(import.Player, import.Player))?.Build);
+        var turns = ImportSettings.HandTurnsOf(BuildRecords.ForMod(target.Root).GetValueOrDefault(key)?.Build);
         foreach (var (path, plain) in ModelSwap.ImportFiles(studio, plan, made[0].Plain, held, turns: turns))
             made.Add((path, Anim.PlayedSets.KeepChanged(target.Root, path, plain, p => ModdedRomfs.Read(studio, p, target.Root) is { FromMod: true } f ? f.Plain : null, res.Notes)));
         res.Warnings.AddRange(plan.Warnings);
@@ -66,24 +76,47 @@ public static class ImportEquipment
         {
             var leave = MaskSeat.TheUsers(target.Root, import.Player);
             EquipmentOffsets.Point? kept = points.TryGetValue(EquipmentFit.FaceBone, out var fp) ? fp : null;
-            var masks = MaskSeat.Make(studio, PreviewModelLoader.Load(made[0].Plain), kept, leave, res.Notes, res.Warnings);
-            made.AddRange(masks);
-            // one moved before that needs no move now: the game's own again
-            foreach (var rel in MaskSeat.Worn(studio.Vanilla?.Paths ?? []))
-                if (!masks.Any(m => m.Rel == rel) && ModdedRomfs.Override(target.Root, rel) != null && !leave(rel) && ModdedRomfs.ReadGame(studio, rel) is { } own) made.Add((rel, own.Plain));
+            made.AddRange(MaskSeat.Make(studio, PreviewModelLoader.Load(made[0].Plain), kept, leave, res.Notes, res.Warnings));
         }
         // a mod from before the sets played as stored: its packs still asked the game to fit them a second time
         foreach (var (path, plain) in plan.Packs) made.Add((path, plain));
-        var packed = new (string, byte[])[made.Count];
+        Finish(made, plan.CutsceneArchives, plan.CutsceneArchives.Count == 0 ? null : ModelSwap.CutsceneKey(studio, plan.CutsceneArchives, made[0].Plain, plan.Options.CutsceneSize, turns));
+        return res;
+
+        // everything written as one change with the import's record: the files, the masks as moved, its cutscenes as they are now
+        void Finish(List<(string Path, byte[] Plain)> made, List<string> scenes, string? cutscenes)
+        {
+        var packed = new (string Rel, byte[] File)[made.Count];
         Parallel.For(0, packed.Length, Workspace.Throttle.CpuOptions(), i => packed[i] = (made[i].Path, studio.Game.Compress(made[i].Plain, made[i].Path)));
-        res.Written.AddRange(ModWrites.WriteAll(target, packed));
+        var changed = new List<ModWrite>();
+        try
+        {
+            var gone = MaskSeat.For(import.Player) ? MaskSeat.TakeOut(studio, target, packed.Select(p => p.Rel)) : [];   // moved before, needs no move now: the game's own again
+            changed.AddRange(gone);
+            var writes = ModWrites.WriteAll(target, packed); changed.AddRange(writes); res.Written.AddRange(writes);
+            BuildRecords.Amend(target.Root, key, e =>
+            {
+                e.Files = [.. e.Files.Except(gone.Select(g => g.RomfsPath), StringComparer.OrdinalIgnoreCase), .. packed.Select(p => p.Rel)];
+                if (e.Build is not { } b) return;
+                if (MaskSeat.For(import.Player)) b.Masks = MaskSeat.Record(packed);
+                if (cutscenes == null) return;
+                b.CutsceneKey = cutscenes; b.CutsceneHash = ImportPipeline.HashOf(packed.Where(p => scenes.Contains(p.Rel)).OrderBy(p => p.Rel, StringComparer.Ordinal).Select(p => p.File));
+            });
+        }
+        catch { ModWrites.UndoAll(changed); throw; }
         foreach (var n in report.NotMoved) res.Warnings.Add($"equipment offset for {n}");
         foreach (var b in EquipmentOffsets.Turns(points).Keys.Where(b => !EquipmentOffsets.TurnHeld.Contains(b)))
             res.Warnings.Add($"equipment: the turn of {EquipmentOffsets.PlainName(b)} shows here, but the game's animations turn it back");
         // a point that couldn't be moved isn't kept as moved: the next save would take the move back out
         var left = report.NotMoved.Select(n => n.Split(':')[0]).ToHashSet(StringComparer.Ordinal);
         EquipmentOffsets.SavePoints(target.Root, import.Fmdb, points.Where(p => !left.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
-        return res;
+        }
+    }
+
+    static bool OnlyTheMasks(IReadOnlyDictionary<string, EquipmentOffsets.Point> had, IReadOnlyDictionary<string, EquipmentOffsets.Point> next)
+    {
+        var a = Without(had); var b = Without(next);
+        return a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var q) && q == p.Value);
     }
 
     /// A rebuilt import's model with the points the mod keeps for it, and the tracks its turns need left out.

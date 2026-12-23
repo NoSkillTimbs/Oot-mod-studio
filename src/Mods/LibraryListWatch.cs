@@ -1,7 +1,7 @@
 namespace OotModStudio.Mods;
 
 /// Watches one library's library.json for changes made by anyone (the command line, a text editor, the window's own
-/// saves too) and calls <see cref="Changed"/> once things are quiet for <see cref="Debounce"/> (an atomic save is a
+/// saves too) and calls <c>Changed</c> once things are quiet for <see cref="Debounce"/> (an atomic save is a
 /// write and a rename; an editor may write twice). On a pool thread. Whether the change was someone else's is for the
 /// caller to ask (<see cref="ModLibrary.ChangedOnDisk"/>: the library's own saves don't count).
 public sealed class LibraryListWatcher : IDisposable

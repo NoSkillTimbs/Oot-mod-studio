@@ -97,22 +97,12 @@ public static class ClipSwap
         TargetModel = targetModel, TargetArchive = writeTo ?? replaced.Archive.Path, Replace = replaced.Clip.Name, Loop = replaced.Clip.Loop,
     };
 
-    /// Where the swap of a clip of <paramref name="gameSet"/> is written in the working mod: the set the character
-    /// (<paramref name="actors"/>: its actors) plays there. A mod that holds a swap of the character plays the swap's
-    /// renamed copy, not the game's set at the game's path (B2).
-    public static PlayedSets.Played WhereToWrite(Studio studio, ModTarget working, string gameSet, IEnumerable<string>? actors) =>
-        PlayedSets.For(studio, working.Root).Where(gameSet, actors);
-
     /// Builds the swap of <paramref name="replaced"/> with <paramref name="c"/> for the working mod, on the set the
-    /// character plays there (<see cref="WhereToWrite"/>); nothing is written. <paramref name="cancel"/> stops a build
+    /// character plays there (<see cref="AnimImporter.BuildInto"/>); nothing is written. <paramref name="cancel"/> stops a build
     /// nobody waits for any more (another animation was highlighted).
     public static AnimImportResult Build(Studio studio, string targetModel, ClipRef replaced, Choice c, ModTarget working, IEnumerable<string>? actors = null, CancellationToken cancel = default)
     {
-        var played = WhereToWrite(studio, working, replaced.Archive.Path, actors);
-        cancel.ThrowIfCancellationRequested();
-        if (played.Redirected && !File.Exists(working.FileFor(played.Path)))
-            throw new FileNotFoundException($"“{working.Name}” makes this character play {Path.GetFileName(played.Path).Split('.')[0]} in place of {Path.GetFileName(played.GameSet).Split('.')[0]}, but has no copy of it: swap the character again first. Nothing was changed.");
-        var r = AnimImporter.Build(studio, Request(targetModel, replaced, c, played.Path), working.Root, cancel: cancel);
+        var r = AnimImporter.BuildInto(studio, Request(targetModel, replaced, c), working, actors, cancel: cancel);
         r.Plays = c.Plays;
         return r;
     }
@@ -168,12 +158,10 @@ public static class ClipSwap
         $"A swap makes {who} play {SetName(p.Path)} in place of {SetName(p.GameSet)}, but no mod has that copy, so a swap written into the game's set wouldn't play. " +
         "Swap the character again (it makes the copy), then swap this animation. Nothing was changed.";
 
-    /// After a swap written into a swap's copy of the set: where it went, and what loses it. A re-swap of the
-    /// character, or a Position-panel save that re-copies the swap's sets (ModelSwap.WriteAnimSets), makes the copy
-    /// again from the game's set; until the swap carries the recorded clips over (PlayedSets.CarryOver), that
-    /// drops this one, so the user is told.
+    /// After a swap written into a swap's copy of the set: where it went, and that a copy made again keeps it
+    /// (<see cref="PlayedSets.CarryOver"/>).
     public static string WrittenToCopyText(string who, PlayedSets.Played p) =>
-        $"It went into {SetName(p.Path)}, the copy of {SetName(p.GameSet)} {who}'s swap plays. A re-swap of {who} (or a Position-panel save that re-copies the swap's animations) makes that copy again and loses this animation: swap it again afterwards.";
+        $"It went into {SetName(p.Path)}, the copy of {SetName(p.GameSet)} {who}'s swap plays. It stays when {who} is swapped again.";
 
     /// Why a built result can't be used: the source shares too few bones with the character. Null when it can.
     public static string? WhyNotRetargeted(AnimImportResult r, string clip, string who) => WhyNotRetargeted(r.Retarget.Coverage, clip, who);
@@ -298,6 +286,13 @@ public static class ClipSwap
         var minePlain = Plain(studio, File.ReadAllBytes(file), path);
         if (played.Redirected) PlayedSets.LeaveOut(theirs, PlayedSets.Unbound(Clips(minePlain)));
         var outPlain = AnimArchiveWriter.Patch(minePlain, [new AnimArchiveWriter.Edit(clip, theirs)]);
+        // an import's set holds the game's clips fitted to it: this one too, or it pulls the model to the old lengths
+        if (FitOf() is { } fit)
+        {
+            var fitted = Clips(ShownModel.GameSetFitted(studio, played.GameSet, fit.Game, fit.Fitted, mod.Root, clip)).First(c => c.Name == clip);
+            if (played.Redirected) PlayedSets.LeaveOut(fitted, PlayedSets.Unbound(Clips(minePlain)));
+            outPlain = AnimArchiveWriter.Patch(minePlain, [new AnimArchiveWriter.Edit(clip, fitted)]);
+        }
         // nothing else differs: the same clips, each the game's (a swap's copy stays whatever it holds)
         var after = Clips(outPlain);
         var game = gameClips.ToDictionary(c => c.Name, Fingerprint, StringComparer.Ordinal);
@@ -311,6 +306,13 @@ public static class ClipSwap
         var w = ModWrites.Write(studio, mod, path, outPlain);
         Forget(mod.Root, path, clip);   // once the set is written: a write that fails keeps the record
         return new Restored(false, w.File, w.Backup);
+
+        // whose set it is: the actor the copy is played by, else the character of the game's set
+        (string Game, string Fitted)? FitOf()
+        {
+            if (!played.Redirected) return ShownModel.FittedSet(studio, played.GameSet, mod.Root);
+            return Catalog.ActorIndex.For(studio).Actor(played.Actor!)?.ModelPath is { } m && ShownModel.FittedTo(studio, m, path, mod.Root) is var to && to != m ? (m, to) : null;
+        }
     }
 
     // ------------------------------------------------------------------ the mod's record of what replaced what

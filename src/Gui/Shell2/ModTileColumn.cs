@@ -496,10 +496,13 @@ public sealed class ModTileColumn : Control
         if (t.Working)
         {
             // "✓ Working" in the bottom right corner, against the frame
-            int tagW = TextRenderer.MeasureText(g, WorkingMark, Bold, Size.Empty, one).Width + Pad;
+            // (only its tick on a tile too narrow for the words, which used to read "✓ …")
+            string words = WorkingMark;
+            int tagW = TextRenderer.MeasureText(g, words, Bold, new Size(int.MaxValue, l), one & ~TextFormatFlags.EndEllipsis).Width + Pad;
+            if (tagW > p.Body.Width) { words = WorkingMark[..1]; tagW = TextRenderer.MeasureText(g, words, Bold, new Size(int.MaxValue, l), one & ~TextFormatFlags.EndEllipsis).Width + Pad; }
             var tag = Rectangle.FromLTRB(Math.Max(p.Body.Left, p.Body.Right - tagW), p.Files.Top, p.Body.Right, p.Body.Bottom);
             using (var b = new SolidBrush(Theme.GoldSolid)) g.FillRectangle(b, tag);
-            TextRenderer.DrawText(g, WorkingMark, Bold, tag, OnInk, one | TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(g, words, Bold, tag, OnInk, one | TextFormatFlags.HorizontalCenter);
             files.Width = Math.Max(0, tag.Left - Pad / 2 - files.Left);
         }
         TextRenderer.DrawText(g, t.Files, Font, files, muted, one);

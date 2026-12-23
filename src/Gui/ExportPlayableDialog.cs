@@ -1,4 +1,5 @@
 ﻿using OotModStudio.Catalog;
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Import.Swap;
 using OotModStudio.Mods;
 using OotModStudio.Restbl;
@@ -9,7 +10,7 @@ namespace OotModStudio.Gui;
 /// "Export as playable mod…": one playable character (a player swap in a library mod, or a character to swap in
 /// now) written as a standalone mod with its own RESTBL, laid out for Eden/Lichii/yuzu, Ryujinx or as a .zip
 /// (<see cref="StandaloneExport"/>). The work runs off the UI thread; the window shows its progress and the checks.
-public sealed class ExportPlayableDialog : Form
+public sealed class ExportPlayableDialog : FooterDialog
 {
     readonly Studio _studio;
     readonly RadioButton _fromMod = new() { Text = "A swap mod in the library", AutoSize = true, Checked = true };
@@ -33,8 +34,7 @@ public sealed class ExportPlayableDialog : Form
     readonly MagicMeter _bar = new() { Dock = DockStyle.Fill, Height = 14 };   // the magic meter, as every other loading bar
     readonly Label _status = new() { Tag = "muted", AutoSize = false, Dock = DockStyle.Fill, AutoEllipsis = true };
     readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, WordWrap = true };
-    readonly Button _export = new() { Text = "Export", Tag = "primary", Width = 110, Height = 30 };
-    readonly Button _close = new() { Text = "Close", Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
+    readonly Button _export, _close;
     bool _running;
     CancellationTokenSource? _cts;
     bool _closeWhenDone;
@@ -53,19 +53,11 @@ public sealed class ExportPlayableDialog : Form
     public ExportPlayableDialog(Studio studio, LibraryMod? mod = null)
     {
         _studio = studio;
-        // scaled by DPI (UI-PROTOTYPE-SPEC.md section 6): laid out at 96 dpi, scaled once on a bigger screen
         SuspendLayout();
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Export as playable mod";
-        FormBorderStyle = FormBorderStyle.Sizable;
-        MinimizeBox = false; ShowInTaskbar = false;
-        StartPosition = FormStartPosition.CenterParent;
-        Font = Theme.UiFont(9.5f);
-        ClientSize = new Size(720, 700);
-        MinimumSize = new Size(620, 600);
+        MaximizeBox = true;
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Padding = new Padding(14, 10, 14, 10), AutoScroll = false };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, AutoScroll = false };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -76,8 +68,10 @@ public sealed class ExportPlayableDialog : Form
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Shared(Theme.FontKind.Ui, 9f, FontStyle.Bold) }, 0, row);
             c.Margin = new Padding(0, 4, 6, 4);
+            // as wide as its column and in the middle of the row, as its label is
+            if (c.Dock == DockStyle.Fill) { c.Dock = DockStyle.None; c.Anchor = AnchorStyles.Left | AnchorStyles.Right; } else c.Anchor = AnchorStyles.Left;
             grid.Controls.Add(c, 1, row);
-            if (extra != null) { extra.Margin = new Padding(0, 3, 0, 3); grid.Controls.Add(extra, 2, row); }
+            if (extra != null) { extra.Margin = new Padding(0, 3, 0, 3); extra.Anchor = AnchorStyles.Left; grid.Controls.Add(extra, 2, row); }
             else grid.SetColumnSpan(c, 2);
             row++;
         }
@@ -100,9 +94,7 @@ public sealed class ExportPlayableDialog : Form
         Wide(_fromMod);
         Row("Mod", _mods);
         Wide(_fromActor);
-        var agePanel = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
-        agePanel.Controls.Add(_age);
-        Row("Character", _actors, agePanel);
+        Row("Character", _actors, _age);
         Wide(Indent(_cutscenes));
         Wide(Indent(_npcShowsLink));
         Row("Name", _name);
@@ -122,18 +114,18 @@ public sealed class ExportPlayableDialog : Form
         grid.Controls.Add(_log, 0, row); grid.SetColumnSpan(_log, 3); row++;
         grid.RowCount = row;
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10, 6, 10, 6) };
-        buttons.Controls.AddRange([_close, _export]);
+        _export = AddButton("Export", primary: true);
+        _close = AddButton("Close"); _close.DialogResult = DialogResult.Cancel;
+        AcceptButton = null;   // Enter in a box doesn't export
         // the rows scroll when the window is shorter than they are (a 1366×768 screen); the buttons stay below them
         _grid = grid;
-        _body.Controls.Add(grid);
-        _body.Layout += (_, _) =>
+        Body.Controls.Add(grid);
+        Body.Layout += (_, _) =>
         {
             var min = new Size(0, RowsHeight());
-            if (_body.AutoScrollMinSize != min) _body.AutoScrollMinSize = min;
+            if (Body.AutoScrollMinSize != min) Body.AutoScrollMinSize = min;
         };
-        Controls.Add(_body);
-        Controls.Add(buttons);
+        MeasureBody = w => w == int.MaxValue ? new Size(41 * Metrics.L(this), 0) : new Size(w, RowsHeight(w));
         CancelButton = _close;
 
         // ---- choices
@@ -193,36 +185,11 @@ public sealed class ExportPlayableDialog : Form
         LoadActors();
     }
 
-    readonly Panel _body = new() { Dock = DockStyle.Fill, AutoScroll = true };
     readonly TableLayoutPanel _grid;
 
     /// How tall the rows want to be: what is in them, and six lines for the log.
-    int RowsHeight() =>
-        _grid.GetPreferredSize(new Size(Math.Max(1, _body.ClientSize.Width), 0)).Height + 5 * TextRenderer.MeasureText("Ag", _log.Font).Height;
-
-    /// Never bigger than the work area it opens on (at most 90% of it, as the import screen): the rows scroll and
-    /// Export and Close stay on screen. Called when the window opens and after a DPI change.
-    internal void FitTo(Rectangle workArea)
-    {
-        var (size, min) = ImportScreen.ClampSize(Size, MinimumSize, workArea);
-        MinimumSize = min;
-        Size = size;
-        if (StartPosition != FormStartPosition.Manual && !workArea.Contains(Bounds))
-            Location = new Point(Math.Clamp(Left, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width)), Math.Clamp(Top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height)));
-    }
-
-    protected override void OnLoad(EventArgs e)
-    {
-        // before the base centres the window, so it centres the clamped size
-        FitTo(Screen.FromControl(Owner ?? (Control)this).WorkingArea);
-        base.OnLoad(e);
-    }
-
-    protected override void OnDpiChanged(DpiChangedEventArgs e)
-    {
-        base.OnDpiChanged(e);
-        FitTo(Screen.FromControl(this).WorkingArea);
-    }
+    int RowsHeight(int width = 0) =>
+        _grid.GetPreferredSize(new Size(Math.Max(1, width > 0 ? width : Body.ClientSize.Width - Body.Padding.Horizontal), 0)).Height + 5 * TextRenderer.MeasureText("Ag", _log.Font).Height;
 
     static Control Indent(Control c) { c.Margin = new Padding(24, 2, 0, 2); return c; }
 

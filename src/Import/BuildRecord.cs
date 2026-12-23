@@ -64,6 +64,9 @@ public sealed class BuildSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointOffsets { get; set; }
     /// Joints turned by hand in the import preview (ImportPlan.HandTurns): bone name -> x, y, z, w about its own axes.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float[]>? HandJointTurns { get; set; }
+    /// The masks this import moved onto the model's own head (<see cref="Swap.MaskSeat"/>): path -> SHA-256 of the file as
+    /// written. A mask in the mod that differs is somebody else's and is left alone. Null: none, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Masks { get; set; }
     /// What the tunics show instead of the model itself (<see cref="Outfits"/>), their files inside the mod. Null: none.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, TunicLook>? Tunics { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes
@@ -149,10 +152,22 @@ public static class BuildRecords
     /// The record of a mod folder (&lt;mod&gt;/.imports.json).
     public static Dictionary<string, BuildEntry> ForMod(string modFolder) => Load(Path.Combine(modFolder, ".imports.json"));
 
+    /// Changes one build's entry after a later step wrote or removed files of it (<see cref="Replace"/> is a whole new
+    /// build). Nothing happens when the mod has no such build. Throws when the record can't be read or written.
+    public static void Amend(string modFolder, string key, Action<BuildEntry> change)
+    {
+        var read = Read(Path.Combine(modFolder, ".imports.json"));
+        if (read.Unreadable) throw new Workspace.LibraryFileUnreadableException(read);
+        if (!read.Found || !read.Value!.TryGetValue(key, out var e)) return;
+        change(e);
+        e.Files = e.Files.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        Save(read, read.Value);
+    }
+
     /// Records that <paramref name="key"/>'s build now consists of <paramref name="writtenRel"/> (romfs-relative):
     /// files the previous build of the same key wrote and this one didn't are backed up and removed, unless another
-    /// key still claims them. Returns the removed files.
-    public static List<string> Replace(string modRomfs, string key, IReadOnlyCollection<string> writtenRel, BuildSettings? settings, IEnumerable<string>? alsoBefore = null)
+    /// key still claims them or <paramref name="notOurs"/> says somebody changed them since. Returns the removed files.
+    public static List<string> Replace(string modRomfs, string key, IReadOnlyCollection<string> writtenRel, BuildSettings? settings, IEnumerable<string>? alsoBefore = null, Func<string, bool>? notOurs = null)
     {
         string record = PathFor(modRomfs);
         // a record that can't be read stops the change before any file is removed: the files the previous build
@@ -169,7 +184,7 @@ public static class BuildRecords
         {
         foreach (var rel in before.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (now.Contains(rel)) continue;
+            if (now.Contains(rel) || notOurs?.Invoke(rel) == true) continue;
             if (builds.Any(kv => kv.Key != key && kv.Value.Files.Contains(rel, StringComparer.OrdinalIgnoreCase))) continue;
             if (Mods.ModWrites.Remove(mod, rel) is not { } w) continue;
             gone.Add(w);

@@ -35,6 +35,7 @@ public enum ReadinessVerb
     OtherFolder,      // "Other folder…": an emulator folder picked by hand
     ChooseToolbox,    // "Choose…" (Toolbox.exe)
     OpenGameUpdate,   // "Check my mods…": the Game update window
+    ShowSetting,      // "Show the setting": its box further down in Settings (the Setup card there)
 }
 
 /// A checklist button. <paramref name="Arg"/>: the folder (UseLibrary, SwitchOn).
@@ -157,6 +158,11 @@ public static class Readiness
         }
         return a;
     }
+
+    /// The Setup card's own buttons, in Settings: what is set and has a box of its own there is changed in that box, so its
+    /// row only leads to it.
+    public static IReadOnlyList<ReadinessAction> InSettings(ReadinessRow row, IReadOnlyList<ReadinessAction> actions) =>
+        row is { Done: true, Found: null, Item: SetupItem.GameDump or SetupItem.SizeTable or SetupItem.Library or SetupItem.Toolbox } ? [new("Show the setting", ReadinessVerb.ShowSetting)] : actions;
 
     internal static bool IsFile(string? p) => !string.IsNullOrWhiteSpace(p) && Safe(File.Exists, p);
     internal static bool IsDir(string? p) => !string.IsNullOrWhiteSpace(p) && Safe(Directory.Exists, p);

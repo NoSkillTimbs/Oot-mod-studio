@@ -87,6 +87,8 @@ public sealed class PreviewMaterial
     public int? AlphaChannel { get; set; }
     /// The shader reads the base colour picture through the second UVs (<see cref="PreviewMesh.PictureUv"/>).
     public bool PictureOnSecondUvs { get; set; }
+    /// Where the shader reads each texture; null for a material that isn't from a game file (all on the first UVs).
+    public MaterialUvs? Uvs { get; set; }
     /// The rule for it, from the options ns_texture0_texcoord and ns_texcoord1_mapping (null: left at their default).
     public static bool OnSecondUvs(string? texture0Coord, string? coord1Mapping) => texture0Coord == "1" && coord1Mapping == "1";
     // (which of these is the effective base colour, and the transparency rule: MaterialLook, shared by the viewer,
@@ -322,6 +324,7 @@ public static class PreviewModelLoader
                         }
                     if (alphaSel == "200" && int.TryParse(alphaCh, out int ach)) pmat.AlphaChannel = ach;
                     pmat.PictureOnSecondUvs = PreviewMaterial.OnSecondUvs(coord, mapping);
+                    pmat.Uvs = MaterialUvs.Read(m);
                 }
                 if (m.ShaderAssign is { } sa)
                     for (int q = 0; q < sa.ShaderOptions.Count; q++)

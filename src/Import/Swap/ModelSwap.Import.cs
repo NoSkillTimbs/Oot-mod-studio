@@ -95,7 +95,7 @@ public static partial class ModelSwap
 
         // the sets: the swap's own rule (nothing left out here; a turned attach point's tracks are left out when the
         // copies are made, see ImportFiles)
-        var entries = PlanAnimSets(studio, B, plan, pack.Game, tComps, player, targetModel, [], out var allSets);
+        var entries = PlanAnimSets(B, plan, pack.Game, tComps, player, targetModel, [], out var allSets);
         foreach (var e in entries.OfType<Dictionary<string, object?>>().Where(e => plan.AnimSets.Any(s => s.Project == e.GetValueOrDefault("ModelProjectName") as string))) AsStored(e);
         var res = new ImportSwap { Player = player, ModelPath = plan.NewModel, Fmdb = F, Plan = plan, Baseline = B, AllSets = allSets, Options = options };
 
@@ -264,13 +264,16 @@ public static partial class ModelSwap
             var skeletons = bakeFrom.Values.Distinct(StringComparer.Ordinal).ToDictionary(p => p, p => B.Game(p), StringComparer.Ordinal);
             var setsBaked = new (string, byte[])[toBake.Count];
             var setWarn = new System.Collections.Concurrent.ConcurrentBag<string>();
+            // each thread its own copies of the models, read once and not for every set
+            using var loaded = new ThreadLocal<Dictionary<string, Preview.PreviewModel>>(() => new(StringComparer.Ordinal));
+            Preview.PreviewModel Once(string name, byte[] bytes) => loaded.Value!.TryGetValue(name, out var m) ? m : loaded.Value[name] = Preview.PreviewModelLoader.Load(bytes);
             Parallel.For(0, toBake.Count, Workspace.Throttle.HeavyOptions(cancel), i =>
             {
                 var (path, plain) = toBake[i];
                 toBake[i] = (path, null!);   // the copy is released once baked
                 setsBaked[i] = (path, plain);
                 if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
-                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Preview.PreviewModelLoader.Load(fromPlain), Preview.PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns)); }
+                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Once(bakeFrom[path], fromPlain), Once("", model), out _, false, importedFace: true, turns: turns)); }
                 catch (Exception e) when (e is not OperationCanceledException) { setWarn.Add($"{path}: couldn't be baked onto the model ({e.Message}); its clips pull the model to {bakeFrom[path]}'s lengths"); }
             });
             outFiles.AddRange(setsBaked);

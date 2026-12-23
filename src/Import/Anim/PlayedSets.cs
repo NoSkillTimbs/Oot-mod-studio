@@ -1,6 +1,7 @@
 using OotModStudio.Catalog;
 using OotModStudio.Import.Write;
 using OotModStudio.Mods;
+using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Anim;
 
@@ -163,8 +164,8 @@ public static class PlayedSets
         {
             bool inGame = game != null && game.ContainsKey(name);
             res[name] = inGame && game![name] == print ? ClipKind.Game
+                      : game != null && !inGame ? ClipKind.Imported   // recorded too, so it is carried over
                       : said != null && said.ContainsKey(name) ? ClipKind.Swapped
-                      : game != null && !inGame ? ClipKind.Imported
                       : ClipKind.Baked;
         }
         return res;
@@ -199,7 +200,7 @@ public static class PlayedSets
 
     /// The recorded clip swaps of a set's previous copy carried into a copy made again (a re-swap, or the Position
     /// panel's re-copy of the swap's sets): each clip <paramref name="said"/> names and the previous copy has is put
-    /// into <paramref name="made"/> under its name, so the recorded swaps survive. <paramref name="carried"/>: the
+    /// into <paramref name="made"/> under its name (at the end when it was an added one), so they survive. <paramref name="carried"/>: the
     /// clips carried. The bytes are plain (decompressed) .anim.bfres.
     public static byte[] CarryOver(byte[] made, byte[]? previous, IReadOnlyDictionary<string, string>? said, out List<string> carried)
     {
@@ -209,7 +210,7 @@ public static class PlayedSets
         var names = Fska.ReadAll(new BfresImage(made)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var edits = new List<AnimArchiveWriter.Edit>();
         foreach (var clip in said.Keys.Order(StringComparer.Ordinal))
-            if (have.TryGetValue(clip, out var c) && names.Contains(clip)) { edits.Add(new AnimArchiveWriter.Edit(clip, c)); carried.Add(clip); }
+            if (have.TryGetValue(clip, out var c)) { edits.Add(new AnimArchiveWriter.Edit(names.Contains(clip) ? clip : null, c)); carried.Add(clip); }
         return edits.Count == 0 ? made : AnimArchiveWriter.Patch(made, edits);
     }
 
@@ -217,12 +218,19 @@ public static class PlayedSets
     /// the user changed in the mod's copy (<see cref="ClipSwap.Recorded"/>: swapped, imported, joints edited) stay as they
     /// are there. Applied to the finished set, so a kept clip is never fitted to the model a second time.
     /// <param name="inMod">the mod's copy of a file, plain (null: it has none)</param>
-    public static byte[] KeepChanged(string modRoot, string set, byte[] made, Func<string, byte[]?> inMod, List<string> notes)
+    /// <param name="models">the model that goes in now and the ones a kept clip may have been made for: a clip made for other
+    /// proportions is fitted to it (<see cref="ShownModel.Refit"/>)</param>
+    public static byte[] KeepChanged(string modRoot, string set, byte[] made, Func<string, byte[]?> inMod, List<string> notes,
+        Func<(PreviewModel Now, List<PreviewModel> MadeFor)?>? models = null)
     {
         if (!set.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) return made;
-        if (ClipSwap.Recorded(modRoot).GetValueOrDefault(set) is not { Count: > 0 } said) return made;
-        var res = CarryOver(made, inMod(set), said, out var carried);
+        if (inMod(set) is not { } mine) return made;
+        var read = ClipSwap.ReadRecord(modRoot);
+        if (read.Unreadable) throw new Workspace.LibraryFileUnreadableException(read);
+        if (read.ValueOr([]).GetValueOrDefault(set) is not { Count: > 0 } said) return made;
+        var res = CarryOver(made, mine, said, out var carried);
         if (carried.Count > 0) notes.Add($"{set}: {carried.Count} changed animation(s) kept from the mod's copy ({string.Join(", ", carried)})");
+        if (carried.Count > 0 && models?.Invoke() is { } m) res = ShownModel.Refit(res, carried, m.Now, m.MadeFor, notes, set);
         return res;
     }
 

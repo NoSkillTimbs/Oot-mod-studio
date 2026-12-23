@@ -101,7 +101,7 @@ public static class TextBoxPainter
     public static float Duration(TextBoxAssets a, string animation, string? layout = null) =>
         a.Layouts.TryGetValue(layout ?? TextBoxAssets.DialogLayout, out var l) && l.Animations.TryGetValue(animation, out var an) ? an.Frames / TextBoxApprox.FramesPerSecond : 0f;
 
-    public const string MessagePane = "T_Message_00", NamePane = "T_Name_00", PromptPane = "Pa_ABtn_00", PromptLayout = "PaABtn_00";
+    public const string MessagePane = "T_Message_00", NamePane = "T_Name_00", PromptPane = "Pa_ABtn_00";
 
     // ------------------------------------------------------------------ pane state
 

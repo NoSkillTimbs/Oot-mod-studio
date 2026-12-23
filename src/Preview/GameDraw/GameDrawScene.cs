@@ -89,9 +89,18 @@ public sealed class GameDrawScene
     public static GameDrawScene Make(GameDrawPlan plan, PreviewModel wearer, Func<string, PreviewModel?> load)
     {
         HelperBones? helper = null;
-        try { if (plan.HelperDoc != null) helper = HelperBones.From(plan.HelperDoc, wearer); } catch (Exception) { }
+        bool player = GameDrawModel.IsPlayer(plan.Actor);
+        // in play the players' Head_2 (the face hangs from it) goes back to the Head joint
+        try { if (plan.HelperDoc != null) helper = HelperBones.From(plan.HelperDoc, wearer, GameDrawModel.WearsArmourActors(plan.Actor) ? null : b => !InStrand(wearer, b), player ? "Head_2" : null); } catch (Exception) { }
+        string? left = null;
+        if (helper != null && !player)
+        {
+            left = !helper.Understood ? "an input of its helper-bone rule isn't known" : !helper.HoldsBind() ? "its helper-bone rule doesn't fit this model at rest" : null;
+            if (left != null) helper = null;
+        }
         var s = new GameDrawScene { Plan = plan, Wearer = wearer, Helper = helper };
         s.Notes.AddRange(plan.Notes);
+        if (left != null) s.Notes.Add($"{plan.Actor}: {left}; the clip's stored helper tracks play.");
         foreach (var d in plan.Models.Skip(1))
         {
             PreviewModel? m = null;
@@ -100,6 +109,15 @@ public sealed class GameDrawScene
             s.Bound.Add(new BoundModel { Model = m, HiddenMaterials = new HashSet<string>(d.HiddenMaterials, StringComparer.Ordinal) });
         }
         return s;
+    }
+
+    /// A bone of a hanging strand (hair, skirt): in play the cloth has the last word on those, and so has the preview's
+    /// (ClothSim), which the rule would hold still.
+    static bool InStrand(PreviewModel m, string bone)
+    {
+        static bool Physics(string n) => n.StartsWith("Ph_", StringComparison.Ordinal) && !new[] { "Assist", "Support", "Pred", "Knee", "Elbow", "Calf", "Wrist" }.Any(n.Contains);
+        int i = m.Bone(bone);
+        return Physics(bone) && (m.Bones[i].Parent is >= 0 and var p && Physics(m.Bones[p].Name) || m.Bones.Any(b => b.Parent == i && Physics(b.Name)));
     }
 
     /// The meshes of <paramref name="m"/> drawn when <paramref name="hidden"/> materials are hidden.

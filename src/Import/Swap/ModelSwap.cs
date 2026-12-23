@@ -234,7 +234,7 @@ public static partial class ModelSwap
         marks[5] = plan.Warnings.Count - marks[4];
 
         // ---- the target's animation sets
-        var setEntries = PlanAnimSets(studio, B, plan, tPack.Game, tComps, targetProject, targetModel, turned, out var allSets);
+        var setEntries = PlanAnimSets(B, plan, tPack.Game, tComps, targetProject, targetModel, turned, out var allSets);
         if (player) setEntries.AddRange(ownEntries.Select(Clone));
 
         // ---- the target's sequence event files: their cloth switches (Q: point them at the new model's cloth)
@@ -258,8 +258,8 @@ public static partial class ModelSwap
             int held = SwapParents.HoldHelpers(sCs, sFiles, sb, plan.Reparented, F);
             if (held > 0) plan.Notes.Add($"helper bones: {held} setting(s) that turned those bones after the joint they now hang from are held at rest");
         }
-        if (player) PlanPlayerPack(studio, B, plan, tPack, tCompsRaw, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain, sourceMaterials);
-        else PlanTargetPack(studio, B, plan, tPack, tComps, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain);
+        if (player) PlanPlayerPack(B, plan, tPack, tCompsRaw, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain, sourceMaterials);
+        else PlanTargetPack(B, plan, tPack, tComps, setEntries, sCs, csWhy, sFiles, finalBones, tb, sb, eventCloth, sModelPlain, tModelPlain);
 
         // ---- the sequence event files: their cloth switches name the new model's cloth
         if (plan.EventNames.Count > 0)
@@ -319,7 +319,7 @@ public static partial class ModelSwap
     /// every other is a renamed copy retargeted from the set's skeleton file, else the target's demo skeleton, else
     /// the target's model renamed. Returns the new AnimationResources entries; <paramref name="allSets"/> is every set
     /// the target names (for its cutscene archives).
-    static List<object?> PlanAnimSets(Studio studio, SwapBaseline B, SwapPlan plan, Dictionary<string, byte[]> tGame, IReadOnlyDictionary<string, string> tComps,
+    static List<object?> PlanAnimSets(SwapBaseline B, SwapPlan plan, Dictionary<string, byte[]> tGame, IReadOnlyDictionary<string, string> tComps,
                                       string targetProject, string targetModel, List<string> turned, out List<string> allSets)
     {
         allSets = [];
@@ -424,7 +424,7 @@ public static partial class ModelSwap
     /// The target edits its own members in place, each from the game's copy: ModelInfo -> the new model,
     /// AnimationParam -> the set copies, ControllerSet -> the source's cloth and helper bones (with the target's
     /// switches mapped onto them), ActorParam -> the size scale when one is needed.
-    static void PlanTargetPack(Studio studio, SwapBaseline B, SwapPlan plan, PackEdit pack, IReadOnlyDictionary<string, string> tComps, List<object?> setEntries,
+    static void PlanTargetPack(SwapBaseline B, SwapPlan plan, PackEdit pack, IReadOnlyDictionary<string, string> tComps, List<object?> setEntries,
                                Dictionary<string, object?>? sCs, string? csWhy, Dictionary<string, byte[]> sFiles, HashSet<string> finalBones,
                                List<RawBone> tb, List<RawBone> sb, List<string> eventCloth, byte[] sModel, byte[] tModel)
     {

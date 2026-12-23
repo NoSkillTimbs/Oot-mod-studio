@@ -26,7 +26,7 @@ public static class ImportCheck
     /// The model on the character: after the fit, before materials.
     public static List<Item> Fit(SourceModel src, RigMapping map, FittedModel fit, PreviewModel target, IReadOnlyList<string> joints)
     {
-        var r = new List<Item> { Shape(src, fit), Finite(fit) };
+        var r = new List<Item> { Shape(fit), Finite(fit) };
         if (fit.Whole || src.FromN64) return r;
         r.Add(EyeSkin(fit, target));
         if (joints.Count > 0) r.Add(new("elbows and knees sit where the limbs bend", State.Fixed, string.Join("; ", joints)));
@@ -135,7 +135,7 @@ public static class ImportCheck
 
     // ---- on the character
 
-    static Item Shape(SourceModel src, FittedModel fit)
+    static Item Shape(FittedModel fit)
     {
         var w = fit.Warnings.FirstOrDefault(x => x.StartsWith("the import changed the model", StringComparison.Ordinal));
         return Of("the model kept its shape", w, false);

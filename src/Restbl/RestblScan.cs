@@ -28,7 +28,7 @@ internal static class RestblScan
         internal static FileResult Of(InstallMemory.RestblRow r) => new(r.L, r.T, [.. r.N.Zip(r.S)], r.F, r.M);
     }
 
-    /// <inheritdoc cref="Generate(GameData, int, string)"/> <paramref name="filesRead"/>: how many files were read
+    /// As <c>Generate(GameData, int, string)</c>. <paramref name="filesRead"/>: how many files were read
     /// (the others were known).
     public static RestblResult Generate(GameData game, int version, string modFolder, out int filesRead) =>
         Generate(game, version, modFolder, InstallMemory.Shared, out filesRead);

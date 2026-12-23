@@ -439,7 +439,7 @@ public static class StandaloneExport
                     }
                 File.Move(tmp, zip, overwrite: true);
                 res.ZipPath = zip;
-                if (o.Verify) VerifyZip(studio, zip, folderName, res);
+                if (o.Verify) VerifyZip(zip, folderName, res);
             }
             else
             {
@@ -621,7 +621,7 @@ public static class StandaloneExport
         res.Checks.Add($"install check: {plan.Files.Count} files planned, {notGame.Count} the game wouldn't load");
     }
 
-    static void VerifyZip(Studio studio, string zip, string folderName, StandaloneExportResult res)
+    static void VerifyZip(string zip, string folderName, StandaloneExportResult res)
     {
         using var pkg = ModInspector.Open(zip);
         if (pkg.Variants.Count != 1) { res.Problems.Add($"zip: {pkg.Variants.Count} mods found inside, expected 1"); return; }

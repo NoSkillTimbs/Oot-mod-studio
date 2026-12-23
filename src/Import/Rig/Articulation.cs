@@ -120,7 +120,7 @@ public sealed class Articulation
         var said = new List<string>();
         foreach (var j in Joints.Where(j => j.Corrected && !src.BoneChoice.ContainsKey(j.Name)))   // a bone the user picked stays
         {
-            int b = FirstBone(src, map, target.Bone(j.Name)); if (b < 0) continue;
+            int b = FirstBone(map, target.Bone(j.Name)); if (b < 0) continue;
             var w = src.Bones[b].BindWorld; w.Translation = j.At; src.Bones[b].BindWorld = w;
             said.Add($"{Words(j.Name)}: {j.Why}; it was put {(j.From switch { Basis.Skin => "where the skin bends", Basis.Shape => "where the body's shape bends", _ => "as far along as the character's" })}");
         }
@@ -129,8 +129,8 @@ public sealed class Articulation
 
     static string Words(string bone) => (bone.EndsWith("_L", StringComparison.Ordinal) ? "left " : "right ") + bone[..^2] switch { "Arm_1" => "shoulder", "Arm_2" => "elbow", "Wrist" => "wrist", "Leg_1" => "hip", "Leg_2" => "knee", _ => "ankle" };
 
-    static int FirstBone(SourceModel src, RigMapping map, int target) => target < 0 ? -1 : Array.IndexOf(map.SourceToTarget, target);
-    static Vector3? First(SourceModel src, RigMapping map, int target) => FirstBone(src, map, target) is >= 0 and var i ? src.Bones[i].BindWorld.Translation : null;
+    static int FirstBone(RigMapping map, int target) => target < 0 ? -1 : Array.IndexOf(map.SourceToTarget, target);
+    static Vector3? First(SourceModel src, RigMapping map, int target) => FirstBone(map, target) is >= 0 and var i ? src.Bones[i].BindWorld.Translation : null;
 
     /// The shape was read facing the other way than the bones say.
     static bool Turned(SourceModel src, RigMapping map, PreviewModel target, ShapeReview? shape)

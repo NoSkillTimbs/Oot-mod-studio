@@ -1,4 +1,5 @@
 ﻿using OotModStudio.Dialogue;
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Mods;
 using OotModStudio.Schedule;
 
@@ -88,10 +89,7 @@ public sealed partial class SchedulePanel : UserControl
     readonly Button _write = new() { Text = "Save", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Tag = "primary", Enabled = false };
 
     readonly TimelineView _timeline = new() { Dock = DockStyle.Fill };
-    readonly Panel _tools = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(0, 0, 0, 4) };
-    readonly FlowLayoutPanel _toolsLeft = new() { Dock = DockStyle.Fill, WrapContents = true };
-    readonly FlowLayoutPanel _toolsRight = new() { Dock = DockStyle.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
-    bool _fittingTools;
+    readonly ActionRow _tools = new() { Folds = true, Padding = new Padding(3, 3, 3, 5) };
     /// The timeline with the character's picture to its left; the splitter under it sizes both.
     readonly Panel _timelineRow = new() { Dock = DockStyle.Top, Height = 220 };
     readonly CharacterPortrait _portrait;
@@ -161,9 +159,9 @@ public sealed partial class SchedulePanel : UserControl
     readonly Label _who = new() { Dock = DockStyle.Top, Height = 30, TextAlign = ContentAlignment.BottomLeft, AutoEllipsis = true, Font = Theme.TitleFont(14f), Tag = "gold" };
     readonly Label _whereNow = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.TopLeft, AutoEllipsis = true, Tag = "muted" };
     /// "Copy game name": the schedule's file name to the clipboard (day sheet change 4: shown nowhere as a label).
-    readonly LinkLabel _copyName = new() { Text = "Copy game name", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 10, 8, 0), Visible = false };
-    // the mod the schedules are read through and written to (the app's working mod)
-    readonly Label _editing = new() { Dock = DockStyle.Right, Width = 360, TextAlign = ContentAlignment.TopRight, AutoEllipsis = true, Tag = "muted", Padding = new Padding(0, 8, 4, 0) };
+    readonly LinkLabel _copyName = new() { Text = "Copy game name", AutoSize = true, Visible = false };
+    /// Where saves go, in one line (Save's tooltip has it at length).
+    string _editing = "";
 
     /// "Text saves to your text layer · schedule edits to Malon swap".
     internal static string EditingWords(string? mod) => "Text saves to your text layer · schedule edits to " + (mod ?? "the mod you choose");
@@ -244,17 +242,28 @@ public sealed partial class SchedulePanel : UserControl
             SlotOf = SlotOfEntry,
             UndoOne = UndoEntry,
             WrittenFolder = () => _writtenFolder,
-            ShowWritten = () => _shown.PerformClick(),
+            ShowWritten = () => _tools.Press(_shown),
         };
         _rail.Closed += () => SetRail(false);
         _portrait = new CharacterPortrait(studio) { Dock = DockStyle.Left, Width = 58, ShowName = false, Padding = new Padding(0) };
         _timelineRow.Controls.Add(_timeline);
         var names = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 0, 0) };
         names.Controls.Add(_whereNow);
-        names.Controls.Add(_who);
+        // the link right after the name, on its line
+        var nameRow = new Panel { Dock = DockStyle.Top, Height = _who.Height };
+        _who.Dock = DockStyle.None;
+        nameRow.Controls.Add(_who);
+        nameRow.Controls.Add(_copyName);
+        nameRow.Layout += (_, _) =>
+        {
+            var link = _copyName.PreferredSize; int gap = 2 * Metrics.S(this), all = nameRow.ClientSize.Width;
+            int w = Math.Max(1, Math.Min(all - link.Width - gap, TextRenderer.MeasureText(_who.Text, _who.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + Metrics.S(this)));
+            _who.SetBounds(0, 0, w, nameRow.ClientSize.Height);
+            _copyName.Location = new Point(w + gap, nameRow.ClientSize.Height - link.Height - Metrics.Px(this, 3));
+        };
+        _who.TextChanged += (_, _) => nameRow.PerformLayout();
+        names.Controls.Add(nameRow);
         _header.Controls.Add(names);
-        _header.Controls.Add(_copyName);
-        _header.Controls.Add(_editing);
         _copyName.LinkClicked += (_, _) => CopyGameName();
         _header.Controls.Add(_portrait);
         Dock = DockStyle.Fill;
@@ -272,25 +281,18 @@ public sealed partial class SchedulePanel : UserControl
         _tips.SetToolTip(_moveBtn, "Show this character under another place in the list (as right-clicking it does)");
         _tips.SetToolTip(_variants, "On: each quest step's own schedule is a row of its own, named by its quest (\"Door of Time, step 1\"). Off: one row per character; its quest steps are in the Lines page's Quest steps section.");
 
-        // grouped: history | the view | the other character | (spacer) storage and writing on the right. The spacer
-        // takes what is left of the width, so "Save to <mod>" sits at the right edge; on a narrow window the left
-        // groups wrap onto a second row and the bar grows to hold it (E6: they used to be cut off).
+        // grouped: history | the view | the other character | storage and writing at the right edge. On a narrow window
+        // "Pin below" and "As text" go into the row's "⋯" first (buttons used to be cut off).
         var tools = _tools;
-        var toolsLeft = _toolsLeft;
         // "Show places" is gone (P15): the placement index reads where everyone stands by itself, once for the tab
-        _dayOnly = [Divider(), _zoomOut, _zoomIn, _zoomFit, _dayHelp, Divider(), _pin, _swap, _asText];
-        toolsLeft.Controls.AddRange([_undo, _redo, .. _dayOnly]);
-        var toolsRight = _toolsRight;
-        toolsRight.Controls.AddRange([_storageBtn, _pendingBtn, _write, _shown]);
-        _dayOnly.Add(_storageBtn);
+        _dayOnly = [_zoomOut, _zoomIn, _zoomFit, _dayHelp, _pin, _swap, _asText, _storageBtn];
+        tools.Tips = _tips;
+        tools.Group(_undo, _redo).Group(_zoomOut, _zoomIn, _zoomFit, _dayHelp).Group(_swap, _pin, _asText)
+            .End(_storageBtn, _shown, _pendingBtn, _write).Spare(_asText, _pin);
+        tools.Show(_pendingBtn, false); tools.Show(_shown, false);
         _pendingBtn.Click += (_, _) => SetRail(!_rail.Visible);
         _dayHelp.Click += (_, _) => _tips.Show(IdleHint.Replace("   ·   ", "\n").Replace(".   ", ".\n"), _dayHelp, 0, _dayHelp.Height, 8000);
         _tips.SetToolTip(_dayHelp, "How the timeline works");
-        tools.Controls.Add(toolsLeft);
-        tools.Controls.Add(toolsRight);
-        tools.Resize += (_, _) => FitToolbar();
-        toolsLeft.SizeChanged += (_, _) => FitToolbar();
-        toolsRight.SizeChanged += (_, _) => FitToolbar();
 
         // the day sheet (SchedulePanel.Sheet.cs): the inspector (a step, a place, a row, or nothing) with the line editor
         // beside it, the Move drawer over both, and the "Day | Lines" switch; Lines shows the Lines page in their place
@@ -458,9 +460,7 @@ public sealed partial class SchedulePanel : UserControl
     }
 
     static Label Lbl(string t) => new() { Text = t, AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
-    static Control Gap() => new Panel { Width = 12, Height = 1, BackColor = Color.Transparent };
-    /// A thin rule between toolbar groups.
-    static Control Divider() => new Label { Width = 1, Height = 22, Margin = new Padding(8, 6, 8, 0), BackColor = Color.FromArgb(70, 128, 128, 128) };
+
 
     /// "Move ▸ · 2 stored" (the storage box's button is the Move drawer's: R3 tool row), and the drawer's storage heading.
     void StorageTitles()
@@ -478,7 +478,7 @@ public sealed partial class SchedulePanel : UserControl
 
     /// The drawer is open on its "This step" side, where storage is (tests; the old storage box).
     internal bool StorageOpen => _storageOpen;
-    internal bool CanImportFromDay => _importDay.Enabled && _importDay.Visible;
+    internal bool CanImportFromDay => _importDay.Enabled && (_importDay.Visible || _animRow?.InMenu.Contains(_importDay) == true);
     /// The Day tab's line under the node title (tests).
     internal string NodeText => _nodeSub.Text;
     /// The Day page's facts, one per line (tests).
@@ -566,10 +566,10 @@ public sealed partial class SchedulePanel : UserControl
     internal string HeaderText => _who.Text;
 
     internal DialoguePanel DialoguePage => _dialogue;
-    internal string EditingText => _editing.Text;
+    internal string EditingText => _editing;
     /// Which pages show now: the Day step, the dialogue, the schedule as text, the tags, the places.
     internal bool[] PagesShown => _pages.Select(p => p.Visible).ToArray();
-    internal void ClickAsText() => _asText.PerformClick();
+    internal void ClickAsText() => _tools.Press(_asText);
     internal string AsTextLabel => _asText.Text;
 
     /// The header: the character's name and where it is placed now.
@@ -577,9 +577,7 @@ public sealed partial class SchedulePanel : UserControl
     {
         var mod = ModTargetNow();
         // where saves go (the Lines design's header): text into the text layer, schedule edits into the mod for edits
-        _editing.Text = EditingWords(mod?.Name);
-        _tips.SetToolTip(_editing, (mod == null ? "Schedules are read from the game. Choose a mod to work on before writing them." : $"Schedules are read through and written to this mod.\n{mod.Root}")
-            + "\n" + WriteTargets(mod));
+        _editing = EditingWords(mod?.Name);
         _copyName.Visible = _current != null;
         if (_current == null) { _who.Text = "No character chosen"; _whereNow.Text = "Choose a character on the left."; return; }
         _who.Text = WhoText(_current) + (OverrideOf(_current.Character) is { } ov ? "  ·  " + ov.Describe() : "");
@@ -702,8 +700,9 @@ public sealed partial class SchedulePanel : UserControl
     /// The tags panel beside the dialogue, shown or hidden.
     void SetTags(bool on)
     {
-        _pages[3].Visible = _tagsSplit.Visible = on;
+        _pages[3].Visible = on;
         _dialogue.TagsShown = on;
+        PlaceTags();
         if (on) _tags.ShowCharacter(_current?.Character);
     }
     internal CharacterAnimations Animations => _anims;
@@ -737,10 +736,9 @@ public sealed partial class SchedulePanel : UserControl
     void LinesShown(bool lines)
     {
         PlaceEditor(lines);
-        foreach (var c in _dayOnly) c.Visible = !lines;
+        foreach (var c in _dayOnly) _tools.Show(c, !lines);
         _timelineRow.Visible = _split.Visible = !lines;
         if (lines) _hint.Visible = false;
-        FitToolbar();
     }
 
     /// A character's quest steps, for the Lines page: its quest-step schedules (named in words, in story order, with
@@ -843,7 +841,7 @@ public sealed partial class SchedulePanel : UserControl
         _rail.Visible = open;
         if (open) _rail.Refresh();
         _pendingBtn.Text = $"● {_session.Pending.Count} pending {(open ? "▴" : "▾")}";
-        _pendingBtn.Visible = open || _session.Pending.Count > 0;
+        _tools.Show(_pendingBtn, open || _session.Pending.Count > 0);
     }
     internal ChangesRail Rail => _rail;
 
@@ -943,7 +941,7 @@ public sealed partial class SchedulePanel : UserControl
         if (entries.Count > 12) menu.Items.Add(new ToolStripMenuItem($"… and {entries.Count - 12} more") { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_session.Pending.NextUndo is { } u ? $"Undo: {u.Description}" : "Nothing to undo", null, (_, _) => Undo()).Enabled = _session.Pending.CanUndo;
-        if (_writtenFolder != null) menu.Items.Add("Show written files", null, (_, _) => _shown.PerformClick());
+        if (_writtenFolder != null) menu.Items.Add("Show written files", null, (_, _) => _tools.Press(_shown));
         Theme.Apply(menu);
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
         menu.Show(at, new Point(0, at.Height));
@@ -1212,29 +1210,6 @@ public sealed partial class SchedulePanel : UserControl
         RefreshText();
     }
 
-    /// The toolbar is as tall as its left groups need at its width: on a narrow window they wrap onto a second row
-    /// instead of being cut off (E6).
-    void FitToolbar()
-    {
-        if (_fittingTools || _toolsLeft.Width <= 0) return;
-        _fittingTools = true;
-        try
-        {
-            // the width the left groups get once the bar is laid out (the right group may have just changed: the Save
-            // button's words follow what is pending, and the left group's own width is not laid out again yet)
-            int width = Math.Max(1, _tools.ClientSize.Width - _tools.Padding.Horizontal - _toolsRight.Width);
-            int need = _toolsLeft.GetPreferredSize(new Size(width, 0)).Height + _tools.Padding.Vertical;
-            int h = Math.Max(38, need);
-            if (_tools.Height != h)
-            {
-                _tools.Height = h;
-                // asked while the bar lays itself out (the right group grew with the Save button's words): the bar
-                // doesn't lay out again inside its own layout, so its groups would keep their old height
-                if (IsHandleCreated) BeginInvoke(() => { if (!IsDisposed) _tools.PerformLayout(); });
-            }
-        }
-        finally { _fittingTools = false; }
-    }
 
     /// The timeline is as tall as its layers, up to half the view (unless the divider was dragged).
     void FitTimeline()
@@ -1423,9 +1398,10 @@ public sealed partial class SchedulePanel : UserControl
         _write.Text = SaveLabel(mod, bindings, text, into, clipMod);
         string what = entries.Count == 0 ? "Nothing is waiting to be saved."
             : "Save writes:\n" + string.Join("\n", entries.Take(8).Select(e => "• " + e.Description + (e.Target == PendingTarget.TextLayer ? "  (text layer)" : ""))) + (entries.Count > 8 ? $"\n… and {entries.Count - 8} more" : "");
-        _tips.SetToolTip(_write, what + "\n" + (mod > 0 && into == null ? "No mod is chosen yet (Into: at the top): the save asks which one.\n" : "") + WriteTargets(into));
+        _tips.SetToolTip(_write, what + "\n" + (mod > 0 && into == null ? "No mod is chosen yet (Into: at the top): the save asks which one.\n" : "") + WriteTargets(into)
+            + "\n" + (into == null ? "Schedules are read from the game. Choose a mod to work on before writing them." : $"Schedules are read through and written to this mod.\n{into.Root}"));
         _pendingBtn.Text = $"● {entries.Count} pending ▾";
-        _pendingBtn.Visible = entries.Count > 0 || _rail.Visible;
+        _tools.Show(_pendingBtn, entries.Count > 0 || _rail.Visible);
         if (_rail.Visible) _rail.Refresh();
         _tips.SetToolTip(_pendingBtn, what);
         _moveBtn.Enabled = _current != null;
@@ -1659,7 +1635,7 @@ public sealed partial class SchedulePanel : UserControl
             // covers every mod they are in (review 3): installs and the install check wait for it
             var (cleared, failed, dropped) = await WorkingModWrite.InSessionAsync(_studio, null, "clearing the imported animations", async _ =>
             {
-                var c = Import.Anim.AnimImports.Clear(found, out var f);
+                var c = Import.Anim.AnimImports.Clear(_studio, found, out var f);
                 var roots = c.Select(x => x.Set.ModRoot).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var d = await Task.Run(() => roots.SelectMany(r => SequenceSlots.Prune(_studio, r)).ToList());
                 return (c, f, d);
@@ -1892,7 +1868,7 @@ public sealed partial class SchedulePanel : UserControl
             if (written.Writes.LastOrDefault() is { } last) _writtenFolder = last.Folder;
         }
         if (report.ModNotRun is { } notRun) _log("The schedule edits were not saved: " + notRun);
-        _shown.Visible = _writtenFolder != null;
+        _tools.Show(_shown, _writtenFolder != null);
         var intoMod = report.Written.Where(e => e.Entry.Target != PendingTarget.TextLayer).ToList();
         var missed = report.NotWritten.Where(e => e.Entry.Target != PendingTarget.TextLayer).ToList();
         var parts = new List<string>();

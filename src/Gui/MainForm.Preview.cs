@@ -134,10 +134,7 @@ public sealed partial class MainForm
             bool moved = entry.TexturesMoved(stamps);
             if (moved && ReferenceEquals(vp.Textures, textures)) vp.ClearTextureCache();
         }
-        if (!ReferenceEquals(vp.Textures, textures)) vp.Textures = textures;
-        vp.Model = model;
-        vp.HiddenBones.Clear();
-        if (model != null) foreach (var b in model.DefaultHidden) vp.HiddenBones.Add(b);
+        PreviewScene.Put(vp, model, textures);
         FillPreviewParts(vp, model);
         vp.Invalidate();
     }
@@ -210,6 +207,7 @@ public sealed partial class MainForm
         // the "as in game" switches (detail level, worn tunic, gear): they read the shown model's place
         // as the preview's textures do (the load order's winner, the shown mod over the game, or the game), plain
         var gameBar = new PreviewGameBar(vp, rel => PreviewPlainFile(live.Scope, rel));
+        gameBar.ActorsShown = () => live.Of is Catalog.CatalogEntry e ? e.Actors : [];
         live.GameBar = gameBar;
         foreach (var t in new[] { textured, gameBar.Colours, wire, skeleton }) t.Margin = new Padding(3, 0, 3, 0);
         var rows = new CentredRows { Padding = new Padding(0, 2, 0, 2) };

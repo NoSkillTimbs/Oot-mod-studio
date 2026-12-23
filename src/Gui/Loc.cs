@@ -211,10 +211,13 @@ public static class Loc
             var need = System.Windows.Forms.TextRenderer.MeasureText(c.Text, f, new Size(c.Width, int.MaxValue), TextFormatFlags.WordBreak);
             return need.Width <= c.Width + 4 && need.Height <= c.Height + 4;
         }
+        // a new font makes a label take the size it was given last, in the middle of the layout that has just docked it
+        // (its 100 px default: titles read "Equip…"): the size it has stays
+        void Set(Font f) { var size = c.Size; c.Font = f; if (c.Size != size) c.Size = size; }
         _fitting = true;
         try
         {
-            if (string.IsNullOrEmpty(c.Text) || Fits(own)) { if (s.Small != null) { c.Font = own; s.Small = null; } return; }
+            if (string.IsNullOrEmpty(c.Text) || Fits(own)) { if (s.Small != null) { Set(own); s.Small = null; } return; }
             Font? pick = null;
             for (float k = 0.95f; k >= 0.74f; k -= 0.05f)
             {
@@ -222,7 +225,7 @@ public static class Loc
                 if (!_smallFonts.TryGetValue((own, k), out pick)) _smallFonts[(own, k)] = pick = new Font(own.FontFamily, own.Size * k, own.Style, own.Unit);
                 if (Fits(pick)) break;
             }
-            c.Font = s.Small = pick!;
+            Set(s.Small = pick!);
         }
         finally { _fitting = false; }
     }

@@ -180,7 +180,6 @@ public sealed partial class MainForm
         public readonly CatalogNotice Notice = new();
         public ModelViewport? Viewport;
         public List<CatalogEntry> Shown = [];
-        public bool Filling;                 // the list is being refilled: selection changes are not the user's
         public PreviewModel? SourceModel;    // the selected entry's model
         // play on another character (characters): "" and null = this character
         public string PlayOnId = "";
@@ -273,19 +272,24 @@ public sealed partial class MainForm
             // the original's copy goes into the working mod, and the button says which
             var addOriginal = Btn(WriteLabel("Save original"), async (_, _) => await AddCatalogEntryToMod(v));
             WorkingModChanged += _ => addOriginal.Text = WriteLabel("Save original");
-            playback.InsertRange(0, [Row(Primary(UseOwnModelText, async (_, _) => await UseOwnModel(v.Selected)), Btn(ReplaceItemText, async (_, _) => await ReplaceItem(v)), addOriginal),
-                Muted("Use my own 3D model: an FBX, glTF/GLB, OBJ or DAE file, placed on the item (you can adjust it) and kept in its own shape. A game model file (.bfres.zs or .bfres) made for this item is checked against the original (bones, size, textures); one saved by Switch Toolbox is repaired on the way in. Both go into your working mod.", 50)]);
+            var own = Primary(UseOwnModelText, async (_, _) => await UseOwnModel(v.Selected));
+            var file = Btn(ReplaceItemText, async (_, _) => await ReplaceItem(v));
+            Ui.Tip(own, "An FBX, glTF/GLB, OBJ or DAE file, placed on the item (you can adjust it) and kept in its own shape. It goes into your working mod.");
+            Ui.Tip(file, "A .bfres.zs or .bfres made for this item, checked against the original (bones, size, textures); one saved by Switch Toolbox is repaired on the way in. It goes into your working mod.");
+            Ui.Tip(addOriginal, "Copies the game's own file into your working mod.");
+            playback.InsertRange(0, [new ActionRow(own, file, addOriginal) { Stacked = true, Padding = new Padding(0, 3, 0, 3) }]);
         }
         // no set picker here: the list below has every set, in two tabs (the game's and imported)
         playback.AddRange([Heading("Animations"), v.Clips.Search, v.Clips.HideStretched, v.Clips.HealthNote, new Panel { Height = 4 }]);
         if (characters)
         {
-            playback.Insert(playback.Count - 1, Row(
-                QuickImportButton("Import animation…", v),   // straight into the list
-                AnimImportOptionsButton(() => v.Selected?.ModelPaths.FirstOrDefault(p => p.EndsWith(".bfres.zs", StringComparison.OrdinalIgnoreCase))), ExportAnimationButton(v)));
-            playback.Insert(playback.Count - 1, Row(ClearAnimImportButtons(v)));
-            // the highlighted base animation replaced by another one, and put back (MainForm.ClipSwap.cs)
-            playback.Insert(playback.Count - 1, Row(ClipSwapButtons(v)));
+            // Import goes straight into the list; Swap replaces the highlighted base animation and Restore puts it back
+            // (MainForm.ClipSwap.cs)
+            var swap = ClipSwapButtons(v); swap[0].AccessibleName = swap[0].Text; swap[0].Text = "Swap…";   // (the row is narrow)
+            playback.Insert(playback.Count - 1, FoldingRow(QuickImportButton("Import animation…", v), swap[0])
+                .Spare((Button)swap[0])
+                .More(AnimImportOptionsButton(() => v.Selected?.ModelPaths.FirstOrDefault(p => p.EndsWith(".bfres.zs", StringComparison.OrdinalIgnoreCase))), ExportAnimationButton(v), (Button)swap[1])
+                .More(ClearAnimImportButtons(v)));
         }
         else playback.Insert(playback.Count - 1, Row(ExportAnimationButton(v)));   // MainForm.AnimExport.cs
         Stack(rtop, playback.ToArray());
@@ -757,7 +761,7 @@ public sealed partial class MainForm
             var b = _catalog.BindingsFor(id, user).FirstOrDefault(x => x.State == state && x.Method == BindMethod.Bone)
                     ?? _catalog.BindingsFor(id, user).FirstOrDefault(x => x.Method == BindMethod.Bone);
             if (b?.TargetBone == null || _catalog.Get(id) is not { } entry) continue;
-            var model = (await LoadCatalogModel(entry)).Model;
+            var model = (await LoadCatalogModel(entry, v.ShowMods.Checked)).Model;
             if (Stale()) return;
             if (model == null) continue;
             var la = EquipAttach(v, target, model, b, notes, ref fromSwap);
@@ -778,7 +782,7 @@ public sealed partial class MainForm
                     && Import.Swap.EquipmentOffsets.Points(on.Mod.Root, on.Swap.Fmdb).TryGetValue(Import.Swap.EquipmentFit.FaceBone, out var kept))
                     off = Import.Swap.MaskSeat.Off(wearer.Bones[fb].BindWorld, kept);
             }
-            mm ??= (await LoadCatalogModel(me)).Model;
+            mm ??= (await LoadCatalogModel(me, v.ShowMods.Checked)).Model;
             if (Stale()) return;
             if (mm != null)
             {

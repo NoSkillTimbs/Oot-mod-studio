@@ -1,9 +1,10 @@
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Schedule;
 
 namespace OotModStudio.Gui.Schedule;
 
 /// Chooses who a character trades schedules with, and how much: the whole schedule, a one-way copy, or one table.
-public sealed class SwapScheduleForm : Form
+public sealed class SwapScheduleForm : FooterDialog
 {
     public enum Kind { Trade, CopyFrom, TradeTable }
 
@@ -50,8 +51,7 @@ public sealed class SwapScheduleForm : Form
     readonly ComboBox _mine = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Enabled = false };
     readonly ComboBox _theirs = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Enabled = false };
     readonly Label _summary = new() { Dock = DockStyle.Bottom, Height = 40, Tag = "muted" };
-    readonly Button _ok = new() { Text = "Swap", AutoSize = true, Tag = "primary", Enabled = false, MinimumSize = new Size(96, 30) };
-    readonly Button _cancel = new() { Text = "Cancel", AutoSize = true, MinimumSize = new Size(96, 30) };
+    readonly Button _ok, _cancel;
 
     sealed record Item(CharacterSchedule S)
     {
@@ -63,13 +63,8 @@ public sealed class SwapScheduleForm : Form
     {
         _current = current; _all = all;
         Text = "Swap schedule";
-        StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
-        ClientSize = new Size(560, 600);
-        MinimumSize = new Size(480, 480);
-        Padding = new Padding(14);
-        Font = Theme.UiFont(9f);
+        // the list takes what the rest leaves of the window's height
+        MeasureBody = w => new Size(w == int.MaxValue ? 36 * Metrics.L(this) : w, 32 * Metrics.L(this));
 
         var title = new Label { Text = $"Swap {current.Name}'s schedule with", Dock = DockStyle.Top, Height = 30, Font = Theme.TitleFont(11f), Tag = "gold" };
         _trade.Text = $"Trade whole schedules (both characters change)";
@@ -77,20 +72,22 @@ public sealed class SwapScheduleForm : Form
         foreach (var t in current.Tables) _mine.Items.Add(t.Label);
         if (_mine.Items.Count > 0) _mine.SelectedIndex = Math.Max(0, currentTable == null ? 0 : current.Tables.FindIndex(t => t.Index == currentTable));
 
-        var options = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.TopDown, WrapContents = false, Height = 122, Padding = new Padding(0, 8, 0, 0) };
-        var tableRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        tableRow.Controls.AddRange([_table, _mine, new Label { Text = "⇄", AutoSize = true, Padding = new Padding(2, 6, 2, 0) }, _theirs]);
-        options.Controls.AddRange([_trade, _copy, tableRow]);
+        // the three choices under each other; the two tables share the width under theirs
+        var options = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 3, Padding = new Padding(0, 8, 0, 6) };
+        options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); options.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        int row = 0;
+        foreach (var choice in new[] { _trade, _copy, _table }) { options.Controls.Add(choice, 0, row); options.SetColumnSpan(choice, 3); row++; }
+        _mine.Anchor = _theirs.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _mine.Margin = new Padding(20, 3, 3, 3);
+        options.Controls.Add(_mine, 0, row); options.Controls.Add(new Label { Text = "⇄", AutoSize = true, Anchor = AnchorStyles.None }, 1, row); options.Controls.Add(_theirs, 2, row);
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 40, Padding = new Padding(0, 6, 0, 0) };
-        buttons.Controls.AddRange([_ok, _cancel]);
-
-        Controls.Add(_list);
-        Controls.Add(_search);
-        Controls.Add(title);
-        Controls.Add(options);
-        Controls.Add(_summary);
-        Controls.Add(buttons);
+        Body.Controls.Add(_list);
+        Body.Controls.Add(_search);
+        Body.Controls.Add(title);
+        Body.Controls.Add(options);
+        Body.Controls.Add(_summary);
+        _ok = AddButton("Swap", primary: true); _ok.Enabled = false;
+        _cancel = AddButton("Cancel");
         AcceptButton = _ok; CancelButton = _cancel;
 
         _search.TextChanged += (_, _) => Fill(null);

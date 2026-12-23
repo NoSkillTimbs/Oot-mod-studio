@@ -207,10 +207,6 @@ public static class N64Proportions
         return res;
     }
 
-    public static string Describe(Size s) =>
-        $"{s.Key,-11} n={s.Count,6} along {s.A0 * 100,6:F1}..{s.A1 * 100,6:F1} (len {s.Length * 100,5:F1}) width {s.Width * 100,5:F1} depth {s.Depth * 100,5:F1} | mid W {s.MidW * 100,5:F1} D {s.MidD * 100,5:F1} | " +
-        string.Join(" ", s.Stations.Select(st => $"t{st.T:0.00}:{st.W * 100:F1}x{st.D * 100:F1}"));
-
     // ================================================================== the reference: the target's own parts
 
     /// The target character's triangles to compare a model with: every part with what it wears (sleeves, gauntlets,

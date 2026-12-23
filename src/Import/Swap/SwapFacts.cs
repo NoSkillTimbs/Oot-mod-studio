@@ -50,7 +50,10 @@ public static class SwapFacts
     {
         if (!modelPath.Contains($".Player_{ModelSwap.ImportName}_", StringComparison.Ordinal)) return false;
         string dir = Path.Combine(modRoot, "romfs", "Model");
-        if (!Directory.Exists(dir) || Directory.EnumerateFiles(dir, ModelSwap.ImportName + "__*.Skeleton.bfres.zs").Order(StringComparer.Ordinal).FirstOrDefault() is not { } file) return true;
+        if (!Directory.Exists(dir) || Directory.EnumerateFiles(dir, ModelSwap.ImportName + "__*.Skeleton.bfres.zs")
+                // this player's own first: a mod may hold an import for both of them
+                .OrderByDescending(f => Path.GetFileName(f).Contains(modelPath.Contains("_Child.", StringComparison.Ordinal) ? "_Child_" : "_Adult_", StringComparison.Ordinal))
+                .ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault() is not { } file) return true;
         try
         {
             var skeleton = Preview.PreviewModelLoader.Load(unpack(File.ReadAllBytes(file), "Model/" + Path.GetFileName(file)));

@@ -286,7 +286,7 @@ public sealed partial class MainForm
 
     /// The two "clear imports" buttons under an animation list: the selected character's imported animations, and
     /// every character's.
-    Control[] ClearAnimImportButtons(ClipView v)
+    Button[] ClearAnimImportButtons(ClipView v)
     {
         var one = Btn("Clear this character's imports…", async (_, _) => await ClearAnimImports(v, everyone: false));
         var all = Btn("Clear all imports…", async (_, _) => await ClearAnimImports(v, everyone: true));
@@ -331,7 +331,7 @@ public sealed partial class MainForm
             // the sets of several mods are removed: one session for any mod; installs wait until it is done
             using (var writing = await OpenModWriteAsync(null, "clearing the imported animations"))
             {
-                try { (cleared, failed) = await Task.Run(() => { var c = AnimImports.Clear(found, out var f); return (c, f); }); writing.Commit(); }
+                try { (cleared, failed) = await Task.Run(() => { var c = AnimImports.Clear(_studio, found, out var f); return (c, f); }); writing.Commit(); }
                 catch (Exception e) { writing.Fail(); Toast(Tone.Bad, "Couldn't clear the imported animations: " + e.Message, new ToastAction("Details", () => OpenActivity())); return; }
             }
             foreach (var c in cleared) Log($"Cleared {c.Set.Describe()} (backup: {c.Backup})");

@@ -42,7 +42,7 @@ public sealed record RowListing(List<ListRow> Rows, int Shown, int Groups);
 /// conversation reaches under "Not spoken". Kept edits that no longer match their line come first.
 public static class ConversationRows
 {
-    public const string RestKey = "~rest", StaleKey = "~stale", PlacesKey = "§At new places";
+    public const string RestKey = "~rest", StaleKey = "~stale";
 
     // the situations, word for word as the user chose them
     public const string TalkSection = "When you talk to them", NearSection = "When you're nearby", GroupSection = "Group conversations",

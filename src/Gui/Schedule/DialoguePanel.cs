@@ -367,7 +367,6 @@ public sealed class DialoguePanel : UserControl
     // ---- the Lines page (tests): the chips, each line's When, the headers' counts, the quest steps
     internal LinesChip Chip { get => _chips.Chosen; set => _chips.Chosen = value; }
     internal IReadOnlyDictionary<LinesChip, int> ChipCounts => _chips.Counts;
-    internal string ChipText(LinesChip chip) => _chips.TextOf(chip);
     internal IReadOnlyList<(string Label, string When)> ListedWhens => _list.Whens().ToList();
     internal IReadOnlyList<(string Header, string Meta, bool Dim)> ListedMetas => _list.Metas().ToList();
     internal IReadOnlyList<StepLines> QuestStepLines => _stepLines;
@@ -1730,7 +1729,7 @@ public sealed class DialoguePanel : UserControl
         _revert.Text = "Revert line";
         _fitButton.Text = "Fit";
         const int gap = 6;
-        int rowH = Math.Max(_search.PreferredHeight, 22) + 2;
+        int rowH = Math.Max(_search.PreferredHeight + 2, Gui.Shell2.Metrics.ClickH(this));
         int lineH = Font.Height + 3;
         bool mirrored = SaveMirror != null;
         bool lines = _list.LinesMode;
@@ -1746,7 +1745,7 @@ public sealed class DialoguePanel : UserControl
             _status.Visible = !_askShown;
             _status.SetBounds(0, h - footH, w, footH);
             if (_askShown) _ask.SetBounds(0, h - lineH, w, lineH);
-            LayoutEditor(w, h, 0, w, y, gap, rowH, lineH, h - footH);
+            LayoutEditor(h, 0, w, y, gap, rowH, lineH, h - footH);
             return;
         }
         _search.Visible = _more.Visible = _list.Visible = true;
@@ -1785,11 +1784,14 @@ public sealed class DialoguePanel : UserControl
         // ---- right: the title (Save in the top row when the panel stands alone), the editor, the hint, the game's
         // text box, where the line is said, then Fit | Revert line | Reaction
         int rx0 = leftW + gap + 6;
-        LayoutEditor(w, h, rx0, Math.Max(40, w - rx0), y, gap, rowH, lineH, h - (_askShown ? lineH + 2 : 0));
+        LayoutEditor(h, rx0, Math.Max(40, w - rx0), y, gap, rowH, lineH, h - (_askShown ? lineH + 2 : 0));
     }
 
+    /// The list with its chips and headings, in the panel's own coordinates: what a narrow window's tags lie over.
+    internal Rectangle ListArea => _list.LinesMode ? Rectangle.Union(_chips.Bounds, _list.Bounds) : _list.Bounds;
+
     /// The editor side: from <paramref name="rx"/>, <paramref name="rw"/> wide, down to <paramref name="bottom"/>.
-    void LayoutEditor(int w, int h, int rx, int rw, int y, int gap, int rowH, int lineH, int bottom)
+    void LayoutEditor(int h, int rx, int rw, int y, int gap, int rowH, int lineH, int bottom)
     {
         bool mirrored = SaveMirror != null;
         _write.Visible = !mirrored;

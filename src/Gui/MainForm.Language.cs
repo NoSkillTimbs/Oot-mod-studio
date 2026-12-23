@@ -4,11 +4,9 @@ namespace OotModStudio.Gui;
 // in; picking one translates the app (Loc.cs) and is saved. The title "OoT Mod Studio" is never translated.
 public sealed partial class MainForm
 {
-    LanguageButton? _languageButton;
-
     void InitLanguage(HeaderTabs header)
     {
-        var button = _languageButton = new LanguageButton { Font = Theme.UiFont(9f) };
+        var button = new LanguageButton { Font = Theme.UiFont(9f) };
         button.Fit();
         button.LanguagePicked += code =>
         {

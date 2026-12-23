@@ -166,14 +166,7 @@ public sealed partial class MainForm
         {
             try
             {
-                done = await Task.Run(() =>
-                {
-                    // the equipment sizes' copies and pack changes go too; in the Undo, before the swap's
-                    var gear = StudioForRestore is { } st && change.Entry is { } entry ? EquipmentOffsets.TakeOutSizes(st, into, entry.Keys) : [];
-                    var d = SwapRestore.Restore(writing, plan);
-                    d.Writes.InsertRange(0, gear);
-                    return d;
-                });
+                done = await Task.Run(() => SwapRestore.Restore(writing, plan));
                 writing.Commit();
             }
             catch (Exception e)

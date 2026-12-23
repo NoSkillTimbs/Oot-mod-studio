@@ -104,6 +104,8 @@ public static class GameDrawModel
     /// The adult player actors that wear the game's armour actors.
     public static bool WearsArmourActors(string actor) => actor is "Player_Adult" or "PouchPlayer_Adult";
 
+    public static bool IsPlayer(string actor) => actor is "Player_Adult" or "PouchPlayer_Adult" or "Player_Child" or "PouchPlayer_Child";
+
     public static string? TunicActor(Tunic t) => t switch { Tunic.Goron => "Armor_Adult_Goron", Tunic.Zora => "Armor_Adult_Zora", _ => null };
     public static string? GauntletActor(Gauntlets g) => g switch { Gauntlets.Silver => "Armor_Adult_Gauntlet_Silver", Gauntlets.Golden => "Armor_Adult_Gauntlet_Gold", _ => null };
     public static string? BootActor(Boots b) => b switch { Boots.Iron => "Armor_Adult_HeavyBoot", Boots.Hover => "Armor_Adult_HoverBoot", _ => null };

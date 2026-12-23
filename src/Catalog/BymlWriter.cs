@@ -3,7 +3,7 @@ using System.Text;
 
 namespace OotModStudio.Catalog;
 
-/// Writes the tree <see cref="Byml.Parse"/> returns back to a little-endian BYML (same node types: dictionaries,
+/// Writes the tree <c>Byml.Parse</c> returns back to a little-endian BYML (same node types: dictionaries,
 /// arrays, string, bool, int, float, uint, long, ulong, double, binary, null). Hash dictionaries (0xC8/0xC9) are not
 /// written: the reader turns them into hex-keyed dictionaries, so a document that had them can't be told apart and
 /// callers should check <see cref="RoundTrips"/> before replacing a file.

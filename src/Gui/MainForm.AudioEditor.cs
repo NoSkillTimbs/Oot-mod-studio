@@ -89,7 +89,7 @@ public sealed partial class MainForm
         panel.ImportRequested += e => _ = ImportAudio(d, e);
         panel.ExportRequested += e => _ = ExportAudioWav(e);
         panel.ExportAllRequested += sounds => _ = ExportAllAudio(sounds);
-        panel.SaveClicked += () => _ = SaveAudio(d);
+        panel.SaveClicked += () => _ = SaveAudio();
         panel.ApplyClicked += () => _ = ApplyAudio(d);
         NamesWorkingMod(panel.ApplyNow, "Save");
         bar.PlayPauseClicked += () => _ = AudioPlayPause(d);
@@ -207,7 +207,7 @@ public sealed partial class MainForm
 
     /// Save choices: through the sound-bank module, so a save waits for a rebuild of the same mod and never puts back
     /// records another writer changed meanwhile.
-    async Task SaveAudio(AudioDeck d)
+    async Task SaveAudio()
     {
         var model = await AudioFor("the audio choices");
         if (model == null) return;

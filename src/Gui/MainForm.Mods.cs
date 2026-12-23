@@ -745,6 +745,7 @@ public sealed partial class MainForm
             ImportOnly = AddButton(ImportVerbs[1]);
             Cancel = AddButton(ImportVerbs[2]);
             Cancel.DialogResult = DialogResult.Cancel;
+            List.SizeChanged += (_, _) => FitColumns();
             AcceptButton = null;   // Enter in the name box doesn't import
             CancelButton = Cancel;
             Summary.TextChanged += (_, _) => Body.PerformLayout();   // the summary wraps to as many lines as it has
@@ -760,7 +761,15 @@ public sealed partial class MainForm
             _nameLabel.Margin = new Padding(0, labelTop, s, s);
             _optionLabel.Margin = new Padding(2 * s, labelTop, s, s);
             ModName.Margin = Option.Margin = new Padding(0, 0, 0, s);
-            List.Columns[0].Width = 5 * l; List.Columns[1].Width = 17 * l; List.Columns[2].Width = 34 * l;
+        }
+
+        // the last column takes what the first two and the scrollbar leave, so nothing runs off the side
+        void FitColumns()
+        {
+            int l = Metrics.L(this), room = List.Width - 4 - SystemInformation.VerticalScrollBarWidth;
+            if (List.Columns.Count < 3 || room < 20 * l) return;
+            List.Columns[0].Width = 5 * l; List.Columns[1].Width = Math.Min(17 * l, room / 3);
+            List.Columns[2].Width = room - List.Columns[0].Width - List.Columns[1].Width;
         }
     }
 
@@ -1137,7 +1146,10 @@ public sealed partial class MainForm
         var recompBuilds = RecompTargets.Cached;   // the startup look's recomps (null until it has run): for "Move to …"
         foreach (var target in _cfg.Targets.ToList())
         {
-            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            // the switch, the name and folder (on more lines when long), then the buttons at the right edge
+            var row = new TableLayoutPanel { ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 2, 0, 2) };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var sw = new ToggleSwitch { AccessibleName = $"Install to {target.Name}" };
             sw.SetQuiet(target.Enabled);
             sw.CheckedChanged += (_, _) =>
@@ -1147,7 +1159,7 @@ public sealed partial class MainForm
                 // its row's "found on this PC" and "Move to …" follow, once this switch's own event is over
                 if (IsHandleCreated) BeginInvoke(new Action(() => { if (!IsDisposed) RefreshTargets(); }));
             };
-            var remove = new Button { Text = "Remove", AutoSize = true };
+            var remove = new Button { Text = "Remove", AutoSize = true, MinimumSize = new Size(75, 30) };
             remove.Click += (_, _) =>
             {
                 if (MessageBox.Show(this, RemoveTargetQuestion(target.Name), "Remove target", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
@@ -1155,7 +1167,9 @@ public sealed partial class MainForm
             };
             // a target the startup look added and the user hasn't switched on says so (TargetAutoscan)
             string found1 = target.AutoAdded && !target.Enabled ? "   · found on this PC" : "";
-            row.Controls.AddRange([sw, new Label { Text = $"{target.Name}  ({target.Layout})  {target.Path}{found1}", AutoSize = true, Padding = new Padding(6, 5, 0, 0), UseMnemonic = false }]);
+            sw.Anchor = AnchorStyles.Left; remove.Anchor = AnchorStyles.Right;
+            row.Controls.Add(sw, 0, 0);
+            row.Controls.Add(new Label { Text = $"{target.Name}  ({target.Layout})  {target.Path}{found1}", AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(6, 0, 0, 0), UseMnemonic = false }, 1, 0);
             // a recomp target the user switched off, with a newer build found: offered, never done by itself (SCAN-C2)
             if (TargetAutoscan.NewerBuildOffer(_cfg, target, recompBuilds) is { } newer)
             {
@@ -1165,9 +1179,10 @@ public sealed partial class MainForm
                     Log($"{target.Name} moved to its newer build: {newer.Path} (was {target.Path}; its mods folder is left as it is)", Tone.Info);
                     target.Path = newer.Path; _cfg.Save(); RefreshTargets(); RefreshMods(); _detectStale = true; RefreshReadiness();
                 };
-                row.Controls.Add(move);
+                move.Anchor = AnchorStyles.Right;
+                row.Controls.Add(move, 2, 0);
             }
-            row.Controls.Add(remove);
+            row.Controls.Add(remove, 3, 0);
             rows.Add(row);
         }
         if (_cfg.Targets.Count == 0) rows.Add(new Label { Text = "No targets yet. Add Lichii, Eden, Ryujinx, Ocarina Reborn, Hookshot, Longshot or a custom folder.", AutoSize = true, Tag = "muted" });
@@ -1194,6 +1209,22 @@ public sealed partial class MainForm
             rows.Add(addLichii);
         }
         Ui.Replace(_targetsPanel, rows);   // the rows that were there are disposed
+        if (!_targetsFitted) { _targetsFitted = true; _targetsPanel.ClientSizeChanged += (_, _) => FitTargets(); }
+        FitTargets();
+    }
+
+    bool _targetsFitted;
+
+    /// The targets' rows are as wide as the card.
+    void FitTargets()
+    {
+        int w = _targetsPanel.ClientSize.Width;
+        if (w < 100) return;
+        foreach (var row in _targetsPanel.Controls.OfType<TableLayoutPanel>())
+        {
+            var size = new Size(w, row.GetPreferredSize(new Size(w, 0)).Height);
+            if (row.Size != size) row.Size = size;
+        }
     }
 
     /// Settings › Mods › "Add Eden… / Add Ryujinx… / Add custom folder…" (and "Add Lichii…").
@@ -1428,7 +1459,7 @@ public sealed partial class MainForm
         void Fit()
         {
             int s = Metrics.S(addButton);
-            var size = new Size(TextRenderer.MeasureText(addButton.Text, addButton.Font).Width + 2 * s, Metrics.Lines(addButton, 1.75));
+            var size = new Size(TextRenderer.MeasureText(addButton.Text, addButton.Font).Width + 2 * s, Metrics.ButtonH(addButton));
             if (addButton.Size != size) addButton.Size = size;
         }
         add.FontChanged += (_, _) => Fit();

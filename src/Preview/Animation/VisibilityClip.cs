@@ -43,12 +43,12 @@ public sealed class VisibilityClip
         return Math.Clamp(frame, 0, FrameCount);
     }
 
-    /// Replaces the contents of a ModelViewport.HiddenBones set with this clip's hidden bones at a frame
-    /// (does nothing to the set for material-visibility clips). Call Invalidate() on the viewport afterwards.
-    public void ApplyTo(HashSet<string> hiddenBones, float frame, bool clear = true)
+    /// Switches the bones this clip lists on or off in a hidden set that starts at the model's defaults; the others stay
+    /// as they are (does nothing for material-visibility clips).
+    public void ApplyOver(HashSet<string> hiddenBones, float frame)
     {
-        if (clear) hiddenBones.Clear();
         if (IsMaterialVisibility) return;
+        hiddenBones.ExceptWith(BoneNames);
         hiddenBones.UnionWith(Sample(frame));
     }
 

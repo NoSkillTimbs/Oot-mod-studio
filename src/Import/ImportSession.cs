@@ -313,7 +313,7 @@ public sealed class ImportSession
         catch (OperationCanceledException) { return null; }
     }
 
-    /// As <see cref="Correct(CheckFinding)"/> for several findings at once (the import screen's Correct all): the
+    /// As <c>Correct(CheckFinding)</c> for several findings at once (the import screen's Correct all): the
     /// correctable ones among them are corrected together, and one Undo puts them all back.
     public async Task<(IReadOnlyDictionary<string, Vector3> Joints, float Moved)?> Correct(IReadOnlyList<CheckFinding> findings)
     {

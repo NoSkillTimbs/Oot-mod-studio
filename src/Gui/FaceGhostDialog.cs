@@ -1,3 +1,4 @@
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Import.Swap;
 using OotModStudio.Mods;
 
@@ -22,7 +23,7 @@ public sealed partial class MainForm
 
 /// The small window: what the fix does and costs, a switch per part (the best guess on, the eyelid-rim part off),
 /// the mod it writes into, Apply and Remove.
-public sealed class FaceGhostDialog : Form
+public sealed class FaceGhostDialog : FooterDialog
 {
     readonly Studio _studio;
     readonly ModTarget _mod;
@@ -33,25 +34,16 @@ public sealed class FaceGhostDialog : Form
     readonly (FaceGhostParts Part, ToggleSwitch Switch)[] _parts;
     readonly Label _files = new() { Tag = "muted", AutoSize = true, UseMnemonic = false };
     readonly Label _status = new() { Tag = "muted", AutoSize = true, UseMnemonic = false };
-    readonly Button _apply = new() { Text = "Apply", Tag = "primary", Width = 100, Height = 30 };
-    readonly Button _remove = new() { Text = "Remove", Width = 100, Height = 30 };
-    readonly Button _close = new() { Text = "Close", Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
+    readonly Button _apply, _remove, _close;
     bool _busy;
 
     public FaceGhostDialog(Studio studio, ModTarget mod, Func<ModTarget, string, Task<ModWriteSession>> open, Action<string> say, Action changed)
     {
         _studio = studio; _mod = mod; _open = open; _say = say; _changed = changed;
         SuspendLayout();
-        AutoScaleDimensions = new SizeF(96f, 96f);
-        AutoScaleMode = AutoScaleMode.Dpi;
         Text = FaceGhostFix.Title;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
-        StartPosition = FormStartPosition.CenterParent;
-        Font = Theme.UiFont(9.5f);
-        ClientSize = new Size(560, 430);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(14, 10, 14, 6), AutoScroll = true };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         int row = 0;
@@ -84,10 +76,12 @@ public sealed class FaceGhostDialog : Form
         Wide(_status);
         grid.RowCount = row;
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10, 6, 10, 6) };
-        buttons.Controls.AddRange([_close, _apply, _remove]);
-        Controls.Add(grid);
-        Controls.Add(buttons);
+        Body.Controls.Add(grid);
+        // two lines more than it has now: what Apply says is longer
+        MeasureBody = w => w == int.MaxValue ? new Size(33 * Metrics.L(this), 0) : new Size(w, grid.GetPreferredSize(new Size(w, 0)).Height + 2 * Metrics.L(this));
+        _apply = AddButton("Apply", primary: true);
+        _remove = AddButton("Remove");
+        _close = AddButton("Close"); _close.DialogResult = DialogResult.Cancel;
         CancelButton = _close;
         AcceptButton = _apply;
 

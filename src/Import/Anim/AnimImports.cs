@@ -5,8 +5,9 @@ namespace OotModStudio.Import.Anim;
 
 /// A mod's copy of one of the game's animation sets that differs from the game's: animations were imported into
 /// it. <see cref="Added"/> are the clips the game's set doesn't have; <see cref="Replaced"/> is true when it also
-/// differs in the clips the game does have (an import that replaced one).
-public sealed record ImportedSet(string Mod, string ModRoot, string RomfsPath, string File, IReadOnlyList<string> Added, bool Replaced)
+/// differs in the clips the game does have (an import that replaced one). <see cref="Fitted"/>: the set also holds the
+/// game's animations fitted to an imported model, which clearing leaves in place.
+public sealed record ImportedSet(string Mod, string ModRoot, string RomfsPath, string File, IReadOnlyList<string> Added, bool Replaced, bool Fitted = false)
 {
     public string Describe() => $"{Mod}: {Path.GetFileName(RomfsPath).Split('.')[0]} — " +
         (Added.Count > 0 ? $"{Added.Count} imported animation{(Added.Count == 1 ? "" : "s")}" : "changed animations") + (Replaced && Added.Count > 0 ? ", and changed ones" : "");
@@ -48,7 +49,11 @@ public static class AnimImports
                     var theirs = Clips(studio, vanilla, romfs);
                     var added = mine.Keys.Where(k => !theirs.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
                     bool replaced = theirs.Any(kv => !mine.TryGetValue(kv.Key, out var m) || m != kv.Value);
-                    if (added.Count > 0 || replaced) res.Add(new ImportedSet(name, root, romfs, file, added, replaced));
+                    if (added.Count == 0 && !replaced) continue;
+                    // an imported model's set differs in every clip (fitted to it): only what was put in since is an import
+                    bool fitted = ShownModel.FittedSet(studio, romfs, root) != null;
+                    if (fitted) replaced = ClipSwap.Recorded(root).GetValueOrDefault(romfs)?.Keys.Any(theirs.ContainsKey) == true;   // added ones are recorded too
+                    if (added.Count > 0 || replaced) res.Add(new ImportedSet(name, root, romfs, file, added, replaced, fitted));
                 }
                 catch { res.Add(new ImportedSet(name, root, romfs, file, [], true)); }   // unreadable: it is not the game's, so it counts
             }
@@ -81,7 +86,8 @@ public static class AnimImports
 
     /// Removes the mods' copies of these sets (each backed up first). Sets that couldn't be removed are returned
     /// in <paramref name="failed"/> with the reason.
-    public static List<Cleared> Clear(IEnumerable<ImportedSet> sets, out List<(ImportedSet Set, string Why)> failed)
+    /// An imported model's set is made again from the game's, fitted to the model, instead of removed.
+    public static List<Cleared> Clear(Studio studio, IEnumerable<ImportedSet> sets, out List<(ImportedSet Set, string Why)> failed)
     {
         var done = new List<Cleared>();
         failed = [];
@@ -91,6 +97,14 @@ public static class AnimImports
             {
                 // through ModWrites: backed up first (left in place when that fails), and announced
                 var root = Path.GetFullPath(s.ModRoot);
+                if (s.Fitted && ShownModel.FittedSet(studio, s.RomfsPath, root) is { } fit)
+                {
+                    var mod = new ModTarget(s.Mod, root);
+                    var w = ModWrites.Write(studio, mod, s.RomfsPath, ShownModel.GameSetFitted(studio, s.RomfsPath, fit.Game, fit.Fitted, root));
+                    foreach (var clip in ClipSwap.Recorded(root).GetValueOrDefault(s.RomfsPath)?.Keys.ToList() ?? []) ClipSwap.Forget(root, s.RomfsPath, clip);
+                    done.Add(new Cleared(s, w.Backup));
+                    continue;
+                }
                 if (ModWrites.Remove(new ModTarget(s.Mod, root), s.RomfsPath) is { } removed) done.Add(new Cleared(s, removed.Backup));
             }
             catch (Exception e) { failed.Add((s, e.Message)); }

@@ -101,7 +101,7 @@ public static partial class ModelSwap
     /// The player's pack: new members named after the new model (ModelInfo, AnimationParam, Physics, ControllerSet,
     /// adult EquipmentUserParam), each from the game's copy of Link's, and the player's ActorParam pointing at them;
     /// then the inventory player, the player's sequence file and (adult) the tunics.
-    static void PlanPlayerPack(Studio studio, SwapBaseline B, SwapPlan plan, PackEdit pack, Dictionary<string, object?> gameComps, List<object?> setEntries,
+    static void PlanPlayerPack(SwapBaseline B, SwapPlan plan, PackEdit pack, Dictionary<string, object?> gameComps, List<object?> setEntries,
                                Dictionary<string, object?>? sCs, string? csWhy, Dictionary<string, byte[]> sFiles, HashSet<string> finalBones,
                                List<RawBone> tb, List<RawBone> sb, List<string> eventCloth, byte[] sModel, byte[] tModel, List<string> sourceMaterials)
     {

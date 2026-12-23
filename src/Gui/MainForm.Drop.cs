@@ -116,7 +116,7 @@ public sealed partial class MainForm
     {
         FileIdentity id;
         try { id = await Task.Run(() => FileIdentification.Identify(path)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Reject(path, $"{Path.GetFileName(path)} couldn't be read: {e.Message}"); return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Reject($"{Path.GetFileName(path)} couldn't be read: {e.Message}"); return; }
         if (NeedsCatalog(id) && _catalog == null) _onCatalogReady.Add(() => BeginInvoke(async () => await OpenPaths([path])));
         else await OpenPaths([path]);
     }
@@ -130,7 +130,7 @@ public sealed partial class MainForm
     {
         IReadOnlyList<FileIdentity> ids;
         try { ids = await Task.Run(() => FileIdentification.IdentifyAll(paths)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { Reject(paths[0], $"Couldn't read what was dropped: {ex.Message}"); return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { Reject($"Couldn't read what was dropped: {ex.Message}"); return; }
         if (ids.Count < paths.Length) Log($"{paths.Length - ids.Count} of the dropped files go with the model dropped with them (its textures and data), not on their own.");
         foreach (var id in ids)
         {
@@ -145,7 +145,7 @@ public sealed partial class MainForm
     }
 
     /// A drop that goes nowhere: said in the log and in a toast.
-    void Reject(string path, string why)
+    void Reject(string why)
     {
         Toast(Tone.Warn, why);   // Toast logs it too (it was in Activity twice)
     }
@@ -225,12 +225,12 @@ public sealed partial class MainForm
                 {
                     ShowTab("Workshop");
                     if (_modes != null) _modes.OpenCtrFile(path);
-                    else Reject(path, $"{Path.GetFileName(path)}: open the Workshop tab, then use Open .zar / .gar / .cmb… there.");
+                    else Reject($"{Path.GetFileName(path)}: open the Workshop tab, then use Open .zar / .gar / .cmb… there.");
                 }
-                else Reject(path, $"{Path.GetFileName(path)} is a 3DS file: switch the game (top right) to Ocarina of Time 3D or Majora's Mask 3D, then drop it again.");
+                else Reject($"{Path.GetFileName(path)} is a 3DS file: switch the game (top right) to Ocarina of Time 3D or Majora's Mask 3D, then drop it again.");
                 break;
             default:
-                Reject(path, $"{Path.GetFileName(path)}: {id.Reason ?? "not a mod, dump, model, animation or texture"}.");
+                Reject($"{Path.GetFileName(path)}: {id.Reason ?? "not a mod, dump, model, animation or texture"}.");
                 break;
         }
     }

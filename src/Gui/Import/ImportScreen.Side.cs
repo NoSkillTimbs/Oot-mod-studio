@@ -138,6 +138,7 @@ public sealed partial class ImportScreen
     void SayParts()
     {
         _parts.Title = $"Parts ({_partsList.CheckedItems.Count} of {_partsList.Items.Count})";
+        _partsList.Width = Px(ColumnWidth);
         _partsList.Height = Math.Clamp(_partsList.Items.Count, 1, 40) * _partsList.ItemHeight + 6;
     }
 

@@ -116,8 +116,9 @@ public static class CutsceneRetarget
     /// brows, lips and cheeks are moved to where the old face's go, not turned</param>
     /// <param name="turns">joints turned by hand in the import preview (ImportPlan.HandTurns): each turns about its own
     /// axes on every frame and carries what hangs from it</param>
+    /// <param name="only">the clips to fit; the others stay as they are (null: all)</param>
     public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report, bool sizeToOriginal = false, bool importedFace = false,
-                              IReadOnlyDictionary<string, Quaternion>? turns = null)
+                              IReadOnlyDictionary<string, Quaternion>? turns = null, IReadOnlySet<string>? only = null)
     {
         report = new Report();
         var arc = AnimationArchive.Load(archivePlain);
@@ -138,6 +139,7 @@ public static class CutsceneRetarget
         Parallel.For(0, made.Length, Workspace.Throttle.CpuOptions(), i =>
         {
             var clip = arc.Skeletal[i];
+            if (only?.Contains(clip.Name) == false) return;
             if (!templates.TryGetValue(clip.Name, out var template)) return;
             var rt = floats ? Floating.Make(clip, from, to) : Retarget(clip, map, turns, free);
             if (ocarina is { Moves: true } && OcarinaHold.Plays(clip, arc.Name)) ocarina.Apply(clip, rt, null);

@@ -12,7 +12,8 @@ namespace OotModStudio.Gui;
 ///
 /// <paramref name="readPlain"/>: a romfs path as the shown model's place has it (the mod over the game, or the game),
 /// plain; null when neither has it. The tunic and gear switches work when the shown model is the one the adult
-/// player's ModelInfo names there; for other models they are off with a note in their tooltip.
+/// player's ModelInfo names there; for other models they are off with a note in their tooltip. Any recognised character
+/// gets the game's helper-bone rule (<see cref="ActorsShown"/>).
 public sealed class PreviewGameBar : CentredRows
 {
     readonly ModelViewport _vp;
@@ -33,8 +34,12 @@ public sealed class PreviewGameBar : CentredRows
     public GameDrawState State { get; private set; } = GameDrawState.Default;
     /// The last applied scene's notes (what was left out and why), for the tooltip and tests.
     public IReadOnlyList<string> Notes { get; private set; } = [];
-    /// The actor the shown model was recognised as (null: not the player; tunic and gear switches off).
+    /// The actor the shown model was recognised as (null: none).
     public string? Actor { get; private set; }
+    /// It is one that wears the game's tunics, gauntlets and boots (else those switches are off).
+    bool Dressed => Actor != null && GameDrawModel.WearsArmourActors(Actor);
+    /// The actors the shown model may be, besides the players (the catalog knows them).
+    public Func<IEnumerable<string>>? ActorsShown { get; set; }
     /// The vertex colour switch: a way of viewing the model, so it sits in the preview's View row.
     public ToggleField Colours => _colours;
     /// The last apply (tests wait on it).
@@ -51,7 +56,7 @@ public sealed class PreviewGameBar : CentredRows
         _vp.MouseMove += (_, e) => HoverClip(e.Location);
         _vp.MouseLeave += (_, _) => { if (!_clipTip.IsDisposed) _clipTip.Hide(_vp); _clipShown = null; };
         Ui.Tip(_detail, "Which detail level the game's models draw: Near is the closest (the preview's usual picture), Far the one seen from a distance. The distance at which the game switches isn't known.");
-        Ui.Tip(_colours, "Multiply the colours by the file's vertex colours, on materials whose shader reads them (the game uses them as shading masks, not exactly like this).");
+        Ui.Tip(_colours, "A look at the raw data, not how the game looks: multiplies the colours by the file's vertex colours, on materials whose shader reads them. The game uses them as masks (shading, dirt, blending).");
         _vp.ModelChanged += (_, _) => { if (!IsDisposed) Applied = Apply(); };
         Theme.Apply(this);
         Action restyle = () => Theme.Apply(this);
@@ -89,8 +94,8 @@ public sealed class PreviewGameBar : CentredRows
     // (the player in the default state still goes through the plan: the wearer alone, nothing hidden, nearest level,
     // and the game's helper-bone rule on the wrists and elbows, which leaves the bind pose as it is)
 
-    /// The actor whose drawn model the viewport shows: the adult player when its ModelInfo (as the place has it) names
-    /// the shown model's file.
+    /// The actor whose drawn model the viewport shows: the one whose ModelInfo (as the place has it) names the shown
+    /// model's file, a player first.
     void Recognise()
     {
         Actor = null;
@@ -98,10 +103,11 @@ public sealed class PreviewGameBar : CentredRows
             try
             {
                 var docs = new PackActorDocs(_read);
-                if (GameDrawModel.ModelOf(docs, "Player_Adult") is { } path && string.Equals(Path.GetFileName(path), m.Name, StringComparison.OrdinalIgnoreCase)) Actor = "Player_Adult";
+                Actor = new[] { "Player_Adult", "Player_Child" }.Concat(ActorsShown?.Invoke() ?? []).FirstOrDefault(a =>
+                    GameDrawModel.ModelOf(docs, a) is { } path && string.Equals(Path.GetFileName(path), m.Name, StringComparison.OrdinalIgnoreCase));
             }
             catch (Exception) { }
-        bool player = Actor != null;
+        bool player = Dressed;
         foreach (var c in new[] { _tunic, _gloves, _boots }) c.Enabled = player;
         Ui.Tip(_tunic, player ? "The tunic the game would draw on this model: the Goron and Zora tunics are their own models, and hide the body's material groups the game lists."
                               : "Only the adult player's model wears the game's tunics, gauntlets and boots.");
@@ -119,11 +125,12 @@ public sealed class PreviewGameBar : CentredRows
             // the picture as it always was, at the chosen level
             GameDrawScene.Clear(_vp);
             _vp.DetailLevel = (int)state.Detail;
-            Notes = Actor == null && state.WearsArmour ? ["This model isn't the adult player's: no tunic or gear drawn."] : [];
+            Notes = state.WearsArmour ? ["This model isn't the adult player's: no tunic or gear drawn."] : [];
             _vp.Invalidate();
             return;
         }
         string actor = Actor;
+        if (!Dressed) state = new GameDrawState(Detail: state.Detail);   // (the tunic and gear switches are off)
         GameDrawScene? scene = null;
         try
         {
@@ -159,13 +166,13 @@ public sealed class PreviewGameBar : CentredRows
     {
         int ticket = ++_clipTicket;
         var model = _vp.Model;
-        if (!_clips.Checked || model == null || Actor == null)
+        if (!_clips.Checked || model == null || !Dressed)
         {
             ClipReport = null; _clipPoints = [];
             _vp.SetHighlight(null); _vp.Invalidate();
             return;
         }
-        var state = State; string actor = Actor;
+        var state = State; string actor = Actor!;
         var pose = _vp.CurrentPose; var helper = _vp.HelperRule;
         Import.Fit.ClipReport? rep = null; List<(Vector3, string)> points = [];
         try

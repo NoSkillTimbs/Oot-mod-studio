@@ -9,6 +9,7 @@ public sealed class ReimportDialog : FooterDialog
     readonly CheckedListBox _list = new() { CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true };
     readonly Label _text = new() { AutoSize = false, UseMnemonic = false };
     readonly Button _go, _choose, _look;
+    readonly ActionRow _find;
     readonly List<ReimportPlan.Item> _items;
     readonly Func<string, string> _name;
     bool _filling;
@@ -26,16 +27,28 @@ public sealed class ReimportDialog : FooterDialog
     {
         // missing files first: they are what needs an answer
         _items = [.. items.OrderBy(x => x.Ready)]; _name = name; Text = "Reimport models";
-        Stack(46, (_text, 4), (_list, Math.Clamp(items.Count + 1, 4, 14) * 1.3));
+
         _go = AddButton("Reimport", primary: true); _go.DialogResult = DialogResult.OK; AcceptButton = _go;
         var cancel = AddButton("Cancel"); cancel.DialogResult = DialogResult.Cancel; CancelButton = cancel;
-        _choose = AddButton("Choose file…", () =>
+        // what finds a file, beside the list it is for
+        _choose = new Button { Text = "Choose file…", UseMnemonic = false };
+        _choose.Click += (_, _) =>
         {
             int i = _list.SelectedIndex; if (i < 0 || _items[i].Source == null) return;
             if (pickFile(_items[i]) is not { } f) return;
             _items[i] = _items[i] with { Source = new(f, SourceFinder.Place.Folder, []) }; Fill(i);
-        });
-        _look = AddButton("Look in a folder…");
+        };
+        _look = new Button { Text = "Look in a folder…", UseMnemonic = false };
+        _find = new ActionRow(_choose, _look) { Stacked = true, Dock = DockStyle.None, AutoSize = false };
+        var middle = new Panel();
+        middle.Controls.AddRange([_list, _find]);
+        middle.Layout += (_, _) =>
+        {
+            int w = _find.GetPreferredSize(Size.Empty).Width, gap = Metrics.S(this);
+            _find.SetBounds(middle.ClientSize.Width - w, 0, w, middle.ClientSize.Height);
+            _list.SetBounds(0, 0, Math.Max(1, middle.ClientSize.Width - w - gap), middle.ClientSize.Height);
+        };
+        Stack(50, (_text, 4), (middle, Math.Clamp(items.Count + 1, 4, 14) * 1.3));
         _look.Click += async (_, _) =>
         {
             _look.Enabled = _go.Enabled = false;
@@ -59,18 +72,19 @@ public sealed class ReimportDialog : FooterDialog
 
     string Line(ReimportPlan.Item x)
     {
+        // the mod's and the model's names stay as they are: only the words after them are translated
         string who = $"{x.Mod}: {_name(x.Target)}", file = Path.GetFileName(x.Settings?.Source ?? "");
-        return x.Source is not { } s ? $"{who}, from the game" : s.File != null ? $"{who}, from {Path.GetFileName(s.File)} ({s.Where})"
-             : s.Choices.Count == 1 ? $"⚠ {who}: {Path.GetFileName(s.Choices[0])} in {Path.GetFileName(Path.GetDirectoryName(s.Choices[0]))} could be it, choose the file" : s.Choices.Count > 1 ? $"⚠ {who}: {s.Choices.Count} different files could be {(file.Length > 0 ? file : "its source")}" : $"⚠ {who}: {(file.Length > 0 ? file : "its file")} not found";
+        return x.Source is not { } s ? $"{who}, " + Loc.T("from the game") : s.File != null ? $"{who}, " + Loc.T($"from {Path.GetFileName(s.File)} ({s.Where})")
+             : $"⚠ {who}: " + Loc.T(s.Choices.Count == 1 ? $"{Path.GetFileName(s.Choices[0])} in {Path.GetFileName(Path.GetDirectoryName(s.Choices[0]))} could be it, choose the file" : s.Choices.Count > 1 ? $"{s.Choices.Count} different files could be {(file.Length > 0 ? file : "its source")}" : $"{(file.Length > 0 ? file : "its file")} not found");
     }
 
     void Count()
     {
         if (IsDisposed) return;
         int n = Picked.Count, gone = _items.Count(x => !x.Ready);
-        _text.Text = (gone == 0 ? "The files for every model were found." : gone == 1 ? "1 model's file wasn't found for certain. Select it and choose its file, or look in a folder. Without a file it is left as it is." : $"{gone} models' files weren't found for certain. Select one and choose its file, or look in a folder. Without a file they are left as they are.")
-            + " Each ticked model is made again with this version of the app and the choices you made when you imported it. Changes made to these models afterwards are replaced; the files as they are now go to the mod's backups.";
+        _text.Text = Loc.T(gone == 0 ? "The files for every model were found." : gone == 1 ? "1 model's file wasn't found for certain. Select it and choose its file, or look in a folder. Without a file it is left as it is." : $"{gone} models' files weren't found for certain. Select one and choose its file, or look in a folder. Without a file they are left as they are.")
+            + " " + Loc.T("Each ticked model is made again with this version of the app and the choices you made when you imported it. Changes made to these models afterwards are replaced; the files as they are now go to the mod's backups.");
         _go.Text = n == 1 ? "Reimport 1 model" : $"Reimport {n} models"; _go.Enabled = n > 0;
-        _look.Visible = gone > 0; _choose.Enabled = _list.SelectedIndex is >= 0 and var i && i < _items.Count && _items[i].Source != null;
+        _find.Show(_look, gone > 0); _choose.Enabled = _list.SelectedIndex is >= 0 and var i && i < _items.Count && _items[i].Source != null;
     }
 }

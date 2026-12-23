@@ -67,7 +67,7 @@ public static class SingleInstance
         }
     }
 
-    /// <see cref="AskFirst(string, int)"/>, handing it <paramref name="path"/> to open when one is given ("Open with").
+    /// <c>AskFirst(string, int)</c>, handing it <paramref name="path"/> to open when one is given ("Open with").
     public static bool AskFirst(string exe, string? path, int waitMs = 3000)
     {
         long until = Environment.TickCount64 + waitMs;

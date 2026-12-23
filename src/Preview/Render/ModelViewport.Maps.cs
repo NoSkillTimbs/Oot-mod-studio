@@ -38,11 +38,13 @@ public partial class ModelViewport
     {
         if (_textures is not { } from) return default;
         int normal = 0, surface = 0, has = 0;
-        if (_maps is PreviewMaps.All or PreviewMaps.Normal && MaterialMaps.Normal(mat) is { } n)
+        mat = MaterialMaps.WithThePicture(mat);
+        string? Map(string kind) => MaterialMaps.Sampler(mat, kind) is { } s ? MapOverride?.Invoke(mat.Name, s) ?? mat.Textures[s] : null;
+        if (_maps is PreviewMaps.All or PreviewMaps.Normal && Map("n") is { } n)
             normal = Made("normal|" + n, [n], () => PreviewPictures.Normal(n, from), MapsFollow, PixelInternalFormat.Rg8);
         if (_maps != PreviewMaps.Normal)
         {
-            string? ao = MaterialMaps.Occlusion(mat), rough = MaterialMaps.Roughness(mat), metal = MaterialMaps.Metal(mat);
+            string? ao = Map("ao"), rough = Map("rgh"), metal = Map("mt");
             if (ao != null || rough != null || metal != null)
                 surface = Made($"surface|{ao}|{rough}|{metal}", [.. new[] { ao, rough, metal }.OfType<string>()], () => PreviewPictures.Surface(ao, rough, metal, from), MapsFollow, PixelInternalFormat.Rgb8);
             if (surface != 0) has = (ao != null ? 2 : 0) | (rough != null ? 4 : 0) | (metal != null ? 8 : 0);

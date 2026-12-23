@@ -28,6 +28,19 @@ public static class Metrics
     /// <paramref name="lines"/> lines of the control's font, rounded (2.1L for the context bar, 1.75L for a pill).
     public static int Lines(Control c, double lines) => (int)Math.Round(lines * L(c));
 
+    /// How many times 96 dpi the control's font is drawn at, in steps of a quarter (small and large fonts alike).
+    static float Scale(Control c) => Math.Max(1f, MathF.Round(4 * L(c) / 17f) / 4);
+
+    /// The one button height: 30 px at 96 dpi.
+    public static int ButtonH(Control c) => (int)Math.Round(30 * Scale(c));
+
+    /// The least height of anything to click: 28 px at 96 dpi.
+    public static int ClickH(Control c) => (int)Math.Round(28 * Scale(c));
+
+    /// The least width of a button (75 px at 96 dpi), and of a primary or footer button (96).
+    public static int ButtonW(Control c) => (int)Math.Round(75 * Scale(c));
+    public static int MainButtonW(Control c) => (int)Math.Round(96 * Scale(c));
+
     /// L and S for a font at a given DPI, for tests (no control or screen of that DPI needed): the font is measured
     /// as it would be on such a screen.
     public static (int L, int S) For(Font font, int dpi)

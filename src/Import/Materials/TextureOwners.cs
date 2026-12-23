@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OotModStudio.Mods;
 using OotModStudio.Preview;
 using OotModStudio.Workspace;
 
@@ -52,6 +53,32 @@ public sealed class TextureOwners
         (targetName == null || !texture.Contains(targetName, StringComparison.Ordinal)) &&
         (texture.Contains("CmnTex", StringComparison.Ordinal) || UsersOf(texture).Count >= 20);
 
+    /// Part of the kept file's name: raised when what is indexed changes. 2: files that couldn't be read were left out for good.
+    const int CacheSchema = 2;
+
+    /// Reads which textures the models use, several at a time; one that couldn't be read is read once more, and is in
+    /// <paramref name="unread"/> when it still can't (a file that is read but isn't a model uses no texture).
+    internal static TextureOwners Read(IReadOnlyList<string> models, Func<string, byte[]?> plain, out List<string> unread, IProgress<(double, string)>? progress = null)
+    {
+        var used = new List<string>?[models.Count]; int done = 0;
+        void One(int i)
+        {
+            byte[]? bytes;
+            try { bytes = plain(models[i]); } catch (Exception) { return; }
+            var names = new List<string>();
+            if (bytes != null) try { names.AddRange(ResLoader.Load(bytes).Models.SelectMany(m => m.Materials).SelectMany(m => m.TextureRefs ?? [])); } catch (Exception e) when (e is not OutOfMemoryException) { }
+            used[i] = names;
+            int n = Interlocked.Increment(ref done);
+            if (n % 50 == 0) progress?.Report((n / (double)models.Count, $"indexing which models use which textures ({n:N0}/{models.Count:N0}, once)"));
+        }
+        using (Throttle.Lowered()) Parallel.For(0, models.Count, Throttle.CpuOptions(), One);
+        for (int i = 0; i < used.Length; i++) if (used[i] == null) One(i);
+        unread = [.. models.Where((_, i) => used[i] == null)];
+        var idx = new TextureOwners();
+        for (int i = 0; i < used.Length; i++) if (used[i] is { } names) idx.Add(models[i], names);
+        return idx;
+    }
+
     static readonly object Lock = new();
     static TextureOwners? _loaded;
     static string? _loadedKey;
@@ -62,7 +89,7 @@ public sealed class TextureOwners
         var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var models = van.Paths.Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.EndsWith(".bfres.zs", StringComparison.Ordinal) && !p.Contains(".anim.", StringComparison.Ordinal))
                               .OrderBy(p => p, StringComparer.Ordinal).ToList();
-        string key = $"{van.Description}|{van.Count}|{models.Count}";
+        string key = $"{van.Description}|{van.Count}|{models.Count}|v{CacheSchema}";
         lock (Lock)
         {
             if (_loaded != null && _loadedKey == key) return _loaded;
@@ -78,20 +105,10 @@ public sealed class TextureOwners
                 }
             }
             catch { idx = new TextureOwners(); }
-            for (int i = 0; i < models.Count; i++)
-            {
-                if (i % 50 == 0) progress?.Report((i / (double)models.Count, $"indexing which models use which textures ({i:N0}/{models.Count:N0}, once)"));
-                try
-                {
-                    var raw = van.Read(models[i]);
-                    if (raw == null) continue;
-                    var res = ResLoader.Load(studio.Game.Decompress(raw, models[i]));
-                    foreach (var mdl in res.Models)
-                        foreach (var m in mdl.Materials) idx.Add(models[i], m.TextureRefs ?? []);
-                }
-                catch { /* not a model file we can read: it references nothing we hand out */ }
-            }
-            try
+            idx = Read(models, p => ModdedRomfs.ReadGame(studio, p)?.Plain, out var unread, progress);
+            if (unread.Count * 2 > models.Count) throw new InvalidDataException($"{unread.Count} of {models.Count} models couldn't be read from the game dump (first: {unread[0]}).");
+            // some couldn't be read: used now, read again next time
+            if (unread.Count == 0) try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, JsonSerializer.Serialize(idx.Users.ToDictionary(kv => kv.Key, kv => kv.Value.OrderBy(x => x, StringComparer.Ordinal).ToArray())));

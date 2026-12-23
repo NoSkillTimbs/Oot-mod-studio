@@ -4,7 +4,7 @@ using OotModStudio.Preview.Animation;
 
 namespace OotModStudio.Import.Anim;
 
-public sealed class AnimImportRequest
+public sealed record AnimImportRequest
 {
     /// An FBX/GLB/DAE/.blend/.hkx file, or a game archive ("Model/X.anim.bfres.zs") with <see cref="SourceModel"/> set.
     /// A file on disk named *.anim.bfres.zs is a mod's copy of a game archive (an imported clip as the source).
@@ -56,6 +56,10 @@ public sealed class AnimImportResult
     public string? BuiltOnMod { get; init; }
     /// The set the clip is in (romfs path).
     public string? Set { get; init; }
+    /// The set the request named, when the character plays another one in the mod (<see cref="ShownModel.SetOf"/>).
+    public string? AskedSet { get; init; }
+    /// Where a write to <paramref name="romfsPath"/> goes: the played set for the one that was asked for.
+    public string GoesInto(string romfsPath) => Set != null && romfsPath == AskedSet ? Set : romfsPath;
     /// The game clip this result replaces (the request's Replace); null when the clip was added under a new name.
     public string? Replaced { get; init; }
     /// For a replaced clip: what it plays now, in words (the mod's record of it, <see cref="ClipSwap.Record"/>).
@@ -74,15 +78,17 @@ public static class AnimImporter
     {
         if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("The game dump is needed (set it in Settings).");
         var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed.");
-        var target = LoadModel(studio, q.TargetModel);
+        // the model the mod shows: its own import has other bone lengths than the game's character
+        string set = ShownModel.SetOf(studio, q.TargetModel, q.TargetArchive, modRoot), shown = ShownModel.FittedTo(studio, q.TargetModel, set, modRoot);
+        var target = LoadModel(studio, shown);
         cancel.ThrowIfCancellationRequested();
         progress?.Report((0.15, $"target {target.Name}: {target.Bones.Count} bones"));
 
         // the archive: the mod's copy when it already has one (imports add up), else the game's
-        string? modFile = modRoot != null ? Path.Combine(modRoot, "romfs", q.TargetArchive.Replace('/', Path.DirectorySeparatorChar)) : null;
+        string? modFile = modRoot != null ? Path.Combine(modRoot, "romfs", set.Replace('/', Path.DirectorySeparatorChar)) : null;
         bool fromMod = modFile != null && File.Exists(modFile);
-        var archiveRaw = fromMod ? File.ReadAllBytes(modFile!) : van.Read(q.TargetArchive) ?? throw new FileNotFoundException($"{q.TargetArchive} isn't in the game files.");
-        var plain = Restbl.GameData.IsZstd(archiveRaw) ? studio.Game.Decompress(archiveRaw, q.TargetArchive) : archiveRaw;
+        var archiveRaw = fromMod ? File.ReadAllBytes(modFile!) : van.Read(set) ?? throw new FileNotFoundException($"{set} isn't in the game files.");
+        var plain = Restbl.GameData.IsZstd(archiveRaw) ? studio.Game.Decompress(archiveRaw, set) : archiveRaw;
         var img = new Write.BfresImage(plain);
         var existing = Fska.ReadAll(img);
         cancel.ThrowIfCancellationRequested();
@@ -93,7 +99,7 @@ public static class AnimImporter
         if (q.Source.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase))
         {
             // a game archive, or (a file on disk) a mod's copy of one: an imported clip as the source
-            var src = q.SourceModel != null ? LoadModel(studio, q.SourceModel) : target;
+            var src = q.SourceModel != null && q.SourceModel != shown ? LoadModel(studio, q.SourceModel) : shown != q.TargetModel && !File.Exists(q.Source) ? LoadModel(studio, q.TargetModel) : target;
             var raw = File.Exists(q.Source) ? File.ReadAllBytes(q.Source) : van.Read(q.Source) ?? throw new FileNotFoundException(q.Source);
             var arc = AnimationArchive.Load(studio.Game.Decompress(raw, q.Source));
             var gc = (q.SourceClip != null ? arc.FindSkeletal(q.SourceClip) ?? (int.TryParse(q.SourceClip, out int gi) && gi < arc.Skeletal.Count ? arc.Skeletal[gi] : null) : arc.Skeletal.FirstOrDefault())
@@ -143,13 +149,14 @@ public static class AnimImporter
         var outPlain = AnimArchiveWriter.Patch(plain, [edit]);
 
         // load it back the way the preview does and measure stretch
-        var loaded = AnimationArchive.Load(outPlain, Path.GetFileName(q.TargetArchive));
+        var loaded = AnimationArchive.Load(outPlain, Path.GetFileName(set));
         var sk2 = loaded.FindSkeletal(name) ?? throw new InvalidOperationException("internal: the written clip didn't load back");
         float stretch = ClipHealth.Distortion(sk2, ClipBinding.Same(sk2, target), target);
         var res = new AnimImportResult { Fidelity = fidelity, Clip = clip, ArchivePlain = outPlain, Retarget = rt, Target = target, Loaded = sk2, Archive = loaded, Stretch = stretch,
-                                         BuiltFrom = plain, BuiltOnMod = fromMod ? Path.GetFullPath(modRoot!) : null, Set = q.TargetArchive, Replaced = q.Replace, Plays = q.Replace != null ? plays : null };
+                                         BuiltFrom = plain, BuiltOnMod = fromMod ? Path.GetFullPath(modRoot!) : null, Set = set, AskedSet = q.TargetArchive, Replaced = q.Replace, Plays = q.Replace != null ? plays : null };
         res.Notes.AddRange(rt.Notes);
         res.Notes.Add($"clip '{name}': {clip.FrameCount} frames, {clip.Bones.Count} bones, {clip.CurveCount} curves, {clip.Bones.Sum(b => b.Curves.Sum(c => c.Count))} keys; {(q.Replace != null ? "replaces the game's clip of that name" : "added as a new clip")}{(fromMod ? " (in the mod's copy of the archive)" : "")}");
+        if (set != q.TargetArchive) res.Notes.Add($"the mod's character plays its own copy, {Path.GetFileName(set).Split('.')[0]}: the clip goes in there");
         if (stretch > ClipHealth.Threshold) res.Notes.Add($"warning: bones stretch by up to {stretch:P0} while it plays");
         if (leftOut > 0) res.Notes.Add($"{leftOut} track(s) left unbound, as the swap's copy of the set leaves them ({string.Join(", ", PlayedSets.Unbound(existing).Order(StringComparer.Ordinal).Take(6))})");
         if (q.Replace == null) res.Notes.Add(NewNameNote);
@@ -165,7 +172,7 @@ public static class AnimImporter
     /// holding imports the result doesn't have.
     public static bool CanWriteTo(AnimImportResult r, string romfsPath, string modRoot, out string why)
     {
-        string root = Path.GetFullPath(modRoot);
+        string root = Path.GetFullPath(modRoot); romfsPath = r.GoesInto(romfsPath);
         bool modHasSet = File.Exists(Path.Combine(root, "romfs", romfsPath.Replace('/', Path.DirectorySeparatorChar)));
         if (r.BuiltOnMod is { } from && !from.Equals(root, StringComparison.OrdinalIgnoreCase))
         {
@@ -191,6 +198,7 @@ public static class AnimImporter
 
     static string WriteIn(Studio studio, AnimImportResult r, string romfsPath, ModTarget mod)
     {
+        romfsPath = r.GoesInto(romfsPath);
         if (!CanWriteTo(r, romfsPath, mod.Root, out var why)) throw new InvalidOperationException(why);
         if (File.Exists(mod.FileFor(romfsPath)) && SetChanges.Plain(studio, mod, romfsPath) is { } now && !now.AsSpan().SequenceEqual(r.BuiltFrom) && !now.AsSpan().SequenceEqual(r.ArchivePlain))
         {
@@ -208,10 +216,21 @@ public static class AnimImporter
         return w.File;
     }
 
-    /// The record of a written replace (<see cref="ClipSwap.Record"/>), what it plays said by <paramref name="plays"/>
-    /// or else by the new clip's name. Null when recorded (or nothing was replaced), else why it wasn't.
+    /// The record of a written clip (<see cref="ClipSwap.Record"/>), a replaced one or one added under its own name: what
+    /// it plays, said by <paramref name="plays"/> or else by its name. Null when recorded, else why it wasn't.
     internal static string? RecordReplaced(string modRoot, string romfsPath, string? replaced, string? plays, string clipName) =>
-        replaced == null ? null : ClipSwap.Record(modRoot, romfsPath, replaced, plays ?? clipName);
+        ClipSwap.Record(modRoot, romfsPath, replaced ?? clipName, plays ?? clipName);
+
+    /// <see cref="Build"/> for a clip going into <paramref name="mod"/>: on the set the character (<paramref name="actors"/>)
+    /// plays there. A swap's or import's renamed copy is played in place of the game's set, where the clip would never play.
+    public static AnimImportResult BuildInto(Studio studio, AnimImportRequest q, ModTarget mod, IEnumerable<string>? actors, IProgress<(double, string)>? progress = null, CancellationToken cancel = default)
+    {
+        var played = PlayedSets.For(studio, mod.Root).Where(q.TargetArchive, actors);
+        cancel.ThrowIfCancellationRequested();
+        if (played.Redirected && !File.Exists(mod.FileFor(played.Path)))
+            throw new FileNotFoundException($"“{mod.Name}” makes this character play {Path.GetFileName(played.Path).Split('.')[0]} in place of {Path.GetFileName(played.GameSet).Split('.')[0]}, but has no copy of it: swap the character again first. Nothing was changed.");
+        return Build(studio, q with { TargetArchive = played.Path }, mod.Root, progress, cancel);
+    }
 
     public static string Write(Studio studio, AnimImportResult r, string romfsPath, string modRoot) => Write(studio, r, romfsPath, ModWrites.For(studio, modRoot));
 

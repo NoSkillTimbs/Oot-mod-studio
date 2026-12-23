@@ -35,7 +35,7 @@ public sealed class CharacterPortrait : UserControl
     /// Pixels of a headshot (square; shown at about half that, so it stays sharp on high-DPI screens).
     const int Px = 320;
     /// Bumped when the framing or the look changes, so older pictures are made again.
-    const string Look = "v4";
+    const string Look = "v5";
 
     public static string Folder => Path.Combine(OotModStudio.Schedule.ScheduleFiles.Folder, "headshots");
 
@@ -229,8 +229,7 @@ public sealed class CharacterPortrait : UserControl
         form.Controls.Add(vp);
         form.Show();
         Application.DoEvents();
-        vp.Model = model;
-        foreach (var b in model.DefaultHidden) vp.HiddenBones.Add(b);
+        PreviewScene.Put(vp, model);
         FrameHeadAndShoulders(vp, model);
         string tmp = png + ".tmp";
         vp.SavePng(tmp, Px, Px);

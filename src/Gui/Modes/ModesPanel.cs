@@ -585,8 +585,7 @@ public sealed class ModesPanel : UserControl
             _noPreview.Visible = false;
             _previewHost.Controls.Add(_viewport);
         }
-        _viewport.Textures = tex;
-        _viewport.Model = pm;
+        PreviewScene.Put(_viewport, pm, tex);
         _viewport.FrameModel();
     }
 

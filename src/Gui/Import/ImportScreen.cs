@@ -184,7 +184,7 @@ public sealed partial class ImportScreen : ImportWindow
         BuildSide(n64);
 
         // the bottom bar: Cancel and its bar stand where Save was while a save runs
-        Buttons.Controls.AddRange([_progress, _cancelSave, _undo, SaveButton, CloseButton]);
+        Buttons.Controls.AddRange([_progress, _cancelSave, SaveButton, _undo, CloseButton]);
         _play.Row(_pause, _clipPick, _clipNow, _compare);
         Ui.Tip(_compare, "Switches the preview between your model and the character it replaces.");
         Ui.Tip(_undo, "Takes back your last change here: a switch, a part, a correction or a moved joint.");

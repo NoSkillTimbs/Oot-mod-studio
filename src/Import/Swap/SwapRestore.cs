@@ -6,6 +6,7 @@ using OotModStudio.Containers;
 using OotModStudio.Dialogue;
 using OotModStudio.Mods;
 using OotModStudio.Restbl;
+using OotModStudio.Workspace;
 using SarcSharp;
 
 namespace OotModStudio.Import.Swap;
@@ -90,23 +91,27 @@ public static class SwapRestore
 
     public static string RecordPath(string modRoot) => Path.Combine(modRoot, RecordName);
 
-    /// The mod's record (empty when it has none or it can't be read).
-    public static SwapRecord Load(string modRoot)
+    /// The record as <see cref="LibraryFile"/> reads it: Missing, Found or Unreadable.
+    static LibraryRead<SwapRecord> ReadRecord(string modRoot) => LibraryFile.Read(RecordPath(modRoot), text =>
     {
-        try
+        var r = JsonSerializer.Deserialize<SwapRecord>(text, Json) ?? new SwapRecord();
+        foreach (var s in r.Swaps)
         {
-            string f = RecordPath(modRoot);
-            if (!File.Exists(f)) return new SwapRecord();
-            var r = JsonSerializer.Deserialize<SwapRecord>(File.ReadAllText(f), Json) ?? new SwapRecord();
-            foreach (var s in r.Swaps)
-            {
-                s.Files = new Dictionary<string, RecordedFile>(s.Files ?? [], StringComparer.OrdinalIgnoreCase);
-                s.Sides = new Dictionary<string, RecordedFile>(s.Sides ?? [], StringComparer.OrdinalIgnoreCase);
-            }
-            return r;
+            s.Files = new Dictionary<string, RecordedFile>(s.Files ?? [], StringComparer.OrdinalIgnoreCase);
+            s.Sides = new Dictionary<string, RecordedFile>(s.Sides ?? [], StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new SwapRecord(); }
-    }
+        return r;
+    });
+
+    /// The mod's record, for showing (empty when it has none or it can't be read). What changes the mod asks <see cref="Known"/>.
+    public static SwapRecord Load(string modRoot) => ReadRecord(modRoot).ValueOr(new SwapRecord());
+
+    /// The record for a change to the mod: one that can't be read isn't an empty one, so it stops the change.
+    static SwapRecord Known(string modRoot) => ReadRecord(modRoot) is { Unreadable: true } r ? throw new LibraryFileUnreadableException(r) : Load(modRoot);
+
+    /// The same for the build record.
+    static Dictionary<string, BuildEntry> KnownBuilds(string modRoot) =>
+        BuildRecords.Read(Path.Combine(modRoot, ".imports.json")) is { Unreadable: true } r ? throw new LibraryFileUnreadableException(r) : BuildRecords.ForMod(modRoot);
 
     static byte[] Serialize(SwapRecord r) => JsonSerializer.SerializeToUtf8Bytes(r, Json);
 
@@ -116,6 +121,20 @@ public static class SwapRestore
         internal RestorePoint(string modRoot, Dictionary<string, byte[]?> sides) { ModRoot = modRoot; Sides = sides; }
         public string ModRoot { get; }
         internal IReadOnlyDictionary<string, byte[]?> Sides { get; }
+    }
+
+    /// Runs a swap as one write to the mod and notes it for "Restore the game's model".
+    /// <param name="swap">does the swap; Plans null when it was cancelled (what was written stays, nothing is noted)</param>
+    /// <param name="problem">why it couldn't be noted; the swap itself is done</param>
+    internal static T Run<T>(Studio studio, ModTarget into, string what, string source, Func<(T Result, List<SwapPlan>? Plans)> swap, out string? problem)
+    {
+        problem = null;
+        using var writing = ModWrites.Open(studio, into, what);
+        var point = Begin(into);   // what the mod held before
+        var (res, plans) = swap();
+        writing.Commit();
+        if (plans != null) Record(into, point, plans, writing.Written, source, out problem);
+        return res;
     }
 
     /// Taken just before a swap writes into <paramref name="mod"/>: the side files as they are (the romfs files'
@@ -169,7 +188,7 @@ public static class SwapRestore
                     AfterCopy = now == null ? null : Keep(root, id, "sides-after/" + name, now),
                 };
             }
-            var rec = Load(root);
+            var rec = Known(root);
             // the same character swapped again: one entry, whose "before" is from the first swap
             foreach (var old in rec.Swaps.Where(o => o.Targets.Intersect(entry.Targets, StringComparer.Ordinal).Any()).ToList())
             {
@@ -311,6 +330,8 @@ public static class SwapRestore
         public List<Step> Sides { get; } = [];
         /// Lines the merge couldn't put back (changed both by the swap and since).
         public List<string> Conflicts { get; } = [];
+        /// The swap's (or import's) own names: the kept sizes and positions are under them.
+        internal List<string> Names { get; } = [];
         /// A mod with no record of the change: nothing is done (<see cref="ModelChange.Files"/> lists what changes it).
         public bool Refused => Change.Kind == ChangeKind.Unrecorded;
         public IEnumerable<Step> Changing => Files.Where(f => f.Kind != StepKind.Leave);
@@ -333,15 +354,17 @@ public static class SwapRestore
     static void PlanSwap(Studio? studio, RestorePlan plan, ModTarget mod, RecordedSwap e)
     {
         string root = mod.Root;
-        var rec = Load(root);
+        plan.Names.AddRange(e.Keys);
+        var rec = Known(root);
         var others = rec.Swaps.Where(o => o.Id != e.Id).ToList();
         var needed = new Dictionary<string, string>(Paths);
         var neededBy = new Dictionary<string, RecordedSwap>(Paths);
         foreach (var o in others) foreach (var n in o.Needs) if (needed.TryAdd(n, Words(o))) neededBy[n] = o;
         // the build record's entries, but not the ones this swap made (its voice: "voice:<target>")
         var mine = KeysChanged(root, e, ".imports.json");
-        foreach (var (key, b) in BuildRecords.ForMod(root))
-            if (!mine.Contains(key)) foreach (var f in b.Files) needed.TryAdd(f, key.StartsWith("voice:", StringComparison.Ordinal) ? "a voice swap" : "a 3D import");
+        var builds = new Dictionary<string, string>(Paths);
+        foreach (var (key, b) in KnownBuilds(root))
+            if (!mine.Contains(key)) foreach (var f in b.Files) builds.TryAdd(f, key.StartsWith("voice:", StringComparison.Ordinal) ? "a voice swap" : "a 3D import");
         var removed = new HashSet<string>(Paths);
         var handedOver = new List<(string Rel, RecordedFile File, RecordedSwap To)>();
         foreach (var (rel, f) in e.Files.OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -355,6 +378,13 @@ public static class SwapRestore
                 continue;
             }
             byte[]? before = f.Before == null ? null : ReadStore(root, f.Before);
+            // a build's file: the swap wrote over it, so the build's own goes back (left when the swap changed nothing in
+            // it, when it is the build's own of after the swap, or when only the build has it)
+            if (builds.TryGetValue(rel, out var build) && (f.Before == null || Sha(before) == f.After || Sha(cur) != f.After && !Mergeable(rel)))
+            {
+                plan.Files.Add(new Step(rel, StepKind.Leave, $"still used by {build}"));
+                continue;
+            }
             if (f.Before != null && before == null) { plan.Files.Add(new Step(rel, StepKind.Leave, "its copy from before the swap isn't in the mod's backups any more")); continue; }
             if (Sha(cur) == f.After)
             {
@@ -436,11 +466,12 @@ public static class SwapRestore
 
     static void PlanImport(RestorePlan plan, ModTarget mod, string key)
     {
-        var builds = BuildRecords.ForMod(mod.Root);
+        var builds = KnownBuilds(mod.Root);
         if (!builds.TryGetValue(key, out var b)) return;
+        if (Path.GetFileName(key).Split('.')[0] is var who0 && ModelSwap.IsPlayer(who0)) plan.Names.Add(ModelSwap.ImportFmdb(who0));
         var claimed = new Dictionary<string, string>(Paths);
         foreach (var (k, o) in builds) if (k != key) foreach (var f in o.Files) claimed.TryAdd(f, k.StartsWith("voice:", StringComparison.Ordinal) ? "a voice swap" : "another 3D import");
-        foreach (var o in Load(mod.Root).Swaps) foreach (var n in o.Needs) claimed.TryAdd(n, Words(o));
+        foreach (var o in Known(mod.Root).Swaps) foreach (var n in o.Needs) claimed.TryAdd(n, Words(o));
         foreach (var rel in b.Files.Distinct(Paths).OrderBy(x => x, StringComparer.Ordinal))
         {
             if (claimed.TryGetValue(rel, out var who)) plan.Files.Add(new Step(rel, StepKind.Leave, $"still used by {who}"));
@@ -451,6 +482,14 @@ public static class SwapRestore
         Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
         try { BuildRecords.Save(tmp, builds); plan.Sides.Add(new Step(".imports.json", StepKind.PutBack) { Bytes = File.ReadAllBytes(tmp) }); }
         finally { try { File.Delete(tmp); } catch (IOException) { } }
+        // what the other side files keep for the import (its equipment's places and sizes, its hair, its clips) goes with it
+        var prune = new HashSet<string>(plan.Files.Where(f => f.Kind == StepKind.TakeOut).Select(f => f.Path).Concat(plan.Names), Paths);
+        foreach (var name in SideFiles.Where(n => n != ".imports.json"))
+        {
+            var cur = ReadOrNull(Path.Combine(mod.Root, name));
+            var next = cur == null ? null : MergeJson(null, null, cur, prune, name, plan.Conflicts);
+            if (!Same(cur, next)) plan.Sides.Add(new Step(name, next == null ? StepKind.TakeOut : StepKind.PutBack) { Bytes = next });
+        }
     }
 
     /// The top-level keys of a side file the swap changed (its copies from before and after).
@@ -495,6 +534,8 @@ public static class SwapRestore
         var mod = plan.Change.Mod;
         var done = new RestoreDone(mod);
         string stamp = NewId();
+        // the equipment sizes' copies and pack changes first: what the change itself wrote goes over them
+        if (session.Studio is { Vanilla: not null } studio) done.Writes.AddRange(EquipmentOffsets.TakeOutSizes(studio, mod, plan.Names));
         foreach (var s in plan.Sides)
         {
             string file = Path.Combine(mod.Root, s.Path);

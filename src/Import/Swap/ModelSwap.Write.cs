@@ -18,6 +18,8 @@ public static partial class ModelSwap
     public static SwapResult Write(Studio studio, SwapPlan plan, ModTarget target, IProgress<(double Fraction, string File)>? progress = null, CancellationToken cancel = default)
     {
         if (!SameRoot(plan.ModRoot, target.Root)) plan = Plan(studio, plan.TargetActor, plan.SourceActor, target.Root, plan.Options);
+        // the animations changed by hand are carried over from it: one that can't be read would lose them
+        if (Anim.ClipSwap.ReadRecord(target.Root) is { Unreadable: true } clips) throw new Workspace.LibraryFileUnreadableException(clips);
         var B = new SwapBaseline(new StudioSwapFiles(studio, target.Root));
         var res = new SwapResult();
         res.Notes.AddRange(plan.Notes); res.Warnings.AddRange(plan.Warnings);
@@ -52,6 +54,7 @@ public static partial class ModelSwap
             if (B.Files.Mod(path) == null && B.Game(path) is { } g && g.AsSpan().SequenceEqual(plain)) continue;   // the game's own: nothing to write
             res.Written.Add(ModWrites.Write(studio, target, path, plain));
         }
+        if (plan.TargetActor == MaskSeat.Player) res.Written.AddRange(MaskSeat.TakeOut(studio, target));   // moved for an import this swap covers
         KeepOffsets(plan, target, res);
         fitted.KeepHair(target.Root, res);
         fitted.KeepClipSteps(target.Root, plan.NewModel, res);
@@ -455,7 +458,7 @@ public static partial class ModelSwap
     /// Reads back everything the swap wrote and checks it: every file is in the mod and loads (models, skeletons,
     /// archives, sequence files), packs parse and keep every member the game's had, the new model keeps the source's
     /// skinning matrices, is named as its ModelInfo says and has its renamed materials, every retargeted set has a
-    /// skeleton named Skeleton, and the model check (<see cref="ModelHealth"/>) finds no problem.
+    /// skeleton named Skeleton, and the model check (<c>ModelHealth</c>) finds no problem.
     public static List<string> Verify(Studio studio, SwapPlan plan, string modRoot)
     {
         var files = new StudioSwapFiles(studio, modRoot);

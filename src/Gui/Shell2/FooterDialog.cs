@@ -56,15 +56,15 @@ public class FooterDialog : Form
 
     void SizeButtons()
     {
-        int l = L, s = S, bh = (int)Math.Round(1.75 * l);
+        int l = L, s = S, bh = Metrics.ButtonH(this);
         Footer.Padding = new Padding(2 * s, s, 2 * s, s);
         int most = Math.Max(4 * l, ClientSize.Width - Footer.Padding.Horizontal - s);
         foreach (var b in _buttons)
         {
             b.Margin = new Padding(s, s / 2, 0, s / 2);
             b.Padding = new Padding(s, 0, s, 0);
-            b.MinimumSize = new Size(5 * l, bh);
-            b.MaximumSize = new Size(most, 0);
+            b.MinimumSize = new Size(Metrics.MainButtonW(this), bh);
+            b.MaximumSize = new Size(most, bh);
         }
         Body.Padding = new Padding(2 * s, 2 * s, 2 * s, s);
     }
@@ -238,7 +238,7 @@ public sealed class ConfirmDialog : FooterDialog
 public static class TextPrompt
 {
 
-    /// The question <see cref="Ask"/> shows, built but not shown: the label (it wraps), the box under it, then
+    /// The question <c>Ask</c> shows, built but not shown: the label (it wraps), the box under it, then
     /// <paramref name="verb"/> (the default) and Cancel in the footer. <paramref name="box"/> holds the answer.
     public static FooterDialog Build(string title, string label, string value, string verb, out TextBox box)
     {

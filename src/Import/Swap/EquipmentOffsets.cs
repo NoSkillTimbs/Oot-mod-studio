@@ -567,7 +567,7 @@ public static class EquipmentOffsets
         return Apply(studio, target, player, HandSet(Points(target.Root, swap.Fmdb), offsets), policy);
     }
 
-    /// <see cref="Keep"/>, saying why when the points couldn't be kept: false and a sentence for the user when the
+    /// <c>Keep</c>, saying why when the points couldn't be kept: false and a sentence for the user when the
     /// mod's offsets file is unreadable (the save was refused; the swap's model is written, its points are not
     /// recorded). Any other failure to write comes out as before (IOException, UnauthorizedAccessException).
     public static bool TryKeep(string modRoot, SwapPlan plan, out string? problem)

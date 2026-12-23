@@ -45,7 +45,8 @@ public sealed class LibraryMod
     /// shown (row counts, summaries, file lists). Any thread.
     public ModFacts Facts => ModFacts.Get(Folder);
 
-    public void SaveInfo() => File.WriteAllText(Path.Combine(Folder, "mod.json"), JsonSerializer.Serialize(Info, ModLibrary.Json));
+    /// Whole or not at all, and never over a mod.json that couldn't be read (what it holds isn't known then).
+    public void SaveInfo() => Workspace.LibraryFile.Save(ModLibrary.InfoOf(Folder), JsonSerializer.Serialize(Info, ModLibrary.Json));
 }
 
 /// The folder of mods plus the load order / enabled state (&lt;library&gt;/library.json). Index 0 = highest priority.
@@ -183,13 +184,10 @@ public sealed class ModLibrary
         Mods.AddRange(next);
     }
 
-    static ModInfo ReadInfo(string dir)
-    {
-        ModInfo info = new() { Name = Path.GetFileName(dir) };
-        var mj = Path.Combine(dir, "mod.json");
-        try { if (File.Exists(mj)) info = JsonSerializer.Deserialize<ModInfo>(File.ReadAllText(mj)) ?? info; } catch (JsonException) { }
-        return info;
-    }
+    internal static Workspace.LibraryRead<ModInfo> InfoOf(string dir) =>
+        Workspace.LibraryFile.Read(Path.Combine(dir, "mod.json"), s => JsonSerializer.Deserialize<ModInfo>(s) ?? new ModInfo { Name = Path.GetFileName(dir) });
+
+    static ModInfo ReadInfo(string dir) => InfoOf(dir).ValueOr(new ModInfo { Name = Path.GetFileName(dir) });
 
     /// (the file's time and size are taken before it is read: a write after that is seen as a change)
     void Seen(Disk disk)

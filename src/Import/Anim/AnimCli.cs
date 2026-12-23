@@ -160,22 +160,22 @@ public static partial class AnimCli
             Console.WriteLine($"Wrote {f}" + (r.BackedUp != null ? $" (previous copy backed up to {r.BackedUp})" : ""));
             if (r.RecordProblem != null) Console.WriteLine($"warning: the replace is written but not recorded, so it gets no ⇄ mark: {r.RecordProblem}");
             // a swap in the mod plays a copy of this set: the clip written here doesn't play for the swapped character
-            if (PlayedSets.For(studio, mod).Where(q.TargetArchive) is { Redirected: true } played)
+            if (r.Set == q.TargetArchive && PlayedSets.For(studio, mod).Where(q.TargetArchive) is { Redirected: true } played)
                 Console.WriteLine($"warning: {played.Actor} plays {played.Path} in place of {q.TargetArchive} in this mod (a swap's copy); give that set to change what it plays");
         }
         if (render != null)
         {
             int fc = r.Loaded.FrameCount;
             var fr = (frames ?? $"0,{fc / 4},{fc / 2},{3 * fc / 4}").Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToList();
-            foreach (var png in RenderFrames(studio, r.Target, r.Loaded, fr, render)) Console.WriteLine("Rendered " + png);
+            foreach (var png in RenderFrames(studio, r.Target, r.Loaded, fr, render, mod)) Console.WriteLine("Rendered " + png);
         }
         return 0;
     }
 
     /// Posed renders of a clip on a model, sampled the way the Characters tab samples (ClipBinding.Same).
-    public static List<string> RenderFrames(Studio studio, PreviewModel model, SkeletalClip clip, IEnumerable<float> frames, string prefix)
+    public static List<string> RenderFrames(Studio studio, PreviewModel model, SkeletalClip clip, IEnumerable<float> frames, string prefix, string? modRoot = null)
     {
-        var tex = new Preview.Textures.TextureLibrary(rel => studio.Vanilla?.Read(rel), (d, p) => studio.Game.Decompress(d, p));
+        var tex = ShownModel.Textures(studio, modRoot);
         tex.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
         var binding = ClipBinding.Same(clip, model);
         var res = new List<string>();

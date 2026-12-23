@@ -123,6 +123,11 @@ public sealed class PreviewRows : Panel
         _rows = rows; rows.Dock = DockStyle.Top;
         Dock = DockStyle.Bottom; AutoScroll = true; BackColor = Color.Transparent; Margin = Padding.Empty;
         Controls.Add(rows);
+        // the box beside the rows is as tall as what is in sight, and stays there while the rows scroll
+        void Follow() { if (rows.Aside is { Visible: true } && rows.IsHandleCreated) rows.PerformLayout(); }
+        int seen = 0;
+        ClientSizeChanged += (_, _) => { if (seen != ClientSize.Height) { seen = ClientSize.Height; if (IsHandleCreated) BeginInvoke(Follow); } };
+        rows.LocationChanged += (_, _) => Follow();
         rows.SizeChanged += (_, _) => { if (IsHandleCreated && Parent is { } p) BeginInvoke(() => { if (!p.IsDisposed) { p.PerformLayout(); p.Invalidate(); } }); };
     }
 

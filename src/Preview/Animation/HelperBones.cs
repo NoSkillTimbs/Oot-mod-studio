@@ -55,15 +55,33 @@ public sealed class HelperBones
     /// The bones this drives on the model (their names).
     public IReadOnlyList<string> DrivenBones => _driven.Select(d => _model.Bones[d.Bone].Name).ToList();
 
+    /// Every input of the bones it drives is one this knows, and they are on the model.
+    public bool Understood => _driven.All(d => d.Ch.All(c => c.In.All(i => i.Attr != Attr.Unknown && i.Driver >= 0 && i.Driver < _drivers.Count && _drivers[i.Driver] != null)));
+
+    /// It leaves the model's bind pose as it is. A rule made for a body of other proportions doesn't.
+    public bool HoldsBind()
+    {
+        var bind = Pose.Bind(_model); var ruled = Pose.Bind(_model);
+        Apply(ruled);
+        Matrix4x4[] a = _model.World(bind), b = _model.World(ruled);
+        for (int i = 0; i < a.Length; i++)
+            if (Vector3.Distance(a[i].Translation, b[i].Translation) > 0.001f || MathF.Abs(Quaternion.Dot(Rot(a[i]), Rot(b[i]))) < 0.9998f) return false;   // 1 mm, 2 degrees
+        return true;
+    }
+
+    /// A bone the game puts back where its parent is before the rule runs, whatever the model or the clip does with it
+    /// (null: none).
+    public string? PutBack { get; init; }
+
     HelperBones(PreviewModel model) { _model = model; }
 
     /// The helper bones of <paramref name="doc"/> (a merged HelperBoneParam document) that exist on
     /// <paramref name="model"/>; <paramref name="only"/> keeps the driven bones it accepts (null: all).
-    public static HelperBones? From(Dictionary<string, object?> doc, PreviewModel model, Func<string, bool>? only = null)
+    public static HelperBones? From(Dictionary<string, object?> doc, PreviewModel model, Func<string, bool>? only = null, string? putBack = null)
     {
         if (doc.GetValueOrDefault("BoneNames") is not List<object?> names) return null;
         int B(object? id) { int i = Int(id); return i >= 0 && i < names.Count && names[i] is string s ? model.Bone(s) : -1; }
-        var h = new HelperBones(model);
+        var h = new HelperBones(model) { PutBack = putBack };
         foreach (var e in (doc.GetValueOrDefault("DriverParams") as List<object?> ?? []).OfType<Dictionary<string, object?>>())
         {
             int bone = B(e.GetValueOrDefault("BoneNameId")), bas = B(e.GetValueOrDefault("BaseBoneNameId"));
@@ -116,6 +134,7 @@ public sealed class HelperBones
     /// Drives the helper bones on <paramref name="pose"/> (local transforms of the model's bones), in place.
     public void Apply(Pose pose)
     {
+        if (PutBack != null && _model.Bone(PutBack) is >= 0 and var back) pose.Translation[back] = Vector3.Zero;
         // two passes: a driver that is itself a driven helper sees its new place on the second
         for (int pass = 0; pass < 2; pass++)
         {

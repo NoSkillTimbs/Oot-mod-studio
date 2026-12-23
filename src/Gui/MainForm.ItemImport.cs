@@ -167,10 +167,6 @@ public sealed partial class MainForm
 
     // (the Swap model sub-tab's "From a 3D file…" for items: MainForm.ItemSwap.cs wires FromFileClicked here)
 
-    /// The prop question, built but not shown (tests): "Use it for an item" / "Import as a character" / Cancel.
-    internal static ConfirmDialog BuildPropQuestion(IWin32Window? owner, string fileName, PropClassifier.Verdict kind) =>
-        Confirm.Build(owner, $"Import {fileName}", PropText(fileName, kind), PropVerbs);
-
     internal static readonly string[] PropVerbs = ["Use it for an item", "Import as a character"];
     internal static string PropText(string fileName, PropClassifier.Verdict kind) =>
         $"{PropQuestion}\r\n\r\n{fileName}: {kind.Why}. Imported as a character it would become that character's whole body.";

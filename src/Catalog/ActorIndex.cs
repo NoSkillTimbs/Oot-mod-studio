@@ -179,7 +179,8 @@ public sealed class ActorIndex
     {
         string pack = PackPath(actor);
         bool modded = ModdedRomfs.Override(modRoot, pack) != null;
-        if (!modded && Ready(studio) is { } ix) return ix.Actor(actor);
+        // a pack the index couldn't read isn't an actor the game lacks: it is read now
+        if (!modded && Ready(studio) is { } ix && (ix.Actor(actor) is not null || !ix.Failures.Any(f => f.StartsWith(pack + ":", StringComparison.Ordinal)))) return ix.Actor(actor);
         if (ModdedRomfs.Read(studio, pack, modded ? modRoot : null) is not { } f) return null;
         bool Exists(string rel) => (modded && ModdedRomfs.Override(modRoot, rel) != null) || (studio.Vanilla?.Exists(rel) ?? false);
         return ActorPacks.Read(actor, pack, f.Plain, Exists);

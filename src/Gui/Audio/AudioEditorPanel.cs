@@ -5,19 +5,17 @@ using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui.Audio;
 
-/// Characters › Audio: every sound of the game by category, as Ship of Harkinian's audio
-/// editor has it. Top to bottom: the search box; Randomize all, Reset all, Lock all, Unlock all; the animation the
-/// selected sound goes with (or "Not tied to an animation"); the list; what is changed, Import a file…, Save choices
+/// The audio editor: every sound of the game by category, as Ship of Harkinian's audio
+/// editor has it. Top to bottom: the search box; Randomize all, Reset all, Lock all, Unlock all; the list; what is changed, Import a file…, Save choices
 /// and Save to <mod>.
 /// The list (<see cref="AudioList"/>) folds by category (with Randomize, Reset, Lock, Unlock on each header) and by
 /// group; a sound's row has its plain name (the game's ID in the tooltip), ▶ the original, ▷ the pick, ↺ reset,
 /// ⤮ randomize, the lock, and under them the pick as a drop-down of the sounds of a compatible kind.
 /// A view over <see cref="AudioEditorModel"/>: it calls the model, raises events for what needs files (play, import,
-/// save, apply, the preview; MainForm.AudioEditor.cs) and reads nothing itself. Sizes come from L and S (Metrics).
+/// save, apply; MainForm.AudioEditor.cs) and reads nothing itself. Sizes come from L and S (Metrics).
 ///
-/// Two of these show the same model (1.5.2): Characters › Audio (<see cref="Origin"/> "characters", with the
-/// "Only the characters in this swap" switch over the list, on by default) and the Audio tab ("audio-tab", every
-/// sound). Each panel's edits are marked with its origin, so an Apply from one can warn about sounds the other set.
+/// The Audio tab's panel has <see cref="Origin"/> "audio-tab". Each panel's edits are marked
+/// with its origin, so an Apply from one can warn about sounds the other set.
 public sealed class AudioEditorPanel : Panel
 {
     AudioEditorModel? _model;
@@ -27,68 +25,11 @@ public sealed class AudioEditorPanel : Panel
     /// Which tab this panel's edits come from (AudioOrigin).
     public string Origin { get; init; } = AudioOrigin.Characters;
 
-    /// "Only the characters in this swap": on, the list shows <see cref="Scope"/>'s sounds only; off, every sound.
-    /// Shown only when <see cref="ScopeShown"/> (Characters › Audio).
-    public ToggleField OnlyInvolved { get; } = new("Only the characters in this swap", true) { AccessibleName = "Only the characters in this swap" };
-    /// What the list shows: "Young Link and Dampé · 3,602 sounds (filter on)".
-    public Label ScopeLine { get; } = new() { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft };
-    AudioScope? _scope;
-    bool _scopeShown;
-    /// The switch was turned (by the user, or <see cref="SetOnlyInvolved"/>).
-    public event Action<bool>? OnlyInvolvedChanged;
-
-    /// The switch and its line over the search box (Characters › Audio only).
-    public bool ScopeShown { get => _scopeShown; set { _scopeShown = value; OnlyInvolved.Visible = ScopeLine.Visible = value; SyncScope(); PerformLayout(); } }
-
-    /// The characters involved and their sounds (null: not known yet, every sound shows).
-    public AudioScope? Scope => _scope;
-
-    /// The characters involved and their sounds; null with <paramref name="note"/> (why there is none: no character
-    /// picked, or it couldn't be worked out), every sound then shows.
-    public void SetScope(AudioScope? scope, string? note = null)
-    {
-        if (IsHandleCreated && InvokeRequired) { BeginInvoke(() => SetScope(scope, note)); return; }
-        _scope = scope;
-        _scopeNote = note;
-        SyncScope();
-    }
-    string? _scopeNote;
-
-    /// The animation strip (the clips the selected sound goes with): Characters › Audio only (the Audio tab has no preview).
-    public bool ShowsAnimations
-    {
-        get => _animations;
-        set { _animations = value; foreach (var c in new Control[] { AnimationLabel, Clips, AnimationNote }) if (!value) c.Visible = false; PerformLayout(); }
-    }
-    bool _animations = true;
-
-    /// Turns the switch without a click (a remembered setting, tests).
-    public void SetOnlyInvolved(bool on)
-    {
-        if (OnlyInvolved.Checked == on) return;
-        OnlyInvolved.Checked = on;
-        SyncScope();
-        OnlyInvolvedChanged?.Invoke(on);
-    }
-
-    /// The list's filter and the line follow the switch and the scope.
-    void SyncScope()
-    {
-        bool filter = _scopeShown && OnlyInvolved.Checked && _scope != null;
-        List.Only = filter ? _scope!.Cues : null;
-        if (!_scopeShown) return;
-        int all = _model?.Catalog.Entries.Count ?? 0;
-        ScopeLine.Text = _model == null ? "" : _scope == null ? (_scopeNote ?? (OnlyInvolved.Checked ? "Finding the characters in this swap…" : $"All sounds · {all:N0} (filter off)"))
-            : OnlyInvolved.Checked ? $"{_scope.Who} · {_scope.Cues.Count:N0} sound{(_scope.Cues.Count == 1 ? "" : "s")} (filter on)"
-            : $"All sounds · {all:N0} (filter off; {_scope.Who}: {_scope.Cues.Count:N0})";
-        _tips.SetToolTip(ScopeLine, _scope == null ? "" : $"The characters in this swap: {_scope.Who}. Their voices and their own sounds are listed with the filter on.");
-    }
-
     /// The edits about to be made are this panel's (the model is shared with the other tab's panel).
     internal void Claim() { if (_model != null) _model.EditOrigin = Origin; }
 
     /// The sounds the list can show: the scope's with the filter on, else every sound.
-    internal IEnumerable<AudioEntry> InScope(IEnumerable<AudioEntry> entries) => entries.Where(e => VoiceLanguages.Shows(e) && (List.Only is not { } only || only.Contains(e.Cue)));
+    internal IEnumerable<AudioEntry> InScope(IEnumerable<AudioEntry> entries) => entries.Where(VoiceLanguages.Shows);
 
     /// Which voice languages are listed (a folding box under the search).
     public VoiceLanguageBox Languages { get; } = new();
@@ -98,10 +39,6 @@ public sealed class AudioEditorPanel : Panel
     public Button ResetAll { get; }
     public Button LockAll { get; }
     public Button UnlockAll { get; }
-    public Label AnimationLabel { get; } = new() { Text = "Animation", AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
-    /// The clips the selected sound goes with; hidden for a sound with none (<see cref="AnimationNote"/> says so).
-    public ComboBox Clips { get; } = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-    public Label AnimationNote { get; } = new() { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft };
     public AudioList List { get; }
     public Label Summary { get; } = new() { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft };
     public Button ImportFile { get; }
@@ -121,7 +58,8 @@ public sealed class AudioEditorPanel : Panel
     public event Action? SaveClicked;
     public event Action? ApplyClicked;
     public event Action<AudioEntry?>? SelectedChanged;
-    public event Action<SoundClip>? ClipPicked;
+
+    readonly ActionRow _footer;
 
     public AudioEditorPanel()
     {
@@ -135,15 +73,16 @@ public sealed class AudioEditorPanel : Panel
         ExportAll = Make("Export all…", "Saves every sound of the listed voice languages as .wav files, in folders by category.", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the working mod (.audio-choices.json).", _tips);
         ApplyNow = Make("Save to…", "Saves the changed sounds into the mod under Into: at the top; Install puts them in the game.", _tips);
-        _tips.SetToolTip(Clips, "The animations this sound goes with: pick one to watch it in the preview.");
+        ApplyNow.Tag = "primary";
+        // a sound in and out at the left, the save at the right edge; what doesn't fit is in "⋯"
+        _footer = new ActionRow(ImportFile, ExportWav, ExportAll) { Dock = DockStyle.None, AutoSize = false, Folds = true, Tips = _tips }.End(ApplyNow).More(SaveChoices);
         List = new AudioList(this);
 
-        // "all": every sound the list can show (with the filter on, the characters' only)
+        // "all": every sound the list can show
         RandomizeAll.Click += (_, _) => Do(m => m.RandomizeAll(InScope(m.Catalog.Entries).Select(e => e.Cue), _random.Next()));
         ResetAll.Click += (_, _) => Do(m => m.ResetAll(InScope(m.Catalog.Entries).Select(e => e.Cue)));
         LockAll.Click += (_, _) => Do(m => m.LockAll(InScope(m.Catalog.Entries).Select(e => e.Cue), true));
         UnlockAll.Click += (_, _) => Do(m => m.LockAll(InScope(m.Catalog.Entries).Select(e => e.Cue), false));
-        OnlyInvolved.CheckedChanged += (_, _) => { SyncScope(); OnlyInvolvedChanged?.Invoke(OnlyInvolved.Checked); };
         ImportFile.Click += (_, _) => { if (List.Selected is { } e) ImportRequested?.Invoke(e); };
         ExportWav.Click += (_, _) => { if (List.Selected is { } e) ExportRequested?.Invoke(e); };
         ExportAll.Click += (_, _) => { if (_model is { } m) ExportAllRequested?.Invoke(m.Catalog.Entries.Where(VoiceLanguages.Shows).ToList()); };
@@ -161,15 +100,11 @@ public sealed class AudioEditorPanel : Panel
         searchSoon.Tick += (_, _) => { searchSoon.Stop(); List.FilterSoon(Search.Text); };
         Search.TextChanged += (_, _) => { searchSoon.Stop(); searchSoon.Start(); };
         Disposed += (_, _) => searchSoon.Dispose();
-        Clips.SelectedIndexChanged += (_, _) => { if (Clips.SelectedItem is ClipItem c) { CurrentClip = c.Clip; ClipPicked?.Invoke(c.Clip); } };
         List.SelectedChanged += e => { SyncEnabled(); SelectedChanged?.Invoke(e); };
 
-        Controls.AddRange([OnlyInvolved, ScopeLine, Search, RandomizeAll, ResetAll, LockAll, UnlockAll, AnimationLabel, Clips, AnimationNote, Languages, List, Summary, ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow]);
-        OnlyInvolved.Visible = ScopeLine.Visible = false;
+        Controls.AddRange([Search, RandomizeAll, ResetAll, LockAll, UnlockAll, Languages, List, Summary, _footer]);
         SetModel(null, "Reading the game's sounds…");
     }
-
-    sealed record ClipItem(SoundClip Clip, string Text) { public override string ToString() => Text; }
 
     protected override void Dispose(bool disposing)
     {
@@ -188,15 +123,12 @@ public sealed class AudioEditorPanel : Panel
     {
         // always on the window's thread (a control's window is made on the thread that first shows it)
         if (IsHandleCreated && InvokeRequired) { BeginInvoke(() => SetModel(model, note)); return; }
-        // the same model again (after a Save or an Apply): the counts follow; the selection and the Animation box stay
-        // (review AUD-B4: it went back to "Looking for its animations…" with an empty list)
-        if (model != null && ReferenceEquals(model, _model)) { ModelChanged(); SyncScope(); return; }
+        // the same model again (after a Save or an Apply): the counts follow; the selection stays
+        if (model != null && ReferenceEquals(model, _model)) { ModelChanged(); return; }
         if (_model != null) _model.Changed -= ModelChanged;
         _model = model;
         if (model != null) model.Changed += ModelChanged;
         List.SetModel(model, note);
-        SyncScope();
-        SetClips(null);
         SyncEnabled();
         SyncSummary();
         PerformLayout();
@@ -222,33 +154,10 @@ public sealed class AudioEditorPanel : Panel
     internal void ImportFileFor(AudioEntry e) => ImportRequested?.Invoke(e);
     internal int NextSeed() => _random.Next();
 
-    /// The clips for the selected sound: null while they are read ("…"), empty for "Not tied to an animation".
-    public void SetClips(IReadOnlyList<SoundClip>? clips, string? who = null)
-    {
-        if (IsHandleCreated && InvokeRequired) { BeginInvoke(() => SetClips(clips, who)); return; }
-        CurrentClip = null;
-        Clips.BeginUpdate();
-        Clips.Items.Clear();
-        if (clips is { Count: > 0 })
-            foreach (var c in clips) Clips.Items.Add(new ClipItem(c, $"{(who != null ? who + ": " : "")}{c.Clip}"));
-        Clips.EndUpdate();
-        bool has = clips is { Count: > 0 };
-        Clips.Visible = has && _animations;
-        AnimationNote.Visible = !has && _animations;
-        AnimationNote.Text = List.Selected == null ? "Pick a sound to see what it goes with" : clips == null ? "Looking for its animations…" : "Not tied to an animation";
-        PerformLayout();
-    }
-
-    /// The clip last picked in the animation list (null after another sound is picked, until one is).
-    public SoundClip? CurrentClip { get; private set; }
-
-    /// Picks the clip at <paramref name="index"/> in the animation list (raises ClipPicked).
-    public void PickClip(int index) { if (index >= 0 && index < Clips.Items.Count) Clips.SelectedIndex = index; }
-
     void SyncEnabled()
     {
         bool has = _model != null;
-        foreach (var c in new Control[] { Search, RandomizeAll, ResetAll, LockAll, UnlockAll, List, OnlyInvolved }) c.Enabled = has;
+        foreach (var c in new Control[] { Search, RandomizeAll, ResetAll, LockAll, UnlockAll, List }) c.Enabled = has;
         ImportFile.Enabled = has && List.Selected != null;
         ExportWav.Enabled = List.Selected != null;   // with no working mod, the import asks for one
         SaveChoices.Enabled = has && _model!.Dirty;
@@ -294,32 +203,16 @@ public sealed class AudioEditorPanel : Panel
         base.OnLayout(levent);
         int s = S, l = L, h = ButtonH;
         int x = s, w = Math.Max(10, ClientSize.Width - 2 * s), y = s;
-        if (_scopeShown)
-        {
-            var ps = OnlyInvolved.GetPreferredSize(new Size(w, 0));
-            OnlyInvolved.SetBounds(x, y, Math.Min(w, ps.Width), ps.Height);
-            y += ps.Height;
-            ScopeLine.SetBounds(x, y, w, l + s / 2);
-            y += l + s / 2 + s / 2;
-        }
         Search.SetBounds(x, y, w, Math.Max(Search.PreferredHeight, h - s / 2));
         y += Search.Height + s;
         int box = Languages.HeightFor(w);
         Languages.SetBounds(x, y, w, box);
         y += box + s;
         y += Flow([RandomizeAll, ResetAll, LockAll, UnlockAll], x, y, w, true) + s;
-        if (_animations)
-        {
-            int lw = TextRenderer.MeasureText(AnimationLabel.Text, AnimationLabel.Font).Width + s;
-            AnimationLabel.SetBounds(x, y, lw, h);
-            Clips.SetBounds(x + lw, y + (h - Clips.Height) / 2, w - lw, Clips.Height);
-            AnimationNote.SetBounds(x + lw, y, w - lw, h);
-            y += h + s;
-        }
         // the footer, from the bottom up
-        int fh = Flow([ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow], x, 0, w, false);
+        int fh = _footer.GetPreferredSize(new Size(w, 0)).Height;
         int fy = ClientSize.Height - s - fh;
-        Flow([ImportFile, ExportWav, ExportAll, SaveChoices, ApplyNow], x, fy, w, true);
+        _footer.SetBounds(x, fy, w, fh);
         Summary.SetBounds(x, fy - s / 2 - l, w, l);
         List.SetBounds(x, y, w, Math.Max(3 * l, Summary.Top - s / 2 - y));
     }
@@ -348,7 +241,6 @@ public sealed class AudioList : Control
     string? _note;
     string _filter = "";
     SoundIndex.Block[]? _matched;          // the filter's matches (null: the whole catalog)
-    IReadOnlySet<string>? _only;           // the sounds the list may show (null: every sound)
     CancellationTokenSource? _search;      // the search running in the background
     readonly HashSet<string> _open = new(StringComparer.Ordinal);
     List<Row> _rows = [];
@@ -388,20 +280,6 @@ public sealed class AudioList : Control
     public IReadOnlyList<Row> Rows => _rows;
     public int ScrollOffset => _scroll;
 
-    /// Only these sounds are listed (Characters › Audio's "Only the characters in this swap"); null: every sound.
-    /// The headers count only them; the selected sound stays selected only when it is one of them.
-    public IReadOnlySet<string>? Only
-    {
-        get => _only;
-        set
-        {
-            if (ReferenceEquals(_only, value)) return;
-            _only = value;
-            Rebuild();
-            if (_selected != null && value != null && !value.Contains(_selected.Cue)) Select(null, reveal: false);
-            ScrollTo(Math.Min(_scroll, Math.Max(0, _fold.Extent - ViewHeight)));
-        }
-    }
     public AudioEntry? Selected => _selected;
 
     /// The search shown. Set: matched at once on this thread (fast: one lowercase key per sound, made once per
@@ -524,8 +402,7 @@ public sealed class AudioList : Control
             bool searching = _filter.Length > 0;
             var blocks = searching ? _matched ?? [] : SoundIndex.For(_model.Catalog).All;
             int catH = CategoryH, groupH = GroupH, soundH = SoundH;
-            var only = _only;
-            bool In(AudioEntry e) => VoiceLanguages.Shows(e) && (only == null || only.Contains(e.Cue));
+            static bool In(AudioEntry e) => VoiceLanguages.Shows(e);
             foreach (var b in blocks)
             {
                 int count = 0, changed = 0;
