@@ -25,6 +25,7 @@ public sealed class ModTile
         Tip = info.Tip;
         _working = info.Working;
         _rebuild = info.Rebuild;
+        Imports = info.Imports;
         _on = info.Mod.Enabled;
         _number = number;
     }
@@ -61,6 +62,9 @@ public sealed class ModTile
     /// Built with an older importer: ↻ on the tile (a click rebuilds).
     public bool Rebuild { get => _rebuild; set { if (_rebuild == value) return; _rebuild = value; Changed(); } }
 
+    /// Holds models made here, so ↻ makes them again; else ↻ is faint and says there's nothing to do.
+    public bool Imports { get; }
+
     /// The Find filter shows it.
     public bool Shown { get; internal set; } = true;
 
@@ -91,6 +95,7 @@ public sealed class ModTile
             if (_subWarn) lines.Add(_sub);
             if (Tip != null) lines.Add(Tip);
             if (_rebuild) lines.Add("⚠ Built with an older importer: click ↻ to rebuild it.");
+            else lines.Add(Imports ? "Click ↻ to reimport its models with this version of the app." : "No models were imported or swapped here, so ↻ has nothing to do.");
             lines.Add(_working ? "You're working in it: your saves go into it." : "Double-click to work in it.");
             lines.Add(_on ? "On. Click ⏻ (or press Space) to switch it off." : "Off. Click ⏻ (or press Space) to switch it on.");
             return string.Join("\n", lines.Where(l => l.Length > 0));
@@ -470,11 +475,18 @@ public sealed class ModTileColumn : Control
 
         const TextFormatFlags one = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
         // the number gives way to ⚠ and ↻ (they are what needs seeing)
-        int badgesLeft = t.Rebuild ? p.Rebuild.Left : t.SubWarn ? p.Clash.Left : p.Power.Left;
+        int badgesLeft = p.Rebuild.Left;
         var number = p.Number with { Width = Math.Max(0, Math.Min(p.Number.Width, badgesLeft - Math.Max(1, Pad / 2) - p.Number.Left)) };
         TextRenderer.DrawText(g, t.Number.ToString(), Font, number, muted, one);
         if (t.SubWarn) Badge(g, p.Clash, "⚠");
         if (t.Rebuild) Badge(g, p.Rebuild, "↻");
+        else
+        {
+            // a quiet box, so it reads as a button; bare and faint when there is nothing to make again
+            var mark = !t.Imports ? Theme.Mix(fill, muted, .4f) : hot && _hoverPart == TilePart.Rebuild ? ink : muted;
+            if (t.Imports) using (var box = new Pen(hot && _hoverPart == TilePart.Rebuild ? ink : Theme.Mix(fill, muted, .6f), px)) g.DrawRectangle(box, p.Rebuild.X, p.Rebuild.Y, p.Rebuild.Width - 1, p.Rebuild.Height - 1);
+            TextRenderer.DrawText(g, "↻", Font, p.Rebuild, mark, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        }
         DrawPower(g, p.Power, on, fill, ink, muted, hot && _hoverPart == TilePart.Power);
         var (first, second) = t.NameLines(Bold, p.Name.Width);
         int l = Metrics.L(this);
@@ -539,7 +551,7 @@ public sealed class ModTileColumn : Control
             var parts = Parts(t.Cell, t.SubWarn);
             int slack = Math.Max(1, Pad / 2);
             if (t.SubWarn && parts.Clash.Contains(p)) return (t, TilePart.Clash);
-            if (t.Rebuild && parts.Rebuild.Contains(p)) return (t, TilePart.Rebuild);
+            if (parts.Rebuild.Contains(p)) return (t, TilePart.Rebuild);
             // ⏻ takes a little more than its ring (it is small), but never a badge's place
             var power = Rectangle.Inflate(parts.Power, slack, slack);
             if (power.Contains(p)) return (t, TilePart.Power);

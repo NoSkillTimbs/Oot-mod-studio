@@ -402,6 +402,8 @@ public sealed partial class MainForm
                 var moved = kept.GetValueOrDefault(swap.Fmdb) is { } points ? EquipmentOffsets.Moves(points) : new Dictionary<string, Vector3>(StringComparer.Ordinal);
                 var turned = kept.GetValueOrDefault(swap.Fmdb) is { } tp ? EquipmentOffsets.Turns(tp) : new Dictionary<string, Vector3>(StringComparer.Ordinal);
                 var model = await Task.Run(() => PreviewModelLoader.Load(_studio.ReadPlain(file, swap.NewModel)));
+                // on an import the masks are moved, not the face point (MaskSeat): nothing of it to take off the model
+                if (swap.Imported && Import.Swap.MaskSeat.AtHead(model)) { moved.Remove(Import.Swap.EquipmentFit.FaceBone); turned.Remove(Import.Swap.EquipmentFit.FaceBone); }
                 p.SwapModelKey = key; _swapModelCache = model; _swapModelMoved = moved; _swapModelTurned = turned;
             }
             catch (Exception e) { Log($"Couldn't read {swap.NewModel} in “{mod.Name}” to place the equipment as the swap does: {e.Message}"); return; }

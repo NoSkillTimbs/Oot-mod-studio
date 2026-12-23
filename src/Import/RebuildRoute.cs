@@ -12,7 +12,11 @@ namespace OotModStudio.Import;
 public static class RebuildRoute
 {
     /// What a rebuild made: the line to log, its notes and warnings, and whether it went through the swap.
-    public sealed record Made(string Said, IReadOnlyList<string> Notes, IReadOnlyList<string> Warnings, bool Swap);
+    public sealed record Made(string Said, IReadOnlyList<string> Notes, IReadOnlyList<string> Warnings, bool Swap)
+    {
+        /// The files a swap wrote (romfs paths): one swap can make several of a mod's models.
+        public IReadOnlyList<string> Files { get; init; } = [];
+    }
 
     /// True when the record is made again through the swap, not the importer.
     public static bool ThroughSwap(BuildSettings? s) => Swap.SwapBuild.IsSwap(s);
@@ -26,7 +30,7 @@ public static class RebuildRoute
         if (ThroughSwap(s))
         {
             var r = Swap.SwapBuild.Rebuild(studio, ModWrites.For(studio, modFolder), target, s!, leftOut, progress);
-            return new Made($"rebuilt {target} through the swap ({r.Source} onto {r.Target}, {r.Written.Count()} file(s) written)", r.Notes.ToList(), r.Warnings.Distinct().ToList(), true);
+            return new Made($"rebuilt {target} through the swap ({r.Source} onto {r.Target}, {r.Written.Count()} file(s) written)", r.Notes.ToList(), r.Warnings.Distinct().ToList(), true) { Files = [.. r.Written.Select(w => w.RomfsPath)] };
         }
         var outp = RebuildFromRecord.Run(studio, Path.Combine(modFolder, "romfs"), target, s, sourceCopy, leftOut, guessMadeFrom, progress);
         return new Made($"rebuilt {outp.ModelFile} ({outp.Triangles:N0} triangles, {outp.TextureFiles.Count} texture(s))", outp.Notes.ToList(), outp.Warnings.Distinct().ToList(), false);

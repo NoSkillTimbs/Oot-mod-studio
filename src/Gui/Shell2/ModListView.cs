@@ -19,8 +19,9 @@ public sealed class ModListView : Panel
     /// <param name="Warn">the second line is a clash warning</param>
     /// <param name="Working">the working mod</param>
     /// <param name="Rebuild">built with an older importer (the Rebuild flag)</param>
+    /// <param name="Imports">holds models made here (imports or swaps), so ↻ has something to make again</param>
     /// <param name="Files">the files line, also shown under a clash note (null: <paramref name="Sub"/>)</param>
-    public sealed record RowInfo(LibraryMod Mod, string Sub, bool Warn, string? Tip, bool Working, bool Rebuild, string? Files = null);
+    public sealed record RowInfo(LibraryMod Mod, string Sub, bool Warn, string? Tip, bool Working, bool Rebuild, string? Files = null, bool Imports = true);
 
     public const string CrossGroupRefusal = "Your own mods always load above imported ones, so a mod can only move within its own column.";
 
@@ -129,6 +130,7 @@ public sealed class ModListView : Panel
     public event Action<LibraryMod>? DeleteRequested;             // Del
     public event Action<LibraryMod>? RenameRequested;             // F2
     public event Action<LibraryMod, Control, Point>? MenuRequested; // right-click, the menu key
+    /// ↻ on a tile: make the mod's imported models again.
     public event Action<LibraryMod>? RebuildRequested;
     public event Action<LibraryMod>? ClashClicked;
     public event Action<Control>? AddModRequested;

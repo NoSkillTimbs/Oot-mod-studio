@@ -1,40 +1,36 @@
+using OotModStudio.Gui.Shell2;
 using OotModStudio.Import;
 using OotModStudio.Import.Source;
 using OotModStudio.Mods;
 
 namespace OotModStudio.Gui;
 
-/// Q13: model builds made by an older importer are flagged on their mod's row with a one-click Rebuild, which
+/// Makes one model build of a mod again (the Parts list's Rebuild, and ↻: MainForm.Reimport.cs): it
 /// rebuilds from the saved source copy with the saved Made-from choice. Never automatic.
 public sealed partial class MainForm
 {
-    /// The model builds of a mod made with an older importer (or before importer versions were recorded); a swap's
-    /// record is never one (<see cref="ModFacts.OlderBuildsOf"/>).
-    static List<(string Target, BuildSettings? Settings)> OlderBuilds(LibraryMod m) => ModFacts.OlderBuildsOf(m.Folder);
-
-    /// Rebuilds every older model build of the mod from its saved source copy and saved choices.
-    async Task RebuildOlderBuilds(LibraryMod m)
-    {
-        if (_rebuilding.Contains(m.Folder)) { Say($"{m.Name} is already being rebuilt."); return; }
-        var older = OlderBuilds(m);
-        foreach (var (target, s) in older) await RebuildModel(m, target, s, null);
-        RefreshMods();
-        if (m.Enabled && older.Count > 0) Log("  the mod is on: install it (Ctrl+I) to try the rebuilt model.");
-    }
-
     /// Rebuilds one model build of a mod from its saved source and saved choices; <paramref name="leftOut"/>, when
     /// given, replaces the parts left out. A swap's record is made again through the swap (the same swap without the
     /// left-out parts, recorded for "Restore the game's model"), never through the importer (<see cref="RebuildRoute"/>).
     /// False when it couldn't (logged).
-    async Task<bool> RebuildModel(LibraryMod m, string target, BuildSettings? s, IReadOnlyCollection<string>? leftOut)
+    async Task<bool> RebuildModel(LibraryMod m, string target, BuildSettings? s, IReadOnlyCollection<string>? leftOut, SourceFinder.Found? found = null, ICollection<string>? made = null)
     {
         bool swap = RebuildRoute.ThroughSwap(s);
         string? source = s?.Source;
         if (!swap)
         {
-            bool game = source != null && source.StartsWith("Model/", StringComparison.Ordinal) && !File.Exists(source);
-            if (!game && (source == null || !File.Exists(source))) source = FindSourceCopy(m);
-            if (source == null) { Log($"Can't rebuild {target} in {m.Name}: its source copy (in {Path.Combine(m.Folder, "source")}) wasn't found. Import the file again."); return false; }
+            if (!SourceFinder.FromGame(s))
+            {
+                found ??= await Task.Run(() => FindSource(m, s));
+                if (found.File == null) { Log($"Can't rebuild {target} in {m.Name}: {(source == null ? "its source" : Path.GetFileName(source))} wasn't found{(found.Choices.Count > 1 ? $" for certain ({found.Choices.Count} different files have that name)" : "")}. Click ↻ on the mod to say where it is.", Tone.Warn); return false; }
+                try
+                {
+                    var keep = found; string? said = null; source = await Task.Run(() => SourceFinder.Keep(m.Folder, keep, out said));
+                    if (said != null) Log($"  {m.Name}: {said}");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log($"Can't rebuild {target} in {m.Name}: {e.Message}", Tone.Warn); return false; }
+                if (s != null) s.Source = source;
+            }
         }
         // one rebuild of a model at a time: the same key is refused while it runs (a double click, the Parts
         // list's Rebuild while the row's link is still going)
@@ -48,11 +44,12 @@ public sealed partial class MainForm
         {
             var outcome = await _jobs.Run(key, "Rebuild", async job =>
             {
-                var made = await Task.Run(() => RebuildRoute.Run(_studio, m.Folder, target, s, source, leftOut, GuessMadeFromCatalog, job.AsProgress()));
+                var built = await Task.Run(() => RebuildRoute.Run(_studio, m.Folder, target, s, source, leftOut, GuessMadeFromCatalog, job.AsProgress()));
                 job.Report(1, "done");
-                Log("  " + made.Said);
-                foreach (var nt in made.Notes) Log("  " + nt);
-                foreach (var w in made.Warnings.Take(8)) Log("  warning: " + w);
+                Log("  " + built.Said);
+                foreach (var nt in built.Notes) Log("  " + nt);
+                foreach (var w in built.Warnings.Take(8)) Log("  warning: " + w);
+                foreach (var f in built.Files) made?.Add(f);
             }, new JobOptions(Terminal: true, Cancellable: false));
             // done: a waiting install runs and the state is checked (the mod's model file changed); otherwise the
             // build may have stopped part way, so a waiting install is dropped
@@ -65,11 +62,8 @@ public sealed partial class MainForm
 
     readonly HashSet<string> _rebuilding = new(StringComparer.OrdinalIgnoreCase);
 
-    /// The model file in the mod's own source copy (&lt;mod&gt;/source/…), or null.
-    static string? FindSourceCopy(LibraryMod m)
-    {
-        return FileIdentification.FindSourceModel(Path.Combine(m.Folder, "source"));
-    }
+    /// Where the file of an import is now (<see cref="SourceFinder"/>: never a guess).
+    SourceFinder.Found FindSource(LibraryMod m, BuildSettings? s) => SourceFinder.Find(m.Folder, s, [.. _cfg.SourceFolders, .. _cfg.ModelSources], _studio.Library.Root);
 
     /// The made-from character guessed from bone names (60 % rule), or null.
     string? GuessMadeFromCatalog(SourceModel src)

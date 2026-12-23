@@ -107,10 +107,8 @@ public static class ModPartsSource
     /// (&lt;mod&gt;/source), as RebuildModel looks for it.
     static bool SourceAvailable(BuildSettings s, string modFolder)
     {
-        string? source = s.Source;
-        if (source != null && source.StartsWith("Model/", StringComparison.Ordinal)) return true;
-        if (source != null && File.Exists(source)) return true;
-        try { return FileIdentification.FindSourceModel(Path.Combine(modFolder, "source")) != null; } catch { return false; }
+        if (s.Source is { } source && (source.StartsWith("Model/", StringComparison.Ordinal) || File.Exists(source))) return true;
+        try { return SourceFinder.Find(modFolder, s) is { } f && (f.File != null || f.Choices.Count > 0); } catch { return false; }
     }
 
     /// The parts of a built model file: its meshes (game placeholders left out), material splits folded.

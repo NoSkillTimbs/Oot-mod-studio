@@ -16,6 +16,9 @@ public sealed class ModFacts
     /// The mod's model builds made with an older importer (or before importer versions were recorded).
     public required IReadOnlyList<(string Target, BuildSettings? Settings)> OlderBuilds { get; init; }
 
+    /// How many of the mod's models were made here (imports and swaps) and can be made again.
+    public int MadeHere { get; init; }
+
     /// Reads the folder (one walk of romfs/ and one of exefs/).
     public static ModFacts Scan(string modFolder)
     {
@@ -44,7 +47,9 @@ public sealed class ModFacts
         List<(string, BuildSettings?)> older;
         try { older = OlderBuildsOf(modFolder); }
         catch (Exception) { older = []; }
-        return new ModFacts { Files = files, CodePatchCount = patches, Entries = entries, OlderBuilds = older };
+        int made;
+        try { made = ReimportPlan.Models(modFolder).Count(); } catch (Exception) { made = 0; }
+        return new ModFacts { MadeHere = made, Files = files, CodePatchCount = patches, Entries = entries, OlderBuilds = older };
     }
 
     /// The mod's model builds the importer made with an older version (or before versions were recorded): what the

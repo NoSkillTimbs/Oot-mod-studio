@@ -618,6 +618,12 @@ public static class ImportPipeline
                     swapFiles.AddRange(Swap.ModelSwap.ImportFiles(studio, asPlayerSwap, modelPlain, leaveOut, Sub(progress, 0.72, 0.84), keepCutscenes: cutHash != null, turns: plan.HandTurns));
                 physicsNotes.AddRange(asPlayerSwap.Notes);
                 physicsWarnings.AddRange(asPlayerSwap.Warnings);
+                if (Swap.MaskSeat.For(plan.TargetName))
+                    using (ImportTimer.Time("build/masks on the model's own head"))
+                    {
+                        Swap.EquipmentOffsets.Point? at = Swap.EquipmentOffsets.Points(modelRoot, asPlayerSwap.Fmdb).TryGetValue(Swap.EquipmentFit.FaceBone, out var fp) ? fp : null;
+                        finishedOthers.AddRange(Swap.MaskSeat.Make(studio, PreviewModelLoader.Load(modelPlain, plan.TargetName), at, Swap.MaskSeat.TheUsers(modelRoot, plan.TargetName), physicsNotes, physicsWarnings, cancel));
+                    }
             }
             physicsNotes.AddRange(done.BodyNotes());
             physicsNotes.AddRange(done.Notes);
@@ -965,8 +971,7 @@ public static class ImportPipeline
     /// (IMP-PLAYERFIT) and the hair follow. The cloth is made again from the made-from character by every build, so it
     /// counts as a plan's own copy.
     /// An own-shape import (written like a player swap) comes with its model under its own name (<paramref name="modelPath"/>)
-    /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it); its head gear
-    /// point is already on its own head (the built skeleton's Head_2: <see cref="Swap.HeadGearSeat"/>).
+    /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it).
     static Swap.PlayerFinish.Outcome FinishPlayer(Studio studio, ImportPlan plan, BuildRequest req, string modelPath, byte[] modelBytes, string? clothPath, byte[]? clothBytes, byte[]? pack,
                                                   Func<string, byte[]?> current, Func<string, byte[]?> game, Swap.FitPolicy policy, IReadOnlyDictionary<string, byte[]>? extra = null, Fit.ImportAdjust.Record? adjust = null,
                                                   IReadOnlyDictionary<string, Swap.ImportTunics.Outfit>? outfits = null)

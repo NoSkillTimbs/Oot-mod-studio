@@ -55,8 +55,6 @@ public sealed class BuiltModel
     {
         var joints = SwapCheck.BuildJoints(plan);
         var notes = new List<string>(); var warnings = new List<string>();
-        // an own-shape import onto the player: head gear hangs on its own crown (Head_2 moved; the head never reshaped)
-        if (plan.OwnShape && Swap.ModelSwap.IsPlayer(plan.TargetName) && SeatHeadGear(studio, plan, joints) is { } seated) notes.Add(seated);
         // an own-shape import: the knee and hip volume helpers go with the joints they serve (JointHelperSeat)
         if (plan.OwnShape && JointHelperSeat.Seat(plan.Target, joints, Placed(plan)) is { Count: > 0 } helpers)
             notes.Add($"joint helpers: {string.Join(", ", helpers)} keep their rest offset from the model's own joints they serve (the knee, hip and finger helpers that hang from the bone above them)");
@@ -195,42 +193,6 @@ public sealed class BuiltModel
     }
 
     // ------------------------------------------------------------------ steps
-
-    static readonly ConcurrentDictionary<string, PreviewModel?> HoodCache = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <see cref="HeadGearSeat"/> on the built joints: Head_2 and every bone under it moved by the seat (the vertices
-    /// don't move: the import's head follows Head). Returns the note, or null when nothing was looked at.
-    static string? SeatHeadGear(Studio studio, ImportPlan plan, Dictionary<string, System.Numerics.Vector3> joints)
-    {
-        var t = plan.Target;
-        int h2 = t.Bone(HeadGearSeat.Bone), head = t.Bone("Head");
-        if (!HeadGearSeat.On || h2 < 0 || head < 0) return null;
-        bool Under(int b, int a) { for (int n = 0; b >= 0 && b < t.Bones.Count && n < 512; b = t.Bones[b].Parent, n++) if (b == a) return true; return false; }
-        const int K = MeshData.MaxInfluences;
-        var pts = new List<System.Numerics.Vector3>();
-        foreach (var m in plan.Fitted.Meshes.Where(plan.Included))
-            for (int v = 0; v < m.VertexCount; v++)
-            {
-                int best = -1; float bw = 0;
-                for (int k = 0; k < K && v * K + k < m.Weights.Length; k++) if (m.Weights[v * K + k] > bw) { bw = m.Weights[v * K + k]; best = m.BoneIndices[v * K + k]; }
-                if (best >= 0 && Under(best, head)) pts.Add(m.Positions[v]);
-            }
-        var w = t.Bones[h2].BindWorld;
-        if (joints.TryGetValue(HeadGearSeat.Bone, out var at)) w.Translation = at;
-        var hood = HoodCache.GetOrAdd(studio.DumpKey, _ =>
-        {
-            try { return studio.Vanilla?.Read(HeadGearSeat.HoodModel) is { } raw ? PreviewModelLoader.Load(studio.Game.Decompress(raw, HeadGearSeat.HoodModel), "Armor_Child_Mask_Bunny") : null; }
-            catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or IndexOutOfRangeException) { return null; }
-        });
-        var seat = HeadGearSeat.For(pts, w, t, hood, out var why);
-        if (seat == null) return why == null ? null : "head gear: " + why;
-        // only what is worn moves: the face hangs from Head_2 too, and its lids, eyes and jaw turn about where they are on the
-        // import's own face (moved along, one sat 7 cm above its eyes)
-        int face = t.Bone("Face_Root");
-        for (int b = 0; b < t.Bones.Count; b++)
-            if (Under(b, h2) && (face < 0 || !Under(b, face))) joints[t.Bones[b].Name] = joints.GetValueOrDefault(t.Bones[b].Name, t.Bones[b].BindWorld.Translation) + seat.Move;
-        return seat.Note;
-    }
 
     sealed record MadeFromClothData(byte[] Bytes, ClothFile File, PreviewModel Model);
     static readonly ConcurrentDictionary<string, MadeFromClothData?> ClothCache = new(StringComparer.OrdinalIgnoreCase);

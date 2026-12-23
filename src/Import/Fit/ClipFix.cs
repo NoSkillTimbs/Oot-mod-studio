@@ -219,7 +219,7 @@ public static class ClipFix
             if (!moved.TryGetValue(k, out var mv)) { c.Meshes.Add(me); continue; }
             var pos = (Vector3[])me.Positions.Clone();
             foreach (var (v, p) in mv) pos[v] = p;
-            c.Meshes.Add(new PreviewMesh { Name = me.Name, Material = me.Material, Positions = pos, Normals = me.Normals, Uv0 = me.Uv0, Indices = me.Indices, Lods = me.Lods, Colours = me.Colours, Influences = me.Influences, Bones = me.Bones, Weights = me.Weights, Visible = me.Visible });
+            c.Meshes.Add(new PreviewMesh { Name = me.Name, Material = me.Material, Positions = pos, Normals = me.Normals, Uv0 = me.Uv0, PictureUv = me.PictureUv, Indices = me.Indices, Lods = me.Lods, Colours = me.Colours, Influences = me.Influences, Bones = me.Bones, Weights = me.Weights, Visible = me.Visible });
         }
         return c;
     }

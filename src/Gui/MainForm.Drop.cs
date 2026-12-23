@@ -364,8 +364,7 @@ public sealed partial class MainForm
             }
         }
         string stem = Path.GetFileNameWithoutExtension(path);
-        string staging = Path.Combine(mod.Folder, "source", stem);
-        // the mod keeps one copy of its source: the previous one (copies of files kept elsewhere) is replaced
+        // the mod keeps the copy of every model imported into it, so each can be made again (↻); only copies nothing uses go
         string sourceRoot = Path.Combine(mod.Folder, "source");
         // re-importing the copy the mod already keeps: use it as it is
         if (Path.GetFullPath(path).StartsWith(Path.GetFullPath(sourceRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -374,25 +373,25 @@ public sealed partial class MainForm
             return;
         }
         // ...moved aside, never deleted: it may be the only copy of a model someone worked on
+        string staging; List<(string From, string To)> moved;
         string? aside = null;
-        if (Directory.Exists(sourceRoot))
+        string Aside()
         {
             // a folder of its own even when two imports (or a file backup) land in the same second
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             string holder = Path.Combine(mod.Folder, Backups.FolderName, stamp);
             for (int i = 2; Directory.Exists(Path.Combine(holder, "source")); i++) holder = Path.Combine(mod.Folder, Backups.FolderName, $"{stamp}-{i}");
-            aside = Path.Combine(holder, "source");
-            try
-            {
-                Directory.CreateDirectory(holder);
-                Directory.Move(sourceRoot, aside);
-                Log($"Moved {mod.Name}'s previous source copy to {aside}.");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Log($"Import stopped: couldn't move {mod.Name}'s previous source copy aside ({ex.Message}). Nothing was changed; close whatever has files in {sourceRoot} open and try again.");
-                return;
-            }
+            return aside = Path.Combine(holder, "source");
+        }
+        try
+        {
+            (staging, moved) = await Task.Run(() => SourceFinder.MakeRoom(mod.Folder, path, Aside));
+            if (moved.Count > 0) Log($"Moved {mod.Name}'s previous source copy to {aside}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"Import stopped: couldn't move {mod.Name}'s previous source copy aside ({ex.Message}). Nothing was changed; close whatever has files in {sourceRoot} open and try again.");
+            return;
         }
         // the model plus what travels with it (FileIdentification.CompanionFiles): its images, .bin and .mtl, its texture
         // folders, and the files it names, in the layout it reads them from
@@ -432,14 +431,13 @@ public sealed partial class MainForm
         {
             // the copy stopped part-way: what was copied is removed and the previous source copy is put back, so the
             // mod is as it was before the drop
-            try { if (Directory.Exists(sourceRoot)) Directory.Delete(sourceRoot, true); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"  the part that was copied is still in {sourceRoot} ({ex.Message})."); }
-            if (aside != null)
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"  the part that was copied is still in {staging} ({ex.Message})."); }
+            if (moved.Count > 0)
             {
                 try
                 {
-                    if (!Directory.Exists(sourceRoot)) { Directory.Move(aside, sourceRoot); Log($"  {mod.Name}'s previous source copy is back in {sourceRoot}."); }
-                    else Log($"  {mod.Name}'s previous source copy is in {aside}: move it back to {sourceRoot} by hand once that folder can be removed.");
+                    SourceFinder.PutBack(moved); Log($"  {mod.Name}'s previous source copy is back in {sourceRoot}.");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"  {mod.Name}'s previous source copy couldn't be put back ({ex.Message}); it is in {aside}."); }
             }

@@ -85,6 +85,10 @@ public sealed class PreviewMaterial
     /// The channel the shader takes the material's alpha from when it reads it from that texture (ns_alpha_select 200,
     /// ns_alpha_channel n; the game's eye shadows use 0 = red), else null.
     public int? AlphaChannel { get; set; }
+    /// The shader reads the base colour picture through the second UVs (<see cref="PreviewMesh.PictureUv"/>).
+    public bool PictureOnSecondUvs { get; set; }
+    /// The rule for it, from the options ns_texture0_texcoord and ns_texcoord1_mapping (null: left at their default).
+    public static bool OnSecondUvs(string? texture0Coord, string? coord1Mapping) => texture0Coord == "1" && coord1Mapping == "1";
     // (which of these is the effective base colour, and the transparency rule: MaterialLook, shared by the viewer,
     // the glTF exporter and the import's material resolver)
     public string? Albedo => Textures.TryGetValue("_a0", out var t) ? t : Textures.Values.FirstOrDefault(v => v.EndsWith("_Alb", StringComparison.Ordinal));
@@ -97,6 +101,8 @@ public sealed class PreviewMesh
     public required Vector3[] Positions { get; init; }   // model space, bind pose
     public required Vector3[] Normals { get; init; }     // model space, bind pose
     public required Vector2[] Uv0 { get; init; }
+    /// Where the base colour picture is read, when that isn't <see cref="Uv0"/> (<see cref="PreviewMaterial.PictureOnSecondUvs"/>).
+    public Vector2[]? PictureUv { get; init; }
     public required uint[] Indices { get; init; }        // LOD0 triangle list, indices into Positions
     /// Every detail level's triangle list, nearest first ([0] is <see cref="Indices"/>); empty = LOD0 only.
     public uint[][] Lods { get; init; } = [];
@@ -305,14 +311,17 @@ public static class PreviewModelLoader
                     // the albedo sampler's texture (sampler assign _a0 -> the material's sampler name -> its texture)
                     for (int q = 0; q < sx.SamplerAssigns.Count; q++)
                         if (sx.SamplerAssignDict.GetKey(q) == "_a0" && sx.SamplerAssigns[q] is { Length: > 0 } sn && pmat.Textures.TryGetValue(sn, out var st)) pmat.AlbedoSlotTexture = st;
-                    string? alphaSel = null, alphaCh = null;
+                    string? alphaSel = null, alphaCh = null, coord = null, mapping = null;
                     for (int q = 0; q < sx.ShaderOptions.Count; q++)
                         switch (sx.ShaderOptionDict.GetKey(q))
                         {
                             case "ns_alpha_select": alphaSel = sx.ShaderOptions[q]; break;
                             case "ns_alpha_channel": alphaCh = sx.ShaderOptions[q]; break;
+                            case "ns_texture0_texcoord": coord = sx.ShaderOptions[q]; break;
+                            case "ns_texcoord1_mapping": mapping = sx.ShaderOptions[q]; break;
                         }
                     if (alphaSel == "200" && int.TryParse(alphaCh, out int ach)) pmat.AlphaChannel = ach;
+                    pmat.PictureOnSecondUvs = PreviewMaterial.OnSecondUvs(coord, mapping);
                 }
                 if (m.ShaderAssign is { } sa)
                     for (int q = 0; q < sa.ShaderOptions.Count; q++)
@@ -378,7 +387,8 @@ public static class PreviewModelLoader
             }
             var idxs = lods[0];
             Vector4[]? colours = c0.Length == n && n > 0 ? c0 : null;
-            pm.Meshes.Add(new PreviewMesh { Name = sh.Name ?? "shape", Material = sh.MaterialIndex, Positions = P, Normals = N, Uv0 = U, Indices = idxs, Lods = lods, Colours = colours, Influences = infl, Bones = bones, Weights = weights });
+            var second = sh.MaterialIndex < pm.Materials.Count && pm.Materials[sh.MaterialIndex].PictureOnSecondUvs ? Attr("_u1") : [];
+            pm.Meshes.Add(new PreviewMesh { Name = sh.Name ?? "shape", Material = sh.MaterialIndex, Positions = P, Normals = N, Uv0 = U, PictureUv = second.Length == n && n > 0 ? second.Select(q => new Vector2(q.X, q.Y)).ToArray() : null, Indices = idxs, Lods = lods, Colours = colours, Influences = infl, Bones = bones, Weights = weights });
         }
         return pm;
 

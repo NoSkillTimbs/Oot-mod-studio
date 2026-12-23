@@ -868,15 +868,20 @@ public static class Cli
         if (!studio.EnsureExternalStrings()) throw new InvalidOperationException("Game dump needed for OoT names.");
         var records = Import.BuildRecords.ForMod(mod).Where(kv => kv.Key.StartsWith("Model/", StringComparison.Ordinal) && kv.Value.Build != null && (only == null || kv.Key == only)).ToList();
         if (records.Count == 0) { Console.Error.WriteLine($"No model build records in {mod}"); return 1; }
-        // the model in the mod's source copy (.blend1 and other Blender backups too)
-        string? copy = Import.FileIdentification.FindSourceModel(Path.Combine(mod, "source"));
-        bool keepHeadNow = args.Contains("--keep-head");
+        bool keepHeadNow = args.Contains("--keep-head"); int failed = 0;
         foreach (var (target, entry) in records)
         {
             var s = entry.Build!;
             bool swap = Import.RebuildRoute.ThroughSwap(s);
             if (keepHeadNow && !swap) s.KeepHead = true;   // the game's face, eyes, brows, lashes and teeth (an import's choice)
             said.WriteLine(swap ? $"Rebuilding {target} through the swap of {s.Source}" : $"Rebuilding {target} from {s.Source}{(s.KeepHead ? " (keeping the game's head)" : "")}");
+            string? copy = null;
+            if (!swap && !Import.SourceFinder.FromGame(s))
+            {
+                var found = Import.SourceFinder.Find(mod, s, studio.Config.SourceFolders, studio.Library.Root);
+                if (found.File == null) { Console.Error.WriteLine($"  {target}: its source {s.Source} wasn't found{(found.Choices.Count > 1 ? $" for certain: {string.Join(", ", found.Choices)}" : "")}"); failed++; continue; }
+                s.Source = copy = Import.SourceFinder.Keep(mod, found, out var kept); if (kept != null) said.WriteLine("  " + kept);
+            }
             Import.RebuildRoute.Made made;
             using (var writing = ModWrites.Open(studio, ModWrites.For(studio, mod), $"the rebuild of {target}"))
             {
@@ -887,7 +892,7 @@ public static class Cli
             foreach (var n in made.Notes) said.WriteLine("  " + n);
             foreach (var w in made.Warnings) said.WriteLine("  warning: " + w);
         }
-        return 0;
+        return failed > 0 ? 1 : 0;
     }
 
     /// `mods remove <name>... [--no-install]` (1.5.4): takes mods out of the library. Every name is checked first (an

@@ -766,14 +766,26 @@ public sealed partial class MainForm
         }
         if (!string.IsNullOrEmpty(maskId) && _catalog.Get(maskId) is { } me)
         {
-            var mm = (await LoadCatalogModel(me)).Model;
+            // on an import the mod's own mask, moved onto its head (MaskSeat), without the position kept for it: the edit is added
+            PreviewModel? mm = null; var off = System.Numerics.Matrix4x4.Identity;
+            if (EquipHolder(v, user) is { Swap.Imported: true } on && Import.Swap.MaskSeat.For(on.Swap.Player) && CatalogRules.ModelPath(me) is { } maskPath
+                && ModdedRomfs.Override(on.Mod.Root, maskPath) is { } own)
+            {
+                try { mm = await LoadPreviewModel(own, maskPath, await Task.Run(() => File.ReadAllBytes(own))); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Couldn't read {on.Mod.Name}'s copy of {maskPath}: {ex.Message}"); }
+                if (mm != null && Pos(v).SwapModel is { } wearer && wearer.Bone(Import.Swap.EquipmentFit.FaceBone) is int fb and >= 0
+                    && !Import.Swap.MaskSeat.TheUsers(on.Mod.Root, on.Swap.Player)(maskPath)
+                    && Import.Swap.EquipmentOffsets.Points(on.Mod.Root, on.Swap.Fmdb).TryGetValue(Import.Swap.EquipmentFit.FaceBone, out var kept))
+                    off = Import.Swap.MaskSeat.Off(wearer.Bones[fb].BindWorld, kept);
+            }
+            mm ??= (await LoadCatalogModel(me)).Model;
             if (Stale()) return;
             if (mm != null)
             {
                 // as the game wears it: the mask's mesh in its Head_2's space, on the player's Head_2 (the face point),
                 // which the swap's model places (and the Position section moves and turns)
                 var (maskBone, maskOffset) = MaskPlacement(mm);
-                var la = EquipAttach(v, target, mm, maskBone, maskOffset, notes, ref fromSwap);
+                var la = EquipAttach(v, target, mm, maskBone, maskOffset * off, notes, ref fromSwap);
                 list.Add(la.Attachment);
                 live.Add((la, EquipmentSlot.Mask));
                 if (user == "Player_Adult") notes.Add("Masks are made for Young Link's head.");

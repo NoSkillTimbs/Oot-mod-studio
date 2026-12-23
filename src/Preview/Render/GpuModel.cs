@@ -74,7 +74,7 @@ internal sealed class GpuModel : IDisposable
             }
             v[i] = new Vtx
             {
-                P = m.Positions[i], N = i < m.Normals.Length ? m.Normals[i] : Vector3.UnitY, Uv = i < m.Uv0.Length ? m.Uv0[i] : default,
+                P = m.Positions[i], N = i < m.Normals.Length ? m.Normals[i] : Vector3.UnitY, Uv = i < (m.PictureUv ?? m.Uv0).Length ? (m.PictureUv ?? m.Uv0)[i] : default,
                 B0 = b[0], B1 = b[1], B2 = b[2], B3 = b[3], B4 = b[4], B5 = b[5], B6 = b[6], B7 = b[7],
                 W0 = new Vector4(w[0], w[1], w[2], w[3]), W1 = new Vector4(w[4], w[5], w[6], w[7]),
                 C = col,

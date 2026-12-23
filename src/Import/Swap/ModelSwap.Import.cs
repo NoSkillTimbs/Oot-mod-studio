@@ -27,10 +27,6 @@ namespace OotModStudio.Import.Swap;
 /// ModelInfo / AnimationParam / pouch part of PlanPlayerPack is the same rule written twice).
 public static partial class ModelSwap
 {
-    /// Also names the fitted sets in the game's own AnimationParam. Off until seen in the game: Dark Link's pack has a
-    /// file of the same name, and he may read this one.
-    public static bool OwnSetsOnly { get; set; } = Environment.GetEnvironmentVariable("OMS_OWNSETS") == "1";
-
     /// The name an import's set copies and model take: Import__Adult_01_Animation, Player_Import_Adult.
     public const string ImportName = "Import";
 
@@ -114,9 +110,6 @@ public static partial class ModelSwap
         var actorDoc = Clone(Doc(pack.Before, actorKey) ?? Doc(pack.Game, actorKey) ?? throw new InvalidDataException($"{packPath} has no {actorKey}"));
         if (actorDoc.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) actorDoc["Components"] = comps = new Dictionary<string, object?>(StringComparer.Ordinal);
         Put(files, mi, miDoc, pack.Before); Put(files, ap, apDoc, pack.Before);
-        // the game's own AnimationParam names the fitted copies too: something reads it until the player is set up again
-        // (the pause menu, the ocarina), and Link's face clips as stored pulled the model's face down and shut its eyes
-        if (OwnSetsOnly && Ref(gameComps, "AnimationRef") is var gameAp && gameAp != ap) Put(files, gameAp, apDoc, pack.Before);
         comps["ModelInfoRef"] = ResourcePaths.PackRef(mi); comps["AnimationRef"] = ResourcePaths.PackRef(ap);
         // size: measured; the player gets no RetargetScale (the game fits the clips to the model's height itself)
         var sizeClips = PlanSize(B, plan, pack, player, comps, model, B.Game(targetModel)!, PlayerScales, out float ownPelvis, out float linkPelvis, out double factor);
@@ -142,7 +135,6 @@ public static partial class ModelSwap
             var pMi = Clone(Doc(pp.Game, Ref(gpComps, "ModelInfoRef")) ?? miDoc);
             pMi["FmdbName"] = F; pMi["ModelProjectName"] = player;
             Put(pp.Files, mi, pMi, pp.Before); Put(pp.Files, ap, apDoc, pp.Before);
-            if (OwnSetsOnly && Ref(gpComps, "AnimationRef") is var gamePap && gamePap != ap) Put(pp.Files, gamePap, apDoc, pp.Before);
             pComps["ModelInfoRef"] = ResourcePaths.PackRef(mi); pComps["AnimationRef"] = ResourcePaths.PackRef(ap);
             var (gpRs, gpRsDoc) = GameRetargetScale(pp, pouch);
             SwapSize.Apply(PlayerScales, pp.Files, pp.Before, pComps, pp.Game, gpRs, sizeClips, ownPelvis, linkPelvis, gpRsDoc, factor, F);
@@ -227,9 +219,6 @@ public static partial class ModelSwap
         return Convert.ToHexString(h.GetHashAndReset());
     }
 
-    /// The archive the game loads with a model project (materials, and for adult Link his rest pose as a clip).
-    internal static string FirstPose(string project) => $"Model/{project}.anim.bfres.zs";
-
     /// The files of the swap besides the model and the packs, made for the finished <paramref name="model"/> (plain,
     /// after the player's finish moved its attach points): each set copy (the archive renamed, with the tracks of
     /// <paramref name="leaveOut"/> unbound) and its events, and Link's cutscene archives re-fitted onto the model (at their own paths, as a swap writes them).
@@ -269,13 +258,6 @@ public static partial class ModelSwap
             if (maker.Make(f.Source!) is not { } plain) continue;
             if (bakeFrom.ContainsKey(f.RomfsPath)) toBake.Add((f.RomfsPath, plain));
             else outFiles.Add((f.RomfsPath, plain));
-        }
-        // the project's own archive (Model/Player_Adult.anim) loads with every model filed under the player's name: its one
-        // skeletal clip is Link's rest pose, face included. Always from the game's file: the mod's is an earlier fit
-        if (OwnSetsOnly && FirstPose(plan.ModelProject) is var first && B.Game(first) is { } firstPlain && Preview.Animation.AnimationArchive.Load(firstPlain).Skeletal.Count > 0)
-        {
-            toBake.Add((first, firstPlain));
-            bakeFrom[first] = plan.TargetModel;
         }
         if (toBake.Count > 0)
         {

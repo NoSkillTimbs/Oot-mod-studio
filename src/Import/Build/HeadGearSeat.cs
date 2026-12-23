@@ -3,31 +3,21 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Build;
 
-/// Head gear on an import that keeps its own head: the
-/// gear is seated by moving its attach point, never by reshaping the head. The game hangs every piece of head gear
-/// (the Bunny Hood, the masks) on the player's Head_2, at the offset it has on Link; an own-shape import keeps Link's
-/// Head_2 offset from its own head joint, so on a head shaped otherwise the gear floats or sinks (an imported model: the head
-/// reaches 8.1 cm less above Head_2 than Link's; a later measurement found the hood 7.5 cm over it). Head_2's translation is
-/// never animated (no clip of Link's has a curve for it), and the game's retargeting keeps the model's own offsets, so
-/// the place holds in game.
-///
-/// Where: in the built skeleton (<see cref="BuiltModel.Make"/>), so the preview, the checks, the equipment fit and the
-/// cutscene re-fit all see the head gear point where the game file has it. (Not in the player finish's attach-point
-/// moves: those move only unskinned bones, and the written model's Head_2 carries the skin weights of the empty
-/// placeholder parts the writer keeps under Link's part names. Moving the joint in the skeleton moves no vertex.)
+/// How far head gear has to move to sit on an import's own head, never by reshaping the head. The game hangs every piece
+/// of head gear on the player's Head_2, at the place it has on Link, so on a head shaped otherwise it floats or sinks.
+/// Head_2 itself can't be moved for it: in play the game puts it back at the Head joint, and the face hangs from it. The
+/// masks' own models are moved instead (<see cref="Swap.MaskSeat"/>).
 ///
 /// The rule, in the bind pose:
-///  * front/back: the middle of the crown (the head's top 3 cm, |x| under 6 cm) over Link's;
+///  * front/back: the middle of the hood's dome over the middle of the crown (from its front to its back, not the average
+///    of its points: a hat's brim or a dense fringe would pull that forward), or up to as far off it as on Link, whose hair
+///    reaches back under it; moved only as far as it is outside of that;
 ///  * up/down: with the game's Bunny Hood (the piece that sits on the crown) hung on Head_2, the underside of its top
 ///    (its <see cref="Dome"/>: not the rim down the back of the head) <see cref="Clearance"/> over the highest point of
-///    the crown under it; without the hood in the game files, the head's top as high over Head_2 as Link's is.
-/// Side to side Head_2 stays where it is (on the model's centre line).
+///    the crown under it, or down to as deep in it as on Link; without the hood in the game files, the head's top as high over Head_2 as Link's is.
+/// Side to side nothing moves (the head is on the model's centre line).
 public static class HeadGearSeat
 {
-    /// Off: in play the game puts Head_2 back at its place on Link (at the Head joint), and the face hangs from it, so a moved
-    /// Head_2 drew the whole face as far below its place as the bone had been raised, until a clip set the face again.
-    public static bool On { get; set; }
-
     public const string Bone = "Head_2";
     public const string HoodModel = "Model/Armor_Child_Mask_Bunny.Armor_Child_Mask_Bunny.bfres.zs";
     /// The hood's underside over the crown after the move (m).
@@ -37,7 +27,7 @@ public static class HeadGearSeat
 
     public sealed record Seat(Vector3 Move, string Note);
 
-    /// The move of Head_2 (model space, m) that seats head gear on a head drawn by <paramref name="head"/> (its points
+    /// The move (model space, m) that seats head gear on a head drawn by <paramref name="head"/> (its points
     /// in bind), with Head_2 at <paramref name="head2World"/>; null when there is nothing to move, with the reason in
     /// <paramref name="why"/>. <paramref name="link"/>: the game's Link (his head points, his Head_2); <paramref name="hood"/>:
     /// the game's Bunny Hood model (null: the head-top rule).
@@ -51,16 +41,19 @@ public static class HeadGearSeat
         var linkAt = link.Bones[lh2].BindWorld.Translation;
         var (top, crownZ) = Crown(head);
         var (linkTop, linkCrownZ) = Crown(linkHead);
-        float dz = (crownZ - at.Z) - (linkCrownZ - linkAt.Z);
+        float dz = (crownZ - at.Z) - (linkCrownZ - linkAt.Z);   // Link's own difference cancels out
         float dy;
         string how;
         if (hood != null && hood.Bone(Bone) is int hb and >= 0 && Dome(hood, hb, link.Bones[lh2].BindWorld, linkTop) is { Count: > 0 } dome)
         {
+            var own = dome.Select(p => Vector3.Transform(p, hood.Bones[hb].InverseBind * head2World).Z).ToList();
+            float centred = crownZ - (own.Min() + own.Max()) / 2;
+            dz = Math.Clamp(0, MathF.Min(dz, centred), MathF.Max(dz, centred));
             var moved = head2World; moved.Translation += new Vector3(0, 0, dz);
             if (Gap(dome, hood.Bones[hb].InverseBind * moved, head) is not { } gap) { why = "the Bunny Hood doesn't reach over the model's crown"; return null; }
-            dy = Clearance - gap;
-            float linkGap = Gap(dome, hood.Bones[hb].InverseBind * link.Bones[lh2].BindWorld, linkHead) ?? float.NaN;
-            how = $"the Bunny Hood's top {gap * 100:+0.0;-0.0} cm over the crown before, {Clearance * 100:0.0} cm after; on Link {linkGap * 100:+0.0;-0.0} cm, his hair going into it";
+            float linkGap = Gap(dome, hood.Bones[hb].InverseBind * link.Bones[lh2].BindWorld, linkHead) ?? Clearance;
+            dy = Math.Clamp(0, MathF.Min(Clearance, linkGap) - gap, Clearance - gap);
+            how = $"the Bunny Hood's top {gap * 100:+0.0;-0.0} cm over the crown before, {(gap + dy) * 100:+0.0;-0.0} cm after; on Link {linkGap * 100:+0.0;-0.0} cm, his hair going into it";
         }
         else
         {
@@ -100,12 +93,13 @@ public static class HeadGearSeat
         return r;
     }
 
-    /// The highest point and the front/back middle of the crown (the top 3 cm, |x| under 6 cm).
-    static (float Top, float Z) Crown(IReadOnlyList<Vector3> head)
+    /// The highest point and the front/back middle of the crown: halfway between the front and the back of the head's top
+    /// <see cref="DomeDepth"/> (|x| under 6 cm), a tenth of the points left out at each end (a tuft, a brim's edge).
+    internal static (float Top, float Z) Crown(IReadOnlyList<Vector3> head)
     {
         float top = head.Max(p => p.Y);
-        var cap = head.Where(p => p.Y > top - 0.03f && MathF.Abs(p.X) < 0.06f).ToList();
-        return (top, cap.Count > 0 ? cap.Average(p => p.Z) : head.Average(p => p.Z));
+        var z = head.Where(p => p.Y > top - DomeDepth && MathF.Abs(p.X) < 0.06f).Select(p => p.Z).Order().ToList();
+        return (top, z.Count > 0 ? (z[z.Count / 10] + z[z.Count - 1 - z.Count / 10]) / 2 : head.Average(p => p.Z));
     }
 
     /// How deep the hood's top reaches down from Link's head top (m): its dome over the crown. Its lower rim (down the

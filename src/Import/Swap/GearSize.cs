@@ -156,7 +156,7 @@ public static class GearSize
         foreach (var me in m.Meshes)
             c.Meshes.Add(new PreviewMesh
             {
-                Name = me.Name, Material = me.Material, Positions = me.Positions.Select(move).ToArray(), Normals = me.Normals, Uv0 = me.Uv0, Indices = me.Indices,
+                Name = me.Name, Material = me.Material, Positions = me.Positions.Select(move).ToArray(), Normals = me.Normals, Uv0 = me.Uv0, PictureUv = me.PictureUv, Indices = me.Indices,
                 Lods = me.Lods, Colours = me.Colours, Influences = me.Influences, Bones = me.Bones, Weights = me.Weights, Visible = me.Visible,
             });
         return c;
@@ -378,7 +378,9 @@ public static class GearSize
                 res.Notes.Add($"size: {actor} {Percent(s)} (over the game's model {gameModel}: the pickups and the inventory show it too)");
                 continue;
             }
-            var copy = ScaledCopy(game(gameModel)!, kind, s, $"{name.Project}.{name.Fmdb}", name.Fmdb, res.Notes);
+            // a mask the mod has placed on the model's own head (MaskSeat) keeps that place at another size
+            var from = kind == Kind.Mask && ModdedRomfs.Override(target.Root, gameModel) != null ? ModdedRomfs.Read(studio, gameModel, target.Root)!.Plain : game(gameModel)!;
+            var copy = ScaledCopy(from, kind, s, $"{name.Project}.{name.Fmdb}", name.Fmdb, res.Notes);
             if (copy == null) { res.Warnings.Add($"size: {actor} couldn't be sized; left as it is"); res.Failed.Add(actor); continue; }
             Put(studio, target, name.Path, copy, res);
             var (pack, _) = Repoint(actor, modPack ?? gamePack, gamePack, (name.Project, name.Fmdb));

@@ -81,26 +81,39 @@ public sealed class ActorIndex
 
     /// Reads the packs of <paramref name="actors"/> in parallel. <paramref name="readPlainPack"/> gets a pack's romfs
     /// path and returns it unpacked (null: no such pack); <paramref name="modelExists"/> says whether a model path
-    /// exists (an actor whose model file is missing gets no <see cref="ActorInfo.ModelPath"/>). A pack that can't be
-    /// read is listed in <see cref="Failures"/>; cancelling throws.
+    /// exists (an actor whose model file is missing gets no <see cref="ActorInfo.ModelPath"/>). The names come from the
+    /// game's own list, so a pack that isn't there now (a folder or drive away for a moment) is a failed read, not an
+    /// actor less: failed packs are read once more at the end, and those that still fail are listed in
+    /// <see cref="Failures"/>; cancelling throws.
     public static ActorIndex Build(IReadOnlyCollection<string> actors, Func<string, byte[]?> readPlainPack, Func<string, bool>? modelExists,
                                    ParallelOptions? options = null, Action<string>? onRead = null)
     {
         var found = new ConcurrentBag<ActorInfo>();
         var failures = new ConcurrentBag<string>();
+        var again = new ConcurrentBag<string>();
         options ??= Workspace.Throttle.CpuOptions();
         Parallel.ForEach(actors, options, name =>
+        {
+            if (TryRead(name) != null) again.Add(name);
+            onRead?.Invoke(name);
+        });
+        options.CancellationToken.ThrowIfCancellationRequested();
+        Parallel.ForEach(again, options, name => { if (TryRead(name) is { } why) failures.Add($"{PackPath(name)}: {why}"); });
+        options.CancellationToken.ThrowIfCancellationRequested();
+        return new ActorIndex(found, failures.Order(StringComparer.Ordinal).ToList(), actors.Count);
+
+        // null: read (or a pack without an actor of its name); else why not
+        string? TryRead(string name)
         {
             string path = PackPath(name);
             try
             {
-                if (readPlainPack(path) is { } plain && ActorPacks.Read(name, path, plain, modelExists) is { } info) found.Add(info);
+                if (readPlainPack(path) is not { } plain) return "not found (it is in the game's file list)";
+                if (ActorPacks.Read(name, path, plain, modelExists) is { } info) found.Add(info);
+                return null;
             }
-            catch (Exception e) { failures.Add($"{path}: {e.Message}"); }
-            onRead?.Invoke(name);
-        });
-        options.CancellationToken.ThrowIfCancellationRequested();
-        return new ActorIndex(found, failures.Order(StringComparer.Ordinal).ToList(), actors.Count);
+            catch (Exception e) { return e.Message; }
+        }
     }
 
     // ------------------------------------------------------------------ one per game dump
@@ -140,7 +153,7 @@ public sealed class ActorIndex
 
     /// The index as kept on disk (<see cref="DumpCache"/>): every actor, the packs that couldn't be read, how many.
     internal sealed record Kept(List<ActorInfo> Actors, List<string> Failures, int Packs);
-    internal const int CacheSchema = 1;
+    internal const int CacheSchema = 2;   // 2: lists kept before could lack actors whose packs were away while they were read
 
     static ActorIndex BuildFromGame(Studio studio)
     {

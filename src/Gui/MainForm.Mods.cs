@@ -1319,7 +1319,9 @@ public sealed partial class MainForm
         list.DeleteRequested += async m => await DeleteModInstant(m);
         list.RenameRequested += RenameMod;
         list.MenuRequested += (m, c, p) => { ShowModDetails(m); Popup(ModMenuNew(m), c, p); };
-        list.RebuildRequested += async m => await RebuildOlderBuilds(m);
+        list.RebuildRequested += async m => await Reimport([m]);
+        toolbar.ColumnCount = 4; toolbar.ColumnStyles.Insert(2, new ColumnStyle(SizeType.AutoSize)); toolbar.SetColumn(more, 3);
+        toolbar.Controls.Add(_reimportAll = ReimportAllButton(add), 2, 0);
         list.ClashClicked += m => _loadFold?.ShowClashOf(m);
         list.AddModRequested += c => AddModMenu().PopupAt(c, new Point(0, c.Height));
         list.GoToCharactersRequested += () => ShowTab("Characters");
@@ -1572,9 +1574,9 @@ public sealed partial class MainForm
         return lib.Mods.Select(m =>
         {
             var (text, warn, tip) = ModRowNew(m);
-            bool older;
-            try { older = m.Facts.OlderBuilds.Count > 0; } catch (Exception) { older = false; }
-            return new ModListView.RowInfo(m, text, warn, tip, working != null && PathsEqual.Same(m.Folder, working), older, ModRowBase(m));
+            bool older, made;
+            try { older = m.Facts.OlderBuilds.Count > 0; made = m.Facts.MadeHere > 0; } catch (Exception) { older = made = false; }
+            return new ModListView.RowInfo(m, text, warn, tip, working != null && PathsEqual.Same(m.Folder, working), older, ModRowBase(m), made);
         }).ToList();
     }
 

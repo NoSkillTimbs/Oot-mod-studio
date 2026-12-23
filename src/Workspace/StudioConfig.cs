@@ -19,6 +19,7 @@ public sealed class StudioConfig
     public string? ModRoot { get; set; }         // the mod being built (<mod>/romfs/...)
     /// The mods worked in last (their folders, the newest first): the "Into:" list shows them.
     public List<string> RecentMods { get; set; } = [];
+    public List<string> SourceFolders { get; set; } = [];   // folders searched for the files imports were made from
     public string? LastNup { get; set; }
     public int? Version { get; set; }            // game version for RESTBL work, e.g. 111
     public bool AutoRestbl { get; set; } = true; // rebuild the mod's RESTBL when Toolbox saves a file in it

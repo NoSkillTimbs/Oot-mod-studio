@@ -1284,12 +1284,13 @@ public static partial class Deployer
         {
             if (Directory.Exists(restblDir)) d.Actions.Add(new InstallAction(InstallStep.SizeTable, RestblFolder, restblDir, "remove the size table (no mod is installed)"));
         }
-        else if (game == null && !RecompTargets.BuildsOwnSizeTable(t))   // Longshot 3.1+ works out the size table itself
+        else if (game == null)
         {
             // without the RESTBL data the table can't be worked out. The one already installed is left alone:
             // removing it while grown files stay installed makes the game refuse them. Said only when the table is
             // due: nothing changed since a table built for exactly these files is no reason to warn
-            if (d.Actions.Count > 0 || manifest.Table?.Stamp != d.TableStamp)
+            // (Longshot 3.1+ works out the size table itself: nothing to warn about there)
+            if (!RecompTargets.BuildsOwnSizeTable(t) && (d.Actions.Count > 0 || manifest.Table?.Stamp != d.TableStamp))
                 d.Warnings.Add($"{t.Name}: the size table was not rebuilt: it is made from your game dump or the RESTBL Calculator's data, and neither is set in Settings. The previous one is left as it is; files that grew since may not load until it is rebuilt: set your game dump and install again.");
         }
         else

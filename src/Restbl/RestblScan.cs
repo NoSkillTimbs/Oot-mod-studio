@@ -42,11 +42,13 @@ internal static class RestblScan
         var roots = g.FindRoots(modFolder);
         var array = Enumerate(roots.Main, "").Concat(roots.Dlc != null ? Enumerate(roots.Dlc, "Aoc/0010/") : []).OrderBy(f => f.Path, StringComparer.Ordinal).ToArray();
         var warnings = new List<string>();
-        var visit = array.Where(f => RestblGenerator.FileVersion(f.Path) is not { } v || v == version).ToArray();
-        foreach (var item in array.Except(visit).Where(f => !f.Path.EndsWith(".rsizetable.zs", StringComparison.Ordinal)).GroupBy(f => RestblGenerator.FileVersion(f.Path)!.Value, f => f.Path))
-            warnings.Add($"Skipped {item.Count()} file{(item.Count() == 1 ? "" : "s")} for {RestblGenerator.VersionName(item.Key)} ({string.Join(", ", item.Take(3))}{(item.Count() > 3 ? ", ..." : "")}), which {RestblGenerator.VersionName(version)} doesn't load.");
-
         var vanilla = game.Table(version);
+        // a file named for another version is read when this version's own table lists it: the game loads it (the RESTBL
+        // Calculator's rule, 1.0.2 included; its first builds skipped every one)
+        var visit = array.Where(f => RestblGenerator.FileVersion(f.Path) is not { } v || v == version || vanilla.Contains(g.CanonicalName(f.Path))).ToArray();
+        foreach (var item in array.Except(visit).Where(f => !Path.GetFileName(f.Path).StartsWith("ResourceSizeTable.", StringComparison.OrdinalIgnoreCase)).GroupBy(f => RestblGenerator.FileVersion(f.Path)!.Value, f => f.Path))
+            warnings.Add($"Skipped {item.Count()} file{(item.Count() == 1 ? "" : "s")} named for {RestblGenerator.VersionName(item.Key)} ({string.Join(", ", item.Take(3))}{(item.Count() > 3 ? ", ..." : "")}), which the {RestblGenerator.VersionName(version)} table has never listed. If the mod is for a newer version, pick that version.");
+
         var shelf = memory?.Restbl(Key(game), version);
         var results = new FileResult[visit.Length];
         int read = 0;

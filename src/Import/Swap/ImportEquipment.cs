@@ -11,15 +11,25 @@ namespace OotModStudio.Import.Swap;
 /// A rebuild puts the kept points on again (<see cref="OnRebuild"/>).
 public static class ImportEquipment
 {
-    /// <paramref name="model"/> (plain) with the points <paramref name="had"/> replaced by <paramref name="next"/>.
-    public static byte[] Move(byte[] model, IReadOnlyDictionary<string, EquipmentOffsets.Point> had, IReadOnlyDictionary<string, EquipmentOffsets.Point> next, PlayerModel.Report? report = null) =>
-        PlayerModel.MoveBones(model, EquipmentOffsets.Moves(next), report, EquipmentOffsets.Turns(next), had, holdDrawn: true);
+    /// <paramref name="model"/> (plain) with the points <paramref name="had"/> replaced by <paramref name="next"/>. The face
+    /// point (masks) is never put into the model: the game puts that joint back in play and the face goes with it, so the
+    /// masks themselves are moved (<see cref="MaskSeat"/>). A model an older version moved it in gets it taken back out.
+    public static byte[] Move(byte[] model, IReadOnlyDictionary<string, EquipmentOffsets.Point> had, IReadOnlyDictionary<string, EquipmentOffsets.Point> next, PlayerModel.Report? report = null)
+    {
+        next = Without(next);
+        if (had.ContainsKey(EquipmentFit.FaceBone) && MaskSeat.AtHead(PreviewModelLoader.Load(model))) had = Without(had);
+        return PlayerModel.MoveBones(model, EquipmentOffsets.Moves(next), report, EquipmentOffsets.Turns(next), had, holdDrawn: true);
+    }
+
+    static Dictionary<string, EquipmentOffsets.Point> Without(IReadOnlyDictionary<string, EquipmentOffsets.Point> points) =>
+        points.Where(p => p.Key != EquipmentFit.FaceBone).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
 
     static readonly Dictionary<string, EquipmentOffsets.Point> None = new(StringComparer.Ordinal);
 
     /// The import's model as its build left it: the mod's copy without the kept points.
     public static byte[] AsBuilt(Studio studio, string modRoot, SwappedPlayer import)
     {
+        studio.EnsureExternalStrings();
         var plain = ModdedRomfs.Read(studio, import.NewModel, modRoot)?.Plain ?? throw new FileNotFoundException($"{import.NewModel} isn't in the mod.");
         return Move(plain, EquipmentOffsets.Points(modRoot, import.Fmdb), None);
     }
@@ -29,7 +39,10 @@ public static class ImportEquipment
         var model = PreviewModelLoader.Load(AsBuilt(studio, target.Root, import));
         var gear = EquipmentFit.Load(import.Player, p => ModdedRomfs.Read(studio, p, target.Root)?.Plain, p => ModdedRomfs.ReadGame(studio, p)?.Plain)
                    ?? throw new InvalidOperationException("The game's equipment or Link's model isn't in the game dump.");
-        return EquipmentFit.Fit(model, gear, null, cancel: cancel);
+        var fit = EquipmentFit.Fit(model, gear, null, cancel: cancel);
+        // the masks find their own place (MaskSeat); the face point's position only adds to it
+        fit.Offsets.Remove(EquipmentFit.FaceBone); fit.Turns.Remove(EquipmentFit.FaceBone);
+        return fit;
     }
 
     /// Writes the model (and its tunic copies) with the points and the animation sets fitted to it, and keeps the points.
@@ -49,6 +62,16 @@ public static class ImportEquipment
         foreach (var (path, plain) in ModelSwap.ImportFiles(studio, plan, made[0].Plain, held, turns: turns))
             made.Add((path, Anim.PlayedSets.KeepChanged(target.Root, path, plain, p => ModdedRomfs.Read(studio, p, target.Root) is { FromMod: true } f ? f.Plain : null, res.Notes)));
         res.Warnings.AddRange(plan.Warnings);
+        if (MaskSeat.For(import.Player))
+        {
+            var leave = MaskSeat.TheUsers(target.Root, import.Player);
+            EquipmentOffsets.Point? kept = points.TryGetValue(EquipmentFit.FaceBone, out var fp) ? fp : null;
+            var masks = MaskSeat.Make(studio, PreviewModelLoader.Load(made[0].Plain), kept, leave, res.Notes, res.Warnings);
+            made.AddRange(masks);
+            // one moved before that needs no move now: the game's own again
+            foreach (var rel in MaskSeat.Worn(studio.Vanilla?.Paths ?? []))
+                if (!masks.Any(m => m.Rel == rel) && ModdedRomfs.Override(target.Root, rel) != null && !leave(rel) && ModdedRomfs.ReadGame(studio, rel) is { } own) made.Add((rel, own.Plain));
+        }
         // a mod from before the sets played as stored: its packs still asked the game to fit them a second time
         foreach (var (path, plain) in plan.Packs) made.Add((path, plain));
         var packed = new (string, byte[])[made.Count];
@@ -70,7 +93,8 @@ public static class ImportEquipment
         return (Move(model, None, points), Held(points));
     }
 
-    static List<string> Held(IReadOnlyDictionary<string, EquipmentOffsets.Point> points) => EquipmentOffsets.Turns(points).Keys.Where(EquipmentOffsets.TurnHeld.Contains).ToList();
+    static List<string> Held(IReadOnlyDictionary<string, EquipmentOffsets.Point> points) =>
+        EquipmentOffsets.Turns(points).Keys.Where(b => b != EquipmentFit.FaceBone && EquipmentOffsets.TurnHeld.Contains(b)).ToList();
 
     static IEnumerable<string> Models(string modRoot, SwappedPlayer import) =>
         Files(modRoot, $"{import.Player}.{import.Fmdb}*.bfres.zs").Where(p => !p.Contains(import.Fmdb + "_Gear", StringComparison.Ordinal))   // the fitted and sized gear is not the body
