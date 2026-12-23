@@ -56,6 +56,10 @@ public static class BoneMapper
     {
         var eye = Enumerable.Range(0, slotOf.Length).Where(i => mapped[i] < 0 && slotOf[i] is { Part: Part.Eye }).ToHashSet();
         if (eye.Count == 0) return;
+        // a file may keep helpers for its own game's eyes off the skeleton: where the head has an eye of that side, they are none
+        bool OnHead(int i) { for (int p = src.Bones[i].Parent, c = 0; p >= 0 && c++ < src.Bones.Count; p = src.Bones[p].Parent) if (slotOf[p] is { Part: Part.Head }) return true; return false; }
+        foreach (var side in eye.GroupBy(i => slotOf[i]!.Value.Side).ToList())
+            if (side.Any(OnHead)) foreach (int i in side.Where(i => !OnHead(i)).ToList()) { slotOf[i] = null; eye.Remove(i); }
         const int K = MeshData.MaxInfluences;
         var inEyeMesh = new int[slotOf.Length]; var inOther = new int[slotOf.Length];
         foreach (var m in src.Meshes)
@@ -609,7 +613,14 @@ public static class BoneMapper
                 var seg = ch.Take(ch.Count - 1).ToList();
                 if (seg.Count == 0) return;
                 var lens = seg.Select((b, k) => (k, len: Vector3.Distance(sk.Pos(b), sk.Pos(k + 1 < ch.Count ? ch[k + 1] : b)))).ToList();
-                var two = lens.OrderByDescending(x => x.len).Take(2).Select(x => x.k).OrderBy(k => k).ToList();
+                // a joint at the middle of the chest is no shoulder, however long the way from there to the arm: that is the collarbone
+                int from = 0;
+                if (sk.Src.Bones[ch[0]].Parent is var mid and >= 0)
+                {
+                    var outward = sk.Pos(ch[^1]) - sk.Pos(mid); outward.Y = 0; float reach = outward.Length(), real = 0.02f * lens.Sum(x => x.len);
+                    if (reach > 1e-4f) while (from < seg.Count && Vector3.Dot(sk.Pos(seg[from]) - sk.Pos(mid), outward / reach) < 0.12f * reach && lens.Skip(from + 1).Count(x => x.len > real) >= 2) from++;
+                }
+                var two = lens.Skip(from).OrderByDescending(x => x.len).Take(2).Select(x => x.k).OrderBy(k => k).ToList();
                 int up = two[0], lo = two.Count > 1 ? two[1] : -1;
                 for (int k = 0; k < seg.Count; k++)
                 {
@@ -830,6 +841,9 @@ public static class NameClassifier
         if (SkipWords.Any(s => words.Contains(s)) && !w.Contains("spine") && !(w is "hiproot" or "pelvisroot")) return null;
         bool twist = words.Any(x => x is "twist" or "roll" or "twst" or "share") || w.Contains("twist") || w.Contains("roll");
         int num = digits.Count > 0 && int.TryParse(digits[^1], out var nn) ? nn : -1;
+
+        // a ring worn on a limb, an ear or a belt is jewellery, not the finger next to the little one
+        if (words.Contains("ring") && !w.Contains("finger") && words.Any(x => x is "arm" or "leg" or "neck" or "ear" or "nose" or "foot" or "ankle" or "wrist" or "waist" or "belt" or "head" or "hair" or "tail" or "horn" or "chest" or "knee" or "elbow")) return null;
 
         // fingers
         char finger = '\0';

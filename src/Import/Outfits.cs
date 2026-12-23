@@ -190,13 +190,16 @@ public static partial class Outfits
         return Path.Combine(AppPaths.Temp, $"outfit_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..12]}");
     }
 
+    /// A download that packs an archive per character.
+    static bool OnlyArchives(string file) => FileIdentification.ListArchive(file)?.Any(e => IsArchive(e.Name)) == true;
+
     /// The model file itself; an archive is unpacked once into the app's temp folder.
     public static string ModelOf(string file)
     {
         if (!IsArchive(file)) return file;
         string to = FolderOf(file);
         var id = FileIdentification.Identify(file);
-        if (id.Kind != FileKind.SourceModel || id.InnerPath == null) throw new InvalidDataException($"{Path.GetFileName(file)} holds no character model");
+        if (id.Kind != FileKind.SourceModel || id.InnerPath == null) throw new InvalidDataException($"{Path.GetFileName(file)} holds no character model{(id.Kind == FileKind.SourceAnimation ? ", only animations" : OnlyArchives(file) ? ", only more archives: unpack it and import one of those" : "")}");
         string inner = Path.GetFullPath(Path.Combine(to, id.InnerPath.Replace('/', Path.DirectorySeparatorChar)));
         if (!inner.StartsWith(Path.GetFullPath(to) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException($"{Path.GetFileName(file)} names a file outside itself");
         if (!File.Exists(inner)) { Directory.CreateDirectory(to); ModelPackage.Unpack(file, to); }

@@ -246,7 +246,7 @@ public static class PlayerFinish
             foreach (var (bone, r) in EquipmentOffsets.Turns(kept)) o.Turns[bone] = r;
             if (open.Count > 0)
             {
-                var fit = EquipmentFit.Fit(pm, gear, null, open, i.Cancel);
+                var fit = EquipmentFit.Fit(pm, gear, null, open, i.Cancel, import: true);
                 o.Equipment = fit;
                 foreach (var (bone, d) in fit.Offsets)
                     if (EquipmentFit.Skinned(pm, bone)) o.Notes.Add($"equipment fit: {bone} left as it is: it has skinned vertices, so moving it would move the mesh");

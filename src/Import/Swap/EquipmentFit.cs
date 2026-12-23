@@ -99,6 +99,8 @@ public static class EquipmentFit
     const float HandPushCap = 0.03f;
     /// Back and hip moves are capped here (m): further means something is wrong with the model.
     const float Cap = 0.25f;
+    /// An import's back and hip pieces come in to a slim body at most this far (m).
+    const float InCap = 0.12f;
 
     // ================================================================== the game's equipment and Link's clips
 
@@ -274,15 +276,17 @@ public static class EquipmentFit
         readonly Dictionary<(long, bool), Grid> _grids = [];
 
         /// The body's triangles without the bones under <paramref name="cut"/> (and hair for the back and hip).
-        public Grid For(Place place, int handRoot)
+        /// <paramref name="torso"/>: without the head too.
+        public Grid For(Place place, int handRoot, bool torso = false)
         {
-            var key = (place == Place.Hand ? handRoot : -1L, place == Place.Hand);
+            var key = (place == Place.Hand ? handRoot : torso ? -2L : -1L, place == Place.Hand);
             lock (_grids) if (_grids.TryGetValue(key, out var found)) return found;
             Grid g;
             var skip = new bool[Model.Bones.Count];
             void Under(int root) { if (root < 0) return; for (int i = 0; i < skip.Length; i++) for (int p = i; p >= 0; p = Model.Bones[p].Parent) if (p == root) { skip[i] = true; break; } }
             if (place == Place.Hand) Under(handRoot);
             else foreach (var n in new[] { "Arm_1_L", "Arm_1_R" }) Under(Model.Bone(n));
+            if (torso) Under(Model.Bone("Head"));
             g = new Grid(0.015f);
             g.Bind(Pos);
             var hidden = new HashSet<int>(Model.DefaultHidden.Select(Model.Bone).Where(i => i >= 0));
@@ -643,8 +647,61 @@ public static class EquipmentFit
     public static List<Depth> Measure(PreviewModel model, Gear gear, IReadOnlyDictionary<string, Vector3> offsets, IReadOnlyCollection<string>? leftOut = null, CancellationToken cancel = default) =>
         Measure(model, gear, offsets, Posed(model, gear, leftOut, cancel), LinkDepths(gear, Posed(gear.Link, gear, null, cancel), cancel), cancel);
 
-    static List<Body> Posed(PreviewModel m, Gear gear, IReadOnlyCollection<string>? leftOut, CancellationToken cancel) =>
-        gear.Poses.AsParallel().AsOrdered().WithDegreeOfParallelism(Throttle.Cpu).WithCancellation(cancel).Select(p => Pose(m, p, leftOut)).ToList();
+    static List<Body> Posed(PreviewModel m, Gear gear, IReadOnlyCollection<string>? leftOut, CancellationToken cancel, bool import = false)
+    {
+        var bodies = gear.Poses.AsParallel().AsOrdered().WithDegreeOfParallelism(Throttle.Cpu).WithCancellation(cancel).Select(p => Pose(m, p, leftOut)).ToList();
+        if (!import) return bodies;
+        var hair = LongHair(m);
+        // the game's parts an import empties stay as triangles of no size, at the joint they hung from: nothing to clear
+        var there = m.Meshes.Select(me =>
+        {
+            var seen = new bool[me.Positions.Length]; var (idx, pos) = (me.Indices, me.Positions);
+            for (int i = 0; i + 2 < idx.Length; i += 3)
+                if (Vector3.DistanceSquared(pos[idx[i]], pos[idx[i + 1]]) + Vector3.DistanceSquared(pos[idx[i]], pos[idx[i + 2]]) > 1e-10f) seen[idx[i]] = seen[idx[i + 1]] = seen[idx[i + 2]] = true;
+            return seen;
+        }).ToList();
+        foreach (var body in bodies)
+            for (int k = 0; k < there.Count; k++)
+                for (int v = 0; v < there[k].Length; v++)
+                    if (!there[k][v] || hair != null && hair[k][v]) body.Owner[k][v] = -1;
+        return bodies;
+    }
+
+    /// An import's vertices that follow the head but hang below its joint, or stand off behind it further than the eyes are in
+    /// front of it (a ponytail): long hair, the ends of a scarf or a hat. The game's
+    /// models are told by their hair material; an import's hair may share the body's. Null when the head joint is missing.
+    internal static bool[][]? LongHair(PreviewModel m)
+    {
+        int head = m.Bone("Head");
+        if (head < 0) return null;
+        var under = new bool[m.Bones.Count];
+        for (int i = 0; i < under.Length; i++) for (int p = i; p >= 0; p = m.Bones[p].Parent) if (p == head) { under[i] = true; break; }
+        var joint = m.Bones[head].BindWorld.Translation; float level = joint.Y - HairBelow, front = Front(m);
+        float behind = m.Bone("Eyeball_L") is int l and >= 0 && m.Bone("Eyeball_R") is int r and >= 0
+            ? MathF.Max(0.05f, ((m.Bones[l].BindWorld.Translation.Z + m.Bones[r].BindWorld.Translation.Z) / 2 - joint.Z) * front) : float.MaxValue;
+        return m.Meshes.Select(me => Enumerable.Range(0, me.Positions.Length).Select(v =>
+        {
+            if (me.Positions[v].Y >= level && (joint.Z - me.Positions[v].Z) * front <= behind) return false;
+            float w = 0;
+            for (int i = 0; i < me.Influences; i++)
+            {
+                int b = me.Bones[v * me.Influences + i];
+                if (b >= 0 && b < under.Length && under[b]) w += me.Weights[v * me.Influences + i];
+            }
+            return w > 0.5f;
+        }).ToArray()).ToArray();
+    }
+    /// How far below the head joint what follows the head counts as hanging (m): a chin and a nape stay body.
+    const float HairBelow = 0.03f;
+
+    /// How far a piece stays off the body (m): its nearest point's distance to the surface.
+    static float Gap(Item item, Grid grid, Matrix4x4 attach)
+    {
+        float best = 0.4f; var place = item.Offset * attach;
+        foreach (var v in Samples.Get(item.Model))
+            if (grid.Closest(Vector3.Transform(v, place), best, out _, out var at, out _)) best = MathF.Min(best, Vector3.Distance(at, Vector3.Transform(v, place)));
+        return best;
+    }
 
     static List<Depth> Measure(PreviewModel model, Gear gear, IReadOnlyDictionary<string, Vector3> offsets, List<Body> bodies, Dictionary<(int, string), float> linkDepth, CancellationToken cancel,
                                IReadOnlyDictionary<string, Vector3>? turns = null)
@@ -672,11 +729,11 @@ public static class EquipmentFit
     /// Fits every attach point of the gear on <paramref name="model"/> (the swapped model without attach offsets), or
     /// only the points in <paramref name="only"/> (a swap made again fits the ones never set). Stops with an
     /// <see cref="OperationCanceledException"/> at <paramref name="cancel"/>.
-    public static Result Fit(PreviewModel model, Gear gear, IReadOnlyCollection<string>? leftOut = null, IReadOnlyCollection<string>? only = null, CancellationToken cancel = default)
+    public static Result Fit(PreviewModel model, Gear gear, IReadOnlyCollection<string>? leftOut = null, IReadOnlyCollection<string>? only = null, CancellationToken cancel = default, bool import = false)
     {
         var res = new Result();
         res.Notes.AddRange(gear.Notes);
-        var bodies = Posed(model, gear, leftOut, cancel);
+        var bodies = Posed(model, gear, leftOut, cancel, import);
         var links = Posed(gear.Link, gear, null, cancel);
         var linkDepth = LinkDepths(gear, links, cancel);
         var linkFace = LinkFaces(gear, links);
@@ -808,6 +865,27 @@ public static class EquipmentFit
                     if (e < best) { best = e; d = cur; }
                 }
             }
+            if (d != start && place is (Place.Back or Place.Hip)) why = "out of the body";
+            if (import && best <= 0 && place is (Place.Back or Place.Hip) && PullIn()) why = "in to a slim body";
+            // a body slimmer than Link's leaves the pieces in the air: in until the nearest one is as close as on Link, standing still
+            bool PullIn()
+            {
+                var still = checks.Where(c => gear.Poses[c.Pose].Name is "rest" or "idle 0" or "idle 60").ToList();
+                if (still.Count == 0) return false;
+                float Nearest(Vector3 at) => still.Min(c => Gap(c.Item, bodies[c.Pose].For(place, hand, torso: true), AttachWorld(model, bodies[c.Pose], b, at)));
+                float want = still.Min(c => Gap(c.Item, links[c.Pose].For(place, lhand, torso: true), AttachWorld(gear.Link, links[c.Pose], lb, Vector3.Zero)));
+                if (Nearest(d) <= want + Tolerance) return false;
+                var inward = -Outward(model); float moved = 0;
+                for (float t = 0.005f; t <= InCap + 1e-4f; t += 0.005f)
+                {
+                    var at = d + inward * t;
+                    if (Worst(at, 0).Excess > 0) break;
+                    moved = t;
+                    if (Nearest(at) <= want) break;
+                }
+                d += inward * moved;
+                return moved > 0;
+            }
             if (place == Place.Hand)
             {
                 // a shield on the forearm: the forearm stays behind its face as on Link (a thicker arm pushes it out)
@@ -835,7 +913,7 @@ public static class EquipmentFit
             if (d.Length() < DeadZone && !turned) continue;
             if (d.Length() >= DeadZone) res.Offsets[bone] = d; else d = Vector3.Zero;
             if (turned) res.Turns[bone] = turn;
-            if (d != start && place != Place.Face && !why.Contains("forearm")) why = why.Length > 0 ? why + ", then out of the body" : "out of the body";
+            if (d != start && place == Place.Hand && !why.Contains("forearm")) why = why.Length > 0 ? why + ", then out of the body" : "out of the body";
             res.Notes.Add($"equipment fit: {EquipmentOffsets.PlainName(bone)} ({string.Join(", ", group.Where(i => gear.Poses.Any(p => p.Items.Contains(i.Key))).Select(i => i.Words))}) moved {EquipmentOffsets.Cm(d)}" +
                           $"{(turned ? " and turned " + EquipmentOffsets.Deg(turn) : "")}: {why}");
         }

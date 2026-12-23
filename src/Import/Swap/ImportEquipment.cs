@@ -34,12 +34,16 @@ public static class ImportEquipment
         return Move(plain, EquipmentOffsets.Points(modRoot, import.Fmdb), None);
     }
 
+    /// The points auto-fit moves: all but the hand grips.
+    internal static List<string> Fitted(EquipmentFit.Gear gear) => [.. EquipmentFit.Points(gear).Where(b => !PlayerFinish.IsHandGrip(b))];
+
     public static EquipmentFit.Result AutoFit(Studio studio, ModTarget target, SwappedPlayer import, CancellationToken cancel)
     {
         var model = PreviewModelLoader.Load(AsBuilt(studio, target.Root, import));
         var gear = EquipmentFit.Load(import.Player, p => ModdedRomfs.Read(studio, p, target.Root)?.Plain, p => ModdedRomfs.ReadGame(studio, p)?.Plain)
                    ?? throw new InvalidOperationException("The game's equipment or Link's model isn't in the game dump.");
-        var fit = EquipmentFit.Fit(model, gear, null, cancel: cancel);
+        // the hand grips stay at Link's place, as an import's build leaves them (PlayerFinish)
+        var fit = EquipmentFit.Fit(model, gear, null, Fitted(gear), cancel, import: true);
         // the masks find their own place (MaskSeat); the face point's position only adds to it
         fit.Offsets.Remove(EquipmentFit.FaceBone); fit.Turns.Remove(EquipmentFit.FaceBone);
         return fit;

@@ -31,7 +31,7 @@ public static class PropParts
     static readonly Regex Passing = new(@"blink|close|ouch|damage|attack|capture|furafura|steppose|sorori|pattern|bodybig|wink|^stone_|^inhale_", RegexOptions.IgnoreCase);
     static readonly Regex State = new(@"^(stone|inhale)_", RegexOptions.IgnoreCase);
     static readonly Regex Carried = new("weapon|wpn|prop(?!eller)|morning_?star|sensu|parasol|purse|handbag|(?<![a-z])(bags?|fans?|mace|club|cane|wand|kasa)(?![a-z])|sword|shield|rifle|gun|axe|spear|staff|umbrella|knife|hammer|bow(?!l)|lance|dagger|item", RegexOptions.IgnoreCase);
-    static readonly Regex Weapon = new("weapon|wpn|morning_?star|umbrella|parasol|sword|shotgun|rifle|pistol|dagger|spear|(^|_)(gun|axe|knife|shield)(_|\\d|$)", RegexOptions.IgnoreCase);
+    static readonly Regex Weapon = new("weapon|wpn|morning_?star|umbrella|parasol|sword|shotgun|rifle|pistol|dagger|spear|(^|_)(gun|axe|knife|shield)(_|\\d|$)|(^|_)(?-i:Gun|Axe|Knife|Shield)(?-i:[A-Z])", RegexOptions.IgnoreCase);
     static readonly Regex Worn = new("sleeve|cuff|glove|hand|finger|thumb|nail|ring|brace|bangle|cloth|ribbon|band|wrist|arm|fur|lace|frill", RegexOptions.IgnoreCase);
 
     /// A gun blade or a club in the hand of a figure without bones: a part out by one hand, reaching far ahead or behind as
@@ -72,7 +72,7 @@ public static class PropParts
             {
                 bool first = true;
                 for (int p = src.Bones[i].Parent, c = 0; p >= 0 && c++ < n; p = src.Bones[p].Parent) { above[p] = true; first &= !Body(p); }
-                if (first) roots++;
+                if (first && To(i) is not ("Eyeball_L" or "Eyeball_R")) roots++;   // an eye off the head is no second body
             }
         for (int i = 0; i < n; i++)
         {
@@ -127,6 +127,9 @@ public static class PropParts
                     if (p0 >= 0 && !Body(p0)) kd = 3;
                 }
                 if (kd == 0) { var v = (int)m.Indices[t * 3]; body.Add((m.Positions[v], bone)); if (bone >= 0 && s2t[bone] < 0 && Loose(bone) < 0.05f) { if (!strands.TryGetValue(bone, out var sl)) strands[bone] = sl = []; sl.Add((mi, t)); } continue; }
+                // a little box on the origin's own bone, on the floor between the feet: a mark the model was made with
+                if (kd == 1 && w[1] >= 0.99f * all && all > 0 && Enumerable.Range(0, 3).All(c => m.Positions[m.Indices[t * 3 + c]] is var q && q.Y < lo.Y + 0.06f * (hi.Y - lo.Y) && MathF.Abs(q.X) < 0.05f * (hi.Y - lo.Y) && MathF.Abs(q.Z) < 0.05f * (hi.Y - lo.Y)))
+                { if (!found.TryGetValue((mi, 1, -1), out var mark)) found[(mi, 1, -1)] = mark = []; mark.Add(t); continue; }
                 int top = bone;
                 if (kd == 2) while (src.Bones[top].Parent is >= 0 and var p && !above[p]) top = p;
                 if (kd == 3) while (src.Bones[top].Parent is >= 0 and var p && !Body(p)) top = p;
