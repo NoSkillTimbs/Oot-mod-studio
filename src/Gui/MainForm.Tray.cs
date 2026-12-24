@@ -158,7 +158,8 @@ public sealed partial class MainForm
     NotifyIcon EnsureTray()
     {
         if (_tray != null) return _tray;
-        var menu = _trayMenu = Menu((TrayOpenText, RestoreFromTray), ("-", null), (TrayExitText, ExitApp));
+        var menu = _trayMenu = Menu((TrayOpenText, RestoreFromTray), (InspectionOffText, ToggleInspection), ("-", null), (TrayExitText, ExitApp));
+        InspectionMenuItem((ToolStripMenuItem)menu.Items[1]);
         menu.Items[0].Font = new Font(menu.Font, FontStyle.Bold);   // what a click on the icon does
         var tray = _tray = new NotifyIcon { Icon = AppIcon ?? Icon, Text = "OoT Mod Studio", ContextMenuStrip = menu };
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreFromTray(); };

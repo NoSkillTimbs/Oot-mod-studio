@@ -248,6 +248,7 @@ public sealed partial class MainForm
         {
             playback.Insert(0, Row(new Label { Text = "Play on", AutoSize = true, Padding = new Padding(0, 6, 4, 0) }, v.PlayOn));
             playback.Insert(1, v.Player.Note);
+            playback.Insert(2, v.Player.HairNote);
             foreach (var c in new[] { v.Sword, v.Shield, v.Mask }) c.SelectedIndexChanged += async (_, _) => await UpdateEquipment(v);
             v.Ocarina.SelectedIndexChanged += async (_, _) => { await ShowOcarinaClip(v); await UpdateEquipment(v); };
             v.Drawn.CheckedChanged += async (_, _) => await UpdateEquipment(v);
@@ -264,7 +265,7 @@ public sealed partial class MainForm
                 grid.Controls.Add(pick);
             }
             var position = BuildEquipPosition(v);
-            Stack(equip, Heading("Wear"), grid, v.Drawn, v.EquipNote, position);
+            Stack(equip, Heading("Wear"), grid, v.Drawn, v.EquipNote, position, BuildColours(v, equip));   // MainForm.Colours.cs
             _modelsTab.EquipPage = equip;
         }
         else
@@ -591,9 +592,9 @@ public sealed partial class MainForm
         // with modded models shown, textures are the ones the game would load too (the load order's)
         await ShowInViewport(v.Viewport, target, null, () => v.Selected == e, loadOrderTextures: mods && target == model, of: e);
         if (v.Selected != e) return;
-        v.Player.Show(target, mods, model);
+        v.Player.Show(target, mods, model, cloth: target == model ? ClothOf(e, mods) : null);
         v.Clips.Show(e, target, model, mods);
-        if (v.Characters) FillEquipment(v);
+        if (v.Characters) { FillEquipment(v); _ = ShowColours(v, e, model, at.Path, from?.Mod); }
         if (target != null)
             v.Frame.Description = $"{target.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles · {target.Bones.Count} bones · {e.Id}" + (v.ModName != null && target == model ? $" · from mod {v.ModName}" : "");
     }
@@ -650,6 +651,15 @@ public sealed partial class MainForm
         public void Log(string text) => form.Log(text);
         public void Status(string text) => form._status.Text = text;
     }
+    /// Reads the cloth files a character moves with, for its hair in the preview: those its pack names, as the enabled mods
+    /// have them, or the game's.
+    Func<IReadOnlyList<byte[]>>? ClothOf(CatalogEntry? e, bool mods)
+    {
+        if (e is not { Kind: CatalogKind.Character }) return null;
+        var winners = mods ? Winners.Snapshot() : null;   // asked on this thread; a worker only looks up
+        return () => GameClothPlayer.Files(e.Actors, p => winners?.Winner(p, workshopFirst: true) is { } hit ? _studio.ReadPlain(hit.File, p) : ModdedRomfs.ReadGame(_studio, p)?.Plain);
+    }
+
     ClipHost? _clipHostValue;
     ClipHost _clipHost => _clipHostValue ??= new ClipHost(this);
 
@@ -691,7 +701,7 @@ public sealed partial class MainForm
             await ShowInViewport(v.Viewport, target, null, () => mine == v.PlayOnGeneration && v.Selected == selected, loadOrderTextures: other == null && v.ShowMods.Checked, of: selected);
             if (mine != v.PlayOnGeneration || v.Selected != selected) return;
         }
-        v.Player.Show(target, v.UseMods, v.SourceModel);
+        v.Player.Show(target, v.UseMods, v.SourceModel, cloth: target == v.SourceModel ? ClothOf(selected, v.UseMods) : null);
         if (v.Characters) FillEquipment(v);
         v.Clips.PlayOn(target, v.SourceModel);   // re-check which animations suit the new body
         if (playing != null && v.Clips.Selected == playing) await v.Player.Play(playing);
@@ -744,6 +754,7 @@ public sealed partial class MainForm
         if (Stale()) return;
         var live = new List<(LiveAttachment Live, EquipmentSlot Slot)>();
         bool fromSwap = false;
+        var onBack = new List<string>();   // the shapes hair rests on
         foreach (var id in new[] { v.Sword, v.Shield }.Select(b => (b.SelectedItem as EquipItem)?.Id).ToList())
         {
             if (string.IsNullOrEmpty(id)) continue;
@@ -756,6 +767,7 @@ public sealed partial class MainForm
             var la = EquipAttach(v, target, model, b, notes, ref fromSwap);
             list.Add(la.Attachment);
             live.Add((la, b.Slot));
+            if (b.State == BindState.Sheathed) onBack.AddRange(GameClothPlayer.ShapesOf(id));
         }
         if (!string.IsNullOrEmpty(maskId) && _catalog.Get(maskId) is { } me)
         {
@@ -794,6 +806,7 @@ public sealed partial class MainForm
         if (Stale()) return;
         v.Viewport.Attachments.Clear();
         v.Viewport.Attachments.AddRange(list);
+        v.Player.Wear(onBack);
         EquipAttached(v, live);
         if (fromSwap && EquipSwapForShown(v, user) is { } swap) notes.Insert(0, $"Placed as {swap.Name}'s swap onto {PlayerWords(user)} places them ({(drawn ? "drawn" : "sheathed")}).");
         v.EquipNote.Text = notes.Count == 0 ? (list.Count > 0 ? $"Attached at Link's {(drawn ? "drawn" : "sheathed")} positions from the game data." : "") : string.Join(" ", notes.Distinct());

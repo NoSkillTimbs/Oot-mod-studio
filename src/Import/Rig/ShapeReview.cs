@@ -5,7 +5,7 @@ using OotModStudio.Preview;
 namespace OotModStudio.Import.Rig;
 
 /// What kind of body a model has.
-public enum BodyKind { Person, Legless, Round, Other }
+public enum BodyKind { Person, Legless, Round, Creature, Other }
 
 /// The first look at an imported model, before any bone is matched: what kind of body it is and where, going by its shape
 /// alone, its joints must be. The bone names come second: where they say nothing, or the file has no bone for a joint, the
@@ -24,6 +24,7 @@ public sealed class ShapeReview
     {
         BodyKind.Round => "shape: a round body with short arms and feet",
         BodyKind.Legless => "shape: a figure with two arms and no legs; it floats",
+        BodyKind.Creature => "shape: a creature, not built like a person; it can't move like one",
         BodyKind.Person => "shape: a person with two arms and two legs" + (Points.Count > 0 ? $"; {Points.Count} key points found on it" : "; its clothes or pose hide the joints, so its bones decide"),
         _ => "shape: not built like a person (no two arms and two legs were found); it can only follow the character's body and head as a whole",
     };
@@ -161,10 +162,39 @@ public sealed class ShapeReview
         return put;
     }
 
+    internal const string CreatureRefusal = "This model is a creature, not a person, so it can't be put on a character with arms and legs.";
+    internal const string CreatureHint = "Its body isn't built like a person's, and a person's animations would tear it apart. Choose an animal, or another model for this character.";
+
+    /// A beast whose joints carry a person's names: its head is in front of its hips, not over them, or its body is more than
+    /// twice as long as high and nearly all of it far from any limb. Measured: people have the head 0.19-0.40 of their
+    /// height over the hips, and even one with a long tail or a cape is 1.1 times as long as high.
+    internal static bool IsCreature(SourceModel src, RigMapping map, PreviewModel target)
+    {
+        Vector3? At(string g) => target.Bone(g) is >= 0 and var t && Array.IndexOf(map.SourceToTarget, t) is >= 0 and var b ? src.Bones[b].BindWorld.Translation : null;
+        var body = src.Meshes.Where(m => !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && !src.HiddenInFile.Contains(src.ObjectOf(m.Name))).ToList();
+        var y = body.SelectMany(m => m.Positions).Select(p => p.Y).Order().ToList(); var z = body.SelectMany(m => m.Positions).Select(p => p.Z).Order().ToList(); if (y.Count < 8) return false;
+        float Reach(List<float> v) => v[^(v.Count / 200 + 1)] - v[v.Count / 200]; float h = Reach(y); if (!(h > 1e-4f)) return false;
+        if (At("Waist") is { } hips && At("Head") is { } head && head.Y - hips.Y < 0.1f * h && new Vector2(head.X - hips.X, head.Z - hips.Z).Length() > 0.2f * h) return true;
+        if (Reach(z) < 2 * h) return false;
+        var limbs = new List<(Vector3 A, Vector3 B)>(); void Limb(string a, string b) { if (At(a) is { } p && At(b) is { } q) limbs.Add((p, q)); }
+        foreach (var s in new[] { "_L", "_R" }) { Limb("Arm_1" + s, "Arm_2" + s); Limb("Arm_2" + s, "Wrist" + s); Limb("Leg_1" + s, "Leg_2" + s); Limb("Leg_2" + s, "Ankle" + s); }
+        Limb("Waist", "Spine_2"); Limb("Waist", "Neck"); Limb("Waist", "Head"); if (limbs.Count == 0) return false;
+        bool Far(Vector3 p) => limbs.All(l => { var v = l.B - l.A; float t = v.LengthSquared() < 1e-9f ? 0 : Math.Clamp(Vector3.Dot(p - l.A, v) / v.LengthSquared(), 0, 1); return Vector3.Distance(p, l.A + v * t) > 0.15f * h; });
+        double far = 0, all = 0;
+        foreach (var m in body)
+            for (int t = 0; t < m.TriangleCount; t++)
+            {
+                Vector3 a = m.Positions[m.Indices[t * 3]], b = m.Positions[m.Indices[t * 3 + 1]], c = m.Positions[m.Indices[t * 3 + 2]];
+                double size = Vector3.Cross(b - a, c - a).Length(); all += size; if (Far((a + b + c) / 3)) far += size;
+            }
+        return far > 0.7 * all;
+    }
+
     /// What the matched bones add: a figure whose clothes hide its shape is a person by its bones; arms without legs float.
-    internal void Settle(RigMapping map, PreviewModel target)
+    internal void Settle(SourceModel src, RigMapping map, PreviewModel target)
     {
         if (Kind == BodyKind.Round) return;
+        if (IsCreature(src, map, target)) { Kind = BodyKind.Creature; return; }
         bool Has(string g) => target.Bone(g) is >= 0 and var t && Array.IndexOf(map.SourceToTarget, t) >= 0;
         bool arms = Has("Arm_1_L") && Has("Arm_1_R"), legs = Has("Leg_1_L") && Has("Leg_1_R");
         if (arms && legs) Kind = BodyKind.Person;

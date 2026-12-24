@@ -32,6 +32,8 @@ public static class PropParts
     static readonly Regex State = new(@"^(stone|inhale)_", RegexOptions.IgnoreCase);
     static readonly Regex Carried = new("weapon|wpn|prop(?!eller)|morning_?star|sensu|parasol|purse|handbag|(?<![a-z])(bags?|fans?|mace|club|cane|wand|kasa)(?![a-z])|sword|shield|rifle|gun|axe|spear|staff|umbrella|knife|hammer|bow(?!l)|lance|dagger|item", RegexOptions.IgnoreCase);
     static readonly Regex Weapon = new("weapon|wpn|morning_?star|umbrella|parasol|sword|shotgun|rifle|pistol|dagger|spear|(^|_)(gun|axe|knife|shield)(_|\\d|$)|(^|_)(?-i:Gun|Axe|Knife|Shield)(?-i:[A-Z])", RegexOptions.IgnoreCase);
+    static readonly Regex EyeName = new("(?<![a-z])eye(?!lid|brow|lash|_?shadow|_?line)", RegexOptions.IgnoreCase);
+    static readonly Regex Unseen = new("(^|[^a-z])invisible([^a-z]|$)", RegexOptions.IgnoreCase);
     static readonly Regex Worn = new("sleeve|cuff|glove|hand|finger|thumb|nail|ring|brace|bangle|cloth|ribbon|band|wrist|arm|fur|lace|frill", RegexOptions.IgnoreCase);
 
     /// A gun blade or a club in the hand of a figure without bones: a part out by one hand, reaching far ahead or behind as
@@ -50,6 +52,54 @@ public static class PropParts
             if (!(tall > 0) || p.Tris > 0.35f * all || MathF.Abs(x) < 0.3f * half || deep < 0.3f * tall || deep < 1.3f * (hi.Z - lo.Z)) continue;
             bool twin = rest.Any(q => MathF.Abs((q.Lo.X + q.Hi.X) / 2 - cx + x) < 0.1f * tall && q.Hi.Z - q.Lo.Z > 0.6f * deep); if (!twin) { int at = src.Meshes.FindIndex(m => m.Name == p.Name); src.LooseParts[OwnPart(src, at, [.. Enumerable.Range(0, p.Tris)])] = Held; }
         }
+    }
+
+    /// A big cloth spread out behind the body on joints of its own that hang from the hips: made for one move (a kite, a
+    /// flag), and out of sight till then. A cape hangs from the shoulders; a skirt or a tail stays below them.
+    static void Banners(SourceModel src, Func<int, bool> hips, Func<int, bool> body, float tall)
+    {
+        const int K = MeshData.MaxInfluences; if (!(tall > 0)) return;
+        float floor = src.Meshes.SelectMany(m => m.Positions).Min(p => p.Y); int total = src.TriangleCount;
+        foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key)).ToList())
+        {
+            var at = o.SelectMany(m => m.Positions).ToList(); if (at.Count == 0 || o.Sum(m => m.TriangleCount) > 0.2f * total) continue;
+            Vector3 a = at.Aggregate(Vector3.Min), b = at.Aggregate(Vector3.Max), d = (b - a) / tall;
+            if (d.X < 0.4f || d.Y < 0.4f || d.Z > 0.25f || b.Y - floor < 0.75f * tall) continue;
+            float all = 0, own = 0;
+            foreach (var m in o) for (int i = 0; i < m.Weights.Length && i < m.VertexCount * K; i++)
+                if (m.Weights[i] > 0 && m.BoneIndices[i] is >= 0 and var j && j < src.Bones.Count) { all += m.Weights[i]; if (!body(j) && hips(j)) own += m.Weights[i]; }
+            if (all > 0 && own > 0.9f * all) src.LooseParts[o.Key] = Spare;
+        }
+    }
+
+    /// Floating pieces without those that are a limb or its armour (a skeleton knight's shins, held by nothing): along an
+    /// upper or lower arm or leg, round its line, and no longer than it.
+    static IEnumerable<FloatingParts.Piece> NoLimbs(SourceModel src, List<FloatingParts.Piece> pieces, Func<int, string?> to)
+    {
+        if (pieces.Count == 0) return pieces;
+        var joint = new Dictionary<string, Vector3>();
+        for (int b = 0; b < src.Bones.Count; b++) if (to(b) is { } t && !(src.Bones[b].Parent is >= 0 and var up && to(up) == t)) joint.TryAdd(t, src.Bones[b].BindWorld.Translation);
+        var limbs = new List<(Vector3 A, Vector3 B)>();
+        foreach (var s in new[] { "_L", "_R" })
+            foreach (var (a, b) in new[] { ("Leg_1", "Leg_2"), ("Leg_2", "Ankle"), ("Arm_1", "Arm_2"), ("Arm_2", "Wrist") })
+                if (joint.TryGetValue(a + s, out var p) && joint.TryGetValue(b + s, out var q) && Vector3.Distance(p, q) > 1e-5f) limbs.Add((p, q));
+        if (limbs.Count == 0) return pieces;
+        var own = new HashSet<int>(); float centre = joint.TryGetValue("Waist", out var hip) ? hip.X : limbs.Average(l => l.A.X);
+        foreach (var g in pieces.GroupBy(p => p.Group))
+        {
+            var at = g.SelectMany(p => p.Triangles.SelectMany(t => Enumerable.Range(0, 3).Select(c => src.Meshes[p.Mesh].Positions[src.Meshes[p.Mesh].Indices[t * 3 + c]]))).ToList();
+            // both shins in one piece (their toes touch): each side by itself
+            var sides = at.GroupBy(p => p.X > centre).Where(s => s.Count() > 0.1f * at.Count).Select(s => s.ToList()).ToList();
+            if (sides.All(s => limbs.Any(l => Along(s, l.A, l.B)))) own.Add(g.Key);
+        }
+        bool Along(List<Vector3> at, Vector3 a, Vector3 b)
+        {
+            if (a.X > centre != at.Average(p => p.X) > centre) return false;
+            float len = Vector3.Distance(a, b); var d = (b - a) / len; var along = at.Select(p => Vector3.Dot(p - a, d)).ToList(); float lo = along.Min(), hi = along.Max();
+            var mid = at.Aggregate(Vector3.Zero, (x, y) => x + y) / at.Count - a; float off = (mid - d * Vector3.Dot(mid, d)).Length();
+            return MathF.Min(hi, len) - MathF.Max(lo, 0) > 0.4f * len && hi - lo < 1.6f * len && off < 0.2f * len;
+        }
+        return pieces.Where(p => !own.Contains(p.Group));
     }
 
     /// Sorts the model's props out; returns what was done, one line each. The same model fitted again gives the same.
@@ -83,13 +133,14 @@ public static class PropParts
         bool knows = n > 0 && map.BodyCoverage >= 0.6f && roots <= 2;
 
         var floats = new Lazy<Dictionary<(int, int), (float Gap, int Group)>>(() =>
-            FloatingParts.Find(src).SelectMany(p => p.Triangles.Select(t => (Key: (p.Mesh, t), Val: (p.Gap, p.Group)))).ToDictionary(x => x.Key, x => x.Val));
+            NoLimbs(src, FloatingParts.Find(src), To).SelectMany(p => p.Triangles.Select(t => (Key: (p.Mesh, t), Val: (p.Gap, p.Group)))).ToDictionary(x => x.Key, x => x.Val));
         Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
         foreach (var m in src.Meshes) foreach (var p in m.Positions) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
         // these cut parts out of the meshes: before anything below counts a mesh's triangles
         Variants(src, notes, hi.Y - lo.Y);
         OtherForm(src, s2t); Shines(src); ShutLids(src);
         Cards(src);
+        Banners(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Waist"; }, Body, hi.Y - lo.Y);
         var body = new List<(Vector3 P, int Bone)>();   // the body's own corners, with the bone they follow
 
         // how far off the body a piece on such a bone hangs in the air: spare hair (a second hairdo) is never off the head
@@ -174,6 +225,8 @@ public static class PropParts
                     ride.Add($"{names} on the {src.Bones[on].Name} bone");
                     break;
                 case 3:
+                    // small, and in the air away from the body: what hung on something held (a charm on a sword's chain)
+                    if (handsTaken && size < 0.15f && body.Count > 0 && MathF.Sqrt(body.Min(p => pts.Min(q => Vector3.DistanceSquared(p.P, q)))) > 0.08f * height) { drop.AddRange(g.Select(x => (x.Key.Mesh, x.Value, Held))); break; }
                     if (!handsTaken || size < 0.15f || g.All(x => src.ObjectOf(src.Meshes[x.Key.Mesh].Name) is var o && Worn.IsMatch(o) && !Weapon.IsMatch(o)) || Worn.IsMatch(src.Bones[g.Key.Bone].Name) && !g.All(x => Weapon.IsMatch(src.ObjectOf(src.Meshes[x.Key.Mesh].Name)))) break;
                     foreach (var x in g) { var off = OffHand(src, x.Key.Mesh, x.Value, 0.16f * height); if (off.Count > 0) drop.Add((x.Key.Mesh, off, Held)); }
                     break;
@@ -245,6 +298,15 @@ public static class PropParts
         return pts.Count(p => { var (x, y, z) = At(p); for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) if (cells.Contains((x + a, y + b, z + c))) return true; return false; }) / (float)Math.Max(1, pts.Count);
     }
 
+    /// A mesh's triangles, piece by piece: those that share a corner's place.
+    static List<List<int>> Islands(MeshData m)
+    {
+        var id = new Dictionary<Vector3, int>(); int Id(uint v) => id.TryGetValue(m.Positions[v], out int i) ? i : id[m.Positions[v]] = id.Count;
+        var ids = m.Indices.Select(Id).ToArray(); var up = Enumerable.Range(0, id.Count).ToArray(); int Root(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }
+        for (int t = 0; t < m.TriangleCount; t++) { up[Root(ids[t * 3 + 1])] = Root(ids[t * 3]); up[Root(ids[t * 3 + 2])] = Root(ids[t * 3]); }
+        return [.. Enumerable.Range(0, m.TriangleCount).GroupBy(t => Root(ids[t * 3])).Select(g => g.ToList())];
+    }
+
     /// Eyelids that are a part of their own and lie shut over open eyes in the file (some files): its own game turns
     /// them up, this one's blinks start from open eyes, so the cat slept through everything.
     static void ShutLids(SourceModel src)
@@ -252,32 +314,101 @@ public static class PropParts
         const int K = MeshData.MaxInfluences; bool[] lid = [.. src.Bones.Select(b => Regex.IsMatch(b.Name, "(?<![a-z])eld|eyelid|mabuta", RegexOptions.IgnoreCase))]; if (!lid.Contains(true)) return;
         float On(MeshData m, uint v, bool[] of) { float s = 0; for (int k = 0; k < K; k++) if (m.BoneIndices[v * K + k] is >= 0 and var b && b < of.Length && of[b]) s += m.Weights[v * K + k]; return s; }
         bool[] eye = [.. src.Bones.Select((b, i) => !lid[i] && !Enumerable.Range(0, lid.Length).Any(j => lid[j] && src.Bones[j].Parent == i) && Regex.IsMatch(b.Name, "(?<![a-z])eye(?!lid|brow|lash)", RegexOptions.IgnoreCase))];
-        var eyes = new List<Vector3>();
+        var eyes = new List<Vector3>(); var ball = new List<Vector3>();   // the front of the eyes: its triangles' middles, its corners
         foreach (var m in src.Meshes.Where(m => m.Weights.Length >= m.VertexCount * K))
             for (int t = 0; t < m.TriangleCount; t++)
             {
                 uint a = m.Indices[t * 3], b = m.Indices[t * 3 + 1], c = m.Indices[t * 3 + 2]; Vector3 p = m.Positions[a], q = m.Positions[b], r = m.Positions[c];
-                if (On(m, a, eye) + On(m, b, eye) + On(m, c, eye) > 1.5f && Vector3.Cross(q - p, r - p).Z > 0) eyes.Add((p + q + r) / 3);
+                if (On(m, a, eye) + On(m, b, eye) + On(m, c, eye) > 1.5f && Vector3.Cross(q - p, r - p).Z > 0) { eyes.Add((p + q + r) / 3); ball.AddRange([p, q, r]); }
             }
+        // eyes that hang on the head itself: the parts named so ("chr_eyeL"), none of them on the lids' joints
+        if (eyes.Count < 4)
+            foreach (var m in src.Meshes.Where(m => m.Weights.Length >= m.VertexCount * K && (EyeName.IsMatch(src.ObjectOf(m.Name)) || m.Material >= 0 && m.Material < src.Materials.Count && EyeName.IsMatch(src.Materials[m.Material].Name)) && !m.Indices.Any(v => On(m, v, lid) > 0)))
+                for (int t = 0; t < m.TriangleCount; t++)
+                {
+                    Vector3 p = m.Positions[m.Indices[t * 3]], q = m.Positions[m.Indices[t * 3 + 1]], r = m.Positions[m.Indices[t * 3 + 2]];
+                    if (Vector3.Cross(q - p, r - p).Z > 0) { eyes.Add((p + q + r) / 3); ball.AddRange([p, q, r]); }
+                }
         if (eyes.Count < 4) return;
+        bool IsEye(MeshData m) => EyeName.IsMatch(src.ObjectOf(m.Name)) || m.Material >= 0 && m.Material < src.Materials.Count && EyeName.IsMatch(src.Materials[m.Material].Name) || m.Weights.Length >= m.VertexCount * K && m.VertexCount > 0 && Enumerable.Range(0, m.VertexCount).Average(v => On(m, (uint)v, eye)) > 0.5f;
+        Vector3 lo = eyes.Aggregate(Vector3.Min), hi = eyes.Aggregate(Vector3.Max);
+        bool Near(MeshData m, int t)
+        {
+            Vector3 p = m.Positions[m.Indices[t * 3]], q = m.Positions[m.Indices[t * 3 + 1]], r = m.Positions[m.Indices[t * 3 + 2]], a = Vector3.Min(p, Vector3.Min(q, r)), b = Vector3.Max(p, Vector3.Max(q, r));
+            return a.X <= hi.X && b.X >= lo.X && a.Y <= hi.Y && b.Y >= lo.Y && b.Z >= lo.Z;
+        }
         for (int i = 0, n = src.Meshes.Count; i < n; i++)
         {
             var m = src.Meshes[i]; if (m.Weights.Length < m.VertexCount * K || src.LooseParts.ContainsKey(src.ObjectOf(m.Name))) continue;
             var all = Enumerable.Range(0, m.TriangleCount).Where(t => Enumerable.Range(0, 3).All(c => On(m, m.Indices[t * 3 + c], lid) > 0.9f)).ToList(); var own = all.Count == 0 ? all : OffHand(src, i, all, 0);
             // a mesh of its own for the lids, its rim on the head
             if (own.Count < m.TriangleCount && m.TriangleCount < 0.2f * src.TriangleCount && m.Indices.Distinct().ToList() is var at && at.Average(v => On(m, v, lid)) > 0.4f && at.Average(v => On(m, v, eye)) < 0.05f) all = own = [.. Enumerable.Range(0, m.TriangleCount)];
+            // the same as a loose piece of a bigger part
+            if (own.Count == 0 || own.Count < all.Count)
+                if (Islands(m).Where(p => p.Count < 0.2f * src.TriangleCount && p.SelectMany(t => Enumerable.Range(0, 3).Select(c => m.Indices[t * 3 + c])).Distinct().ToList() is var at && at.Average(v => On(m, v, lid)) > 0.4f && at.Average(v => On(m, v, eye)) < 0.05f).ToList() is { Count: > 0 } lids)
+                    all = own = [.. lids.SelectMany(p => p)];
             if (own.Count == 0 || own.Count < all.Count) continue;   // sewn to the face: lids like a person's
-            int under = eyes.Count(e =>
+            bool Over(MeshData m, IEnumerable<int> of, Vector3 e)
             {
-                foreach (int t in own)
+                foreach (int t in of)
                 {
                     Vector3 p = m.Positions[m.Indices[t * 3]], q = m.Positions[m.Indices[t * 3 + 1]], r = m.Positions[m.Indices[t * 3 + 2]]; float d = (q.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (q.Y - p.Y); if (MathF.Abs(d) < 1e-12f) continue;
                     float u = ((e.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (e.Y - p.Y)) / d, v = ((q.X - p.X) * (e.Y - p.Y) - (e.X - p.X) * (q.Y - p.Y)) / d;
                     if (u >= 0 && v >= 0 && u + v <= 1 && p.Z + (q.Z - p.Z) * u + (r.Z - p.Z) * v > e.Z) return true;
                 }
                 return false;
-            });
-            if (under > 0.85f * eyes.Count) src.LooseParts[OwnPart(src, i, [.. own])] = Shut;
+            }
+            var bare = eyes.Where(e => !Over(m, own, e)).ToList(); int under = eyes.Count - bare.Count;
+            // an eyeball reaches back into the head: what other parts hide of it needs no lid
+            if (under >= Math.Max(4, 0.2f * eyes.Count) && under <= 0.85f * eyes.Count)
+            {
+                var lids = own.ToHashSet(); var rest = src.Meshes.Where(x => !IsEye(x)).Select(x => (x, Of: Enumerable.Range(0, x.TriangleCount).Where(t => !(x == m && lids.Contains(t)) && Near(x, t)).ToList())).Where(x => x.Of.Count > 0).ToList();
+                bare.RemoveAll(e => rest.Any(x => Over(x.x, x.Of, e)));
+            }
+            if (under > 0.85f * (under + bare.Count) && !Raise(m, own)) src.LooseParts[OwnPart(src, i, [.. own])] = Shut;
+
+            // eyeballs that end below the skin's opening: without the lids a hole shows over them, so the lids slide up
+            // along their own surface until the eyes look out
+            bool Raise(MeshData m, List<int> of)
+            {
+                var lids = of.ToHashSet(); bool any = false;
+                foreach (var piece in Islands(m).Where(p => p.All(lids.Contains)))
+                {
+                    var at = piece.SelectMany(t => Enumerable.Range(0, 3).Select(c => (int)m.Indices[t * 3 + c])).Distinct().ToList(); float left = at.Min(v => m.Positions[v].X), right = at.Max(v => m.Positions[v].X), low = at.Min(v => m.Positions[v].Y), top = at.Max(v => m.Positions[v].Y);
+                    var under = ball.Where(p => p.X >= left && p.X <= right).ToList(); if (under.Count == 0) continue;
+                    float end = under.Max(p => p.Y), tall = end - under.Min(p => p.Y), l = under.Min(p => p.X), r = under.Max(p => p.X); if (!(tall > 0) || top - low < 0.5f * tall) continue;
+                    float z = under.Where(p => p.Y > end - 0.1f * tall).Average(p => p.Z); int hole = 0; const int Steps = 9;
+                    for (int s = 1; s <= Steps; s++)
+                    {
+                        var e = new Vector3(l + (r - l) * s / (Steps + 1), end + 0.12f * tall, z); if (!Over(m, piece, e)) continue;
+                        if (!src.Meshes.Any(x => !IsEye(x) && Over(x, Enumerable.Range(0, x.TriangleCount).Where(t => !(x == m && lids.Contains(t))), e))) hole++;
+                    }
+                    float edge = end - 0.2f * tall; if (hole < 3 || edge <= low) continue;
+                    float k = (top - edge) / (top - low); var old = (Vector3[])m.Positions.Clone();
+                    float? Front(float x, float y)
+                    {
+                        float? best = null;
+                        foreach (int t in piece)
+                        {
+                            Vector3 a = old[m.Indices[t * 3]], b = old[m.Indices[t * 3 + 1]], c = old[m.Indices[t * 3 + 2]]; float d = (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y); if (MathF.Abs(d) < 1e-12f) continue;
+                            float u = ((x - a.X) * (c.Y - a.Y) - (c.X - a.X) * (y - a.Y)) / d, v = ((b.X - a.X) * (y - a.Y) - (x - a.X) * (b.Y - a.Y)) / d; if (u < -1e-3f || v < -1e-3f || u + v > 1.001f) continue;
+                            float f = a.Z + (b.Z - a.Z) * u + (c.Z - a.Z) * v; if (!(best >= f)) best = f;
+                        }
+                        return best;
+                    }
+                    float mid = (l + r) / 2; var on = at.Where(v => old[v].X >= l && old[v].X <= r).ToList(); if (on.Count == 0) on = at;
+                    foreach (int v in on)
+                    {
+                        var p = old[v]; float y = top - (top - p.Y) * k, x = p.X; float? was = Front(x, p.Y), now = Front(x, y);
+                        for (int s = 0; now == null && s < 20; s++) now = Front(x += (mid - x) * 0.1f, y);   // past the lid's round outline: as deep as the lid beside it
+                        m.Positions[v] = new(p.X, y, now is { } n && was is { } w ? p.Z + n - w : p.Z);
+                    }
+                    // lashes that stand out beside the eye go along with the lid's edge, in their own shape
+                    foreach (int v in at.Except(on)) { int by = on.MinBy(o => Vector3.DistanceSquared(old[o], old[v])); m.Positions[v] = old[v] + m.Positions[by] - old[by]; }
+                    any = true;
+                }
+                return any;
+            }
         }
     }
 
@@ -330,6 +461,9 @@ public static class PropParts
     static void Effects(SourceModel src)
     {
         LeaveOut(src, src.Bones.Select(b => Regex.IsMatch(b.Name, "(^|_)BAKE_", RegexOptions.IgnoreCase)).ToArray(), Spare);
+        // a material the game never draws ("CMN_Invisible")
+        foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => o.All(m => m.Material >= 0 && m.Material < src.Materials.Count && Unseen.IsMatch(src.Materials[m.Material].Name))).ToList())
+            if (src.Meshes.Any(m => src.ObjectOf(m.Name) != o.Key)) src.LooseParts[o.Key] = Spare;
         const int K = MeshData.MaxInfluences; int total = src.TriangleCount;
         bool Top(int b) => b >= 0 && b < src.Bones.Count && (src.Bones[b].Parent is var p && (p < 0 || src.Bones[p].Parent < 0)) && src.Bones.Count > 20;
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key) && o.Sum(m => m.TriangleCount) <= 12 && total > 2000))

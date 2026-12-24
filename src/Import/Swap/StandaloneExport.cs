@@ -178,6 +178,7 @@ public static class StandaloneExport
         cancel.ThrowIfCancellationRequested();
         string folder = Path.Combine(AppPaths.Temp, "export-playable", Guid.NewGuid().ToString("N")[..10]);
         string root = Path.Combine(folder, ModLibrary.SafeName(ModelSwap.NameOf(actor)));
+        UnpackedCopies.App.Use(folder);
         try
         {
             Directory.CreateDirectory(Path.Combine(root, "romfs"));
@@ -335,6 +336,7 @@ public static class StandaloneExport
         string stagingRoot = Path.Combine(AppPaths.Temp, "export-playable", "out_" + Guid.NewGuid().ToString("N")[..10]);
         string staging = Path.Combine(stagingRoot, folderName);
         string stagingRomfs = Path.Combine(staging, "romfs");
+        UnpackedCopies.App.Use(stagingRoot);
         try
         {
             Directory.CreateDirectory(stagingRomfs);

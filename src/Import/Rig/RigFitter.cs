@@ -452,7 +452,7 @@ public static class RigFitter
             }
             // the one uniform scale matched to the game character (design E1: hip height by default), about the point on
             // the floor under the hips, so the soles stay on the floor and only the size changes
-            if (!src.FromN64 && SizeTo(opt.Size ?? SizeRule.OotRelative, fit, target) is { } sized || src.FromN64 && opt.Size is { } rule && (sized = SizeTo(rule, fit, target)!) != null) fit.Notes.Add(sized);
+            if (!src.FromN64 && SizeTo(opt.Size ?? SizeRule.OotRelative, fit, target, leftOut: name => src.WhyLeftOut(src.ObjectOf(name)) != null) is { } sized || src.FromN64 && opt.Size is { } rule && (sized = SizeTo(rule, fit, target)!) != null) fit.Notes.Add(sized);
         }
         // an N64 Link model's head, sized to the game's head: OoT's adult Link carries a smaller head on the same body
         // than this game's Link (one model: its top 8.6 cm under Link's, its eyes 5 cm under his), so with the body
@@ -535,13 +535,23 @@ public static class RigFitter
     /// Scales an own-shape fit evenly (meshes and the model's joints) so its hips (<see cref="SizeRule.HipHeight"/>) or its
     /// head top (<see cref="SizeRule.StandingHeight"/>) are at the game character's height above the floor, about the
     /// point on the floor under its Waist. Returns the note, or why it kept the size it had.
-    internal static string? SizeTo(SizeRule rule, FittedModel fit, PreviewModel target, bool anyScale = false)
+    /// <param name="leftOut">meshes that start left out (hidden in the file, props): no measure for the head</param>
+    internal static string? SizeTo(SizeRule rule, FittedModel fit, PreviewModel target, bool anyScale = false, Func<string, bool>? leftOut = null)
     {
         if (fit.Meshes.Count == 0 || target.Meshes.Count == 0) return null;
         float floor = target.Bounds().Min.Y, want = 0, have = 0; bool giant = anyScale;
         if (rule is SizeRule.HipHeight or SizeRule.OotRelative && TooTall(fit, target, floor, rule == SizeRule.HipHeight)) { rule = SizeRule.StandingHeight; giant = true; }
         if (rule == SizeRule.OotRelative) return null;
-        if (rule == SizeRule.GameHeight)
+        if (rule == SizeRule.ExactHeight)
+        {
+            // an edit of the character itself stands on its joints: a new hat or haircut is no reason to resize the body; a
+            // head that can't be measured (no skin on the head joint, or the joint near its top) goes by the neck
+            if (target.Bone("Head") is not (>= 0 and var th) || !fit.Joints.TryGetValue("Head", out var at) || OnItsJoints(fit, target)
+                || HeadCrown.Of(target, target.Bones[th].BindWorld.Translation.Y) is not { } its || HeadCrown.Of(fit, target, at.Y, leftOut) is not { } mine || mine - at.Y < 0.05f * (mine - floor))
+                return SizeTo(SizeRule.GameHeight, fit, target, anyScale);
+            want = its - floor; have = mine - floor;
+        }
+        else if (rule == SizeRule.GameHeight)
         {
             int tn = target.Bone("Head");
             if (tn < 0 || !fit.Joints.TryGetValue("Head", out var neck)) return SizeTo(SizeRule.StandingHeight, fit, target, anyScale);
@@ -588,11 +598,19 @@ public static class RigFitter
         float s = want / have;
         // neither its file's size nor the fit's is one a character can have here (a cat whose stub legs were stretched to Link's)
         if (rule == SizeRule.RealHeight && (s < 0.5f || s > 2f) && TooTall(fit, target, floor, false, 1.2f)) return SizeTo(SizeRule.StandingHeight, fit, target, true);
-        if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : rule == SizeRule.GameHeight ? "game character's height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
+        if (!giant && (s < 0.5f || s > 2f)) return $"size: kept the fit's scale: matching the {(rule == SizeRule.HipHeight ? "hip height" : rule == SizeRule.RealHeight ? "real height" : rule is SizeRule.GameHeight or SizeRule.ExactHeight ? "game character's height" : "standing height")} would scale it x{s:0.00} (check the bone mapping)";
         if (MathF.Abs(s - 1) < 1e-4f) return null;
         float before = fit.Scale;
         Rescale(fit, target, s);
         return $"size: {ImportFit.Words(rule)}: one uniform scale x{s:0.000} over the fit's x{before:0.000} (x{fit.Scale:0.000} in all); {(rule == SizeRule.HipHeight ? "hips" : rule == SizeRule.GameHeight ? "neck" : "head top")} {want * 100:0.0} cm above the floor, {(rule == SizeRule.RealHeight ? "its own height from the file" : "as the game character's")}";
+    }
+
+    /// Whether a fit's main joints are the game character's own (within 1 cm).
+    static bool OnItsJoints(FittedModel fit, PreviewModel target)
+    {
+        string[] main = ["Head", "Neck", "Spine_2", "Arm_1_L", "Arm_1_R", "Arm_2_L", "Arm_2_R", "Leg_1_L", "Leg_1_R", "Leg_2_L", "Leg_2_R"];
+        var both = main.Where(n => fit.Joints.ContainsKey(n) && target.Bone(n) >= 0).ToList();
+        return both.Count > 6 && both.All(n => Vector3.Distance(fit.Joints[n], target.Bones[target.Bone(n)].BindWorld.Translation) < 0.01f);
     }
 
     /// The height (metres) a figure gets on a character its joints can't be matched to: the character's own, or the file's

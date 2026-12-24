@@ -41,6 +41,8 @@ public sealed class ImportSession
         ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default);
         /// The skeleton an animation set was made for; null: the character's own model.
         PreviewModel? Skeleton(string set) => null;
+        /// The model as <see cref="Build"/> would write it, writing nothing; null: only the quick preview.
+        FinishedPreview? Finish(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, Action<string> log, CancellationToken cancel) => null;
     }
 
     public sealed class GameStages(Studio studio) : IStages
@@ -53,6 +55,8 @@ public sealed class ImportSession
         public ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default) =>
             ImportPipeline.Build(studio, plan, settings, modRomfs, progress, built, cancel: cancel);
         public PreviewModel? Skeleton(string set) => SkeletonOf(studio, set);
+        public FinishedPreview? Finish(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, Action<string> log, CancellationToken cancel) =>
+            FinishedPreview.Make(studio, plan, settings, modRomfs, built, log, cancel);
 
         /// The game's skeleton file of an animation set (Model/&lt;set&gt;.Skeleton), if it has one.
         public static PreviewModel? SkeletonOf(Studio studio, string set)
@@ -99,10 +103,61 @@ public sealed class ImportSession
     public ImportPlan? Plan { get; private set; }
     /// The built model (GLOSSARY) of <see cref="Plan"/>: what the preview, the checks and Build all use.
     public BuiltModel? Built { get; private set; }
-    // the parts and joints change the plan in place: how often they did, and how often when Built was started
+    /// What the preview shows and the checks look at: the finished model once it is there, else the quick one.
+    public PreviewModel? Preview => Finished?.Model ?? _quick;
+    PreviewModel? _quick;
+    /// The model as it will be saved (<see cref="MakeFinished"/>); null while only the quick preview is there.
+    public FinishedPreview? Finished { get; private set; }
+    /// Goes up with every change that makes a finished preview out of date.
+    public int Changes { get; private set; }
+    CancellationTokenSource? _finishCts;
+    // one finished preview or save at a time: both run the build on this plan
+    readonly SemaphoreSlim _finishing = new(1, 1);
+    // fits and rebuilds under way: no finished preview starts beside one
+    int _remaking;
+
+    /// Stops a finished preview and waits, without holding up the UI thread, until it has let go of the plan.
+    async Task FinishStopped()
+    {
+        _finishCts?.Cancel();
+        await _finishing.WaitAsync();
+        _finishing.Release();
+    }
+
+    /// Something changed: what was made as it will be saved, or is being made, no longer is.
+    void DropFinished() { Changes++; _finishCts?.Cancel(); Finished = null; }
+
+    /// Back to the quick preview (a joint being dragged).
+    public void ShowQuick() => DropFinished();
+
+    /// Makes the finished preview of the current choices, off the UI thread. Null when there is nothing to make, or
+    /// something changed meanwhile. Throws what the build throws; the quick preview stays.
+    public async Task<FinishedPreview?> MakeFinished(string modRomfs, Action<string> log)
+    {
+        var plan = Plan; var built = Built;
+        if (plan == null || built == null || !ReferenceEquals(built.Plan, plan) || Building || _remaking > 0) return null;
+        if (_builtChanges != _changes || _builtWeights != GameWeights) return null;   // its rebuild hasn't happened (or failed)
+        _finishCts?.Cancel();
+        var cts = _finishCts = new CancellationTokenSource();
+        int at = Changes;
+        var settings = Settings with { };
+        settings = settings with { Triangles = settings.TrianglesFor(plan) };
+        try
+        {
+            await _finishing.WaitAsync(cts.Token);
+            FinishedPreview? made;
+            try { made = await Task.Run(() => _stages.Finish(plan, built, settings, modRomfs, log, cts.Token)); }
+            finally { _finishing.Release(); }
+            if (at != Changes || cts.IsCancellationRequested || !ReferenceEquals(Plan, plan) || !ReferenceEquals(Built, built)) return null;
+            return Finished = made;
+        }
+        catch (Exception) when (cts.IsCancellationRequested) { return null; }   // a change came: whatever became of this one
+    }
+    // Two counts. Changes (above): is the finished preview still of the current choices. _changes: is Built still of the
+    // plan, which parts and joints change in place; a save and the finished preview use Built only while it is.
     int _changes, _builtChanges = -1;
+    bool _builtWeights;   // the game-weights choice Built was asked with (Built.GameWeights says what it could use)
     internal void KeepBuiltForTests(BuiltModel b) { Built = b; _builtChanges = _changes; }
-    public PreviewModel? Preview { get; private set; }
     public bool Building { get; private set; }
     public bool Reloading => _reloading;
 
@@ -127,6 +182,7 @@ public sealed class ImportSession
     public bool Change(Func<ImportSettings, ImportSettings> edit, bool byUser = true)
     {
         if (Building) return false;
+        DropFinished();
         if (byUser) { Remember(); Unsaved = true; }
         _settings = edit(_settings);
         return true;
@@ -134,7 +190,7 @@ public sealed class ImportSession
 
     // every change the user made, the newest last: how things were before it
     readonly List<ImportSettings> _undo = [];
-    void Remember() { _undo.Add(Settings); if (_undo.Count > 100) _undo.RemoveAt(0); }
+    void Remember() { DropFinished(); _undo.Add(Settings); if (_undo.Count > 100) _undo.RemoveAt(0); }
     public bool CanUndo => _undo.Count > 0 && !Building;
 
     /// Takes back the user's last change, whatever it was (a choice, a correction, a joint). Says what has to be made again.
@@ -143,10 +199,11 @@ public sealed class ImportSession
         if (!CanUndo) return Redo.Nothing;
         var now = Settings; var was = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
+        DropFinished();
         _settings = was; Unsaved = true;
         HandAs(was);
         var redo = ImportSettings.Needed(now, was);
-        _changes++;
+        if (redo != Redo.Nothing) _changes++;   // nothing is made again for those, so Built stays
         if (redo == Redo.Fit || Plan is not { } p) { _keptCorrections = new(was.Corrections, StringComparer.Ordinal); _keptFor = was; return redo; }
         foreach (var bone in now.Corrections.Keys) p.JointOverrides.Remove(bone);
         foreach (var (bone, pos) in was.Corrections) p.JointOverrides[bone] = pos;
@@ -198,16 +255,23 @@ public sealed class ImportSession
         var cts = _fitCts = new CancellationTokenSource();
         var source = Source; var settings = _settings;
         ImportPlan plan;
-        try { plan = await Task.Run(() => _stages.Fit(source, SourceFile, settings with { Corrections = new Dictionary<string, Vector3>(), HandOffsets = new Dictionary<string, Vector3>(), HandTurns = new Dictionary<string, Quaternion>() }, CancelProgress.Over(progress, cts.Token))); }
+        _remaking++;
+        try
+        {
+            await FinishStopped();
+            if (!_fits.IsCurrent(ticket)) return null;
+            plan = await Task.Run(() => _stages.Fit(source, SourceFile, settings with { Corrections = new Dictionary<string, Vector3>(), HandOffsets = new Dictionary<string, Vector3>(), HandTurns = new Dictionary<string, Quaternion>() }, CancelProgress.Over(progress, cts.Token)));
+        }
         catch (Exception) when (!_fits.IsCurrent(ticket)) { return null; }   // a newer fit counts, whatever became of this one
+        finally { _remaking--; }
         if (!_fits.IsCurrent(ticket)) return null;
         // corrections are places on the fitted skeleton: they stay when the new fit has the same joints
         var kept = _keptCorrections ?? (Plan != null ? ImportPipeline.UserCorrections(Plan) : null);
         bool keep = kept is { Count: > 0 } && _keptFor is { } then && then.SameJoints(settings) && (_fittedSource == null || SameBones(_fittedSource, source));
         _builts.Drop(); _checks.Drop(); _checkCts?.Cancel();   // what was being made for the old plan is not wanted
         Plan = plan; _keptFor = settings; _fittedSource = source; _keptCorrections = null;
-        Built = null; Preview = null;
-        Subject = null; Result = null;
+        Built = null; _quick = null; DropFinished();
+        Subject = null; Result = null; Holes = [];
         if (keep) foreach (var (bone, pos) in kept!) plan.JointOverrides[bone] = pos;
         _settings.ApplyParts(plan);
         ApplyHand();         // the joints moved by hand stay moved: the same offsets from the new fit's joints
@@ -255,11 +319,22 @@ public sealed class ImportSession
     {
         if (Plan is not { } plan || Building) return null;
         bool gameWeights = GameWeights;
-        int ticket = _builts.Begin(), changes = _changes;
-        var built = await Task.Run(() => _stages.Make(plan, gameWeights));
+        int ticket = _builts.Begin(), changes;
+        BuiltModel built;
+        _remaking++;
+        try
+        {
+            // the plan is not read and written by two at once
+            await FinishStopped();
+            if (!_builts.IsCurrent(ticket) || !ReferenceEquals(Plan, plan) || Building) return null;
+            changes = _changes;
+            built = await Task.Run(() => _stages.Make(plan, gameWeights));
+        }
+        finally { _remaking--; }
         if (!_builts.IsCurrent(ticket) || !ReferenceEquals(Plan, plan)) return null;
-        Built = built; _builtChanges = changes;
-        Preview = built.Preview(++_previewGeneration);
+        Built = built; _builtChanges = changes; _builtWeights = gameWeights;
+        _quick = built.Preview(++_previewGeneration);
+        DropFinished();
         return built;
     }
 
@@ -272,11 +347,41 @@ public sealed class ImportSession
     {
         if (Plan is not { ClipsBaked: true } plan) return new(clip, set);
         if (!_skeletons.TryGetValue(set, out var made)) _skeletons[set] = made = _stages.Skeleton(set);
-        return new(clip, set, plan.Target, made);
+        return InGame(clip, set, plan, made, () => Built);
     }
+
+    /// The same for a plan whose clips ship baked. The game's clips turn Link's sword belt; an import's tail hangs on a strap of
+    /// it, and the save leaves those tracks out (<see cref="HairStrands.Still"/>).
+    internal static GameCheckClip InGame(SkeletalClip clip, string set, ImportPlan plan, PreviewModel? skeleton, Func<BuiltModel?> built) =>
+        new(clip, set, plan.Target, skeleton) { Still = () => built()?.Hair?.Still };
     readonly Dictionary<string, PreviewModel?> _skeletons = new(StringComparer.Ordinal);
+
+    /// The cloth files the model in the preview would have in the game, for its hair (<see cref="GameClothPlayer"/>); the call
+    /// reads them (not for the window's thread). The finished preview's are those a save writes, with the hair laid over the
+    /// equipment; the quick one's are the built model's; without any it moves with the character's own. Null: its hair stands.
+    /// <param name="actors">the target's actors, whose packs name the files</param>
+    /// <param name="game">a game file (plain) by romfs path</param>
+    public Func<(List<byte[]> Files, IReadOnlySet<string>? Hair)>? ClothOf(PreviewModel shown, IReadOnlyList<string> actors, Func<string, byte[]?> game)
+    {
+        if (ReferenceEquals(shown, Plan?.Target)) return () => (GameClothPlayer.Files(actors, game), null);
+        if (!ReferenceEquals(shown, Preview) || Built is not { } built) return null;
+        var hair = Settings.Physics ? built.Hair?.Taken.Select(t => t.Mesh).ToHashSet(StringComparer.Ordinal) : null;   // a tail's strand too: it is the import's own
+        if (Finished is { } done) return () => (GameClothPlayer.Files(actors, p => done.Files.GetValueOrDefault(p) ?? game(p)), hair);
+        // the quick model hangs on the cloth's bones with physics off too; it is saved without
+        if (!Settings.Physics && (built.HasCloth || built.Hair != null)) return null;
+        return () =>
+        {
+            var files = GameClothPlayer.Files(actors, game);
+            if (built.WriteCloth() is not { } made) return (files, hair);
+            // its own hair hangs on helper bones too: from the document the save writes
+            var rule = built.Hair != null && files.Rule is { } doc ? JointHelperSeat.ReExpress(doc, built.Plan.Target, built.Skeleton, out _, [.. built.Hair.Bones]) ?? doc : null;
+            return (new GameClothPlayer.Cloth([made.Bphcl]) { Rule = rule }, hair);
+        };
+    }
     public CheckSubject? Subject { get; private set; }
     public CheckResult? Result { get; private set; }
+    /// The parts the game will show holes in (one-sided surfaces facing inward), found by the last check.
+    public IReadOnlyList<SeeThroughPart> Holes { get; private set; } = [];
 
     /// Plays the target's own animations on the built model and lists what stretches, clips or hangs loose.
     /// Null when there is nothing to check yet, or a newer check (or fit) replaced this one.
@@ -311,8 +416,9 @@ public sealed class ImportSession
             var bound = turns.Count == 0 ? CheckClips : CheckClips.Select(c => (ICheckClip)new TurnedCheckClip(c, plan.Target, turns)).ToList();
             var result = await Task.Run(() => SwapCheck.Run(subject, bound, null,
                 progress == null ? null : new SyncProgress<(double, string)>(p => progress.Report((0.1 + 0.9 * p.Item1, p.Item2))), cts.Token), cts.Token);
+            var holes = await Task.Run(() => SeeThrough.Flagged(SeeThrough.Measure(preview)));
             if (!_checks.IsCurrent(ticket) || !ReferenceEquals(Plan, plan)) return null;
-            Subject = subject; Result = result;
+            Subject = subject; Result = result; Holes = holes;
             return result;
         }
         catch (OperationCanceledException) { return null; }
@@ -403,7 +509,7 @@ public sealed class ImportSession
     }
 
     /// A window that closes stops what is still running for it.
-    public void Close() { _fits.Drop(); _builts.Drop(); _checks.Drop(); _checkCts?.Cancel(); _fitCts?.Cancel(); _saveCts?.Cancel(); }
+    public void Close() { DropFinished(); _fits.Drop(); _builts.Drop(); _checks.Drop(); _checkCts?.Cancel(); _fitCts?.Cancel(); _saveCts?.Cancel(); }
 
     // ------------------------------------------------------------------ save
 
@@ -420,8 +526,11 @@ public sealed class ImportSession
         if (Building) throw new InvalidOperationException("This model is already being saved.");
         Building = true;
         using var cts = _saveCts = new CancellationTokenSource();
+        _finishCts?.Cancel();
+        bool waited = false;
         try
         {
+            await _finishing.WaitAsync(cts.Token); waited = true;   // a finished preview still running stops first
             var settings = Settings with { };
             settings = settings with { Triangles = settings.TrianglesFor(plan) };
             // the one the preview showed, when it is of this plan as it is now (a change's rebuild may still be running)
@@ -435,7 +544,7 @@ public sealed class ImportSession
             writing.Commit();
             return output;
         }
-        finally { Building = false; _saveCts = null; }
+        finally { Building = false; _saveCts = null; if (waited) _finishing.Release(); }
     }
 
     /// The record of the last save made here; null: none yet.

@@ -133,11 +133,27 @@ public sealed class BuiltModel
 
         // 4b3. hair of its own: on the strands the player's cloth file simulates
         Physics.HairStrands? hair = null;
-        if (physics && cloth == null && Physics.HairStrands.On && plan.WritesAsSwap && Physics.HairStrands.Plan(studio, plan, merge) is { } found)
+        if (physics && cloth == null && Physics.HairStrands.On && plan.WritesAsSwap)
         {
-            hair = found; merge = merge.Placed(hair.Binds);
-            parts = hair.Weigh(parts, plan.Source, merge, out int swinging);
-            notes.Add($"physics: {hair.Strands.Count(s => !s.Tail)} strand(s) of hair{(hair.Strands.Any(s => s.Tail) ? " and the tail" : "")} move ({string.Join(", ", hair.Strands.Select(s => s.Name))}; {swinging:N0} vertices)" + (hair.Stiff.Count > 0 ? $"; {hair.Stiff.Count} more stay stiff" : ""));
+            var (still, unweighed) = (merge, parts);
+            try
+            {
+                var planned = Physics.HairStrands.Plan(studio, plan, merge, out bool tooCoarse);
+                if (tooCoarse) notes.Add("hair stays still: this model has too little detail to move well");
+                if (planned is { } found)
+                {
+                    hair = found; merge = merge.Placed(hair.Binds);
+                    parts = hair.Weigh(parts, plan.Source, merge, out int swinging);
+                    // the cloth file is written when the mod is saved: try it now, while the bones and weights can still be put back
+                    hair.Write(merge);
+                    notes.Add($"physics: {(tooCoarse ? "the tail moves" : $"{hair.Strands.Count(s => !s.Tail)} strand(s) of hair{(hair.Strands.Any(s => s.Tail) ? " and the tail" : "")} move")} ({string.Join(", ", hair.Strands.Select(s => s.Name))}; {swinging:N0} vertices)" + (hair.Stiff.Count > 0 ? $"; {hair.Stiff.Count} more stay stiff" : ""));
+                }
+            }
+            catch (Exception e)
+            {
+                warnings.Add($"The model's own hair couldn't be made to move ({e.Message}); it is built stiff.");
+                (merge, parts) = (still, unweighed); hair = null;
+            }
         }
 
         // 4c. each part's weight count as it will be written: the game draws a material only with the weight counts its
@@ -147,6 +163,9 @@ public sealed class BuiltModel
             string? Mat(int i) => i < plan.Materials.PartMaterial.Length && plan.Materials.PartMaterial[i] >= 0 && plan.Materials.PartMaterial[i] < plan.Materials.Materials.Count ? plan.Materials.For(i).Borrowed : null;
             parts = parts.Select((m, i) => Mat(i) is { } mat && counts.TryGetValue(mat, out var c) ? LimitInfluences(m, c) : m).ToList();
         }
+
+        // 4d. second sides last: every step above matches parts to the file by their vertex count
+        parts = parts.Select(m => plan.Sides(m.Name) > 1 ? SurfaceFix.Apply(m, SurfaceMode.BothSides) : m).ToList();
 
         // 5. a skinning matrix for every bone a kept part uses
         foreach (var (m, i) in parts.Select((m, i) => (m, i)))

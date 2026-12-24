@@ -153,8 +153,9 @@ public sealed class BfresBuilder
     /// A picture bigger than the game's characters have is shrunk to their biggest (<see cref="ColourPipeline.FitGame"/>).
     static PreparedTexture Encode(Materials.TextureWrite tw, int threads)
     {
-        var use = tw.Srgb ? TextureUse.Colour : TextureUse.Data; var alpha = AlphaFor(tw); var img = ColourPipeline.FitGame(tw.Image!, use, alpha);
-        var p = ColourPipeline.Prepare(new TextureRequest(tw.Name, img, use, alpha, tw.Cutoff) { Threads = threads, Cache = true, AlphaKnown = tw.Alpha != null });
+        bool normal = !tw.Srgb && tw.Name.EndsWith("_Nrm", StringComparison.Ordinal);
+        var use = tw.Srgb ? TextureUse.Colour : normal ? TextureUse.Normal : TextureUse.Data; var alpha = AlphaFor(tw); var img = ColourPipeline.FitGame(tw.Image!, use, alpha);
+        var p = ColourPipeline.Prepare(new TextureRequest(tw.Name, img, use, alpha, tw.Cutoff) { Threads = threads, Cache = true, AlphaKnown = tw.Alpha != null, Format = normal ? BntxBuilder.Format.Bc5Unorm : null });
         return ReferenceEquals(img, tw.Image) ? p : p with { Note = $"{p.Note}; made {img.W}x{img.H} from {tw.Image!.W}x{tw.Image.H}, the biggest the game draws on a character" };
     }
 

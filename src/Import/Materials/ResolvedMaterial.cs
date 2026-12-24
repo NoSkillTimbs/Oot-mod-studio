@@ -34,6 +34,8 @@ public enum SlotSource
     Neutral,
     /// The part's own glow (emission colour) image: <see cref="ResolvedMaterial.Emissive"/>.
     Emissive,
+    /// The file's own normal map: <see cref="ResolvedMaterial.Normal"/>.
+    Normal,
 }
 
 // Thin: a thickness of 0.05 (see MaterialResolver.IsThickness). Average: one flat value, the borrowed material's own
@@ -96,6 +98,8 @@ public sealed class ResolvedMaterial
     public string? ShadingFrom { get; set; }
     /// The file's glow image (sRGB) going into the borrowed material's emission colour slot, or null.
     public RgbaImage? Emissive { get; set; }
+    /// The file's normal map as the game reads it (<see cref="NormalDirection"/>), or null.
+    public RgbaImage? Normal { get; set; }
     public bool IsGreyFallback => BaseFrom == BaseColourSource.Grey;
 }
 
@@ -105,6 +109,8 @@ public sealed class MaterialPlan
     public List<ResolvedMaterial> Materials { get; } = [];
     /// Per fitted part (FittedModel.Meshes order): index into <see cref="Materials"/>.
     public int[] PartMaterial { get; init; } = [];
+    /// The target's game materials by name: a part is drawn with the render settings of the one it borrows.
+    public Dictionary<string, GameMaterial> Games { get; } = new(StringComparer.Ordinal);
     /// Same-character edits only: per part name, whether it uses flat detail maps (the switch's state) and whether it
     /// was found re-UV'd (the switch's default).
     public Dictionary<string, (bool Flat, bool ReUv)> DetailSwitches { get; } = new(StringComparer.Ordinal);
@@ -131,6 +137,7 @@ public sealed class MaterialPlan
             };
             string tr = r.Transparency switch { Transparency.CutOut => $"cut-out {r.Cutoff:0.##}", Transparency.SeeThrough => "see-through", _ => "solid" };
             string detail = r.UseGameMaterial ? "game material unchanged"
+                : r.Normal != null ? "the file's normal map"
                 : r.FlatDetail ? (DetailSwitches.TryGetValue(parts[i].Name, out var sw) && sw.ReUv ? "flat detail maps (UVs differ from the game's)" : "flat detail maps")
                 : r.Slots.Any(s => s.Source == SlotSource.MadeFrom) ? "made-from detail maps"
                 : r.Slots.Any(s => s.Source == SlotSource.Keep && s.Sampler != "_a0") && SameCharacter ? "game detail maps" : "flat detail maps";

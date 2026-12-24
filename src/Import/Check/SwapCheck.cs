@@ -111,11 +111,19 @@ public sealed class GameCheckClip(SkeletalClip clip, string archive, PreviewMode
     public SkeletalClip Clip => clip;
     public string Name => clip.Name;
     public string Archive => archive;
+    /// The bones whose tracks the build leaves out of the clips it writes (an import's hair and tail hang on them): they stay at rest.
+    public Func<IReadOnlyCollection<string>?>? Still { get; init; }
     public int FrameCount => Math.Max(1, clip.FrameCount);
 
     public void Sample(PreviewModel model, float frame, Pose pose)
     {
-        if (baked != null && !ReferenceEquals(model, baked)) { _played.GetValue(model, m => new(skeleton ?? baked, m)).Sample(clip, frame, pose); return; }
+        if (baked != null && !ReferenceEquals(model, baked)) 
+        {
+            _played.GetValue(model, m => new(skeleton ?? baked, m)).Sample(clip, frame, pose);
+            foreach (var name in Still?.Invoke() ?? [])
+                if (model.Bone(name) is var i and >= 0) (pose.Scale[i], pose.Rotation[i], pose.Translation[i]) = (model.Bones[i].Scale, model.Bones[i].Rotation, model.Bones[i].Translation);
+            return;
+        }
         var b = _bindings.GetValue(model, m => GamePlayback.Bind(clip, m, BuildPlayback.Own));
         b.ResetUnbound(pose);
         clip.Sample(frame, pose, b);
@@ -209,15 +217,15 @@ public sealed class CheckSubject
             var flags = new bool[n];
             if (ClothName.IsMatch(pm.Name + " " + mat)) { Array.Fill(flags, true); return flags; }
             var sm = i < src.Meshes.Count ? src.Meshes[i] : null;
-            if (sm == null || sm.VertexCount != n || sm.Weights.Length < n * K) return flags;
+            if (sm == null || sm.VertexCount * plan.Sides(pm.Name) != n || sm.Weights.Length < sm.VertexCount * K) return flags;
             int ph = 0;
             for (int v = 0; v < n; v++)
             {
                 float w = 0;
                 for (int k = 0; k < K; k++)
                 {
-                    int b = sm.BoneIndices[v * K + k];
-                    if (sm.Weights[v * K + k] > 0 && b >= 0 && b < src.Bones.Count && ClothBone.IsMatch(src.Bones[b].Name)) w += sm.Weights[v * K + k];
+                    int s = v % sm.VertexCount * K + k, b = sm.BoneIndices[s];
+                    if (sm.Weights[s] > 0 && b >= 0 && b < src.Bones.Count && ClothBone.IsMatch(src.Bones[b].Name)) w += sm.Weights[s];
                 }
                 if (w >= 0.3f) { flags[v] = true; ph++; }
             }
@@ -239,16 +247,17 @@ public sealed class CheckSubject
         float[]? Reach(int i)
         {
             var sm = i < src.Meshes.Count ? src.Meshes[i] : null;
-            if (sm == null || sm.VertexCount != model.Meshes[i].Positions.Length || sm.Weights.Length < sm.VertexCount * K || sj.Length == 0) return null;
-            var r = new float[sm.VertexCount];
+            int n = model.Meshes[i].Positions.Length;
+            if (sm == null || sm.VertexCount * plan.Sides(model.Meshes[i].Name) != n || sm.Weights.Length < sm.VertexCount * K || sj.Length == 0) return null;
+            var r = new float[n];
             for (int v = 0; v < r.Length; v++)
             {
                 float d = float.MaxValue, own = 0;
                 for (int k = 0; k < K; k++)
                 {
-                    int b = sm.BoneIndices[v * K + k];
-                    if (b >= 0 && b < hangs.Length && hangs[b]) own += sm.Weights[v * K + k];
-                    if (sm.Weights[v * K + k] >= 0.25f && b >= 0 && b < sj.Length) d = Math.Min(d, SwapCheck.SegmentDistance(sj, sk, b, sm.Positions[v]));
+                    int s = v % sm.VertexCount * K + k, b = sm.BoneIndices[s];
+                    if (b >= 0 && b < hangs.Length && hangs[b]) own += sm.Weights[s];
+                    if (sm.Weights[s] >= 0.25f && b >= 0 && b < sj.Length) d = Math.Min(d, SwapCheck.SegmentDistance(sj, sk, b, sm.Positions[v % sm.VertexCount]));
                 }
                 r[v] = own >= 0.3f ? float.PositiveInfinity : d == float.MaxValue ? 0 : d * plan.Fitted.Scale;
             }

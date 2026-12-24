@@ -1,4 +1,5 @@
 using System.Numerics;
+using OotModStudio.Import.Physics;
 using OotModStudio.Mods;
 using OotModStudio.Preview;
 
@@ -69,10 +70,18 @@ public static class ImportEquipment
             }
             made.Add((path, Move(have, had, points, path == import.NewModel ? report : null)));
         }
-        var plan = ModelSwap.PlanImport(studio, import.Player, target.Root, made[0].Plain, null, new ModelSwap.ImportSwapOptions { CutsceneFilter = a => ModdedRomfs.Override(target.Root, a) != null });
+        var build = BuildRecords.ForMod(target.Root).GetValueOrDefault(key)?.Build; var strands = new List<string>(); var still = new List<string>();
+        // its own hair and tail keep their place: Link's clips and helper bones would turn them back to his cap and belt
+        if (build is { MadeFrom: null } && ModdedRomfs.Override(target.Root, ResourcePaths.Cloth(import.Player)) != null
+            && ModdedRomfs.ReadGame(studio, key)?.Plain is { } his && ModdedRomfs.ReadGame(studio, ResourcePaths.Cloth(import.Player))?.Plain is { } cloth)
+        {
+            var player = PreviewModelLoader.Load(his);
+            strands = HairStrands.BonesOf(player, PreviewModelLoader.Load(made[0].Plain), cloth); still = HairStrands.StillOf(player, strands);
+        }
+        var plan = ModelSwap.PlanImport(studio, import.Player, target.Root, made[0].Plain, null, new ModelSwap.ImportSwapOptions { CutsceneFilter = a => ModdedRomfs.Override(target.Root, a) != null, Strands = strands });
         plan.Plan.Ocarina = points.GetValueOrDefault(OcarinaHold.Point);
-        var held = Held(points);
-        var turns = ImportSettings.HandTurnsOf(BuildRecords.ForMod(target.Root).GetValueOrDefault(key)?.Build);
+        List<string> held = [.. Held(points).Union(still)];
+        var turns = ImportSettings.HandTurnsOf(build);
         foreach (var (path, plain) in ModelSwap.ImportFiles(studio, plan, made[0].Plain, held, turns: turns))
             made.Add((path, Anim.PlayedSets.KeepChanged(target.Root, path, plain, p => ModdedRomfs.Read(studio, p, target.Root) is { FromMod: true } f ? f.Plain : null, res.Notes)));
         res.Warnings.AddRange(plan.Warnings);

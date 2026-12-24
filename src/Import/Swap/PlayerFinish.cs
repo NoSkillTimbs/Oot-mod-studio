@@ -43,7 +43,7 @@ public static class PlayerFinish
 
     /// The cloth the hair fit is for: its romfs path, where it comes from, and its own ranges kept from an earlier
     /// fit (the side-file record, <see cref="HairFitStore"/>; null: the file's ranges are its own).
-    public sealed record HairCloth(string Path, ClothOrigin Origin, IReadOnlyDictionary<string, float[]>? Own = null);
+    public sealed record HairCloth(string Path, ClothOrigin Origin, IReadOnlyDictionary<string, float[]>? Own = null, IReadOnlySet<string>? Meshes = null);
 
     /// Where the equipment is: the back attach point's turn (degrees; taken out again for the hair, the game drops
     /// it: <see cref="HairOverEquipment.AsTheGameDrawsIt"/>), and whether the model's attach points are still to be
@@ -201,7 +201,7 @@ public static class PlayerFinish
         // 4) long hair over the equipment, from the cloth as it is now (B13) and the fitted model; 5) the pack's list
         if (i.Policy.HairOverEquipment && i.Hair is { } h && o.Final(h.Path) is { } cloth)
         {
-            var step = HairOverEquipment.Step(i.Player, cloth, h.Path, o.Final(ch.Model)!, o.Final(i.PackPath), i.Current, i.Game, h.Own, i.HairSettings, i.Placement.BackTurn, o);
+            var step = HairOverEquipment.Step(i.Player, cloth, h.Path, o.Final(ch.Model)!, o.Final(i.PackPath), i.Current, i.Game, h.Own, i.HairSettings, i.Placement.BackTurn, o, h.Meshes);
             if (step is var (hairFit, newPack))
             {
                 o.HairFit = hairFit; o.HairStart = cloth;

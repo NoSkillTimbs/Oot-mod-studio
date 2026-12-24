@@ -34,6 +34,7 @@ public sealed class AnimGlb
         }
         // the exporter writes a file (and its pictures beside it): made in the temp folder, read back, removed
         string temp = Path.Combine(AppPaths.Temp, "anim-export", Guid.NewGuid().ToString("N")[..10]);
+        UnpackedCopies.App.Use(temp);
         try
         {
             string file = Path.Combine(temp, "model.glb");

@@ -55,6 +55,25 @@ public sealed class PreviewBone
     public bool Visible { get; init; } = true;
 }
 
+/// Which side of a surface the game draws (gsys_render_state_display_face). Counter-clockwise is the front.
+public enum DrawnFaces { Front, Both, Back, None }
+
+/// The settings of a game material's shader that the preview draws beside its maps, read from the file.
+public sealed record PreviewShading
+{
+    public bool Emits { get; init; }
+    public float EmissionStrength { get; init; } = 1;
+    /// Soft skin: the shader colours its light through a skin LUT (_slt0).
+    public bool Skin { get; init; }
+    /// ns_param_color0..5.
+    public Vector3?[] ParamColours { get; init; } = new Vector3?[6];
+    /// Which of them colours the light that scatters in the surface, and that shines through it; -1: a texture, a LUT, unset.
+    public int ScatterParam { get; init; } = -1;
+    public int TransmissionParam { get; init; } = -1;
+    public Vector3 Scatter => ScatterParam >= 0 && ParamColours[ScatterParam] is { } c ? c : Vector3.Zero;
+    public Vector3 Transmission => TransmissionParam >= 0 && ParamColours[TransmissionParam] is { } c ? c : Vector3.Zero;
+}
+
 public sealed class PreviewMaterial
 {
     public required string Name { get; init; }
@@ -65,6 +84,12 @@ public sealed class PreviewMaterial
     public bool AlphaTest { get; set; }
     public float AlphaRef { get; set; } = 0.5f;
     public bool Translucent { get; set; }
+    /// The sides the game draws; a file with no such setting is drawn from both.
+    public DrawnFaces Faces { get; set; } = DrawnFaces.Both;
+    public PreviewShading Shading { get; set; } = new();
+    /// The game material an import borrows, for the rules that go by name (eyes); null: <see cref="Name"/>.
+    public string? Borrowed { get; init; }
+    public string RuleName => Borrowed ?? Name;
     /// Set when the shader takes the albedo from a constant (ns_albedo_select 110..115 = ns_param_color0..5) instead of a texture.
     public Vector3? ConstantAlbedo { get; set; }
     /// ns_param_color0: the material's base colour parameter, used when its albedo texture doesn't exist in the game
@@ -246,6 +271,32 @@ public static class PreviewModelLoader
         return (fast, full, sw.Elapsed.TotalMilliseconds, fullMs);
     }
 
+    static PreviewShading ShadingOf(Syroot.NintenTools.NSW.Bfres.Material m, PreviewMaterial pmat)
+    {
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (m.ShaderAssign is { } sa)
+            for (int q = 0; q < sa.ShaderOptions.Count; q++)
+                if (sa.ShaderOptionDict.GetKey(q) is { } k && sa.ShaderOptions[q] is { } v) options[k] = v;
+        int Select(string option) => options.TryGetValue(option, out var v) && int.TryParse(v, out int n) && n is >= 110 and <= 115 ? n - 110 : -1;
+        var colours = new Vector3?[6];
+        float strength = 1;
+        if (m.ShaderParamData is { } pd)
+            foreach (var p in m.ShaderParams ?? [])
+            {
+                int at = p.DataOffset;
+                if (p.Name.StartsWith("ns_param_color", StringComparison.Ordinal) && int.TryParse(p.Name.AsSpan("ns_param_color".Length), out int c) && c is >= 0 and < 6 && at + 12 <= pd.Length)
+                    colours[c] = new Vector3(BitConverter.ToSingle(pd, at), BitConverter.ToSingle(pd, at + 4), BitConverter.ToSingle(pd, at + 8));
+                else if (p.Name == "ns_emission_intensity" && at + 4 <= pd.Length) strength = BitConverter.ToSingle(pd, at);
+            }
+        return new PreviewShading
+        {
+            ParamColours = colours, EmissionStrength = float.IsFinite(strength) ? Math.Clamp(strength, 0, 4) : 1,
+            Emits = options.GetValueOrDefault("ns_enable_emission") == "True",
+            Skin = options.GetValueOrDefault("ns_soft_diffuse_scatter_color_select") == "1500" && pmat.Textures.ContainsKey("_slt0"),
+            ScatterParam = Select("ns_sanda_sss_scatter_color_select"), TransmissionParam = Select("ns_transmission_color_select"),
+        };
+    }
+
     /// <paramref name="fullHelper"/>: decode through Syroot's VertexBufferHelper (every attribute of the buffer) as
     /// before; the default reads only the attributes the preview uses (VertexReader), with the same values.
     internal static PreviewModel FromRes(ResFile res, string? name, bool fullHelper)
@@ -286,6 +337,7 @@ public static class PreviewModelLoader
                         case "gsys_alpha_test_enable": pmat.AlphaTest = ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.String ? ri.GetValueStrings().FirstOrDefault() == "true" : ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.Int32 && ri.GetValueInt32s().FirstOrDefault() != 0; break;
                         case "gsys_alpha_test_value": if (ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.Single) pmat.AlphaRef = ri.GetValueSingles().FirstOrDefault(0.5f); else if (ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.String && float.TryParse(ri.GetValueStrings().FirstOrDefault(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var av)) pmat.AlphaRef = av; break;
                         case "gsys_render_state_mode": pmat.Translucent = ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.String && ri.GetValueStrings().FirstOrDefault() is "translucent" or "custom"; break;
+                        case "gsys_render_state_display_face": if (ri.Type == Syroot.NintenTools.NSW.Bfres.RenderInfoType.String) pmat.Faces = ri.GetValueStrings().FirstOrDefault() switch { "front" => DrawnFaces.Front, "back" => DrawnFaces.Back, "none" => DrawnFaces.None, _ => DrawnFaces.Both }; break;
                     }
                 }
             }
@@ -336,6 +388,8 @@ public static class PreviewModelLoader
                                 pmat.ConstantAlbedo = new Vector3(BitConverter.ToSingle(pd, sp.DataOffset), BitConverter.ToSingle(pd, sp.DataOffset + 4), BitConverter.ToSingle(pd, sp.DataOffset + 8));
                         }
             }
+            catch { }
+            try { pmat.Shading = ShadingOf(m, pmat); }
             catch { }
             pm.Materials.Add(pmat);
         }

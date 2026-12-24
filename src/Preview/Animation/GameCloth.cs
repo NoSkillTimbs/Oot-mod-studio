@@ -11,19 +11,35 @@ namespace OotModStudio.Preview.Animation;
 /// capsule/sphere collidables on the body bones (particle radius + shape radius; each particle against the collidables
 /// its collision mask names). It reproduces what the game's own data asks for, closely enough to measure how a garment
 /// moves (flare, flip-up, legs through it, whip speed) and to compare a tuned copy against the original; it is not the
-/// Havok solver itself (bend constraints are left out, and helper bones the character's HelperBoneParam turns are not).
+/// Havok solver itself (transitions, volumes, compressible links, planes and wind are left out, and helper bones the
+/// character's HelperBoneParam turns only move when the caller has turned them).
 public sealed class GameCloth
 {
     public sealed record Link(int A, int B, float Rest, float Stiffness);
     public sealed record Local(int Particle, float MaxDistance, float Stiffness, int MaxOffset, int StiffnessOffset);
     public sealed record Collider(string Name, string Bone, Matrix4x4 Offset, Vector3 Start, Vector3 End, float Radius, int Index, int RadiusOffset = -1);
 
+    /// Two particles across a fold, free between two distances: nearer than <paramref name="Min"/> they are pushed apart
+    /// (the cloth can't fold shut), further than <paramref name="Max"/> pulled together. Both stiffnesses are stored like a
+    /// standard link's, divided by the two inverse masses (in all of the game's 45468 they come to exactly 1).
+    public sealed record BendLink(int A, int B, float Min, float Max, float Bend, float Stretch);
+
+    /// A fold between two triangles A-C-D and B-D-C that share the edge C-D, held at the angle it has at rest.
+    /// The weights (A + B = 1, C + D = -1) are those of the point where the lines A-B and C-D cross with the two triangles laid
+    /// flat, so wA A + wB B + wC C + wD D is how far the fold stands out of flat: nothing when flat, along the fold's normal
+    /// when bent. <paramref name="Height"/> is how far it stands out at rest.
+    /// <param name="Stiffness">as the file has it: negative, and divided by the sum of the free particles' inverse masses</param>
+    public sealed record Fold(int A, int B, int C, int D, float WA, float WB, float WC, float WD, float Stiffness, float Height);
+
     /// One step of a solve iteration.
-    public enum Pass { Links, Stretch, LocalRange, Collide }
+    public enum Pass { Links, Stretch, LocalRange, Collide, BendLinks, Folds }
 
     public sealed class Mesh
     {
         public required string Name { get; init; }
+        /// Where the file's own skeleton has its bones at bind. Everything else in the file (rest positions, skin, shapes, the
+        /// bones on their triangles) is measured from these places, not from those of the model that wears the cloth.
+        public Dictionary<string, Matrix4x4> Bind { get; init; } = new(StringComparer.Ordinal);
         public required Vector3[] Rest { get; init; }            // model space, bind pose
         public required bool[] Fixed { get; init; }
         public required float[] Radius { get; init; }
@@ -35,6 +51,9 @@ public sealed class GameCloth
         public required List<Link> Links { get; init; }
         public required List<Link> Stretch { get; init; }
         public required List<Local> Locals { get; init; }
+        /// What keeps hair, caps, belts and collars from folding up (skirts have neither).
+        public List<BendLink> BendLinks { get; } = [];
+        public List<Fold> Folds { get; } = [];
         public required List<Collider> Colliders { get; init; }
         /// Bones the cloth writes (the simulated triangles drive them): in the reference skin they are replaced by
         /// their nearest bone the cloth doesn't write.
@@ -168,8 +187,11 @@ public sealed class GameCloth
                 }
                 if (byParticle.All(x => x != null)) simSkin = byParticle;
             }
+            var bind = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);
+            foreach (var (bone, w) in m.Skeleton.Bones.Zip(cf.PoseWorld(m.Skeleton))) bind.TryAdd(bone.Name, w);
             var mesh = new Mesh
             {
+                Bind = bind,
                 SimSkin = simSkin, SkinRest = skinRest,
                 Triangles = tris.ToArray(), Drag = drag, SurfaceDensity = sd, SurfaceDensityOffset = sdOff,
                 Driven = m.Skeleton.Bones.Where(b => b.Driven).Select(b => b.Name).ToHashSet(StringComparer.Ordinal),
@@ -184,7 +206,8 @@ public sealed class GameCloth
                 int c = t.SlotItem(cf.Elem(cs, i).Offset);
                 var co = cf.ItemObj(c);
                 string cls = t.TypeName(co.Type);
-                pass[i] = cls switch { "hclStandardLinkConstraintSet" => Pass.Links, "hclStretchLinkConstraintSet" => Pass.Stretch, "hclLocalRangeConstraintSet" => Pass.LocalRange, _ => null };
+                pass[i] = cls switch { "hclStandardLinkConstraintSet" => Pass.Links, "hclStretchLinkConstraintSet" => Pass.Stretch, "hclLocalRangeConstraintSet" => Pass.LocalRange,
+                                        "hclBendLinkConstraintSet" => Pass.BendLinks, "hclBendStiffnessConstraintSet" => Pass.Folds, _ => null };
                 if (cls is "hclStandardLinkConstraintSet" or "hclStretchLinkConstraintSet")
                 {
                     var (la, nl, lt) = cf.Arr(co, "links");
@@ -196,6 +219,22 @@ public sealed class GameCloth
                         int o = cf.Elem(la, k).Offset;
                         list.Add(new Link(BinaryPrimitives.ReadUInt16LittleEndian(t.Data.AsSpan(o + fa)), BinaryPrimitives.ReadUInt16LittleEndian(t.Data.AsSpan(o + fb)), cf.F32(o + fr), cf.F32(o + fs)));
                         offs.Add(o + fs);
+                    }
+                }
+                else if (cls is "hclBendLinkConstraintSet" or "hclBendStiffnessConstraintSet")
+                {
+                    var (la, nl, lt) = cf.Arr(co, "links");
+                    for (int k = 0; k < nl; k++)
+                    {
+                        int o = cf.Elem(la, k).Offset;
+                        int U(string f) => BinaryPrimitives.ReadUInt16LittleEndian(t.Data.AsSpan(o + t.Field(lt, f)!.Value.Offset));
+                        float F(string f) => cf.F32(o + t.Field(lt, f)!.Value.Offset);
+                        int a = U("particleA"), b = U("particleB");
+                        if (a >= npos || b >= npos) continue;
+                        if (cls == "hclBendLinkConstraintSet") { mesh.BendLinks.Add(new BendLink(a, b, F("bendMinLength"), F("stretchMaxLength"), F("bendStiffness"), F("stretchStiffness"))); continue; }
+                        int c2 = U("particleC"), d = U("particleD");
+                        if (c2 >= npos || d >= npos) continue;
+                        mesh.Folds.Add(new Fold(a, b, c2, d, F("weightA"), F("weightB"), F("weightC"), F("weightD"), F("bendStiffness"), FoldHeight(rest[a], rest[b], rest[c2], rest[d], F("restCurvature"))));
                     }
                 }
                 else if (cls == "hclLocalRangeConstraintSet")
@@ -252,6 +291,15 @@ public sealed class GameCloth
         }
     }
 
+    /// How far a fold stands out at rest, from the curvature the file keeps for it. In every fold of the game's files that is
+    /// 2 sin(angle / 2) over the sum of the two triangles' heights above the shared edge (the usual discrete curvature: edge
+    /// length x bend over area), with the sign against the normal; times both heights it is the length of the weighted sum.
+    public static float FoldHeight(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float restCurvature)
+    {
+        float edge = Vector3.DistanceSquared(c, d);
+        return edge < 1e-14f ? 0 : -restCurvature * Vector3.Cross(c - a, d - a).Length() * Vector3.Cross(d - b, c - b).Length() / edge;
+    }
+
     /// A triangle's frame (row vectors): x along a->b, z its normal, origin at a. A bone the cloth writes keeps its bind
     /// offset from its triangle's frame.
     public static Matrix4x4 Frame(Vector3 a, Vector3 b, Vector3 c)
@@ -274,16 +322,27 @@ public sealed class GameCloth
         readonly Mesh _m;
         readonly (int Bone, float W, Vector3 Local)[][] _skin;
         readonly int[] _colBone;
+        readonly bool[] _leftOut;
         public Vector3[] P { get; }
         Vector3[] _prev;
         public Vector3[] Ref { get; }
         public Matrix4x4[] ColliderWorld { get; }
         bool _primed;
+        readonly PreviewModel _model;
+        readonly bool _modelBind;
         public Mesh Data => _m;
 
-        public Sim(PreviewModel model, Mesh mesh)
+        /// A bone's place at bind, as the numbers of the cloth file mean it: from the file's own skeleton, or the model's for
+        /// a bone that skeleton doesn't have. An import with its own proportions wears a cloth made for other joints: from the
+        /// model's bind its particles would hang beside the bones they belong to.
+        public Matrix4x4 Bind(int bone) => !_modelBind && _m.Bind.TryGetValue(_model.Bones[bone].Name, out var w) ? w : _model.Bones[bone].BindWorld;
+        Matrix4x4 InverseBind(int bone) => !_modelBind && _m.Bind.TryGetValue(_model.Bones[bone].Name, out var w) && Matrix4x4.Invert(w, out var inv) ? inv : _model.Bones[bone].InverseBind;
+
+        /// <param name="modelBind">measure from the model's bind pose instead of the file's (how this solver did it before, to
+        /// compare with; on a character in her own cloth the two are the same places)</param>
+        public Sim(PreviewModel model, Mesh mesh, bool modelBind = false)
         {
-            _m = mesh;
+            _m = mesh; _model = model; _modelBind = modelBind;
             int n = mesh.Rest.Length;
             P = new Vector3[n]; _prev = new Vector3[n]; Ref = new Vector3[n];
             _skin = new (int, float, Vector3)[n][];
@@ -305,7 +364,7 @@ public sealed class GameCloth
                 {
                     float tot = own.Sum(x => x.W);
                     var at = mesh.SkinRest?[i] ?? mesh.Rest[i];
-                    _skin[i] = own.Select(x => (model.Bone(x.Bone), x.W / tot, Vector3.Transform(at, model.Bones[model.Bone(x.Bone)].InverseBind))).ToArray();
+                    _skin[i] = own.Select(x => (model.Bone(x.Bone), x.W / tot, Vector3.Transform(at, InverseBind(model.Bone(x.Bone))))).ToArray();
                     continue;
                 }
                 var best = verts.MinBy(x => Vector3.DistanceSquared(x.P, mesh.Rest[i]));
@@ -320,11 +379,15 @@ public sealed class GameCloth
                 }
                 if (ws.Count == 0) ws[Body(model.Bone("Waist"))] = 1;
                 float sum = ws.Values.Sum();
-                _skin[i] = ws.Select(kv => (kv.Key, kv.Value / sum, Vector3.Transform(mesh.Rest[i], model.Bones[kv.Key].InverseBind))).ToArray();
+                _skin[i] = ws.Select(kv => (kv.Key, kv.Value / sum, Vector3.Transform(mesh.Rest[i], InverseBind(kv.Key)))).ToArray();
             }
             _colBone = mesh.Colliders.Select(c => model.Bone(c.Bone)).ToArray();
             ColliderWorld = new Matrix4x4[mesh.Colliders.Count];
+            _leftOut = new bool[mesh.Colliders.Count];
         }
+
+        /// The shapes the cloth passes through from now on, as the game switches a stowed piece's with the piece.
+        public void LeaveOut(Func<Collider, bool> shape) { for (int c = 0; c < _leftOut.Length; c++) _leftOut[c] = shape(_m.Colliders[c]); }
 
         /// One game frame: <paramref name="world"/> are the model's bone world matrices this frame (character placement
         /// included), <paramref name="dt"/> the frame time.
@@ -378,6 +441,8 @@ public sealed class GameCloth
                         case Pass.Stretch: foreach (var l in _m.Stretch) Solve(l, true, false); break;
                         case Pass.LocalRange: LocalRange(); break;
                         case Pass.Collide: Collide(); break;
+                        case Pass.BendLinks when Bends: foreach (var l in _m.BendLinks) Solve(l); break;
+                        case Pass.Folds when Bends: foreach (var f in _m.Folds) Solve(f); break;
                     }
                 return;
             }
@@ -396,6 +461,9 @@ public sealed class GameCloth
         /// The file's own order of constraints and collisions (<see cref="Mesh.Execution"/>) instead of
         /// <see cref="CollideLast"/>'s.
         public bool FileOrder { get; set; }
+
+        /// The file's bend links and folds, where <see cref="FileOrder"/> comes to them (false: left out, as before that was read).
+        public bool Bends { get; init; } = true;
 
         void LocalRange()
         {
@@ -416,6 +484,7 @@ public sealed class GameCloth
                 if (_m.Fixed[i]) continue;
                 for (int c = 0; c < _m.Colliders.Count; c++)
                 {
+                    if (_leftOut[c]) continue;
                     var col = _m.Colliders[c];
                     if (col.Index < 32 && (_m.Masks[i] & (1u << col.Index)) == 0) continue;
                     var a = Vector3.Transform(col.Start, ColliderWorld[c]); var b = Vector3.Transform(col.End, ColliderWorld[c]);
@@ -440,6 +509,40 @@ public sealed class GameCloth
             float s = Math.Clamp(massScaled ? l.Stiffness * (wa + wb) : l.Stiffness, 0, 1);
             var corr = d / dl * ((dl - l.Rest) * s / (wa + wb));
             P[l.A] += corr * wa; P[l.B] -= corr * wb;
+        }
+
+        float Free(int i) => _m.Fixed[i] ? 0 : Math.Max(_m.InvMass[i], 1e-6f);
+
+        void Solve(BendLink l)
+        {
+            var d = P[l.B] - P[l.A]; float dl = d.Length();
+            if (dl < 1e-7f || (dl >= l.Min && dl <= l.Max)) return;
+            float wa = Free(l.A), wb = Free(l.B), w = wa + wb;
+            if (w == 0) return;
+            var (to, stored) = dl < l.Min ? (l.Min, l.Bend) : (l.Max, l.Stretch);
+            var corr = d / dl * ((dl - to) * Math.Clamp(stored * w, 0, 1) / w);
+            P[l.A] += corr * wa; P[l.B] -= corr * wb;
+        }
+
+        /// Havok's code isn't at hand; this is the position-based form its numbers fit. Each particle moves by stored stiffness
+        /// x weight x inverse mass x what the fold is off by. Stored stiffness x the free inverse masses' sum is 0.2 for most folds
+        /// of the game and never over 4: the 4 s / (sum of inverse masses) of Mueller's bending constraint (Position Based
+        /// Dynamics, 2007) with s from 0 to 1. That closes the share stiffness x (sum of weight^2 x inverse mass) of the
+        /// gap; uneven weights bring it over 1, which would swing past the rest angle, so it ends there.
+        void Solve(Fold f)
+        {
+            Vector3 a = P[f.A], b = P[f.B], c = P[f.C], d = P[f.D];
+            Vector3 na = Vector3.Cross(c - a, d - a), nb = Vector3.Cross(d - b, c - b);
+            if (na.LengthSquared() < 1e-16f || nb.LengthSquared() < 1e-16f) return;
+            var n = Vector3.Normalize(na) + Vector3.Normalize(nb);
+            if (n.LengthSquared() < 1e-6f) return;                              // folded shut: no side to open to
+            n = Vector3.Normalize(n);
+            float wa = Free(f.A) * f.WA, wb = Free(f.B) * f.WB, wc = Free(f.C) * f.WC, wd = Free(f.D) * f.WD;
+            float sum = wa * f.WA + wb * f.WB + wc * f.WC + wd * f.WD;
+            if (sum <= 0) return;
+            float off = Vector3.Dot(a * f.WA + b * f.WB + c * f.WC + d * f.WD, n) - f.Height;
+            var corr = n * (off * Math.Clamp(-f.Stiffness * sum, 0, 1) / sum);
+            P[f.A] -= corr * wa; P[f.B] -= corr * wb; P[f.C] -= corr * wc; P[f.D] -= corr * wd;
         }
 
         static Vector3 Closest(Vector3 p, Vector3 a, Vector3 b)

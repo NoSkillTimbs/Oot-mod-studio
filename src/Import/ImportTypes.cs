@@ -22,12 +22,14 @@ public sealed class SourceBone
 
 public sealed class SourceMaterial
 {
-    public required string Name { get; init; }
+    public required string Name { get; set; }
     /// Absolute paths of image files (diffuse/albedo, normal, ...) when found on disk; null when missing.
     public string? AlbedoFile { get; set; }
     public string? NormalFile { get; set; }
     /// Raw RGBA8 of an embedded image (FBX/GLB can embed), with its size; used when there's no file.
     public (int W, int H, byte[] Rgba)? EmbeddedAlbedo { get; set; }
+    /// An embedded normal map; used when there's no file.
+    public (int W, int H, byte[] Rgba)? EmbeddedNormal { get; set; }
     /// When the source is a game model: its base colour texture (romfs Tex/&lt;name&gt;), which is the file's own image.
     public string? GameTexture { get; set; }
     /// The file's material colour (linear; Blender's Base Color, glTF baseColorFactor, FBX diffuse).

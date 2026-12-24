@@ -26,6 +26,8 @@ public sealed class ResolveInput
     public IReadOnlyList<(string Material, MeshData Mesh)> GameParts { get; init; } = [];
     /// Same-character edits: the user's "flat detail maps" switch per part name (missing = the default: on when re-UV'd).
     public IReadOnlyDictionary<string, bool>? FlatDetail { get; init; }
+    /// The user's choices for single parts (material, transparency, cut-off).
+    public IReadOnlyDictionary<string, Mesh.PartFix>? PartFixes { get; init; }
     /// Image file reader (tests can replace it).
     public Func<string, (RgbaImage? Image, string? Error)> LoadFile { get; init; } = f => (ImageFiles.Load(f, out var e), e);
 }
@@ -72,8 +74,11 @@ public static class MaterialResolver
             }
         }
 
+        // the file's normal maps, as the game reads them (all together: the model's other maps tell for one that says little)
+        var normals = NormalDirection.ForGame([.. input.Materials.Select(m => m.EmbeddedNormal is { } n ? new RgbaImage(n.W, n.H, n.Rgba) : m.NormalFile != null ? input.LoadFile(m.NormalFile).Image is { } f ? Write.ColourPipeline.FitGame(f, Write.TextureUse.Normal, Write.AlphaUse.Data, Write.ColourPipeline.MaxNormalTexels) : null : null)]);
+
         // ---- per part: its material, and (same character) its detail-map switch
-        var keyOf = new (int Mat, bool Flat)[input.Parts.Count];
+        var keyOf = new (int Mat, bool Flat, Mesh.PartFix? Fix)[input.Parts.Count];
         var switches = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
         for (int p = 0; p < input.Parts.Count; p++)
         {
@@ -87,25 +92,29 @@ public static class MaterialResolver
                 flat = input.FlatDetail != null && input.FlatDetail.TryGetValue(part.Name, out var user) ? user : reUv;
                 switches[part.Name] = (flat, reUv);
             }
-            keyOf[p] = (mi, flat);
+            // parts with different choices are different materials (the surface is the mesh's, not the material's)
+            var fix = input.PartFixes?.GetValueOrDefault(part.Name) is { } f && f with { Surface = Mesh.SurfaceMode.AsFile } is { IsAutomatic: false } look ? look : null;
+            keyOf[p] = (mi, flat, fix);
         }
 
         var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName };
         foreach (var kv in switches) plan.DetailSwitches[kv.Key] = kv.Value;
-        var index = new Dictionary<(int, bool), int>();
+        foreach (var t in input.Target) plan.Games[t.Name] = t;
+        var index = new Dictionary<(int, bool, Mesh.PartFix?), int>();
         if (input.Materials.Count == 0) return plan;
         for (int p = 0; p < input.Parts.Count; p++)
         {
             if (!index.TryGetValue(keyOf[p], out int at))
             {
                 var parts = Enumerable.Range(0, input.Parts.Count).Where(q => keyOf[q] == keyOf[p]).Select(q => input.Parts[q].Name).ToList();
-                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, parts, fileImages[keyOf[p].Mat], warnings);
+                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, keyOf[p].Fix, parts, fileImages[keyOf[p].Mat], warnings);
                 // what the viewer will show of the borrowed shader: its base colour slot, or the constant it uses
                 var bm = input.Target.First(t => t.Name == r.Borrowed);
                 r.ShowsBaseColour = bm.AlbedoSampler != null && bm.ConstantAlbedo == null;
                 if (bm.ConstantAlbedo is { } bc)
                     r.ConstantColour = bm.AlbedoParam != null && r.Params.TryGetValue(bm.AlbedoParam, out var pv) && pv.Length >= 12
                         ? new Vector3(BitConverter.ToSingle(pv, 0), BitConverter.ToSingle(pv, 4), BitConverter.ToSingle(pv, 8)) : bc;
+                CarryNormal(r, normals[keyOf[p].Mat]);
                 r.Parts.AddRange(parts);
                 at = plan.Materials.Count;
                 plan.Materials.Add(r);
@@ -118,7 +127,7 @@ public static class MaterialResolver
         return plan;
     }
 
-    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
+    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, Mesh.PartFix? fix, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
     {
         var sm = input.Materials[mi];
         var (made, matchedBy) = input.MadeFrom != null ? MatchMadeFrom(sm.Name, partNames, input.MadeFrom, sm.FileTransparency) : (null, "");
@@ -170,10 +179,19 @@ public static class MaterialResolver
         else if (made != null) { tr = made.Transparency; cutoff = made.Cutoff; trFrom = $"made-from {made.Name}"; }
         else { tr = baseImg.HasTransparency() ? Transparency.CutOut : Transparency.Solid; trFrom = tr == Transparency.CutOut ? "guess: the image has transparent pixels" : "guess: the image is opaque"; }
 
+        if (fix?.Transparency is { } chosen) { tr = chosen; trFrom = "your choice"; }
+        if (fix?.Cutoff is { } at) { cutoff = at; trFrom = "your choice"; }
+
         // ---- borrowed material
         var meshes = input.Parts.Where(p => partNames.Contains(p.Name)).ToList();
         bool onOneBone = meshes.Count > 0 && meshes.All(HangsOnOneBone);
         var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone);
+        bool picked = false;
+        if (fix?.Material is { } wanted && input.Target.FirstOrDefault(t => t.Name == wanted) is { } choice)
+        {
+            if (Unsafe(choice, onOneBone, sm.Name, made?.Name, partNames) is { } no) warnings.Add($"{string.Join(", ", partNames.Take(3))}: {wanted} can't be used here ({no}); it borrows {borrowed.Name}.");
+            else { borrowed = choice; why = "your choice"; picked = true; }
+        }
 
         // ---- same-character edit (Q4 / Q11): keep the game material unless something actually changed
         if (input.SameCharacter && made != null && (onOneBone || !made.OneBoneOnly))
@@ -181,7 +199,7 @@ public static class MaterialResolver
             var game = input.Target.FirstOrDefault(t => t.Name == made.Name) ?? made;
             var gameImg = game.Albedo is { } ga ? input.GameImage(ga) : null;
             bool imageDiffers = fileImage != null && (gameImg == null || ColourMath.Difference(baseImg, gameImg) > SameImageThreshold);
-            bool sameRender = sm.FileTransparency == null || sm.FileTransparency == game.Transparency;
+            bool sameRender = !picked && fix?.Transparency == null && fix?.Cutoff == null && (sm.FileTransparency == null || sm.FileTransparency == game.Transparency);
             if (sameRender) { borrowed = game; why = "the game's own material"; tr = game.Transparency; cutoff = game.Cutoff; trFrom = "the game's material"; }
             if (!imageDiffers && tint == null && !flat && sameRender)
             {
@@ -253,6 +271,14 @@ public static class MaterialResolver
         WriteCutoff(r, borrowed);
         CarryGlow(r, sm, borrowed, input, partNames, warnings);
         return r;
+    }
+
+    /// The file's own normal map goes where the material would get a flat one: folds, seams and stubble the mesh doesn't have.
+    static void CarryNormal(ResolvedMaterial r, RgbaImage? normal)
+    {
+        if (normal == null || r.UseGameMaterial || r.BaseFrom != BaseColourSource.FileImage) return;
+        int slot = r.Slots.FindIndex(s => s.Sampler == "_n0" && s.Source == SlotSource.Neutral && s.Neutral == NeutralMap.FlatNormal); if (slot < 0) return;
+        r.Normal = normal; r.Slots[slot] = new SlotPlan { Sampler = "_n0", Source = SlotSource.Normal };
     }
 
     /// IMP-EMISSIVE: a file material that glows (an emissive colour or image) puts its glow into the borrowed game
@@ -395,6 +421,19 @@ public static class MaterialResolver
         NeutralMap.Thin => (13, 13, 13, 13),               // 0.05 in every channel, the game's own skin thickness
         _ => (128, 128, 128, 255),
     };
+
+    /// Why this game material must not be picked for these parts; null: it can be. The same rules the automatic pick keeps.
+    public static string? Unsafe(GameMaterial t, bool onOneBone, string material, string? madeFrom, IReadOnlyList<string> parts)
+    {
+        if (!onOneBone && t.OneBoneOnly) return "it only works on parts that don't bend";
+        var role = RoleFor(material, madeFrom, parts);
+        if (RoleOf(t.Name) == Role.Eye && role == Role.Eye && madeFrom == null) return "the game's eye shader draws its own iris, so your eye picture wouldn't show";
+        if (RoleOf(t.Name) is Role.Eye or Role.EyeOuter or Role.EyeShadow && role is not (Role.Eye or Role.EyeOuter or Role.EyeShadow)) return "it is made for eyes only";
+        return null;
+    }
+
+    /// The same, for a fitted part.
+    public static string? Unsafe(GameMaterial t, MeshData part, string material, string? madeFrom) => Unsafe(t, HangsOnOneBone(part), material, madeFrom, [part.Name]);
 
     // ------------------------------------------------------------------ roles and matching
 

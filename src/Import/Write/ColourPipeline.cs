@@ -93,7 +93,7 @@ public static class ColourPipeline
         if (Ends("_hgt", "_disp")) return TextureUse.Data;
         // glow colour: every _Emc the game ships is sRGB (310 of 310)
         if (Ends("_emc", "_emi", "_emission", "_emissive", "_glow")) return TextureUse.Emissive;
-        if (Ends("_alb", "_albedo", "_basecolor", "_base_color", "_diffuse", "_col", "_color", "_colour")) return TextureUse.Colour;
+        if (Ends("_alb", "_abd", "_albedo", "_basecolor", "_base_color", "_diffuse", "_col", "_color", "_colour")) return TextureUse.Colour;
         known = false;
         return TextureUse.Colour;
     }
@@ -125,7 +125,7 @@ public static class ColourPipeline
         bool anyAlpha = AnyAlpha(img);
         if (alpha != AlphaUse.Data && !anyAlpha) alpha = AlphaUse.Data;
 
-        string? key = r.Cache && bc7 ? EncodedTextureCache.Key(img.Rgba, img.W, img.H, (int)format,
+        string? key = r.Cache && (bc7 || format == BntxBuilder.Format.Bc5Unorm) ? EncodedTextureCache.Key(img.Rgba, img.W, img.H, (int)format,
             $"{Version}|{r.Use}|{alpha}|{r.Cutoff:0.####}|{r.Mipmaps}|{(r.Channels == null ? "" : Convert.ToHexString(r.Channels))}|{(r.Store == null ? 0 : 1)}") : null;
         byte[][]? blocks = key != null ? EncodedTextureCache.Get(key) : null;
         var coverageNotes = new List<string>();
@@ -152,7 +152,7 @@ public static class ColourPipeline
         }
         levels = blocks.Length;
         int bpb = format is BntxBuilder.Format.Bc4Unorm or BntxBuilder.Format.Bc1Srgb ? 8 : 16;
-        byte[] chans = r.Channels ?? (format == BntxBuilder.Format.Bc4Unorm ? [BntxBuilder.R, BntxBuilder.R, BntxBuilder.R, BntxBuilder.R] : [BntxBuilder.R, BntxBuilder.G, BntxBuilder.B, BntxBuilder.A]);
+        byte[] chans = r.Channels ?? (format == BntxBuilder.Format.Bc4Unorm ? [BntxBuilder.R, BntxBuilder.R, BntxBuilder.R, BntxBuilder.R] : format == BntxBuilder.Format.Bc5Unorm ? [BntxBuilder.R, BntxBuilder.G, BntxBuilder.Zero, BntxBuilder.One] : [BntxBuilder.R, BntxBuilder.G, BntxBuilder.B, BntxBuilder.A]);
         var bntx = BntxBuilder.BuildRaw(r.Name, img.W, img.H, (uint)format, 4, 4, bpb, blocks, chans);
         string q = bc7 ? (QualityFor(img.W, img.H) == CompressionQuality.BestQuality ? "BC7 best quality (small texture)" : "BC7 balanced, best quality from the levels of 64x64 down") : format.ToString();
         string a = alpha switch
@@ -177,12 +177,14 @@ public static class ColourPipeline
     /// The biggest picture any of the game's characters has: 1536x1536 in BC7 (Epona's leg hair; 2.36 MB, counted over
     /// every character texture). Past it the game keeps a character's picture at its smallest level: one flat colour.
     public const int MaxTexels = 1536 * 1536;
+    /// An import's normal maps: twice as many pictures to encode, so smaller ones.
+    public const int MaxNormalTexels = 1024 * 1024;
 
     /// The picture as it is, or shrunk evenly to <see cref="MaxTexels"/> (whole 4x4 blocks), averaged like the mips are.
-    public static RgbaImage FitGame(RgbaImage img, TextureUse use, AlphaUse alpha)
+    public static RgbaImage FitGame(RgbaImage img, TextureUse use, AlphaUse alpha, int most = MaxTexels)
     {
-        if ((long)img.W * img.H <= MaxTexels) return img;
-        double s = Math.Sqrt(MaxTexels / ((double)img.W * img.H));
+        if ((long)img.W * img.H <= most) return img;
+        double s = Math.Sqrt(most / ((double)img.W * img.H));
         int nw = Math.Max(4, (int)(img.W * s + 1e-6) / 4 * 4), nh = Math.Max(4, (int)(img.H * s + 1e-6) / 4 * 4);
         var src = ToWorking(img, use); var o = new Texel[nw * nh];
         double fx = img.W / (double)nw, fy = img.H / (double)nh;
@@ -361,6 +363,7 @@ public static class ColourPipeline
         var enc = new BcEncoder(format switch
         {
             BntxBuilder.Format.Bc4Unorm => CompressionFormat.Bc4,
+            BntxBuilder.Format.Bc5Unorm => CompressionFormat.Bc5,
             BntxBuilder.Format.Bc1Srgb => CompressionFormat.Bc1,
             _ => CompressionFormat.Bc7,
         });

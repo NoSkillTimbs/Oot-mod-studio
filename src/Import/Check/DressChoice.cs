@@ -45,7 +45,7 @@ public static class DressChoice
         foreach (var set in PlayerDress.AdultCuts)
         {
             if (PlayerDress.Tune(cloth, own, out _, set) is not { } tuned) return null;
-            var r = DressCheck.Run(turned, [new GameCloth(tuned)], moves, leftOut);
+            var r = DressCheck.Run(turned, [new GameCloth(tuned)], moves, leftOut, asBefore: true);
             if (r.Count == 0) return null;
             yard ??= r;
             if (r.Zip(yard).Any(x => x.First.Mean > x.Second.Mean + (x.First.Move.Name is "idle" or "walk" or "run" or "fall" ? 2 : 15))) continue;

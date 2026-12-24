@@ -67,7 +67,7 @@ public static class Cli
                                                            Link's voice cues <- the closest clips of that character's
                                                            voice bank; --plan prints the mapping without writing
           import <fbx|glb|obj|dae|blend|zobj|pak|o2r|zip|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
-                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size hip|height|game|oot|real] [--keep-proportions] [--no-cutscenes]
+                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size exact|hip|height|game|oot|real] [--keep-proportions] [--no-cutscenes]
                  [--reshape | --n64-proportions 0..1] [--n64-face-stretch F] [--n64-big-head] [--no-physics]
                  [--goron-tunic <model>] [--zora-tunic <model>]   another outfit of the character for that tunic (Adult Link)
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
@@ -120,6 +120,10 @@ public static class Cli
           bntx-test <png> <out.bntx.zs>                    encode a texture the way the game stores it
           voice-swap ... [--roundtrip]                     (--roundtrip: rewrite the bank unchanged, a writer test)
           toolbox <file> [--romfs path]                  open a file in Switch Toolbox (sets the romfs it uses)
+          live-pose --out file.json [--seconds 20] [--model file.bfres.zs] [--inspect]
+                    [--no-pictures | --pictures-only]
+                                                           try pictures of the running game, then record how the installed model's joints
+                                                           move (reads only; inspection mode must be on, or --inspect for this run)
           config [key value]                               show or set DataRoot, ToolboxExe, RestblTool, GameNup, GameRomfs, ModRoot, Version
                                                            (game dump: GameRomfs an extracted romfs folder; GameNup a .nup, optional)
         """;
@@ -128,8 +132,10 @@ public static class Cli
     {
         var args = argv.ToList();
         var cfg = StudioConfig.Load();
+        Protect(cfg, argv);
         Import.Source.BlendConverter.BlenderExe = cfg.BlenderExe;
         using var studio = new Studio(cfg);
+        UnpackedCopies.Allow(() => cfg.ModLibrary);
         studio.Log += Console.WriteLine;
         try
         {
@@ -145,6 +151,7 @@ public static class Cli
                 case "schedule": return Schedule.ScheduleCli.Run(studio, args.ToArray());
                 case "dialogue": return Dialogue.DialogueCli.Run(studio, args.ToArray());
                 case "nup": return NupCmd(args);
+                case "live-pose": return LivePoseCmd(studio, args);
                 case "models": return Models(studio, args);
                 case "model": return Model(studio, args);
                 case "mod": return ModCmd(studio, args);
@@ -319,7 +326,8 @@ public static class Cli
                     // --play-as-colours: an N64 play-as model's tunic parts in its mod's own colours (package.json), not the game's green / red / blue
                     bool playAsColours = Flag(args, "--play-as-colours");
                     // the fit (design): an N64 model onto the player keeps its own shape by default, scaled evenly to
-                    // Link's hip height (--size height: his standing height; --size oot: OoT's relative size), and is
+                    // Link's hip height, any other file to exactly his height (--size height: its highest corner at his; --size oot:
+                    // OoT's relative size; --size real: the file's own), and is
                     // written like a player swap (Link's animation sets retargeted onto its own joints; --no-cutscenes leaves
                     // the cutscene re-fit out, for a quick try). --keep-proportions asks for the own-shape fit for any file.
                     // The round-5 reshape is an option: --reshape (or --n64-proportions S, 0..1: how far the parts are
@@ -328,7 +336,7 @@ public static class Cli
                     Import.Rig.RigFitter.Options? fitOpt = null;
                     string? np = Opt(args, "--n64-proportions"), nf = Opt(args, "--n64-face-stretch"); bool bigHead = Flag(args, "--n64-big-head"), reshape = Flag(args, "--reshape");
                     string? sizeWord = Opt(args, "--size");
-                    var size = sizeWord == null ? (Import.Rig.SizeRule?)null : Import.Rig.ImportFit.Parse(sizeWord) ?? throw new ArgumentException($"--size {sizeWord}: say hip, height, game, oot or real");
+                    var size = sizeWord == null ? Import.Rig.ImportFit.NewImport : Import.Rig.ImportFit.Parse(sizeWord) ?? throw new ArgumentException($"--size {sizeWord}: say exact, hip, height, game, oot or real");
                     bool keepProportions = Flag(args, "--keep-proportions"), noCutscenes = Flag(args, "--no-cutscenes");
                     if (np != null || nf != null || bigHead || reshape)
                         fitOpt = new Import.Rig.RigFitter.Options
@@ -522,6 +530,38 @@ public static class Cli
             Console.Error.WriteLine("error: " + e.Message);
             return 1;
         }
+    }
+
+    /// The try-out on a real game: pictures of its window, then its movement.
+    static int LivePoseCmd(Studio studio, List<string> a)
+    {
+        int seconds = int.TryParse(Opt(a, "--seconds"), out var given) && given > 0 ? given : 20;
+        string outFile = Opt(a, "--out") ?? throw new ArgumentException("Missing --out <file.json>");
+        string? model = Opt(a, "--model");
+        bool inspect = a.Remove("--inspect"), noPictures = a.Remove("--no-pictures"), picturesOnly = a.Remove("--pictures-only");
+        if (noPictures && picturesOnly) throw new ArgumentException("Choose --no-pictures or --pictures-only, not both.");
+        // the program has no console of its own, and with its output piped none was borrowed: Ctrl+C needs one
+        AttachConsole(-1);
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler halt = (_, e) => { e.Cancel = true; stop.Cancel(); };
+        Console.CancelKeyPress += halt;
+        using var capture = new Gameplay.GameWindowCapture();
+        try
+        {
+            return Gameplay.LivePoseCommand.Run(studio.Config, new(outFile, TimeSpan.FromSeconds(seconds), model, inspect, noPictures, picturesOnly), new Gameplay.SystemGameProcesses(), capture,
+                files => Gameplay.PoseSkeleton.Load(studio, files), game => Gameplay.ProcessMemory.Open(game), () => StudioConfig.Load().InspectionMode,
+                Console.WriteLine, stop.Token);
+        }
+        finally { Console.CancelKeyPress -= halt; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+
+    /// Settings a command must leave as they are: <c>live-pose</c> is run from a new build beside the installed app, whose
+    /// file it never rewrites.
+    internal static void Protect(StudioConfig cfg, string[] argv)
+    {
+        if (argv.Length > 0 && argv[0] == "live-pose") cfg.NoSave = true;
     }
 
     static string Need(List<string> a, int i, string what) => i < a.Count ? a[i] : throw new ArgumentException("Missing " + what);

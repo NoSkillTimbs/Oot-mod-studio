@@ -98,13 +98,16 @@ public sealed partial class ImportScreen
         for (int i = 0; i < lines.Count; i++)
         {
             var r = plan.Materials.For(i);
-            panel.Controls.Add(new Label
+            string part = plan.Fitted.Meshes[i].Name;
+            var line = new Label
             {
                 // made after the screen was scaled: sized at its scale (Px)
                 Text = (r.IsGreyFallback ? "⚠ " : "") + lines[i], AutoSize = true, MaximumSize = new Size(Px(300), 0), UseMnemonic = false,
-                Margin = new Padding(Px(2), Px(4), Px(2), 0), Tag = r.IsGreyFallback ? "warn" : null,
-            });
-            string part = plan.Fitted.Meshes[i].Name;
+                Margin = new Padding(Px(2), Px(4), Px(2), 0), Tag = r.IsGreyFallback ? "warn" : null, Cursor = Cursors.Hand,
+            };
+            line.Click += async (_, _) => await OpenPart(_openPart == part ? null : part, plan);
+            panel.Controls.Add(line);
+            if (_openPart == part) panel.Controls.Add(PartRow(plan, i));
             if (plan.Materials.SameCharacter && plan.Materials.DetailSwitches.TryGetValue(part, out var sw))
             {
                 var t = new ToggleField(sw.ReUv ? "Use flat detail maps (re-UV'd)" : "Use flat detail maps", sw.Flat) { Margin = new Padding(Px(14), 0, 0, Px(2)) };

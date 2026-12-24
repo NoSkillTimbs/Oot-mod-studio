@@ -75,6 +75,9 @@ public sealed class ClipPlayer
 
     SkeletalClip? _clip; ClipBinding? _binding; MaterialClip? _faceClip; VisibilityClip? _vis;
     Pose? _pose; ClothSim? _clothSim;
+    GameClothPlayer? _hair;            // the shown model's hair and collar by its own cloth file, once that is read
+    Func<ClipBinding>? _bindAgain;     // another binding of the clip, for the hair: it samples on a worker
+    IReadOnlyCollection<string> _pieces = [];
     double _lastTick;
     int _loading;
     int _generation;   // bumps whenever what should be on screen changes: a result from an older generation is dropped
@@ -117,6 +120,9 @@ public sealed class ClipPlayer
     public ToggleField BallForm { get; } = new("Curled up (alternate form)", false);
     /// One or two lines about the clip that plays: what it is retargeted onto, how well, whether it stretches.
     public Label Note { get; } = new() { Dock = DockStyle.Top, Height = 34, Tag = "muted" };
+
+    /// Shown while the hair is moved by the character's own cloth file.
+    public Label HairNote { get; } = new() { Dock = DockStyle.Top, Height = 20, Tag = "muted", UseMnemonic = false, AutoEllipsis = true, Text = GameClothPlayer.Approximate, Visible = false };
 
     /// The name of the character clips are retargeted onto, for the note.
     public Func<string>? PlayOnName { get; set; }
@@ -171,7 +177,9 @@ public sealed class ClipPlayer
     /// marked as a mod's swap plays as the game retargets it, see <see cref="ClipPlayback"/>).
     /// <paramref name="modClips"/>: it plays the animations as the mods change them (a mod's model does, whose sets are
     /// fitted to it), else the game's own. It belongs to the model: the game's clips stretch a model a mod fitted its sets to.
-    public void Show(PreviewModel? model, bool modClips, PreviewModel? madeFor = null, ClipPlayback? playback = null)
+    /// <paramref name="cloth"/>: reads the cloth files it moves with in the game (on a worker), for its hair and collar; null, or
+    /// a model without any: all of it sways as <see cref="ClothSim"/> has it.
+    public void Show(PreviewModel? model, bool modClips, PreviewModel? madeFor = null, ClipPlayback? playback = null, Func<IReadOnlyList<byte[]>>? cloth = null)
     {
         ModClips = modClips;
         _generation++;
@@ -179,6 +187,7 @@ public sealed class ClipPlayer
         Model = model; MadeFor = madeFor ?? model;
         Playback = playback ?? ClipPlayback.For(model, MadeFor, PlayerCharacter?.Invoke() == true);
         _clip = null; _binding = null; _faceClip = null; _vis = null; _clothSim = null; Current = null;
+        _hair = null; _bindAgain = null; _pieces = []; SayHair(false);
         if (Viewport != null) { Viewport.TextureOverride = null; Viewport.MapOverride = null; }   // the last clip's face belongs to the last model
         _pose = model != null ? Pose.Bind(model) : null;
         Frame = 0;
@@ -186,7 +195,44 @@ public sealed class ClipPlayer
         _counter.Clear();
         BallForm.Visible = model?.HasAlternateForm == true;
         ApplyForm();
+        if (model != null && cloth != null) HairLoading = LoadHair(model, cloth);
     }
+
+    /// The last reading of a shown model's cloth (tests wait for it).
+    internal Task HairLoading { get; private set; } = Task.CompletedTask;
+
+    async Task LoadHair(PreviewModel model, Func<IReadOnlyList<byte[]>> cloth)
+    {
+        GameClothPlayer? made;
+        try { made = await Task.Run(() => GameClothPlayer.Load(model, cloth())); }
+        catch (Exception e) when (Import.Check.DressCheck.Expected(e)) { _host.Log($"The hair sways as before: its cloth couldn't be read ({e.Message})"); return; }
+        if (made == null || !ReferenceEquals(model, Model)) return;
+        _hair = made;
+        made.Wear(_pieces);
+        made.Started += () => { if (Viewport is { IsDisposed: false, IsHandleCreated: true } vp) vp.BeginInvoke(ShowStanding); };
+        UseHair();
+        ShowStanding();
+    }
+
+    /// What <see cref="Wear"/> was last given for the shown model.
+    public IReadOnlyCollection<string> OnBack => _pieces;
+
+    /// The equipment shown on the back, by its shapes' names in cloth files: the hair rests on it (<see cref="GameClothPlayer.Wear"/>).
+    public void Wear(IReadOnlyCollection<string> pieces) { _pieces = pieces; _hair?.Wear(pieces); ShowStanding(); }
+
+    void ShowStanding() { if (!Playing && _hair != null && Viewport is { IsDisposed: false }) ApplyFrame(); }
+
+    /// The clip that plays, given to the hair with a binding of its own.
+    void UseHair()
+    {
+        if (_clip is { } clip && _bindAgain?.Invoke() is { } bind) _hair?.Use(new((f, p) => { bind.ResetUnbound(p); clip.Sample(f, p, bind); }, clip.FrameCount, clip.Loop));
+        else _hair?.Use(null);
+    }
+
+    bool _hairSaid;
+    internal bool HairSaid => _hairSaid;
+    internal int HairSteps => _hair?.Steps ?? 0;
+    void SayHair(bool played) { if (_hairSaid == played) return; _hairSaid = played; HairNote.Visible = played; }
 
     /// Whose animations the shown model plays (<see cref="Show"/>).
     public bool ModClips { get; private set; } = true;
@@ -212,6 +258,8 @@ public sealed class ClipPlayer
         Current = r;
         Viewport.JointEdits.UseClip(JointKey(r.Archive.Path, clip.Name), clip.Loop ? clip.FrameCount : 0);   // one-frame joint edits belong to their clip
         _binding = playback.Bind(clip, model, r.Archive);
+        _bindAgain = () => playback.Bind(clip, model, r.Archive);
+        UseHair();
         // Face texture swaps of the same name (or the archive's first) drive eyes/mouth when the clip has none of its own.
         _faceClip = arc!.Material.FirstOrDefault(m => m.Name == clip.Name && m.HasTexturePatterns) ?? (same ? arc.Material.FirstOrDefault(m => m.HasTexturePatterns) : null);
         _vis = arc.Visibility.FirstOrDefault(x => x.Name == clip.Name);
@@ -252,6 +300,9 @@ public sealed class ClipPlayer
         Current = null;
         Viewport.JointEdits.UseClip(JointKey("", clip.Name), clip.Loop ? clip.FrameCount : 0);
         _binding = Playback.Bind(clip, model, cutscene);
+        var how = Playback;
+        _bindAgain = () => how.Bind(clip, model, cutscene);
+        UseHair();
         _faceClip = null; _vis = null;
         _pose = Pose.Bind(model);
         var animated = new HashSet<int>();
@@ -350,6 +401,8 @@ public sealed class ClipPlayer
         _binding.ResetUnbound(_pose);
         _clip.Sample(Frame, _pose, _binding);
         if (_cloth.Checked && _clothSim != null && simDt > 0) _clothSim.Step(_pose, simDt);
+        // the hair and collar the game's way, over the sway; the rest is ClothSim's
+        SayHair(_cloth.Checked && _hair != null && _hair.Put(_pose, Frame, still: simDt <= 0) && _hair.Hair);
         // Eyes / Mouth / Face toggles: put those bones back to rest when switched off.
         if (!_eyes.Checked || !_mouth.Checked || !_face.Checked)
             for (int i = 0; i < m.Bones.Count; i++)

@@ -17,7 +17,12 @@ public static class ModelImporter
     /// <param name="playAsColours">an N64 play-as model: its tunic parts in the mod's own colours (<see cref="N64.PlayAsMod.OptionWords"/>)</param>
     public static SourceModel Load(string file, IProgress<(double frac, string step)>? progress = null, bool playAsColours = false)
     {
-        try { return Read(file, progress, playAsColours); }
+        try
+        {
+            var read = Read(file, progress, playAsColours);
+            using (ImportTimer.Time("read/pieces")) ModelPieces.Join(read, file, f => Read(f, null, playAsColours));
+            return read;
+        }
         catch (InvalidDataException e) when (CopyOf(file) is { } copy)
         {
             SourceModel m;
@@ -28,7 +33,7 @@ public static class ModelImporter
     }
 
     /// The same model in another format beside the file ("May.FBX" and "May_ColladaMax.DAE"); those with a skeleton first.
-    static string? CopyOf(string file)
+    internal static string? CopyOf(string file)
     {
         string stem = Path.GetFileNameWithoutExtension(file), ext = Path.GetExtension(file); string[] order = [".glb", ".gltf", ".dae", ".fbx", ".pmx", ".smd", ".obj"];
         try
@@ -268,16 +273,24 @@ public static class ModelImporter
         bool madeUpTints = ext == ".gltf" && UmodelTints(file);
         // materials with files of their own say their pictures: no one sheet stands in for a link that leads nowhere
         bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
-        foreach (var m in scene.Materials)
+        // the converter left the links out: the files beside the model may still have them (MaterialLinks)
+        var realNames = ownFiles ? [] : MaterialLinks.PieceNames(model.File, scene.Meshes.Where(x => x.HasTextureCoords(0)).GroupBy(x => x.MaterialIndex)
+            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile);
+        ownFiles |= realNames.Values.Any(n => texIndex.MaterialFile(n) != null);
+        var numbered = ownFiles ? null : texIndex.Numbered();
+        foreach (var (m, at) in scene.Materials.Select((m, i) => (m, i)))
         {
-            var sm = new SourceMaterial { Name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name };
+            string name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name, own = realNames.GetValueOrDefault(at, name);
+            if (own != name) name = model.Materials.Count(x => x.Name == own || x.Name.StartsWith(own + " (", StringComparison.Ordinal)) is > 0 and var same ? $"{own} ({same + 1})" : own;
+            var sm = new SourceMaterial { Name = name };
+            var linked = numbered != null && System.Text.RegularExpressions.Regex.Match(sm.Name, @"_(\d+)$") is { Success: true } no && int.TryParse(no.Groups[1].Value, out int row) && row < numbered.Count ? numbered[row] : default;
             if (m.HasColorDiffuse && !madeUpTints) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
             // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
-            if (gltfAlpha.TryGetValue(sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
+            if (gltfAlpha.TryGetValue(m.Name ?? sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
             string? alb = TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse);
             // a converter links every material to one sample picture that was never there: read as a material that links none
-            bool nowhere = ownFiles && alb != null && Emb(alb) == null && !texIndex.Exists(alb);
+            bool nowhere = (ownFiles || linked.Colour != null) && alb != null && Emb(alb) == null && !texIndex.Exists(alb);
             if (nowhere) { alb = null; sm.BaseColor = Vector4.One; }
             string? nrm = TexPath(m, A.TextureType.Normals) ?? TexPath(m, A.TextureType.NormalCamera) ?? TexPath(m, A.TextureType.Height);
             if (alb != null)
@@ -290,21 +303,31 @@ public static class ModelImporter
             // an .obj's colour doesn't tint its texture (Blender and the rippers' own viewers don't): some carry random ones
             if (ext == ".obj" && alb != null && (sm.AlbedoFile != null || sm.EmbeddedAlbedo != null)) sm.BaseColor = Vector4.One;
             if (nowhere && nrm != null && Emb(nrm) == null && !texIndex.Exists(nrm)) nrm = null;
-            if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
+            if (nrm != null && Emb(nrm) is { } slopes) sm.EmbeddedNormal = slopes;
+            else if (nrm != null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
+            if (alb == null && linked.Colour != null) { sm.AlbedoFile = linked.Colour; if (nrm == null) sm.NormalFile = linked.Normal; }
             // a converter's placeholder ("dummy_material_0") that names no texture at all (umodel's .gltf; its .fbx names one that
             // never existed): the colour sheet beside the model, as for the .fbx
-            if (alb == null && TextureFinder.Placeholder(sm.Name) && texIndex.StandIn(sm.Name) is { } sheet)
+            if (alb == null && sm.AlbedoFile == null && TextureFinder.Placeholder(sm.Name) && texIndex.StandIn(sm.Name) is { } sheet)
             {
                 sm.AlbedoFile = sheet; stoodIn.Add(model.Materials.Count); sm.BaseColor = Vector4.One; sm.FileTransparency = Preview.Transparency.Solid; sm.FileCutoff = null;
             }
+            // hair its game paints in colours of its own, over a picture of one dark colour (MaterialLinks.HairColours)
+            if (linked.Hair is { } hair && sm.EmbeddedAlbedo == null && (sm.AlbedoFile == null || OneColour(sm.AlbedoFile)))
+            {
+                static float Linear(float v) => v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
+                sm.AlbedoFile = null; sm.BaseColor = new Vector4(Linear(hair.X), Linear(hair.Y), Linear(hair.Z), 1); sm.FileTransparency = Preview.Transparency.Solid; model.Materials.Add(sm); continue;
+            }
             // no colour texture linked (an FBX whose texture isn't wired to the material's colour, or an export without
             // one): an image the file names, else one named like the material or the model, else the folder's only image
-            if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(sm.Name) is { } guess)
+            if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(own) is { } guess)
             {
                 sm.AlbedoFile = guess.Path;
                 model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
-                if (nrm == null) sm.NormalFile ??= texIndex.GuessNormal(sm.Name);
+                if (nrm == null) sm.NormalFile ??= texIndex.MaterialNormal(own) ?? texIndex.GuessNormal(own);
             }
+            // its normal map, where the file links none: named in the material's own file, or like its colours
+            if (nrm == null && sm.NormalFile == null && sm.EmbeddedNormal == null && sm.AlbedoFile != null) sm.NormalFile = texIndex.MaterialNormal(own) ?? TextureFinder.NormalBeside(sm.AlbedoFile);
             // glow (IMP-EMISSIVE): read so the material resolver can carry it or say it can't; black is no glow
             if (m.HasColorEmissive && (m.ColorEmissive.X > 0.004f || m.ColorEmissive.Y > 0.004f || m.ColorEmissive.Z > 0.004f))
                 sm.EmissiveColor = new Vector3(m.ColorEmissive.X, m.ColorEmissive.Y, m.ColorEmissive.Z);
@@ -321,6 +344,7 @@ public static class ModelImporter
                 var (mu, mv) = Mirrors(m); if (daeMirrors.TryGetValue(sm.Name, out var dm)) (mu, mv) = dm;
                 if (mu || mv) mirrored[model.Materials.Count] = (mu, mv);
             }
+            if (ownFiles && sm.AlbedoFile == null && sm.EmbeddedAlbedo == null) SharedFace.Fill(sm, own);
             model.Materials.Add(sm);
         }
         if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
@@ -360,6 +384,7 @@ public static class ModelImporter
         }
         tMeshes.Dispose();
         Unfold(model, mirrored);
+        OneIris(model);
         // parts the source game keeps invisible ("…_Alpha0" pieces, e.g. a flat helper plane on the floor):
         // hidden, so left out unless ticked on the import screen
         foreach (var obj in model.Meshes.Select(x => model.ObjectOf(x.Name)).Distinct().Where(IsInvisibleInSource).ToList())
@@ -404,6 +429,8 @@ public static class ModelImporter
         }
         if (model.Bones.Count == 0) model.Warnings.Add("no armature: the model has no bones or skin weights");
         else AddUnweightedWarnings(model);
+        if (File.Exists(Path.ChangeExtension(file, ".tmd2")) && JointLists.Read(Path.ChangeExtension(file, ".tmd2"), model.Bones.Select(b => b.Name)) is { } lists && JointLists.Apply(model, lists) is > 0 and var strayed)
+            model.Warnings.Add($"{strayed} part(s) were bound to the wrong joints in the file; put right with the game's own joint lists beside it");
         progress?.Report((1, "Done"));
         // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
         if (texIndex.AnyStoodIn) MarkLayers.Apply(model, texIndex.MarkSheet(), stoodIn);
@@ -859,8 +886,48 @@ public static class ModelImporter
             bool u = mu && on.Any(m => m.Uv0.Any(p => p.X is < -0.01f or > 1.01f)), v = mv && on.Any(m => m.Uv0.Any(p => p.Y is < -0.01f or > 1.01f)); if (!u && !v) continue;
             var img = sm.EmbeddedAlbedo ?? (sm.AlbedoFile != null && Materials.ImageFiles.Load(sm.AlbedoFile, out _) is { } f ? (f.W, f.H, f.Rgba) : ((int W, int H, byte[] Rgba)?)null);
             if (img is not { } a || a.W * (u ? 2 : 1) > 8192 || a.H * (v ? 2 : 1) > 8192) continue;
-            sm.EmbeddedAlbedo = N64.N64Texture.Mirror(a, u, v); sm.NormalFile = null;
+            sm.EmbeddedAlbedo = N64.N64Texture.Mirror(a, u, v); sm.NormalFile = null; sm.EmbeddedNormal = null;
             foreach (var m in on) for (int k = 0; k < m.Uv0.Length; k++) m.Uv0[k] = new(u ? m.Uv0[k].X / 2 : m.Uv0[k].X, v ? m.Uv0[k].Y / 2 : m.Uv0[k].Y);
+        }
+    }
+
+    /// A picture that is one plain colour all over.
+    static bool OneColour(string file)
+    {
+        if (Materials.ImageFiles.Load(file, out _) is not { } a) return false;
+        for (int p = 4; p < a.Rgba.Length; p++) if (Math.Abs(a.Rgba[p] - a.Rgba[p % 4]) > 6) return false;
+        return true;
+    }
+
+    /// The picture of an eye, an iris on one plain colour, on an eyeball that reaches past its edges: there the plain colour
+    /// goes on, where the game's own way (again from the start) shows a second and a third iris. Written out as large as
+    /// the eyeball needs. A see-through pupil in it is no hole: it is dark.
+    internal static void OneIris(SourceModel model)
+    {
+        for (int i = 0; i < model.Materials.Count; i++)
+        {
+            var sm = model.Materials[i]; if (!System.Text.RegularExpressions.Regex.IsMatch(sm.Name, "(?<![a-z])(iris|eyes?|eyeball)(_?[lr])?(?!_?(lash|lid|brow|shadow|line))([^a-z]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
+            var on = model.Meshes.Where(m => m.Material == i && m.Uv0.Length > 0).ToList(); if (on.Count == 0) continue;
+            var lo = on.SelectMany(m => m.Uv0).Aggregate(Vector2.Min); var hi = on.SelectMany(m => m.Uv0).Aggregate(Vector2.Max);
+            bool past = lo.X < -0.02f || lo.Y < -0.02f || hi.X > 1.02f || hi.Y > 1.02f;
+            if (sm.EmbeddedAlbedo is null && sm.AlbedoFile is null) continue;
+            if ((sm.EmbeddedAlbedo ?? (Materials.ImageFiles.Load(sm.AlbedoFile!, out _) is { } f ? (f.W, f.H, f.Rgba) : ((int W, int H, byte[] Rgba)?)null)) is not { } a || a.W < 8 || a.H < 8) continue;
+            // the edge: one colour all round, nothing see-through
+            int P(int x, int y) => (y * a.W + x) * 4; var edge = Enumerable.Range(0, a.W).SelectMany(x => new[] { P(x, 0), P(x, a.H - 1) }).Concat(Enumerable.Range(0, a.H).SelectMany(y => new[] { P(0, y), P(a.W - 1, y) })).ToList();
+            if (edge.Any(p => a.Rgba[p + 3] < 250 || Enumerable.Range(0, 3).Any(c => Math.Abs(a.Rgba[p + c] - a.Rgba[edge[0] + c]) > 24))) continue;
+            bool hole = false; for (int p = 3; p < a.Rgba.Length && !hole; p += 4) hole = a.Rgba[p] < 250;
+            if (!past && !hole) continue;
+            var from = past ? Vector2.Min(lo, Vector2.Zero) : Vector2.Zero; var size = (past ? Vector2.Max(hi, Vector2.One) : Vector2.One) - from; if (size.X > 8 || size.Y > 8) continue;
+            int Side(float n) { int s = 8; while (s < n && s < 2048) s *= 2; return s; }
+            int w = past ? Side(a.W * size.X) : a.W, h = past ? Side(a.H * size.Y) : a.H; var o = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int q = P(Math.Clamp((int)MathF.Floor((from.X + (x + .5f) / w * size.X) * a.W), 0, a.W - 1), Math.Clamp((int)MathF.Floor((from.Y + (y + .5f) / h * size.Y) * a.H), 0, a.H - 1)), t = (y * w + x) * 4;
+                    int seen = a.Rgba[q + 3]; for (int c = 0; c < 3; c++) o[t + c] = (byte)(a.Rgba[q + c] * seen / 255); o[t + 3] = 255;
+                }
+            sm.EmbeddedAlbedo = (w, h, o); sm.FileTransparency = Preview.Transparency.Solid; sm.FileCutoff = null; if (!past) continue;
+            sm.NormalFile = null; sm.EmbeddedNormal = null; foreach (var m in on) for (int k = 0; k < m.Uv0.Length; k++) m.Uv0[k] = (m.Uv0[k] - from) / size;
         }
     }
 
@@ -900,7 +967,23 @@ public static class ModelImporter
 
     /// A folder a rip keeps its pictures in, by its name.
     internal static bool PictureFolder(string name) => ImageFolder.IsMatch(name);
-    static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    static readonly System.Text.RegularExpressions.Regex ImageFolder = new("^(materials?|textures?|tex|images?|maps)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// An FBX from before 2011: the reader has never read those.
+    internal static bool TooOld(string file)
+    {
+        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            using var f = File.OpenRead(file); var h = new byte[27];
+            return f.ReadAtLeast(h, 27, false) == 27 && System.Text.Encoding.ASCII.GetString(h, 0, 18) == "Kaydara FBX Binary" && BitConverter.ToInt32(h, 23) < 7100;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// The files outside its own folder that a model with pictures of its own may still be read with: the material files in
+    /// the folders beside it, and the sheets that stand in for a link that leads nowhere.
+    internal static IEnumerable<string> TakenFromBeside(string model) => new TextureFinder(model, []).Beside();
 
     /// Resolves texture references that often point at paths that no longer exist (absolute paths from another PC,
     /// &lt;name&gt;.fbm/ folders, missing extensions) by looking next to the model file.
@@ -928,24 +1011,56 @@ public static class ModelImporter
             return near.Count == 1 ? (near[0], "the only image next to the model") : null;
         }
 
+        /// <see cref="TakenFromBeside"/>.
+        public IEnumerable<string> Beside()
+        {
+            var up = new DirectoryInfo(_dir).Parent; var found = new List<string?> { Beside(ColourWords), Beside(["decal", "decals"]), Listed() };
+            if (up is { Parent: not null }) foreach (var d in up.EnumerateDirectories().Where(d => PictureFolder(d.Name))) found.AddRange(d.EnumerateFiles("*.mat").Select(f => f.FullName));
+            string own = _dir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return found.OfType<string>().Where(f => !f.StartsWith(own, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
         /// umodel writes each material beside the model ("Material\X.mat": "Diffuse=X_Head_C"): an eyelash or an
         /// eye takes another material's picture. A layer blended in ("_Br", "_Bb") stands for the colours of the same name.
-        public string? MaterialFile(string material)
+        public string? MaterialFile(string material) => Said(material, "Diffuse=");
+
+        /// The normal map that material file names.
+        public string? MaterialNormal(string material) => Said(material, "Normal=");
+
+        string? Said(string material, string kind)
         {
+            bool colours = kind == "Diffuse=";
             try
             {
+                // "body.001" is the same material as "body", copied by the program that wrote the model; "0005 body" is "body" with
+                // the number a converter put before it
+                var names = new[] { material, System.Text.RegularExpressions.Regex.Replace(material, @"\.\d{3}$", ""), System.Text.RegularExpressions.Regex.Replace(material, @"^\d{4}[ _]", "") }.Distinct().ToList();
+                if (colours) foreach (var n in names)
+                    if (Path.Combine(_dir, n + ".material") is var said && File.Exists(said) && MaterialLinks.Colour(said, Index().Keys) is { } worn)
+                        return Index()[worn].OrderBy(x => x.Length).First();
                 var dir = new DirectoryInfo(_dir);
                 foreach (var d in new[] { dir }.Concat(dir.EnumerateDirectories()).Concat(dir.Parent is { Parent: not null } up ? up.EnumerateDirectories() : []).Where(d => d == dir || PictureFolder(d.Name)))
                 {
-                    var f = Path.Combine(d.FullName, material + ".mat"); if (!File.Exists(f)) continue;
-                    if (File.ReadLines(f).Take(40).FirstOrDefault(l => l.StartsWith("Diffuse=", StringComparison.Ordinal))?[8..].Trim().ToLowerInvariant() is not { Length: > 0 } name) return null;
-                    var blend = System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_c");
+                    if (names.Select(n => Path.Combine(d.FullName, n + ".mat")).FirstOrDefault(File.Exists) is not { } f) continue;
+                    if (File.ReadLines(f).Take(40).FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal))?[kind.Length..].Trim().ToLowerInvariant() is not { Length: > 0 } name) return null;
+                    var blend = colours ? System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_c") : name;
                     foreach (var n in new[] { blend, name }) if (Index().TryGetValue(n, out var l) && l.Count > 0) return l.OrderBy(x => x.Length).First();
                     return null;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
             return null;
+        }
+
+        /// The colour and normal picture of each numbered material, from the model's own table (<see cref="MaterialLinks.Tmd2"/>):
+        /// the pictures are numbered too ("name 5.dds").
+        public List<(string? Colour, string? Normal, Vector3? Hair)>? Numbered()
+        {
+            var table = Path.ChangeExtension(modelFile, ".tmd2");
+            if (!File.Exists(table) || MaterialLinks.Tmd2(table) is not { } rows) return null;
+            string stem = Path.GetFileNameWithoutExtension(modelFile).ToLowerInvariant();
+            string? Picture(int n) => n >= 0 && Index().TryGetValue($"{stem} {n}", out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
+            return rows.Select(r => (Picture(r.Colour), Picture(r.Normal) is { } n && new FileInfo(n).Length > 4096 ? n : null, r.Hair)).ToList();   // (a few plain pixels stand for "none")
         }
 
         /// "4jtr01t0 eye_l" beside "t_4jtr01_iris": an eye takes the one picture of an iris there is, else the one of an eye.
@@ -960,11 +1075,24 @@ public static class ModelImporter
             return null;
         }
 
-        static readonly string[] ColourWords = ["co", "col", "color", "colour", "alb", "albedo", "diff", "diffuse", "dif", "base", "basecolor", "bc", "d", "c"];
+        static readonly string[] ColourWords = ["abd", "co", "col", "color", "colour", "alb", "albedo", "diff", "diffuse", "dif", "base", "basecolor", "bc", "d", "c"];
         static readonly string[] NormalWords = ["nrm", "nor", "norm", "normal", "nml", "n"];
 
         /// A normal map named like the material, as <see cref="Guess"/> finds its colours.
         public string? GuessNormal(string material) => Sheet(material, NormalWords);
+
+        /// "chr_fur_nrm" beside the colours "chr_fur_abd".
+        public static string? NormalBeside(string colours)
+        {
+            string dir = Path.GetDirectoryName(colours)!, stem = Path.GetFileNameWithoutExtension(colours);
+            foreach (int cut in new[] { stem.LastIndexOf('_'), stem.TrimEnd("0123456789_".ToCharArray()).LastIndexOf('_') }.Distinct())
+            {
+                if (cut < 1) continue;
+                string word = stem[(cut + 1)..], number = word[word.TrimEnd("0123456789_".ToCharArray()).Length..]; if (!ColourWords.Contains(word[..^number.Length].ToLowerInvariant())) continue;
+                foreach (var n in NormalWords) if (Path.Combine(dir, stem[..(cut + 1)] + n + number + Path.GetExtension(colours)) is var f && File.Exists(f)) return f;
+            }
+            return null;
+        }
 
         /// The image whose name is all words of the material's plus what kind of map it is, with the most words in common:
         /// "ch0000_00_red_face_co" for "M_ch0000_00_red_face", "ch0000_00_red_co" for its hair.

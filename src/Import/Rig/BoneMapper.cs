@@ -32,6 +32,10 @@ public static class BoneMapper
     static void HierarchyFixups(SourceModel src, Slot?[] slotOf, int[] mapped)
     {
         var second = SecondHands(src, slotOf); for (int i = 0; i < slotOf.Length; i++) if (second[i] && mapped[i] < 0) slotOf[i] = null;
+        // the head of something held (a skull on a sword's chain) is no head, when the body has one of its own
+        bool Held(int i) { for (int a = src.Bones[i].Parent, c = 0; a >= 0 && c++ < slotOf.Length; a = src.Bones[a].Parent) if (slotOf[a] is { Part: Part.Hand, Twist: false }) return true; return false; }
+        var heads = Enumerable.Range(0, slotOf.Length).Where(i => slotOf[i] is { Part: Part.Head or Part.Neck or Part.Eye }).ToList(); var held = heads.Where(Held).ToList();
+        if (heads.Any(i => slotOf[i] is { Part: Part.Head } && !held.Contains(i))) foreach (int i in held) if (mapped[i] < 0) slotOf[i] = null;
         for (int i = 0; i < slotOf.Length; i++)
         {
             int p = src.Bones[i].Parent;
@@ -92,6 +96,13 @@ public static class BoneMapper
                 void Set(int i, Part p) => a[i] = new Slot(p, side, 0, '\0', Ordinal: true);
                 var b = Of(before); var u = Of(up); var l = Of(lo); var e = Of(end);
                 bool Line(int x, int y) => x != y && sk.IsAncestor(x, y);
+                // collar, shoulder, elbow, each with helpers named after it ("elbow_L_AS00"): the shoulder is the upper arm, its helpers go with it
+                if (u.Count == 0 && l.Count >= 1 && before == Part.Clavicle && b.FindLast(i => Line(i, l[0]) && !b.Any(j => Line(i, j) && Line(j, l[0]))) is var s && b.Contains(s) && sk.Pos(s) != sk.Pos(l[0])
+                    && Enumerable.Range(0, a.Length).Any(i => a[i] is { Part: Part.Clavicle } c && c.Side == side && Line(i, s)))
+                {
+                    foreach (int i in b.Where(i => Line(s, i))) a[i] = null;
+                    Set(s, up); continue;
+                }
                 if (u.Count == 0 && l.Count >= 2 && Line(l[0], l[1])) { Set(l[0], up); continue; }                                        // leg, knee
                 if (u.Count == 0 && l.Count == 1 && b.Count >= 2 && before == Part.Clavicle && Line(b[^1], l[0])) { Set(b[^1], up); continue; }  // collar, shoulder, elbow
                 if (u.Count == 0 && l.Count == 1 && b.Count == 1 && before == Part.Clavicle && Line(b[0], l[0]) && Vector3.Distance(sk.Pos(b[0]), sk.Pos(l[0])) > 0.6f * Far(l[0], e)) { Set(b[0], up); continue; }   // shoulder, elbow
@@ -159,6 +170,7 @@ public static class BoneMapper
         }
         HierarchyFixups(src, slotOf, map.SourceToTarget);
         EyeFixups(src, slotOf, map.SourceToTarget);
+        IdleHelpers(sk, slotOf, map.SourceToTarget);
         var byName = Enumerable.Range(0, n).Where(i => slotOf[i] != null && map.SourceToTarget[i] < 0).ToList();
 
         // ---------------------------------------------------------------- 3. structure (hierarchy + geometry)
@@ -186,6 +198,26 @@ public static class BoneMapper
                 var top = sk.Pos(tops.MinBy(sk.Depth)); bool On(int i) => Vector3.Distance(sk.Pos(i), top) < 0.02f * sk.Height;
                 if (here.Any(On) && here.Any(i => !On(i) && assigned[i] is { Twist: false })) foreach (int i in here.Where(On)) assigned[i] = null;
             }
+
+        // a thigh is what the knee hangs from, an upper arm what the elbow does: a helper beside it may have the better name
+        // ("hip_L00" next to "groin_L"). Taken for it, the thigh's skin stays with the hips and the shin tears off
+        foreach (var (part, above) in new[] { (Part.Forearm, Part.UpperArm), (Part.Calf, Part.Thigh) })
+            foreach (int side in new[] { 1, -1 })
+            {
+                bool Is(int i, Part p) => assigned[i] is { Twist: false } a && a.Part == p && a.Side == side;
+                int low = Enumerable.Range(0, n).Where(i => Is(i, part) && sk.Weighted[i]).OrderBy(sk.Depth).DefaultIfEmpty(-1).First(); var tops = Enumerable.Range(0, n).Where(i => Is(i, above)).ToList();
+                if (low < 0 || tops.Count == 0 || tops.Any(i => sk.IsAncestor(i, low) || map.SourceToTarget[i] >= 0)) continue;
+                int own = src.Bones[low].Parent; while (own >= 0 && assigned[own] == null && Vector3.Distance(sk.Pos(own), sk.Pos(low)) < 0.08f * sk.Height) own = src.Bones[own].Parent;
+                if (own < 0 || assigned[own] != null || map.SourceToTarget[own] >= 0 || tops.Min(i => Vector3.Distance(sk.Pos(own), sk.Pos(i))) > 0.12f * sk.Height) continue;
+                foreach (int i in tops) assigned[i] = null;
+                assigned[own] = new Slot(above, side, 0, '\0') { Geometric = true };
+            }
+        // the spine goes up in order: a chest that hangs from the upper back is above it, whatever the names say
+        if (Enumerable.Range(0, n).Where(i => map.SourceToTarget[i] < 0 && assigned[i] is { Part: Part.Spine, Twist: false } && sk.Weighted[i]).OrderBy(sk.Depth).ToList() is { Count: > 1 } spine && spine.Zip(spine.Skip(1)).All(p => sk.IsAncestor(p.First, p.Second)))
+        {
+            var order = spine.Select(i => assigned[i]!.Value.Index).Order().ToList();
+            for (int k = 0; k < spine.Count; k++) assigned[spine[k]] = assigned[spine[k]]!.Value with { Index = order[k] };
+        }
 
         // no head: a bone named as the face carries it (small armoured knights: hips, body, face)
         bool Has(Part p) => assigned.Any(a => a is { } x && x.Part == p);
@@ -300,6 +332,9 @@ public static class BoneMapper
         return sb.ToString();
     }
 
+    /// Named as the head.
+    public static bool IsHead(string bone) => NameClassifier.Classify(bone) is { Part: Part.Head };
+
     public static int NearestMappedAncestor(SourceModel src, int[] map, int i)
     {
         for (int p = src.Bones[i].Parent; p >= 0; p = src.Bones[p].Parent) if (map[p] >= 0) return p;
@@ -310,6 +345,25 @@ public static class BoneMapper
     {
         int k = Math.Max(s.LastIndexOf(':'), s.LastIndexOf('|'));
         return k >= 0 ? s[(k + 1)..] : s;
+    }
+
+    /// Helpers named like a limb that are none. A hand or foot that carries no skin, nor anything below it, and hangs from no limb (an aim or grip point at the floor)
+    /// is not the hand or foot where a bone with skin has that name: taken for it, the elbow or knee would be sought
+    /// halfway to it.
+    static void IdleHelpers(SrcSkel sk, Slot?[] a, int[] map)
+    {
+        int n = a.Length; var live = new bool[n];
+        for (int i = 0; i < n; i++) if (sk.Weighted[i]) for (int b = i, c = 0; b >= 0 && !live[b] && c++ <= n; b = sk.Src.Bones[b].Parent) live[b] = true;
+        // the top of a skeleton, without skin, is what holds it ("ForeArm" the model's part, not the joint)
+        for (int i = 0; i < n; i++)
+            if (sk.Src.Bones[i].Parent < 0 && !sk.Weighted[i] && map[i] < 0 && a[i] is { Part: Part.Clavicle or Part.UpperArm or Part.Forearm or Part.Hand or Part.Finger or Part.Thigh or Part.Calf or Part.Foot or Part.Toe or Part.Eye or Part.Head or Part.Neck }) a[i] = null;
+        for (int i = 0; i < n; i++)
+        {
+            if (live[i] || map[i] >= 0 || a[i] is not { Part: Part.Hand or Part.Foot } s) continue;
+            bool Limb(int b) => a[b] is { Part: Part.UpperArm or Part.Forearm or Part.Thigh or Part.Calf };
+            bool hangs = false; for (int b = sk.Src.Bones[i].Parent, c = 0; b >= 0 && c++ <= n; b = sk.Src.Bones[b].Parent) if (Limb(b)) { hangs = true; break; }
+            if (!hangs && Enumerable.Range(0, n).Any(o => live[o] && a[o] is { } x && x.Part == s.Part && x.Side == s.Side)) a[i] = null;
+        }
     }
 
     // ==================================================================== chain resolution
@@ -330,7 +384,8 @@ public static class BoneMapper
             if (!hasHips && st.Hips >= 0 && spine.Contains(st.Hips)) { a[st.Hips] = new Slot(Part.Hips, 0, 0, '\0', Ordinal: true); spine.Remove(st.Hips); }
             for (int k = 0; k < spine.Count; k++)
             {
-                int seg = spine.Count == 1 ? 1 : k == spine.Count - 1 ? 2 : k == 0 ? 1 : (k < spine.Count / 2.0 ? 1 : 2);
+                // the only one with a known name, above joints that have skin and none ("mback", "uback", "thorax"): those are the lower back
+                int seg = spine.Count == 1 ? (Enumerable.Range(0, n).Any(i => a[i] == null && sk.Weighted[i] && st.Slots[i] is { Part: Part.Spine } && sk.IsAncestor(i, spine[0])) ? 2 : 1) : k == spine.Count - 1 ? 2 : k == 0 ? 1 : (k < spine.Count / 2.0 ? 1 : 2);
                 a[spine[k]] = a[spine[k]]!.Value with { Index = seg, Ordinal = spine.Count > 2 };
             }
         }
@@ -802,6 +857,8 @@ public static class NameClassifier
     /// named for a joint, but not it.
     public static bool Helper(string token) => token is "spo" or "kdi" or "phy";
 
+    static readonly System.Text.RegularExpressions.Regex CharacterNumber = new(@"(?<![A-Za-z0-9])[A-Za-z]\d{3,}(?![A-Za-z0-9])[_\-. ]?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     public static Slot? Classify(string raw)
     {
         string name = raw;
@@ -809,6 +866,8 @@ public static class NameClassifier
         if (name.EndsWith(']') && name.LastIndexOf('[') is int tag and > 0) name = name[..tag].TrimEnd();
         int k = Math.Max(name.LastIndexOf(':'), name.LastIndexOf('|'));
         if (k >= 0) name = name[(k + 1)..];
+        // a character's number ("r028_collar"): its letter is no side
+        name = CharacterNumber.Replace(name, "");
         if (name.Length == 0) return null;
         // Japanese (MMD)
         if (name.Any(c => c > 0x2E80)) return Japanese(name);
@@ -884,10 +943,12 @@ public static class NameClassifier
         if (side != 0) return null;
         // centre line
         if (w is "hips" or "hip" or "pelvis" or "pelvic" or "lowerbody" or "cog" or "centerofgravity" || w.StartsWith("pelvis") || w.StartsWith("hips")) return new Slot(Part.Hips, 0, 0, '\0');
+        if (w is "kubi") return new Slot(Part.Neck, 0, 0, '\0');   // Japanese in Latin letters
+        if (w is "atama") return new Slot(Part.Head, 0, 0, '\0');
         if (w.Contains("neck")) return new Slot(Part.Neck, 0, 0, '\0');
         if (w is "head" || w.StartsWith("head") && !w.Contains("top") && !w.Contains("end")) return new Slot(Part.Head, 0, 0, '\0');
         if (w.Contains("spine") || w.Contains("chest") || w.Contains("torso") || w.Contains("abdomen") || w.Contains("upperbody") || w is "back" or "waist" or "stomach" or "ribcage" or "thorax")
-            return new Slot(Part.Spine, 0, w.Contains("upperchest") ? 3 : w.Contains("chest") ? 2 : 1, '\0');
+            return new Slot(Part.Spine, 0, w.Contains("upperchest") ? 3 : w.Contains("chest") || words.Contains("thorax") ? 2 : 1, '\0');
         return null;
     }
 

@@ -17,6 +17,7 @@ public static class BntxBuilder
     {
         Bc7Srgb = 0x2006,   // vanilla albedo (e.g. Mt_Cloth_*_Alb)
         Bc7Unorm = 0x2001,
+        Bc5Unorm = 0x1E01,  // normal maps: X and Y, as the game's (ASTC there, R,A,0,1); far faster to encode than BC7
         Bc4Unorm = 0x1D01,  // vanilla roughness / AO masks
         Bc1Srgb = 0x1A06,
     }

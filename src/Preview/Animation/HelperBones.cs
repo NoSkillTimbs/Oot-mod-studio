@@ -55,8 +55,13 @@ public sealed class HelperBones
     /// The bones this drives on the model (their names).
     public IReadOnlyList<string> DrivenBones => _driven.Select(d => _model.Bones[d.Bone].Name).ToList();
 
+    bool Knows(Driven d) => d.Ch.All(c => c.In.All(i => i.Attr != Attr.Unknown && i.Driver >= 0 && i.Driver < _drivers.Count && _drivers[i.Driver] != null));
+
     /// Every input of the bones it drives is one this knows, and they are on the model.
-    public bool Understood => _driven.All(d => d.Ch.All(c => c.In.All(i => i.Attr != Attr.Unknown && i.Driver >= 0 && i.Driver < _drivers.Count && _drivers[i.Driver] != null)));
+    public bool Understood => _driven.All(Knows);
+
+    /// The bones it drives whose every input is one this knows (the others would stand at rest in some channels).
+    public IEnumerable<string> Known => _driven.Where(Knows).Select(d => _model.Bones[d.Bone].Name);
 
     /// It leaves the model's bind pose as it is. A rule made for a body of other proportions doesn't.
     public bool HoldsBind()
@@ -114,6 +119,22 @@ public sealed class HelperBones
             h._driven.Add(new Driven(bone, bas, Q(e.GetValueOrDefault("BaseRotate")), V(e.GetValueOrDefault("BaseTranslate")), Axis(e.GetValueOrDefault("AimAxis"), Vector3.UnitX), Axis(e.GetValueOrDefault("UpAxis"), Vector3.UnitY), ch));
         }
         return h._driven.Count == 0 ? null : h;
+    }
+
+    /// The same for the bones <paramref name="wanted"/> only, and the driven bones those are turned by (a strap by a skirt's panel).
+    public static HelperBones? For(Dictionary<string, object?> doc, PreviewModel model, IEnumerable<string> wanted)
+    {
+        var all = From(doc, model); if (all == null) return null;
+        var keep = wanted.ToHashSet(StringComparer.Ordinal);
+        string Name(int b) => model.Bones[b].Name;
+        for (bool more = true; more;)
+        {
+            more = false;
+            foreach (var d in all._driven.Where(d => keep.Contains(Name(d.Bone))))
+                foreach (var by in d.Ch.SelectMany(c => c.In).Select(i => i.Driver >= 0 && i.Driver < all._drivers.Count ? all._drivers[i.Driver] : null).OfType<Driver>())
+                    more |= keep.Add(Name(by.Bone)) | keep.Add(Name(by.Base));
+        }
+        return From(doc, model, keep.Contains);
     }
 
     /// The twist (about <paramref name="aim"/>) and the aim's swing about <paramref name="up"/> (H) and about

@@ -21,7 +21,8 @@ namespace OotModStudio.Import.Physics;
 ///    tied to triangles on that edge: a bone in the middle would swing a lock out there like the end of a lever;
 ///  * a particle that rests inside one of the body's shapes is made thinner, or doesn't collide with that shape.
 /// The bones' bind poses move with the strand (<see cref="Binds"/>); the player's clips must leave them alone
-/// (<see cref="Still"/>), since the cloth takes its rest from where the animation puts them.
+/// (<see cref="Still"/>), and so must the player's helper-bone document, which has the last word on the strap's and the cap's
+/// first bone (<see cref="Build.JointHelperSeat.ReExpress"/>), since the cloth takes its rest from where these put them.
 public sealed class HairStrands
 {
     /// A strand of the file's hair, in the game's space.
@@ -37,6 +38,8 @@ public sealed class HairStrands
         public float Thick { get; init; }
         public float Length => Path.LengthOf(Points);
         public bool Back { get; init; }
+        /// The separate rows of vertices that lie along it: with few of them it can't bend (<see cref="LowDetail"/>).
+        public int Rows { get; init; }
         /// A tail: it hangs from the hips, not from the head.
         public bool Tail { get; init; }
     }
@@ -58,6 +61,9 @@ public sealed class HairStrands
     /// Off until it is proven in the game.
     public static bool On { get; set; } = Environment.GetEnvironmentVariable("OMS_HAIR") == "1";
 
+    /// A test's way to make planning ("plan") or writing the cloth ("write") fail.
+    internal static Action<string>? Fault;
+
     public required IReadOnlyList<Strand> Strands { get; init; }
     public required IReadOnlyDictionary<string, Matrix4x4> Binds { get; init; }
     /// Strands of the file that stay stiff: there was no free one for them.
@@ -66,6 +72,13 @@ public sealed class HairStrands
     /// The bones the player's clips must leave alone: the strands' own, and those that carry a tail's from the hips (the
     /// belt the strap hangs from: his clips turn it with his sword belt, which swung the tail out to one side).
     public required IReadOnlyCollection<string> Still { get; init; }
+    /// The meshes of the file the hair (not the tail) took.
+    public IEnumerable<string> HairMeshes => _pairs.Where(p => !p.Strand.Tail).Select(p => p.Slot.Mesh.Name).Distinct();
+    /// The stowed shield, sheath and sword are left to the equipment feature (<see cref="HairOverEquipment"/>): the hair
+    /// keeps colliding with their shapes. Off (that feature switched off), a particle that rests in one doesn't.
+    public bool GearToFeature { get; set; }
+    /// Which strand of the file each strand of hair took (its mesh's name).
+    internal IEnumerable<(Strand Strand, string Mesh)> Taken => _pairs.Select(p => (p.Strand, p.Slot.Mesh.Name));
     public string RomfsPath { get; private init; } = "";
     byte[] _cloth = [];
     /// The body under the hair: its corners in the game's space, each with the bone that holds it most.
@@ -78,10 +91,23 @@ public sealed class HairStrands
     /// How far long hair may swing from its rest (a share of its length there), and how firmly it is held to that.
     // long hair swings less and settles faster than Link's hood cloth, and keeps half a shape's radius off each body shape's axis
     const float Swing = 0.4f, TailSwing = 0.35f, Keep = 0.5f, Damp = 0.5f, Density = 15, Margin = 0.5f;
-    static readonly Regex Hair = new("hair|pony|braid|bang|fringe|ahoge|kami|ribbon|bandana|twin ?tail|pigtail", RegexOptions.IgnoreCase);
+    /// How much of the long strand's length hair must have to take it: shorter hair squeezed onto its many particles has
+    /// links of about 1 cm that stretch many times over when Link runs.
+    const float LongShare = 0.45f;
+    static readonly Regex Hair = new("hair|(^|_)hir|pony|braid|bang|fringe|ahoge|kami|ribbon|bandana|twin ?tail|pigtail", RegexOptions.IgnoreCase);
     static readonly Regex TailName = new(@"(?<!pony[ _.]?|twin[ _.]?|pig[ _.]?|side[ _.]?|de|re|cock|coat[ _.]?)tail(?!or|coat|[ _.]?light)|shippo", RegexOptions.IgnoreCase);
     static readonly Regex NotTail = new("coat|jacket|scarf|ribbon|bow(?!ser)|cape|cloak|skirt|dress|belt|cloth|shirt|sash|hair|hat|weapon|sword", RegexOptions.IgnoreCase);
     static readonly Regex NotHair = new(@"eye|brow|lash|lid|mouth|lip|cheek|chin|jaw|teeth|tooth|tongue|nose|iris|pupil|face|ear(?!ring)|antenna|helm|glass|visor|hat(?![a-z])|cap(?![a-z])|scouter|mask|horn|locator|attach|tear|neck|head", RegexOptions.IgnoreCase);
+    /// Words that count only as a whole part of a name (LMayu, L_HoodAa): Mayumi is no eyebrow and a neighborhood no hood.
+    static readonly Regex Between = new(@"[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
+    static readonly Regex Worn = new("^[lr]?(mayu|mayuge|scarf|scarfs|scarves|muffler|hoods?)$", RegexOptions.IgnoreCase);
+    static readonly Regex Limb = new("^[lr]?((up|low|upper|lower|fore)?arms?|hands?|fists?|fng|fingers?|thumb|elbow|wrist|clavicle|shoulder|legs?|thigh|knee|shin|calf|ankle|foot|feet|toes?|body|torso|chest|spine|pelvis|waist)$", RegexOptions.IgnoreCase);
+    /// The part of a headband that lies on the head; only its ends hang loose.
+    static readonly Regex Wrap = new("^(base|rim|knot)$", RegexOptions.IgnoreCase), Band = new("bandana", RegexOptions.IgnoreCase);
+    static bool Has(string bone, Regex word) => Between.Split(bone).Any(word.IsMatch);
+    static bool IsWrap(string bone) => Band.IsMatch(bone) && Has(bone, Wrap) && !Hair.IsMatch(Band.Replace(bone, ""));
+    /// Eyebrows, scarves, hoods and a headband's wrap: never hair, unless the bone's own name says hair too.
+    static bool IsWorn(string bone) => Has(bone, Worn) && !Hair.IsMatch(bone) || IsWrap(bone);
 
     // ------------------------------------------------------------------ what hair the file has
 
@@ -112,19 +138,23 @@ public sealed class HairStrands
         var chains = new List<List<int>>();
         void Walk(int b)
         {
-            if (map.SourceToTarget[b] >= 0 || NotHair.IsMatch(src.Bones[b].Name) && !Hair.IsMatch(src.Bones[b].Name)) return;
+            if (map.SourceToTarget[b] >= 0) return;
+            if (NotHair.IsMatch(src.Bones[b].Name) && !Hair.IsMatch(src.Bones[b].Name) || IsWorn(src.Bones[b].Name)) { Below(b); return; }
             var chain = new List<int>();
             for (int at = b; ;)
             {
                 chain.Add(at);
                 var next = kids[at].Where(k => map.SourceToTarget[k] < 0).ToList();
                 var live = next.Where(k => held[k] > 0).ToList();
-                if (live.Count > 1) { foreach (int k in live) Walk(k); break; }   // several strands from one bone
+                if (live.Count > 1 || live.Count == 1 && IsWorn(src.Bones[live[0]].Name)) { foreach (int k in live) Walk(k); break; }   // several strands from one bone, or a hood on it
                 if (next.Count == 0) break;
                 at = live.Count == 1 ? live[0] : next[0];
             }
             if (chain.Any(x => verts[x] != null)) chains.Add(chain);
         }
+        // a group bone named for the face or head (G_face_base, FaceJ) can hold the hair: look below it, and start only at
+        // bones named as hair, so that eyes, jaw and cheeks never become strands
+        void Below(int b) { foreach (int k in kids[b].Where(k => map.SourceToTarget[k] < 0)) if (Hair.IsMatch(src.Bones[k].Name)) Walk(k); else Below(k); }
         foreach (int h in heads) foreach (int k in kids[h].Where(k => !heads.Contains(k))) Walk(k);
 
         var found = new List<Strand>();
@@ -148,7 +178,7 @@ public sealed class HairStrands
                     var of = new Dictionary<int, int>(a.Of); foreach (var (bone, l) in b.Of) of[bone] = l + a.Lines.Count;
                     var lines = a.Lines.Concat(b.Lines).ToList();
                     var mid = Enumerable.Range(0, 9).Select(k => lines.Select(l => new Path(l, head).Point(k / 8f * Path.LengthOf(l))).Aggregate(Vector3.Add) / lines.Count).ToArray();
-                    found[i] = new() { Name = a.Name + " + " + b.Name, Points = mid, Of = of, Lines = lines, Back = true, Thick = MathF.Max(a.Thick, b.Thick), Width = (a.Width + b.Width) / 2 + Vector3.Distance(a.Points[^1], b.Points[^1]) / 2 };
+                    found[i] = new() { Name = a.Name + " + " + b.Name, Points = mid, Of = of, Lines = lines, Rows = Math.Max(a.Rows, b.Rows), Back = true, Thick = MathF.Max(a.Thick, b.Thick), Width = (a.Width + b.Width) / 2 + Vector3.Distance(a.Points[^1], b.Points[^1]) / 2 };
                     found.RemoveAt(j); again = true;
                 }
         }
@@ -167,16 +197,20 @@ public sealed class HairStrands
         var path = new Path([.. pts], from);
         var along = own.Select(x => path.At(x.P)).Order().ToList(); float end = along[(int)(0.98f * (along.Count - 1))];
         var line = path.Upto(end); float length = Path.LengthOf(line);
+        // corners closer together along it than a twentieth of it are one row
+        int rows = 0; float next = float.MinValue; foreach (float a in along) if (a > next) { rows++; next = a + end / 20; }
         if (length < (named ? ShortestHair : 1.5f * ShortestHair) || chain.Count < 2 && !named) return null;
         path = new Path(line, from);
         float wide = MathF.Sqrt(own.Average(x => { var (_, o) = path.Local(x.P); return o.Y * o.Y; })) * 1.6f;
         float thick = MathF.Sqrt(own.Average(x => { var (_, o) = path.Local(x.P); return o.Z * o.Z; })) * 1.3f;
-        return new() { Thick = thick, Name = src.Bones[chain[0]].Name, Points = line, Of = chain.ToDictionary(b => b, _ => 0), Lines = [line], Width = wide, Back = line.Average(p => p.Z) < from.Z - 0.02f, Tail = tail };
+        return new() { Rows = rows, Thick = thick, Name = src.Bones[chain[0]].Name, Points = line, Of = chain.ToDictionary(b => b, _ => 0), Lines = [line], Width = wide, Back = line.Average(p => p.Z) < from.Z - 0.02f, Tail = tail };
     }
 
     public static bool IsTail(string bone) => TailName.IsMatch(bone) && !NotTail.IsMatch(bone);
 
     /// The tails of a fitted import: chains of bones named so, anywhere but on the head, that the fit gave to no joint.
+    /// A tail a limb hangs from is the body down to there (a snake's): the limb would stay behind and tear off when it
+    /// swung, so a tail starts below the last limb.
     public static List<Strand> FindTails(SourceModel src, RigMapping map, IReadOnlyList<MeshData> fitted, PreviewModel target, Vector3 hips)
     {
         const int K = MeshData.MaxInfluences; int n = src.Bones.Count, th = target.Bone("Head"); var found = new List<Strand>();
@@ -184,9 +218,19 @@ public sealed class HairStrands
         bool Named(int b) => map.SourceToTarget[b] < 0 && IsTail(src.Bones[b].Name);
         bool OnHead(int b) { for (int c = 0; b >= 0 && c++ <= n; b = src.Bones[b].Parent) if (map.SourceToTarget[b] is >= 0 and var t) return t == th; return false; }
         var kids = Enumerable.Range(0, n).ToLookup(i => src.Bones[i].Parent);
+        if (!Enumerable.Range(0, n).Any(Named)) return found;
+        var thick = ThickAsALimb(src, map, target, kids, Named); var carries = new bool?[n];
+        // set before it is worked out: a file's bones can go round in a ring
+        bool Carries(int b)
+        {
+            if (carries[b] is { } known) return known;
+            carries[b] = false;
+            return (carries[b] = map.SourceToTarget[b] >= 0 || !IsTail(src.Bones[b].Name) && (Has(src.Bones[b].Name, Limb) || thick.Contains(b)) || kids[b].Any(Carries)).Value;
+        }
+        bool Free(int b) => Named(b) && !Carries(b);
         for (int top = 0; top < n; top++)
         {
-            if (!Named(top) || src.Bones[top].Parent is >= 0 and var up && Named(up) || OnHead(top)) continue;
+            if (!Free(top) || src.Bones[top].Parent is >= 0 and var up && Free(up) || OnHead(top)) continue;
             // the longest way down from it; what branches off goes with the bone it leaves
             var under = new bool[n]; var all = new List<int>();
             void Mark(int b) { if (under[b] || map.SourceToTarget[b] >= 0) return; under[b] = true; all.Add(b); foreach (int k in kids[b]) Mark(k); }
@@ -208,6 +252,38 @@ public sealed class HairStrands
             found.Add(tail);
         }
         return [.. found.OrderByDescending(s => s.Length)];
+    }
+
+    /// The limbs no name tells: a branch of at least two bones beside a tail that goes on, as long as the model's own
+    /// forearm and nearly as thick. A tuft, a ring or a ribbon is shorter or thinner, or ends the tail.
+    static HashSet<int> ThickAsALimb(SourceModel src, RigMapping map, PreviewModel target, ILookup<int, int> kids, Func<int, bool> tail)
+    {
+        const int K = MeshData.MaxInfluences; int n = src.Bones.Count; var limbs = new HashSet<int>();
+        var branches = Enumerable.Range(0, n).Where(b => !tail(b) && map.SourceToTarget[b] < 0 && src.Bones[b].Parent is >= 0 and var p && tail(p) && kids[p].Any(tail)).ToList();
+        if (branches.Count == 0) return limbs;
+        int At(string g) => target.Bone(g) is >= 0 and var t ? Array.IndexOf(map.SourceToTarget, t) : -1;
+        Vector3 P(int b) => src.Bones[b].BindWorld.Translation;
+        // how long the bones' corners reach from the first, and how far off the line there they lie
+        (float Long, float Thick) Size(HashSet<int> bones, Vector3 from, Vector3? to)
+        {
+            var own = new List<Vector3>();
+            foreach (var m in src.Meshes.Where(m => m.BoneIndices.Length == m.VertexCount * K))
+                for (int v = 0; v < m.VertexCount; v++) for (int k = 0; k < K; k++) if (m.Weights[v * K + k] > 0.5f && bones.Contains(m.BoneIndices[v * K + k])) own.Add(m.Positions[v]);
+            if (own.Count < 8) return default;
+            var axis = (to ?? own.MaxBy(q => Vector3.Distance(q, from))) - from; float length = axis.Length(); if (!(length > 1e-6f)) return default;
+            axis /= length; var off = own.Select(q => (q - from - axis * Vector3.Dot(q - from, axis)).Length()).Order().ToList();
+            return (length, off[off.Count / 2]);
+        }
+        var arms = new[] { "_L", "_R" }.Select(s => (A: At("Arm_2" + s), B: At("Wrist" + s))).Where(x => x.A >= 0 && x.B >= 0).Select(x => Size([x.A], P(x.A), P(x.B))).Where(x => x.Thick > 0).ToList();
+        if (arms.Count == 0) return limbs;
+        foreach (int b in branches)
+        {
+            var under = new HashSet<int>(); void Mark(int x) { if (map.SourceToTarget[x] < 0 && under.Add(x)) foreach (int k in kids[x]) Mark(k); }
+            Mark(b); if (under.Count < 2) continue;
+            var (reach, thick) = Size(under, P(b), null);
+            if (reach >= arms.Min(a => a.Long) && thick >= 0.8f * arms.Min(a => a.Thick)) limbs.Add(b);
+        }
+        return limbs;
     }
 
     static IEnumerable<(MeshData Src, MeshData Fit)> Pairs(SourceModel src, IReadOnlyList<MeshData> fitted)
@@ -257,12 +333,18 @@ public sealed class HairStrands
 
     /// The file's hair on the player's strands. Null when there is nothing to move (no strands, or not the player).
     /// <param name="skeleton">the built skeleton, the strands' bones still where the player has them</param>
-    public static HairStrands? Plan(Studio studio, ImportPlan plan, SkeletonMerge skeleton)
+    public static HairStrands? Plan(Studio studio, ImportPlan plan, SkeletonMerge skeleton, out bool tooCoarse)
     {
+        tooCoarse = false;
         if (!ModelSwap.IsPlayer(plan.TargetName) || plan.Source.FromN64 || plan.Fitted.Whole || skeleton.Index("Head") is not (>= 0 and var h)) return null;
+        Fault?.Invoke("plan");
         var head = skeleton.Bones[h].BindWorld.Translation;
         if (skeleton.Index("Head_2") is >= 0 and var h2) head = (head + skeleton.Bones[h2].BindWorld.Translation) / 2;
         var strands = Find(plan.Source, plan.Mapping, plan.Fitted.Meshes, plan.Target, head);
+        // too coarse to bend: those stay stiff (a tail keeps its own rule)
+        var coarse = strands.Where(s => LowDetail.Why(plan, s) != null).ToList();
+        tooCoarse = coarse.Count > 0 && coarse.Count == strands.Count;
+        strands.RemoveAll(coarse.Contains);
         var hips = skeleton.Index("Waist") is >= 0 and var hw ? skeleton.Bones[hw].BindWorld.Translation : default;
         strands.AddRange(FindTails(plan.Source, plan.Mapping, plan.Fitted.Meshes, plan.Target, hips));
         string path = ClothTransplant.RomfsPath(plan.RomfsPath);
@@ -271,9 +353,19 @@ public sealed class HairStrands
         var was = file.Model.Bones[file.Model.Bone("Head")].BindWorld.Translation;
         if (file.Model.Bone("Head_2") is >= 0 and var m2) was = (was + file.Model.Bones[m2].BindWorld.Translation) / 2;
 
-        var pairs = new List<(Strand, Slot, Placing)>(); var stiff = new List<string>();
+        var pairs = new List<(Strand, Slot, Placing)>(); var stiff = coarse.Select(s => s.Name).ToList();
         var strap = file.Model.Bone("Waist") is >= 0 and var sw ? file.Model.Bones[sw].BindWorld.Translation : default;
-        foreach (var s in strands)
+        // hair the equipment feature counts as long (HairOverEquipment.BackHair's rule) takes the long strand whatever its
+        // share of it: only that one can rest on the stowed equipment
+        float chest = skeleton.Index("Spine_2") is >= 0 and var sp ? skeleton.Bones[sp].BindWorld.Translation.Y : float.MaxValue;
+        float front = skeleton.Index("Toe_L") is >= 0 and var toe && skeleton.Index("Ankle_L") is >= 0 and var ankle && skeleton.Bones[toe].BindWorld.Translation.Z < skeleton.Bones[ankle].BindWorld.Translation.Z ? -1 : 1;
+        bool Rests(Strand s) => s.Points.Max(p => p.Y) - s.Points.Min(p => p.Y) >= HairOverEquipment.LongHair * chest && s.Points.Skip(1).Any(p => p.Y < chest && p.Z * front < 0);
+        bool Takes(Slot x, Strand s) => !x.Long || s.Length >= LongShare * x.Length || Rests(s);
+        // one of a left and right pair
+        bool Pair(Strand s) => strands.Any(o => o != s && !o.Tail && MathF.Abs(o.Length - s.Length) < 0.15f * s.Length && Vector3.Distance(o.Points[^1], s.Points[^1] * new Vector3(-1, 1, 1)) < 0.08f);
+        // the long strand is offered first to a single strand down the back that is long enough for it
+        var hood = slots.FirstOrDefault(x => x.Long);
+        foreach (var s in strands.OrderByDescending(s => hood != null && !s.Tail && s.Back && !Pair(s) && Takes(hood, s)))
         {
             if (s.Tail)
             {
@@ -284,10 +376,12 @@ public sealed class HairStrands
                 continue;
             }
             // the long one, which the body stops, for the hair down the back; one of a left and right pair takes a side's
-            bool pair = strands.Any(o => o != s && !o.Tail && MathF.Abs(o.Length - s.Length) < 0.15f * s.Length && Vector3.Distance(o.Points[^1], s.Points[^1] * new Vector3(-1, 1, 1)) < 0.08f);
-            var slot = (pair ? null : slots.FirstOrDefault(x => x.Long))
-                       ?? slots.Where(x => !x.Long && !x.Tail).OrderBy(x => MathF.Sign(x.Points[^1].X - was.X) == MathF.Sign(s.Points[^1].X - head.X) ? 0 : 1).ThenByDescending(x => x.Bones.Count).ThenByDescending(x => x.Length).FirstOrDefault()
-                       ?? slots.FirstOrDefault(x => !x.Tail);
+            var slot = (Pair(s) ? null : slots.FirstOrDefault(x => x.Long && Takes(x, s)))
+                       ?? (hood != null && slots.Contains(hood) && !Pair(s) && !Takes(hood, s)
+                           // one refused the long strand: the short one nearest its own length is squeezed or drawn out least
+                           ? slots.Where(x => !x.Long && !x.Tail).MinBy(x => MathF.Abs(x.Length - s.Length))
+                           : slots.Where(x => !x.Long && !x.Tail).OrderBy(x => MathF.Sign(x.Points[^1].X - was.X) == MathF.Sign(s.Points[^1].X - head.X) ? 0 : 1).ThenByDescending(x => x.Bones.Count).ThenByDescending(x => x.Length).FirstOrDefault())
+                       ?? slots.FirstOrDefault(x => !x.Tail && Takes(x, s));
             if (slot == null) { stiff.Add(s.Name); continue; }
             slots.Remove(slot);
             var place = new Placing(new Path(slot.Points, was), new Path(s.Points, head), head, Math.Clamp(s.Width / MathF.Max(slot.Width, 1e-3f), 0.4f, 1.6f));
@@ -298,10 +392,7 @@ public sealed class HairStrands
         var binds = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);
         foreach (var (_, slot, place) in pairs)
             foreach (var b in slot.Bones) binds[b] = place.Ties.TryGetValue(b, out var tie) ? place.On(tie.Side, tie.Share) : place.Bone(file.Model.Bones[file.Model.Bone(b)].BindWorld);
-        var still = binds.Keys.ToHashSet(StringComparer.Ordinal); var bones = file.Model.Bones;
-        foreach (var b in pairs.Where(p => p.Item2.Tail).SelectMany(p => p.Item2.Bones))
-            for (int i = bones[file.Model.Bone(b)].Parent; i >= 0 && bones[i].Name.StartsWith("Ph_", StringComparison.Ordinal); i = bones[i].Parent) still.Add(bones[i].Name);
-        return new() { Still = still, Strands = pairs.Select(p => p.Item1).ToList(), Binds = binds, Stiff = stiff, RomfsPath = path, _cloth = file.Cloth, _pairs = pairs };
+        return new() { Still = StillOf(file.Model, binds.Keys), Strands = pairs.Select(p => p.Item1).ToList(), Binds = binds, Stiff = stiff, RomfsPath = path, _cloth = file.Cloth, _pairs = pairs };
     }
 
     /// The two edges of a strand whose locks part: the middle of the locks on each side. Null for one that stays together.
@@ -334,6 +425,23 @@ public sealed class HairStrands
                 place.Ties[slot.Bones[2 * k + side]] = (best.Tri, side, best.Share);
             }
         }
+    }
+
+    /// The bones of a saved import that carry its own hair and tail: all of every strand of the player's that has a bone no longer
+    /// resting turned as his does (the end of one can still lie in line with the bone before). Empty for an import without.
+    public static List<string> BonesOf(PreviewModel player, PreviewModel import, byte[] cloth)
+    {
+        bool Turned(string b) => import.Bone(b) is >= 0 and var i && MathF.Abs(Quaternion.Dot(player.Bones[player.Bone(b)].Rotation, import.Bones[i].Rotation)) < 0.9999f;
+        return [.. Slots(cloth, player).Where(s => s.Bones.Any(Turned)).SelectMany(s => s.Bones).Where(b => import.Bone(b) >= 0).Distinct().Order(StringComparer.Ordinal)];
+    }
+
+    /// Those bones and the ones that carry a tail's from the hips (<see cref="Still"/>).
+    public static List<string> StillOf(PreviewModel player, IEnumerable<string> bones)
+    {
+        var still = bones.ToHashSet(StringComparer.Ordinal);
+        foreach (var b in still.Where(b => b.Contains("Belt", StringComparison.Ordinal)).ToList())
+            for (int i = player.Bones[player.Bone(b)].Parent; i >= 0 && player.Bones[i].Name.StartsWith("Ph_", StringComparison.Ordinal); i = player.Bones[i].Parent) still.Add(player.Bones[i].Name);
+        return [.. still.Order(StringComparer.Ordinal)];
     }
 
     static List<Slot> Slots(byte[] bphcl, PreviewModel model)
@@ -433,6 +541,7 @@ public sealed class HairStrands
     /// The player's cloth file with the strands on the new hair.
     public byte[] Write(SkeletonMerge skeleton)
     {
+        Fault?.Invoke("write");
         var c = new ClothFile(_cloth); var t = c.Tag;
         var bind = skeleton.Bones.GroupBy(b => b.Name).ToDictionary(g => g.Key, g => g.First().BindWorld, StringComparer.Ordinal);
         foreach (var group in _pairs.GroupBy(p => p.Slot.Mesh.Name))
@@ -504,12 +613,13 @@ public sealed class HairStrands
             var (pm, npm, _) = c.Arr(sim, "staticCollisionMasks");
             // how far a particle may go before it is past the middle of a shape of the body (it would then be pushed out the
             // far side, into the body, and held there)
+            bool Features(string shape) => GearToFeature && !group.First().Slot.Tail && HairOverEquipment.IsPieceName(shape);
             float Room(int p)
             {
                 uint mask = p < npm ? BinaryPrimitives.ReadUInt32LittleEndian(t.Data.AsSpan(c.Elem(pm, p).Offset)) : 0; float room = float.MaxValue;
                 foreach (var col in shapes)
                 {
-                    if ((mask >> col.Index & 1) == 0 || sk.Index(col.Bone) is not (>= 0 and var cb)) continue;
+                    if ((mask >> col.Index & 1) == 0 || Features(col.Name) || sk.Index(col.Bone) is not (>= 0 and var cb)) continue;
                     var w = col.Offset * Now(cb); float d = ToSegment(rest[p], Vector3.Transform(col.Start, w), Vector3.Transform(col.End, w));
                     if (d > col.Radius + 0.004f) room = MathF.Min(room, d - Margin * col.Radius);   // one it rests in it won't collide with
                 }
@@ -534,7 +644,8 @@ public sealed class HairStrands
                     continue;
                 }
                 c.SetF32(l.MaxOffset, MathF.Max(0.02f, MathF.Min(Swing * place.Edge(old.Rest[l.Particle]).Share * place.Along * place.From.Length, Room(l.Particle))));
-                if (l.StiffnessOffset >= 0) c.SetF32(l.StiffnessOffset, MathF.Max(l.Stiffness, Keep));
+                // long hair is held to its range outright: pulled only part of the way, a run flings it far past it
+                if (l.StiffnessOffset >= 0) c.SetF32(l.StiffnessOffset, 1);
             }
 
             // hair is not a cap: heavier in the air and losing its swing
@@ -556,7 +667,7 @@ public sealed class HairStrands
                 uint mask = p < nm ? BinaryPrimitives.ReadUInt32LittleEndian(t.Data.AsSpan(c.Elem(masks, p).Offset)) : 0;
                 foreach (var col in shapes)
                 {
-                    if ((mask >> col.Index & 1) == 0 || sk.Index(col.Bone) is not (>= 0 and var cb)) continue;
+                    if ((mask >> col.Index & 1) == 0 || Features(col.Name) || sk.Index(col.Bone) is not (>= 0 and var cb)) continue;
                     var w = col.Offset * Now(cb); float room = ToSegment(rest[p], Vector3.Transform(col.Start, w), Vector3.Transform(col.End, w)) - col.Radius;
                     if (room >= r) continue;
                     if (room > 0.004f) r = room; else mask &= ~(1u << col.Index);
@@ -609,7 +720,7 @@ public sealed class HairStrands
 
         for (int i = 0; i < res.Count; i++)
         {
-            var col = res[i]; if (sk.Index(col.Bone) is not (>= 0 and var b) || col.RadiusOffset < 0) continue;
+            var col = res[i]; if (sk.Index(col.Bone) is not (>= 0 and var b) || col.RadiusOffset < 0 || GearToFeature && HairOverEquipment.IsPieceName(col.Name)) continue;
             var w = col.Offset * now(b); Vector3 s = Vector3.Transform(col.Start, w), e = Vector3.Transform(col.End, w); float r = col.Radius;
             if (col.Bone.StartsWith("Spine_", StringComparison.Ordinal) && !col.Name.Contains("Sword") && !col.Name.Contains("Sheath"))
             {

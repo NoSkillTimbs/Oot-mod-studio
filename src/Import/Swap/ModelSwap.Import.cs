@@ -45,6 +45,9 @@ public static partial class ModelSwap
         public Func<string, bool>? CutsceneFilter { get; init; }
         /// The model shown at Link's size in the re-fitted cutscenes (<see cref="SwapOptions.CutsceneSize"/>).
         public bool CutsceneSize { get; init; } = true;
+        /// The bones that carry the model's own hair and tail (<see cref="Physics.HairStrands.Bones"/>): the helper-bone
+        /// document holds them where the model has them.
+        public IReadOnlyCollection<string> Strands { get; init; } = [];
     }
 
     /// Planned before the player's finish: the packs (the player's and the inventory player's) with the model and set
@@ -117,7 +120,7 @@ public static partial class ModelSwap
         // document follows the model's own joints (Build.JointHelperSeat.ReExpress), on both players
         var linkModel = Preview.PreviewModelLoader.Load(B.Game(targetModel)!);
         var builtModel = Preview.PreviewModelLoader.Load(model);
-        if (OwnHelpers(pack, comps, gameComps, F, linkModel, builtModel) is { } helperNote) res.Notes.Add(helperNote);
+        if (OwnHelpers(pack, comps, gameComps, F, linkModel, builtModel, options.Strands) is { } helperNote) res.Notes.Add(helperNote);
         Put(files, actorKey, actorDoc, pack.Before);
         res.Packs[packPath] = pack.Write();
         res.Notes.Add($"written like a player swap: the model is {plan.NewModel}; the player plays {plan.AnimSets.Count} of Link's animation sets as renamed copies fitted to the model's own joints ({string.Join(", ", plan.AnimSets.Select(s => s.Project))}){(plan.KeptSets.Count > 0 ? $"; kept as they are: {string.Join(", ", plan.KeptSets)}" : "")}");
@@ -138,7 +141,7 @@ public static partial class ModelSwap
             pComps["ModelInfoRef"] = ResourcePaths.PackRef(mi); pComps["AnimationRef"] = ResourcePaths.PackRef(ap);
             var (gpRs, gpRsDoc) = GameRetargetScale(pp, pouch);
             SwapSize.Apply(PlayerScales, pp.Files, pp.Before, pComps, pp.Game, gpRs, sizeClips, ownPelvis, linkPelvis, gpRsDoc, factor, F);
-            OwnHelpers(pp, pComps, gpComps, F, linkModel, builtModel);
+            OwnHelpers(pp, pComps, gpComps, F, linkModel, builtModel, options.Strands);
             Put(pp.Files, pActorKey, pActor, pp.Before);
             res.Packs[pouchPath] = pp.Write();
             res.Notes.Add($"the inventory player ({pouch}) shows {plan.NewModel} with the same fitted sets");
@@ -158,7 +161,7 @@ public static partial class ModelSwap
     /// The import's own helper-bone document in <paramref name="pack"/>: its ControllerSet's helper documents re-expressed
     /// for the built model's joints (<see cref="Build.JointHelperSeat.ReExpress"/>) under the model's name, and the
     /// ControllerSet pointing at them; nothing when no helper moved. The plain-words note, or null.
-    static string? OwnHelpers(PackEdit pack, Dictionary<string, object?> comps, Dictionary<string, object?> gameComps, string fmdb, Preview.PreviewModel character, Preview.PreviewModel built)
+    static string? OwnHelpers(PackEdit pack, Dictionary<string, object?> comps, Dictionary<string, object?> gameComps, string fmdb, Preview.PreviewModel character, Preview.PreviewModel built, IReadOnlyCollection<string> strands)
     {
         string? phRef = comps.GetValueOrDefault("PhysicsRef") as string ?? gameComps.GetValueOrDefault("PhysicsRef") as string;
         if (phRef == null || Merged(pack.Files, ResourcePaths.Member(phRef))?.GetValueOrDefault("ControllerSetPath") is not string csRef) return null;
@@ -171,7 +174,7 @@ public static partial class ModelSwap
         for (int i = 0; i < hs.Count; i++)
         {
             string member = ResourcePaths.Member((string)hs[i]["FilePath"]!);
-            if (Merged(pack.Files, member) is not { } doc || Build.JointHelperSeat.ReExpress(doc, character, built, out var changed) is not { } d) continue;
+            if (Merged(pack.Files, member) is not { } doc || Build.JointHelperSeat.ReExpress(doc, character, built, out var changed, strands) is not { } d) continue;
             string name = $"Phive/HelperBoneParam/{fmdb}{(hs.Count > 1 ? $"_{i}" : "")}.phive__HelperBoneParam.bgyml";
             Put(pack.Files, name, d, pack.Before);
             hs[i]["FilePath"] = ResourcePaths.WorkRef(name);

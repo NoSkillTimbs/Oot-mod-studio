@@ -134,7 +134,8 @@ public sealed partial class MainForm
             (change, plan) = await Task.Run(() =>
             {
                 var c = SwapRestore.Find(StudioForRestore, into, ModelTarget(target));
-                return (c, c == null ? null : SwapRestore.Plan(StudioForRestore, c));
+                // with the model's colours, kept for it or for a character no swap changed
+                return (c, c == null ? null : ModelColours.Restoring(StudioForRestore, c, ModelTarget(target), SwapRestore.Plan(StudioForRestore, c)));
             });
         }
         catch (Exception e) { Toast(Tone.Bad, $"Couldn't work out what gave {who} this model: {e.Message}"); return; }
@@ -198,7 +199,7 @@ public sealed partial class MainForm
         await AfterModelRestore(v, target);
         if (problem != null) { Toast(Tone.Warn, $"Undo didn't run: {problem}"); return; }
         bool on = LibraryModAt(done.Mod)?.Enabled == true;
-        Toast(Tone.Good, $"{target.DisplayName}'s model is back as the swap made it in “{done.Mod.Name}”." + (on ? " Install so the game follows." : ""));
+        Toast(Tone.Good, $"{target.DisplayName}'s model is back as it was before the restore in “{done.Mod.Name}”." + (on ? " Install so the game follows." : ""));
     }
 
     async Task AfterModelRestore(CatalogView v, CatalogEntry target)
@@ -230,7 +231,8 @@ public sealed partial class MainForm
         bool import = plan.Change.Kind == SwapRestore.ChangeKind.Import;
         var parts = new List<string>();
         if (outN > 0) parts.Add($"{outN:N0} taken out");
-        if (back > 0) parts.Add($"{back:N0} put back as the mod had {(back == 1 ? "it" : "them")} before the swap");
+        bool colours = plan.Change is { Kind: SwapRestore.ChangeKind.Swap, Entry: null };   // only colours, no swap
+        if (back > 0) parts.Add($"{back:N0} put back as the mod had {(back == 1 ? "it" : "them")} before the {(colours ? "colours" : "swap")}");
         if (merged > 0) parts.Add($"{merged:N0} changed since the swap, so only the swap's part goes back");
         var text = $"{target} gets the game's own model back in “{mod}”.\r\n\r\n" +
                    $"{Files(changing.Count)} change ({string.Join("; ", parts)})" +

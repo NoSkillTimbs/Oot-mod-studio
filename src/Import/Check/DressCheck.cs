@@ -1,4 +1,6 @@
 using System.Numerics;
+using OotModStudio.Catalog;
+using OotModStudio.Containers;
 using OotModStudio.Import.Swap;
 using OotModStudio.Preview;
 using OotModStudio.Preview.Animation;
@@ -46,7 +48,8 @@ public static class DressCheck
     public static bool IsAdult(PreviewModel model) => ClipBinding.PelvisHeight(model) > 0.75f;
 
     /// The model's bone matrices with every bone the cloth writes on its simulated triangle, as the game does it
-    /// (hclSimpleMeshBoneDeformOperator): each keeps its bind offset from the triangle's frame, the bones under it follow.
+    /// (hclSimpleMeshBoneDeformOperator): each keeps its bind offset (the cloth file's own: <see cref="GameCloth.Sim.Bind"/>)
+    /// from the triangle's frame, the bones under it follow.
     public static Matrix4x4[] WithCloth(PreviewModel model, Pose pose, Matrix4x4 place, IEnumerable<GameCloth.Sim> sims)
     {
         var driven = new Dictionary<int, Matrix4x4>();
@@ -56,7 +59,7 @@ public static class DressCheck
             foreach (var (bone, a, b, c) in m.BoneTriangles)
                 if (model.Bone(bone) is int bi and >= 0 && a < m.Rest.Length && b < m.Rest.Length && c < m.Rest.Length
                     && Matrix4x4.Invert(GameCloth.Frame(m.Rest[a], m.Rest[b], m.Rest[c]), out var restInv))
-                    driven[bi] = model.Bones[bi].BindWorld * restInv * GameCloth.Frame(sim.P[a], sim.P[b], sim.P[c]);
+                    driven[bi] = sim.Bind(bi) * restInv * GameCloth.Frame(sim.P[a], sim.P[b], sim.P[c]);
         }
         var w = new Matrix4x4[model.Bones.Count];
         for (int i = 0; i < w.Length; i++)
@@ -70,7 +73,9 @@ public static class DressCheck
 
     /// A move on a model, frame by frame, the character carried along (after a second of settling in the first pose:
     /// negative <c>K</c>).
-    public static IEnumerable<(int K, float T, Pose Pose, Matrix4x4 Place, Matrix4x4[] World)> Frames(PreviewModel model, Move move, SkeletalClip clip, float fps, IReadOnlyCollection<string>? leftOut = null)
+    /// <param name="rule">the character's helper bones (<see cref="Rule"/>): turned after the clip and before the cloth runs, as in
+    /// game, so the cloth's reference goes with them; null: the clip's own tracks only</param>
+    public static IEnumerable<(int K, float T, Pose Pose, Matrix4x4 Place, Matrix4x4[] World)> Frames(PreviewModel model, Move move, SkeletalClip clip, float fps, IReadOnlyCollection<string>? leftOut = null, HelperBones? rule = null)
     {
         float speed = (move.Speed ?? 0) * (IsAdult(model) ? 1.5f : 1f), land = move.LandTime;
         var bind = GamePlayback.Bind(clip, model, BuildPlayback.Swapped, null, leftOut);
@@ -81,6 +86,7 @@ public static class DressCheck
             var pose = Pose.Bind(model);
             bind.ResetUnbound(pose);
             clip.Sample(frame, pose, bind);
+            rule?.Apply(pose);
             float ta = move.Airborne ? Math.Min(t, land) : t;
             var place = Matrix4x4.CreateTranslation(0, move.Airborne ? move.Up * ta - 9.81f * 0.5f * ta * ta : 0, speed * ta);
             var w = model.World(pose);
@@ -96,8 +102,22 @@ public static class DressCheck
     /// Fewer leg points than this under the skirt are too few to judge by.
     const int Fewest = 30;
 
+    /// The helper bones of the player's pack that the long garments hang from (a skirt's first ring, turned by the thighs), or
+    /// null when it has none. Only those whose every input is known: a rule half read would hold the skirt where the game doesn't.
+    internal static HelperBones? Rule(byte[]? pack, string player, PreviewModel model, IReadOnlyList<GameCloth> cloth)
+    {
+        if (Mods.DressFindings.HelperOf(pack, player) is not { } doc) return null;
+        var under = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var bone in Long(model, cloth).SelectMany(m => m.SimSkin ?? []).SelectMany(x => x).Select(x => x.Bone).Distinct())
+            for (int b = model.Bone(bone); b >= 0 && under.Add(model.Bones[b].Name); b = model.Bones[b].Parent) { }
+        return HelperBones.From(doc, model, under.Contains)?.Known.ToHashSet(StringComparer.Ordinal) is { Count: > 0 } known ? HelperBones.From(doc, model, known.Contains) : null;
+    }
+
     /// Every move, with all the model's long garments simulated. Empty when the cloth has none, or the model no legs.
-    public static List<Shown> Run(PreviewModel model, IReadOnlyList<GameCloth> cloth, IReadOnlyList<(Move Move, SkeletalClip Clip)> moves, IReadOnlyCollection<string>? leftOut = null, float fps = 30)
+    /// <param name="asBefore">the solver as it first was (the model's bind, no bend links or folds). For
+    /// <see cref="DressChoice"/>, whose pick is written into swaps the user knows: with the newer solver 6 of the game's 28 adults
+    /// with long skirts would get another cut, and only a look in the game can say whether a better one.</param>
+    public static List<Shown> Run(PreviewModel model, IReadOnlyList<GameCloth> cloth, IReadOnlyList<(Move Move, SkeletalClip Clip)> moves, IReadOnlyCollection<string>? leftOut = null, float fps = 30, HelperBones? rule = null, bool asBefore = false)
     {
         var garments = Long(model, cloth);
         if (garments.Count == 0) return [];
@@ -109,9 +129,9 @@ public static class DressCheck
         Parallel.For(0, moves.Count, i =>
         {
             var (move, clip) = moves[i];
-            var sims = garments.Select(m => new GameCloth.Sim(model, m) { FileOrder = true }).ToList();
+            var sims = garments.Select(m => new GameCloth.Sim(model, m, asBefore) { FileOrder = true, Bends = !asBefore }).ToList();
             double worst = 0, sum = 0; int n = 0;
-            foreach (var (k, _, pose, place, w) in Frames(model, move, clip, fps, leftOut))
+            foreach (var (k, _, pose, place, w) in Frames(model, move, clip, fps, leftOut, rule))
             {
                 foreach (var s in sims) s.Step(w, 1 / fps);
                 if (k < 0 || k % every != 0) continue;
@@ -152,14 +172,18 @@ public static class DressCheck
     /// The check on a playable character's files. Null: no long skirt, or nothing shows.
     /// <param name="player">Player_Adult or Player_Child: whose clips the model plays</param>
     /// <param name="game">a game file (plain) by romfs path</param>
-    public static Finding? Check(byte[] modelPlain, IEnumerable<byte[]> cloth, string player, Func<string, byte[]?> game)
+    /// <param name="asBefore">the solver the known warnings were made with (<see cref="Run"/>). The newer one isn't shown to be better
+    /// for skirts (against the running game it does no better than a skirt at rest), so the words stay as users know them
+    /// until a recording with skirts says otherwise; <see cref="DressChoice"/> then changes with it</param>
+    /// <param name="pack">the player's actor pack as it is worn (plain), for its helper bones: only the newer solver uses them</param>
+    public static Finding? Check(byte[] modelPlain, IEnumerable<byte[]> cloth, string player, Func<string, byte[]?> game, bool asBefore = true, byte[]? pack = null)
     {
         var cloths = cloth.Select(b => new GameCloth(b)).ToList();
         if (cloths.Count == 0) return null;
         var model = PreviewModelLoader.Load(modelPlain);
         if (Long(model, cloths).Count == 0) return null;
         var leftOut = game(Mods.ResourcePaths.Model(player, player)) is { } link ? SwapTracks.Garment(link, modelPlain) : [];
-        return Say(Run(model, cloths, Clips(player, game), leftOut));
+        return Say(Run(model, cloths, Clips(player, game), leftOut, rule: asBefore ? null : Rule(pack, player, model, cloths), asBefore: asBefore));
     }
 
     /// Link's clip for each move (the first of its names he has); a move he has no clip for is left out.

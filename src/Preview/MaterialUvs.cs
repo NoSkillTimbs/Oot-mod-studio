@@ -32,6 +32,15 @@ public sealed class MaterialUvs
     /// The sampler's edges across and down.
     public (TextureEdge U, TextureEdge V) EdgesOf(string sampler) => _edges.GetValueOrDefault(sampler);
 
+    /// The edges alone, every texture read on the first UVs as they are: an import's preview draws the file's own UVs
+    /// under the borrowed material's textures, so only what happens past a picture's edges carries over.
+    public MaterialUvs EdgesOnly()
+    {
+        var res = new MaterialUvs();
+        foreach (var (s, e) in _edges) res._edges[s] = e;
+        return res;
+    }
+
     public static MaterialUvs Read(Material m)
     {
         var res = new MaterialUvs();

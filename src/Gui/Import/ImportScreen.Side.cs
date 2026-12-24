@@ -105,7 +105,7 @@ public sealed partial class ImportScreen
         On(_keepColors, (s, on) => s with { KeepColours = on });
         On(_playAsColours, (s, on) => s with { PlayAsColours = on });
         On(_n64Proportions, (s, on) => s with { N64Proportions = on ? RigFitter.Options.DefaultN64Proportions : null });
-        On(_realHeight, (s, on) => s with { Size = on ? SizeRule.RealHeight : SizeRule.GameHeight });
+        On(_realHeight, (s, on) => s with { Size = on ? SizeRule.RealHeight : SizeRule.ExactHeight, SizeChosen = true });
         On(_voice, (s, on) => s with { Voice = on });
         On(_gameWeights, (s, on) => s with { GameWeights = on });   // from then on the switch is the user's
         _madeFrom.Changed += async () => await Choose(s => s with { MadeFrom = _madeFrom.Romfs, FlatDetail = new Dictionary<string, bool>() });
@@ -264,6 +264,10 @@ public sealed partial class ImportScreen
     {
         if (ChoicesKey is { } key && _session.Saved is { } saved) ImportMemory.Save(_host.ChoicesFile!, key, _session.Settings.Target, saved, _host.Log);
     }
+
+    /// The mod's own record of this file on this character: it is opened again for changes. Null: it is new to the mod.
+    BuildSettings? SavedHere() => _session.FromFile && SavedBuild(_intoMod, Target) is { Source: { } source, Item: null } rec
+        && new[] { _session.SourceFile, _session.WatchFile }.Any(f => f != null && string.Equals(Path.GetFileName(f), Path.GetFileName(source), StringComparison.OrdinalIgnoreCase)) ? rec : null;
 
     /// The settings this file was last saved with: kept per file, else the mod's own record of it. Null: never saved.
     ImportSettings? Remembered(string target)

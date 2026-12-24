@@ -31,7 +31,7 @@ public static class PreviewPictures
     public static IEnumerable<string> Maps(PreviewMaterial material) => MaterialMaps.WithThePicture(material) is var m ?
         new[] { MaterialMaps.Normal(m), MaterialMaps.Occlusion(m), MaterialMaps.Roughness(m), MaterialMaps.Metal(m) }.OfType<string>() : [];
 
-    public static (string Iris, string White, string Mask)? Eyeball(PreviewMaterial m) => EyeLayers.Eyeball(m.Name, s => m.Textures.GetValueOrDefault(s));
+    public static (string Iris, string White, string Mask)? Eyeball(PreviewMaterial m) => EyeLayers.Eyeball(m.RuleName, s => m.Textures.GetValueOrDefault(s));
 
     /// The eyeball as the game shows it; null when one of its textures can't be had.
     public static DecodedTexture? Eye((string Iris, string White, string Mask) eye, EyeLayers.EyeLook? look, ITextureSource from)

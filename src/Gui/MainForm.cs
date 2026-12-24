@@ -177,6 +177,7 @@ public sealed partial class MainForm : Form
         InitJobs();
         InitLayoutCheck();
         FillContextBar(_contextBar);   // part C: the working-mod chip, the install and readiness pills (integration)
+        InitGameplay();   // Inspection mode: its sign in that bar and the Gameplay view (MainForm.Gameplay.cs)
         HoldTimedHidesWhenAsked();
         // docking runs from the last added: the header, the context bar under it, then the Activity panel with its
         // divider above it; the tabs fill the rest

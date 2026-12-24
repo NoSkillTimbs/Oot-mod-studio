@@ -68,9 +68,9 @@ public sealed partial class ImportScreen : ImportWindow
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
     // off by default: an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
-    // on: the model keeps its own height from the file (a tall character stands taller than Link); off: as tall as
-    // the game character (its neck at theirs). N64 models always use hip height (their units aren't a real size)
-    readonly ToggleField _realHeight = new("Keep its own height", true);
+    // on: the model keeps its own height from the file (a tall character stands taller than Link); off: exactly as tall
+    // as the game character (the tops of their heads level). N64 models always use hip height (their units aren't a real size)
+    readonly ToggleField _realHeight = new("Keep its own height", false);
     readonly ToggleField _voice = new("Replace Link's voice", true) { Visible = false };   // shown by ShowVoiceToggle
     readonly ToggleField _watch, _rebuildOnSave;
     readonly Label _gameWeightsHelp;
@@ -153,7 +153,7 @@ public sealed partial class ImportScreen : ImportWindow
         // the words beside a switch say what it does; the whole story is in its tooltip
         static void Explain(ToggleField t, string words) { Ui.Tip(t, words); foreach (Control c in t.Controls) Ui.Tip(c, words); }
         Explain(_keepHead, "Uses your model's body with the game's own face, eyes and teeth. Turn it on if your file's face can't move.");
-        Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: it is made as tall as the character it replaces (its neck where theirs is), whatever its ears or hat add.");
+        Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: it is exactly as tall as the character it replaces, to the top of the head. Ears, horns and hats stand out above.");
         Explain(_playAsColours, "Off: the outfit is green, red and blue for the three tunics, as in the game. On: the colours the Nintendo 64 mod chose for each tunic, where it sets one.");
         Explain(_n64Proportions, Import.Rig.RigFitter.Options.N64ProportionsHelp);
         Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
@@ -200,16 +200,17 @@ public sealed partial class ImportScreen : ImportWindow
         var was = originRomfs == null ? Remembered(to) : null;
         if (was != null)
         {
-            if (was.Size == null) was = was with { Size = Import.Rig.SizeRule.RealHeight };
-            _session.Recall(was);
+            _session.Recall(was.SizeAgain(SavedHere()));
             _remembered.Visible = true;
         }
-        else _session.Change(s => s with { Target = to, MadeFrom = _madeFrom.Romfs, FlatDetail = _madeFrom.FlatDetail, Size = Import.Rig.SizeRule.RealHeight }, byUser: false);
+        else _session.Change(s => s with { Target = to, MadeFrom = _madeFrom.Romfs, FlatDetail = _madeFrom.FlatDetail, Size = Import.Rig.ImportFit.NewImport }, byUser: false);
         ShowChoices();
         Finish();
         _slider.BackColor = Theme.Surface;   // a slider can't be see-through
         _vp = host.CreateViewport(Frame);
+        if (_vp is { } shown) shown.LightingChanged += (_, _) => _light.SelectedIndex = (int)shown.Lighting;
         HookJointEdits();   // the skeleton editor (ImportScreen.JointEdits.cs)
+        HookPartPicking();   // a click on a part opens its choices (ImportScreen.Surfaces.cs)
 
         _anim.Tick += (_, _) => ShowTestFrame();
         _clipPick.Format += (_, ev) => { if (ev.ListItem is ClipRef r) ev.Value = ClipWords.Text(r.Clip.Name); };
@@ -349,7 +350,7 @@ public sealed partial class ImportScreen : ImportWindow
 
     // ------------------------------------------------------------------ the mod it goes into
 
-    string NewModName => $"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}";
+    string NewModName => _proposal?.NewMod ?? $"{Path.GetFileNameWithoutExtension(_name)} as {Target?.DisplayName ?? "model"}";
 
     /// Save and the last tile name the mod it goes into.
     void NameMod()
@@ -441,6 +442,10 @@ public sealed partial class ImportScreen : ImportWindow
         StopTestClip();
         if (!await RebuildBuilt(newFit: true)) return false;                 // it says what went wrong; Build stays off
         if (!ReferenceEquals(_session.Plan, plan) || IsDisposed) return false;   // a newer fit finished meanwhile: it fills the rest
+        // parts the game would show holes in are turned or doubled and fitted again (one step for Undo)
+        if (await Import.Mesh.SurfaceFix.FixSession(_session, _holesTried) is { } fixedUp) { _surfaceFix = fixedUp; _host.Log(fixedUp); return await Fit(); }
+        _quickParts = _session.Preview;
+        MarkPart();
 
         // test animations: what the character does in play (idle, walk, run, jump, ...) first, then more of its own sets.
         // It starts standing idle as in play: the bind pose and the menus look right for models that break in play
@@ -451,6 +456,7 @@ public sealed partial class ImportScreen : ImportWindow
         foreach (var r in offered.DistinctBy(r => (r.Archive.Name, r.Clip.Name))) _clipPick.Items.Add(r);
         _clipPick.SelectedIndex = _clipPick.Items.Count > 1 ? 1 : 0;
         ShowVoiceToggle(plan.MadeFrom, e);
+        if (_openPart != null) await OpenPart(_openPart, plan);   // still and marked again after a change in its row
         ShowUndo();
         if (!_session.Building) BuildOn();
         _ = RunChecks();
@@ -492,7 +498,7 @@ public sealed partial class ImportScreen : ImportWindow
         ShowingMine();
         await _host.ShowInViewport(_vp, preview);
         if (IsDisposed || !ReferenceEquals(_session.Preview, preview)) return true;
-        _vp.Textures = new ImportTextures(plan.Materials, _host.GameTextures);
+        _vp.Textures = MyTextures(plan);
         if (!newFit) { PutView(view); ShowTestFrame(); }
         _vp.Invalidate();
         _ = PictureTunics();
@@ -511,7 +517,9 @@ public sealed partial class ImportScreen : ImportWindow
     {
         if (_vp == null || _test == null || (_outfitShown?.Model ?? (_showingGame ? _session.Plan?.Target : _session.Preview)) is not { } shown || !ReferenceEquals(_vp.Model, shown)) return;
         var pose = Pose.Bind(shown);
-        _test.Sample(shown, TestFrame(), pose);
+        float frame = TestFrame();
+        _test.Sample(shown, frame, pose);
+        PlayHair(shown, _test, pose, frame);
         _vp.SetPose(pose);
     }
 
@@ -527,14 +535,14 @@ public sealed partial class ImportScreen : ImportWindow
         if (game) { ShowingMine(); _showingGame = _vp.HostShowsOther = true; _compare.Text = "Show your model"; } else ShowingMine();
         await _host.ShowInViewport(_vp, game ? plan.Target : mine);
         if (IsDisposed || _showingGame != game) return;
-        _vp.Textures = game ? _host.GameTextures : new ImportTextures(plan.Materials, _host.GameTextures);
+        _vp.Textures = game ? _host.GameTextures : MyTextures(plan);
         PutView(view);   // the same view of both, in the same animation
         ShowTestFrame();
         _vp.Invalidate();
         _clipNow.Text = game ? $"The game's {Target?.DisplayName}" : "";
     }
 
-    void StopTestClip() { _clipPicks.Drop(); _test = null; _anim.Stop(); ShowPlaying(); }
+    void StopTestClip() { _clipPicks.Drop(); _test = null; _anim.Stop(); ShowPlaying(); _hairNote.Visible = false; }
 
     /// The test animation picked under the preview, played on the built model. A set that finishes loading after
     /// another animation was picked (or the model was rebuilt) is not started.

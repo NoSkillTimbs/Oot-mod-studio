@@ -48,6 +48,7 @@ public static partial class ModelSwap
             progress?.Report((filesShare * i / plan.Files.Count, f.RomfsPath));
             if (f.Source == null || fitted.Made(f, maker) is not { } plain) continue;
             plain = CarryClipSwaps(f, plain, B, target.Root, res);
+            plain = Coloured(studio, target, plan, f, plain, res);
             if (B.Files.Mod(f.RomfsPath) is { } have && have.AsSpan().SequenceEqual(plain)) { res.Unchanged.Add(f.RomfsPath); continue; }
             res.Written.Add(ModWrites.Write(studio, target, f.RomfsPath, plain));
         }
@@ -85,6 +86,19 @@ public static partial class ModelSwap
         else if (plan.IsPlayer) SwapText.NoteWhenOff(plan, target, res);
         progress?.Report((1, ""));
         return res;
+    }
+
+    /// A swapped model with the colours the mod keeps for it (<see cref="ModelColours"/>): a swap made again, or a
+    /// position saved, keeps them. Every other file, and a model with none kept, as it came.
+    static byte[] Coloured(Studio studio, ModTarget target, SwapPlan plan, PlannedFile f, byte[] plain, SwapResult res)
+    {
+        if (f.Source is not (SwapSource.NewModel or SwapSource.TunicModel)) return plain;
+        try { return ModelColours.Repaint(studio, target, plan.NewModel, plan.SourceModel, f.RomfsPath, plain, res.Written); }
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            res.Warnings.Add($"The colours kept for this character couldn't be painted on {f.RomfsPath}: {e.Message}");
+            return plain;
+        }
     }
 
     /// The new model's bytes as the swap makes them, before the player fit (<see cref="PlayerFit"/>, which the write
@@ -134,6 +148,7 @@ public static partial class ModelSwap
         foreach (var f in models)
         {
             if (fitted.Made(f, maker) is not { } plain) continue;
+            plain = Coloured(studio, target, plan, f, plain, res);
             if (B.Files.Mod(f.RomfsPath) is { } have && have.AsSpan().SequenceEqual(plain)) { res.Unchanged.Add(f.RomfsPath); continue; }
             res.Written.Add(ModWrites.Write(studio, target, f.RomfsPath, plain));
         }

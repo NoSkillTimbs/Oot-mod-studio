@@ -10,6 +10,9 @@ using OotModStudio.Preview.GameDraw;
 
 namespace OotModStudio.Preview.Render;
 
+/// The preview's lights: the usual one from over the viewer's shoulder, and fixed ones roughly like the game's places.
+public enum PreviewLight { Follows, Day, Indoors, Night }
+
 /// OpenGL 3.3 core viewport for a skinned PreviewModel plus bone attachments.
 ///
 /// Skinning: GPU. Every mesh is uploaded once into a static VBO (bind-pose position/normal/uv, 8 bone indices,
@@ -236,11 +239,18 @@ public partial class ModelViewport : GLControl
 
     float[]?[]? _highlight; PreviewModel? _highlightFor; bool _highlightDirty;
 
+    // repaints while a picked mark is up, for its pulse
+    System.Windows.Forms.Timer? _pulse;
+
     /// Tints vertices of the character model red: per mesh, per vertex 0..1 (null mesh = none). Null clears it.
+    /// Below zero is the picked part's mark instead, pulsing between two colours.
     /// Cleared automatically when <see cref="Model"/> changes.
     public void SetHighlight(float[]?[]? perMeshVertex)
     {
         _highlight = perMeshVertex; _highlightFor = _model; _highlightDirty = true;
+        bool picked = perMeshVertex?.Any(m => m is { Length: > 0 } && m[0] < 0) == true;
+        if (picked && _pulse == null) { _pulse = new() { Interval = 66 }; _pulse.Tick += (_, _) => Invalidate(); }
+        if (_pulse != null) _pulse.Enabled = picked;
         Invalidate();
     }
 
@@ -252,7 +262,7 @@ public partial class ModelViewport : GLControl
             if (h != null && i < h.Length && h[i] != null) g.SetHighlight(i, h[i]);
             else if (g.Meshes[i].HighlightVbo != 0) g.SetHighlight(i, null);
         _highlightDirty = false; _highlightFor = g.Model;
-        if (h == null) _highlight = null;
+        if (h == null) { _highlight = null; if (_pulse != null) _pulse.Enabled = false; }
     }
 
     /// Re-poses the character. Matrices are computed now; the GPU upload happens on the next frame.
@@ -344,6 +354,7 @@ public partial class ModelViewport : GLControl
     {
         base.OnKeyDown(e);
         if (e.KeyCode == Keys.F && e.Modifiers == Keys.None) { FrameModel(); e.Handled = true; }
+        if (e.KeyCode == Keys.L && e.Modifiers == Keys.None) { Lighting = (PreviewLight)(((int)Lighting + 1) % 4); e.Handled = true; }
         else JointKeyDown(e);
     }
 
@@ -454,7 +465,8 @@ public partial class ModelViewport : GLControl
             long soonest = long.MaxValue;   // ticks until a background viewport's next frame
             foreach (var vp in list.ToArray())
             {
-                if (vp.IsDisposed || !vp._animate) { vp.UpdatePump(); continue; }
+                // Windows Forms doesn't tell a control that its parent was hidden (only that it is seen again)
+                if (vp.IsDisposed || !vp._animate || !vp.Visible) { vp.UpdatePump(); continue; }
                 if (vp.Width <= 0 || vp.Height <= 0 || vp.FindForm() is { WindowState: FormWindowState.Minimized }) continue;
                 if (!InFront(vp))
                 {
@@ -618,6 +630,20 @@ public partial class ModelViewport : GLControl
         Invalidate();
     }
 
+    /// Drops the pictures <paramref name="gone"/> names, and those made from them, to be read again (the colour
+    /// sliders repaint a few while the rest stay).
+    public void ForgetTextures(Func<string, bool> gone)
+    {
+        var dead = _texCache.Keys.Where(k => gone(k) || _madeFrom.TryGetValue(k, out var from) && from.Any(gone)).ToList();
+        if (dead.Count > 0 && IsHandleCreated && _glReady) MakeCurrent();
+        foreach (var n in dead)
+        {
+            if (_texCache[n] != 0 && IsHandleCreated && _glReady) GL.DeleteTexture(_texCache[n]);
+            _texCache.Remove(n); _texInfo.Remove(n); _madeFrom.Remove(n);
+        }
+        Invalidate();
+    }
+
     int Texture(string? name)
     {
         if (string.IsNullOrEmpty(name) || _textures == null) return 0;
@@ -727,7 +753,20 @@ public partial class ModelViewport : GLControl
             _meshProg!.Use();
             _meshProg.Mat("uViewProj", vp);
             _meshProg.Vec3("uEye", eye);
-            _meshProg.Vec3("uLightDir", lightDir);
+            _meshProg.Float("uPulse", 0.5f - 0.5f * MathF.Cos(Environment.TickCount64 % 1400 * (MathF.Tau / 1400)));
+            var (from, sun, low, high) = _lighting switch
+            {
+                PreviewLight.Day => (new Vector3(0.4f, 0.8f, 0.45f), new Vector3(0.95f, 0.91f, 0.84f), new Vector3(0.22f, 0.20f, 0.17f), new Vector3(0.46f, 0.52f, 0.64f)),
+                PreviewLight.Indoors => (new Vector3(-0.3f, 0.9f, 0.3f), new Vector3(0.70f, 0.52f, 0.34f), new Vector3(0.14f, 0.11f, 0.09f), new Vector3(0.28f, 0.23f, 0.19f)),
+                PreviewLight.Night => (new Vector3(0.5f, 0.6f, -0.45f), new Vector3(0.22f, 0.30f, 0.52f), new Vector3(0.04f, 0.05f, 0.08f), new Vector3(0.11f, 0.15f, 0.26f)),
+                _ => (lightDir, default(Vector3), new Vector3(0.20f, 0.19f, 0.18f), new Vector3(0.42f, 0.45f, 0.52f)),
+            };
+            _meshProg.Vec3("uLightDir", Vector3.Normalize(from));
+            _meshProg.Vec3("uSun", _lighting == PreviewLight.Follows ? new Vector3(1.0f, 0.97f, 0.92f) * 0.85f : sun);
+            _meshProg.Vec3("uAmbLow", low);
+            _meshProg.Vec3("uAmbHigh", high);
+            _meshProg.Int("uSkinLut", 5);
+            _meshProg.Int("uEmission", 4);
             _meshProg.Int("uBones", 0);
             _meshProg.Int("uAlbedo", 1);
             _meshProg.Int("uNormalMap", 2);
@@ -808,6 +847,10 @@ public partial class ModelViewport : GLControl
         }
     }
 
+    // DrawModel's scratch: the skin and glow textures per material, and the meshes in drawing order
+    (int Lut, int Glow)[] _matExtra = [];
+    readonly List<int> _order = [];
+
     void DrawModel(GpuModel g, Matrix4x4 world, bool character, bool wireOverlay, HashSet<string>? hiddenMaterials = null)
     {
         hiddenMaterials ??= character ? HiddenMaterials : null;
@@ -839,8 +882,8 @@ public partial class ModelViewport : GLControl
             // the game's eye layers (preview only): the lid-shadow mask as a dark overlay (textured only: untextured keeps
             // today's look), the clear cornea shell see-through with a glossy rim (both modes)
             matEye[i] = EyeLayer.None;
-            if (wireOverlay || EyeLayersOffForTests || !EyeLayers.IsEyeName(mat.Name) || !mat.Translucent) continue;
-            if (EyeLayers.IsShadowName(mat.Name))
+            if (wireOverlay || EyeLayersOffForTests || !EyeLayers.IsEyeName(mat.RuleName) || !mat.Translucent) continue;
+            if (EyeLayers.IsShadowName(mat.RuleName))
             {
                 if (!_textured) continue;
                 string? mask = ov ?? EyeLayers.MaskTexture(mat);
@@ -852,6 +895,17 @@ public partial class ModelViewport : GLControl
             anyEye |= matEye[i] != EyeLayer.None;
         }
         prog.Int("uEyeLayer", 0);
+        if (_matExtra.Length < m.Materials.Count) _matExtra = new (int, int)[m.Materials.Count];
+        var extra = _matExtra;
+        Array.Clear(extra);
+        if (mapped && _maps == PreviewMaps.All)
+            for (int i = 0; i < m.Materials.Count; i++)
+            {
+                var mat = m.Materials[i];
+                if (mat.Shading.Skin) extra[i].Lut = Texture(mat.Textures.GetValueOrDefault("_slt0"));
+                if (mat.Shading.Emits) extra[i].Glow = Texture(mat.Textures.GetValueOrDefault("_ec0"));
+            }
+        bool mirrored = world.GetDeterminant() < 0;   // a mirrored placement turns the winding around
 
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2D, g.BoneTexture);
@@ -870,6 +924,27 @@ public partial class ModelViewport : GLControl
         }
 
         // opaque (and everything else) first, then the eye overlays over the iris: shadow, then cornea; blended, no depth write
+        // see-through parts that aren't eye layers come last, furthest first, without writing depth
+        bool SeeThrough(int i) => m.Meshes[i].Material is var k and >= 0 && k < m.Materials.Count && m.Materials[k].Translucent && matEye[k] == EyeLayer.None;
+        var order = _order;
+        order.Clear();
+        for (int i = 0; i < g.Meshes.Length; i++) if (!SeeThrough(i)) order.Add(i);
+        int solid = order.Count;
+        if (!wireOverlay && solid < g.Meshes.Length)
+        {
+            var eye = Camera.Eye;
+            float Away(int i)
+            {
+                var p = m.Meshes[i].Positions;
+                if (p.Length == 0) return 0;
+                var sum = Vector3.Zero;
+                foreach (var v in p) sum += v;
+                return Vector3.DistanceSquared(Vector3.Transform(sum / p.Length, world), eye);
+            }
+            order.AddRange(Enumerable.Range(0, g.Meshes.Length).Where(SeeThrough).OrderByDescending(Away));
+        }
+        else order.AddRange(Enumerable.Range(0, g.Meshes.Length).Where(SeeThrough));
+        prog.Int("uBlend", 0);
         for (int pass = 0; pass < (anyEye ? 3 : 1); pass++)
         {
         if (pass > 0)
@@ -881,8 +956,16 @@ public partial class ModelViewport : GLControl
             prog.Vec3("uShadowColour", EyeLayers.ShadowColour);
             prog.Float("uShadowStrength", EyeLayers.ShadowStrength);
         }
-        for (int i = 0; i < g.Meshes.Length; i++)
+        for (int n = 0; n < order.Count; n++)
         {
+            int i = order[n];
+            if (pass == 0 && !wireOverlay && n == solid)
+            {
+                GL.Enable(EnableCap.Blend);
+                GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                GL.DepthMask(false);
+                prog.Int("uBlend", 1);
+            }
             var pm = m.Meshes[i];
             var gm = g.Meshes[i];
             int layer = pm.Material >= 0 && pm.Material < m.Materials.Count ? (int)matEye[pm.Material] : 0;
@@ -912,16 +995,31 @@ public partial class ModelViewport : GLControl
                 if (pass == 1) prog.Int("uMaskSrgb", matTex[mi] is { } mt && _texInfo.TryGetValue(mt, out var mi2) && mi2.Srgb ? 1 : 0);
                 var maps = pmat != null ? _matMaps[mi] : default;
                 prog.Int("uHas", maps.Has);
+                var look = mapped && _maps == PreviewMaps.All && pmat != null ? pmat.Shading : null;
+                var (lut, glow) = look != null ? extra[mi] : default;
+                prog.Int("uShading", (lut != 0 ? 1 : 0) | (glow != 0 ? 2 : 0));
+                prog.Float("uGlow", look?.EmissionStrength ?? 0);
+                prog.Vec3("uScatter", look?.Scatter ?? Vector3.Zero);
+                prog.Vec3("uTransmission", look?.Transmission ?? Vector3.Zero);
+                if (lut != 0) { GL.ActiveTexture(TextureUnit.Texture5); GL.BindTexture(TextureTarget.Texture2D, lut); }
+                if (glow != 0) { GL.ActiveTexture(TextureUnit.Texture4); GL.BindTexture(TextureTarget.Texture2D, glow); }
                 var lit = pmat != null ? MaterialMaps.WithThePicture(pmat) : null;
                 if (maps.Normal != 0) { GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, maps.Normal); BindEdges(2, lit, MaterialMaps.Sampler(lit!, "n")); }
                 if (maps.Surface != 0) { GL.ActiveTexture(TextureUnit.Texture3); GL.BindTexture(TextureTarget.Texture2D, maps.Surface); BindEdges(3, lit, MaterialMaps.Sampler(lit!, "ao") ?? MaterialMaps.Sampler(lit!, "rgh") ?? MaterialMaps.Sampler(lit!, "mt")); }
                 GL.ActiveTexture(TextureUnit.Texture1);
                 GL.BindTexture(TextureTarget.Texture2D, tex);
-                BindEdges(1, pmat, pmat != null && !EyeLayers.IsEyeName(pmat.Name) ? MaterialMaps.PictureSampler(pmat) : null);   // an eye's picture is made of three
+                BindEdges(1, pmat, pmat != null && !EyeLayers.IsEyeName(pmat.RuleName) ? MaterialMaps.PictureSampler(pmat) : null);   // an eye's picture is made of three
             }
+            if (!wireOverlay) Cull(pm.Material >= 0 && pm.Material < m.Materials.Count ? m.Materials[pm.Material].Faces : DrawnFaces.Both, mirrored);
             GL.BindVertexArray(gm.Vao);
             var (count, offset) = gm.Lod(_lod);
             if (count > 0) GL.DrawElements(PrimitiveType.Triangles, count, DrawElementsType.UnsignedInt, offset);
+        }
+        if (pass == 0 && !wireOverlay && solid < order.Count)
+        {
+            GL.Disable(EnableCap.Blend);
+            GL.DepthMask(true);
+            prog.Int("uBlend", 0);
         }
         }
         if (anyEye)
@@ -931,7 +1029,28 @@ public partial class ModelViewport : GLControl
             prog.Int("uEyeLayer", 0);
         }
         for (int unit = 1; unit <= 3; unit++) GL.BindSampler(unit, 0);
+        // the grid, shadow, skeleton and lasso are drawn with no culling, as they always were
+        GL.Disable(EnableCap.CullFace);
+        GL.FrontFace(FrontFaceDirection.Ccw);
+        GL.CullFace(TriangleFace.Back);
         GL.ActiveTexture(TextureUnit.Texture0);
+    }
+
+    PreviewLight _lighting;
+    /// The light the model stands in (the L key goes round them). All but the usual one stay put as the camera turns.
+    [System.ComponentModel.DefaultValue(PreviewLight.Follows)] public PreviewLight Lighting { get => _lighting; set { if (_lighting == value) return; _lighting = value; Invalidate(); LightingChanged?.Invoke(this, EventArgs.Empty); } }
+    public event EventHandler? LightingChanged;
+
+    bool _bothSides;
+    /// Draws every surface from both sides, whatever its material says. Off: the preview draws what the game draws.
+    [System.ComponentModel.DefaultValue(false)] public bool BothSides { get => _bothSides; set { if (_bothSides == value) return; _bothSides = value; Invalidate(); } }
+
+    void Cull(DrawnFaces faces, bool mirrored)
+    {
+        if (_bothSides || faces == DrawnFaces.Both) { GL.Disable(EnableCap.CullFace); return; }
+        GL.Enable(EnableCap.CullFace);
+        GL.FrontFace(mirrored ? FrontFaceDirection.Cw : FrontFaceDirection.Ccw);
+        GL.CullFace(faces switch { DrawnFaces.Front => TriangleFace.Back, DrawnFaces.Back => TriangleFace.Front, _ => TriangleFace.FrontAndBack });
     }
 
     string?[] _matTex = []; int[] _matGl = []; EyeLayer[] _matEye = []; (int Normal, int Surface, int Has)[] _matMaps = [];   // per-frame scratch (one allocation per model size, not per frame)
@@ -1130,6 +1249,7 @@ public partial class ModelViewport : GLControl
         if (disposing)
         {
             Animate = false;
+            _pulse?.Dispose();
             ReleaseGl();
         }
         base.Dispose(disposing);

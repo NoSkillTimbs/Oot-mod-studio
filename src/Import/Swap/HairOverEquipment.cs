@@ -607,11 +607,15 @@ public static class HairOverEquipment
 
     // ------------------------------------------------------------------ which hair
 
+    /// Whether a mesh holds hair: by its name, or because the caller says so (<paramref name="named"/>: an import's own
+    /// hair moved onto a strand with another name).
+    static bool IsHair(GameCloth.Mesh m, IReadOnlySet<string>? named) => ModelSwap.ClothKind(m.Name) == "hair" || named?.Contains(m.Name) == true;
+
     /// The long hair of a cloth file: hair meshes (<see cref="ModelSwap.ClothKind"/>) at least <see cref="LongHair"/>
     /// long (top to bottom at rest, against the chest's height) with a particle hanging down the back at rest (below the
     /// chest bone Spine_2, behind the spine), and, given <paramref name="shapes"/>, one of those within reach of a
     /// shape. Hair ending at the neck or the shoulders (Saria's bob and fringes, side locks) isn't long hair.
-    public static IEnumerable<string> BackHair(GameCloth gc, PreviewModel model, IReadOnlyList<Shape>? shapes = null, string bone = "Pod_A")
+    public static IEnumerable<string> BackHair(GameCloth gc, PreviewModel model, IReadOnlyList<Shape>? shapes = null, string bone = "Pod_A", IReadOnlySet<string>? hairMeshes = null)
     {
         int b = model.Bone(bone), chest = model.Bone("Spine_2");
         var bind = b >= 0 ? model.Bones[b].BindWorld : Matrix4x4.Identity;
@@ -620,7 +624,7 @@ public static class HairOverEquipment
         float chestY = chest >= 0 ? model.Bones[chest].BindWorld.Translation.Y : float.MaxValue;
         foreach (var m in gc.Meshes)
         {
-            if (ModelSwap.ClothKind(m.Name) != "hair" || m.Rest.Length == 0) continue;
+            if (!IsHair(m, hairMeshes) || m.Rest.Length == 0) continue;
             if (m.Rest.Max(p => p.Y) - m.Rest.Min(p => p.Y) < LongHair * chestY) continue;
             bool reaches = false;
             for (int i = 0; i < m.Rest.Length && !reaches; i++)
@@ -644,7 +648,7 @@ public static class HairOverEquipment
     /// <param name="own">the local ranges of the character's own cloth by mesh (<see cref="Result.OwnRanges"/> of the
     /// first fit of this file, kept by <see cref="HairFitStore"/>); null: the file's ranges are its own (a cloth never
     /// fitted, or one made again from the character's)</param>
-    public static Result Fit(byte[] cloth, PreviewModel model, EquipmentFit.Gear gear, string bone = "Pod_A", Settings? settings = null, IReadOnlyDictionary<string, float[]>? own = null)
+    public static Result Fit(byte[] cloth, PreviewModel model, EquipmentFit.Gear gear, string bone = "Pod_A", Settings? settings = null, IReadOnlyDictionary<string, float[]>? own = null, IReadOnlySet<string>? hairMeshes = null)
     {
         settings ??= new Settings();
         var res = new Result();
@@ -652,7 +656,7 @@ public static class HairOverEquipment
         var gc = new GameCloth(cf);
         int b = model.Bone(bone);
         if (b < 0) { res.Notes.Add($"hair over the equipment: the model has no {bone}"); return res; }
-        if (!settings.Anchor) return FitRanges(cloth, cf, gc, model, gear, bone, b, settings, own, res);
+        if (!settings.Anchor) return FitRanges(cloth, cf, gc, model, gear, bone, b, settings, own, res, hairMeshes);
         // fitted already (a swap made again, a refit): its shapes are on Pod_A in the hair cloth; nothing changes
         var known = gc.Meshes.Where(m => ModelSwap.ClothKind(m.Name) == "hair" && m.Colliders.Any(c => c.Bone == bone && IsPieceName(c.Name))).ToList();
         if (known.Count > 0)
@@ -763,9 +767,14 @@ public static class HairOverEquipment
     /// Everything is counted from the rest pose and the own ranges, so fitting again gives the same bytes and moving
     /// the equipment back gives the earlier ones. A mesh fitted before that no longer reaches gets its own ranges and
     /// its rest reference back and collides with no piece.
-    static Result FitRanges(byte[] cloth, ClothFile cf, GameCloth gc, PreviewModel model, EquipmentFit.Gear gear, string bone, int b, Settings settings, IReadOnlyDictionary<string, float[]>? own, Result res)
+    static Result FitRanges(byte[] cloth, ClothFile cf, GameCloth gc, PreviewModel model, EquipmentFit.Gear gear, string bone, int b, Settings settings, IReadOnlyDictionary<string, float[]>? own, Result res, IReadOnlySet<string>? hairMeshes)
     {
-        var backHair = BackHair(gc, model).ToHashSet(StringComparer.Ordinal);
+        // a mesh the caller names as hair (an import's own hair, on Link's hood) comes with the game's own piece shapes: the
+        // fitted ones of the same names take their place, wherever the game had bound them
+        foreach (var m in gc.Meshes.Where(m => hairMeshes?.Contains(m.Name) == true))
+            for (int i = 0; i < m.Colliders.Count; i++)
+                if (IsPieceName(m.Colliders[i].Name)) m.Colliders[i] = m.Colliders[i] with { Bone = bone };
+        var backHair = BackHair(gc, model, hairMeshes: hairMeshes).ToHashSet(StringComparer.Ordinal);
         // the tied ends first, in memory: the sink, the shapes and the laying below are counted with the tied end's
         // radii and masses, so a fit made again (which reads them from the file) counts the same and changes nothing
         var tied = new Dictionary<string, Tying>(StringComparer.Ordinal);
@@ -787,16 +796,16 @@ public static class HairOverEquipment
         float sink = res.Sink = settings.FaceShape ? Standoff(model, gc.Meshes.Where(m => backHair.Contains(m.Name))) : Sink(model, hair);
         var shapes = Shapes(model, gear, hair, bone, sink, settings.FaceShape);
         res.Shapes.AddRange(shapes);
-        var reach = shapes.Count == 0 ? [] : BackHair(gc, model, shapes, bone).ToList();
+        var reach = shapes.Count == 0 ? [] : BackHair(gc, model, shapes, bone, hairMeshes).ToList();
         // the pieces Link carries from the start, and the same with the other shield this age can carry in its place
         string? otherName = gear.Items.FirstOrDefault(i => i.Key == "shield_back_other") is { } oi ? NameOf(oi, gear) : null;
         string? shield = gear.Items.FirstOrDefault(i => i.Key == "shield_back") is { } si ? NameOf(si, gear) : null;
         var carried = shapes.Where(x => x.Name != otherName).ToList();
         var carriedOther = otherName != null && shapes.Any(x => x.Name == otherName) ? shapes.Where(x => x.Name != shield).ToList() : null;
-        bool Fitted(GameCloth.Mesh m) => ModelSwap.ClothKind(m.Name) == "hair" && m.Colliders.Any(c => c.Bone == bone && IsPieceName(c.Name));
+        bool Fitted(GameCloth.Mesh m) => hairMeshes?.Contains(m.Name) != true && ModelSwap.ClothKind(m.Name) == "hair" && m.Colliders.Any(c => c.Bone == bone && IsPieceName(c.Name));
         // the file's own piece shapes used by something that isn't hair (Link's hood): they are the game's, and a
         // shape of the same name written for the hair would change them
-        if (gc.Meshes.FirstOrDefault(m => ModelSwap.ClothKind(m.Name) != "hair" && m.Colliders.Any(c => IsPieceName(c.Name))) is { } theirs)
+        if (gc.Meshes.FirstOrDefault(m => !IsHair(m, hairMeshes) && m.Colliders.Any(c => IsPieceName(c.Name))) is { } theirs)
         {
             if (reach.Count > 0) res.Notes.Add($"hair over the equipment: {theirs.Name} already has the game's own equipment shapes in this file; the hair is left as it is");
             return res;
@@ -1467,10 +1476,10 @@ public static class HairOverEquipment
     /// <param name="backTurn">the turn the model has on the back attach point (EquipmentOffsets: degrees, the Position
     /// panel's Tilt / Turn / Lean): taken out again before the fit (<see cref="AsTheGameDrawsIt"/>)</param>
     public static (Result Fit, byte[]? Pack) FitFiles(string player, byte[] cloth, string clothPath, byte[] modelPlain, byte[]? packPlain,
-        Func<string, byte[]?> current, Func<string, byte[]?> game, IReadOnlyDictionary<string, float[]>? own = null, Settings? settings = null, Vector3 backTurn = default)
+        Func<string, byte[]?> current, Func<string, byte[]?> game, IReadOnlyDictionary<string, float[]>? own = null, Settings? settings = null, Vector3 backTurn = default, IReadOnlySet<string>? hairMeshes = null)
     {
         var gear = EquipmentFit.Load(player, current, game, poses: false) ?? throw new FileNotFoundException("the game's equipment or Link's model couldn't be read");
-        var fit = Fit(cloth, AsTheGameDrawsIt(PreviewModelLoader.Load(modelPlain), "Pod_A", backTurn), gear, settings: settings, own: own);
+        var fit = Fit(cloth, AsTheGameDrawsIt(PreviewModelLoader.Load(modelPlain), "Pod_A", backTurn), gear, settings: settings, own: own, hairMeshes: hairMeshes);
         byte[]? pack = fit.Meshes.Count > 0 && packPlain != null ? ListInPack(packPlain, clothPath, fit.Shapes.Select(s => s.Name)) : null;
         return (fit, pack);
     }
@@ -1622,12 +1631,12 @@ public static class HairOverEquipment
     /// the notes and warnings said into <paramref name="res"/>. Null when it couldn't be made (the warning says what
     /// the hair does instead); else the fit and, when the shapes aren't listed yet, the pack with them listed.
     internal static (Result Fit, byte[]? Pack)? Step(string player, byte[] cloth, string clothPath, byte[] modelPlain, byte[]? packPlain, Func<string, byte[]?> current, Func<string, byte[]?> game,
-                                                     IReadOnlyDictionary<string, float[]>? own, Settings? settings, Vector3 backTurn, PlayerFinish.Outcome res)
+                                                     IReadOnlyDictionary<string, float[]>? own, Settings? settings, Vector3 backTurn, PlayerFinish.Outcome res, IReadOnlySet<string>? hairMeshes = null)
     {
         try
         {
             (Result Fit, byte[]? Pack) made;
-            try { made = FitFiles(player, cloth, clothPath, modelPlain, packPlain, current, game, own, settings, backTurn); }
+            try { made = FitFiles(player, cloth, clothPath, modelPlain, packPlain, current, game, own, settings, backTurn, hairMeshes); }
             catch (FileNotFoundException) { res.Warnings.Add("hair over the equipment: the game's equipment couldn't be read; the hair is left as it is"); return null; }
             foreach (var n in made.Fit.Notes) res.Notes.Add(n);
             return made;

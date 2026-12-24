@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using OotModStudio.Workspace;
 
 namespace OotModStudio.Import;
 
@@ -57,19 +58,16 @@ public sealed partial class ModelPackage
         return p;
     }
 
-    /// The folder a package is unpacked into, whole: made once per archive, and removed when not used for two days.
+    /// The folder a package is unpacked into, whole: made once per archive, and removed when nobody uses it any more.
     public static string Open(string archive)
     {
-        string temp = Path.GetFullPath(Workspace.AppPaths.Temp), to = Path.Combine(temp, "pack_" + Path.GetFileName(Outfits.FolderOf(archive))["outfit_".Length..]), part = to + "." + Guid.NewGuid().ToString("N")[..8];
-        Directory.CreateDirectory(temp);
-        foreach (var old in Directory.GetDirectories(temp, "pack_*").Concat(Directory.GetDirectories(temp, "tar_*")).Where(d => !d.Equals(to, StringComparison.OrdinalIgnoreCase) && Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddDays(-2)))
-            try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (Directory.Exists(to)) { Directory.SetLastWriteTimeUtc(to, DateTime.UtcNow); return to; }
-        try { Unpack(archive, part); Directory.Move(part, to); }
-        catch (IOException) when (Directory.Exists(to)) { }
-        finally { if (Directory.Exists(part)) try { Directory.Delete(part, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        string to = Path.Combine(Path.GetFullPath(AppPaths.Temp), "pack_" + Path.GetFileName(Outfits.FolderOf(archive))["outfit_".Length..]);
+        UnpackedCopies.App.Make(to, archive, () => SizeOf(archive), part => Unpack(archive, part));
         return to;
     }
+
+    /// The size of all it holds by its listing; null when that doesn't tell.
+    internal static long? SizeOf(string archive) => FileIdentification.ListArchive(archive)?.Sum(e => e.Size);
 
     /// Unpacks a package, and the archives inside that hold only pictures (a "textures.zip" beside the model) into a
     /// textures folder where they lie, where the importer looks for them.

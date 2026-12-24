@@ -74,6 +74,7 @@ static class Program
             form.BeginInvoke(() => Gui.FirstRunShortcut.Offer(form, cfg, onlyCopy));
         }
         form.Shown += OfferShortcut;
+        form.Shown += (_, _) => form.StartCleaning();
         Application.Run(form);
         return 0;
     }

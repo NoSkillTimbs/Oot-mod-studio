@@ -25,7 +25,9 @@ public partial class MainForm
             Row(_shortcutButton),
             Heading("Closing the window"),
             TraySwitchRow(),
-            GuideSettingRow());
+            GuideSettingRow(),
+            Heading("Temporary files"),
+            TempFilesRow());
         // read when the Settings page is first shown (its controls get their windows then), not while the window is
         // built: reading the shortcut's target goes through the Windows shell (perf item 5)
         _shortcutStatus.Text = "…";

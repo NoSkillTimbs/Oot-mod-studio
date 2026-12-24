@@ -66,9 +66,7 @@ public static class FileIdentification
     /// 3DS character files.
     public static readonly string[] CtrExtensions = [".zar", ".gar", ".lzs", ".cmb", ".ctxb"];
     /// Files that travel with a model besides images: an OBJ's materials, a glTF's buffers.
-    static readonly string[] SideExtensions = [".mtl", ".bin"];
-    /// Folders that travel with a model (any case; "&lt;stem&gt;.fbm" and "&lt;stem&gt;_textures" too).
-    static readonly string[] CompanionFolders = ["textures", "texture", "tex", "images", "maps"];
+    static readonly string[] SideExtensions = [".mtl", ".bin", ".material", ".tmd2", ".mat"];
     /// Files that only a game mod holds (an archive or folder with one is a mod, not a model download).
     static readonly string[] GameFileExtensions = [".zs", ".bfres", ".bntx", ".sarc", ".byml", ".bgyml", ".pack", ".ips", ".pchtxt", ".bars", ".bwav", ".msbt", ".rstbl"];
 
@@ -291,7 +289,7 @@ public static class FileIdentification
         }
         // a pack of one hat: the hat, not the fireball beside it
         bool hat = Item.Headwear.Named(full); bool Hat((string Name, long Size) m) => hat && Item.Headwear.Named(m.Name);
-        var pick = models.OrderByDescending(Hat).ThenBy(m => Extra(m.Name)).ThenByDescending(Dressed).ThenByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
+        var pick = models.OrderByDescending(Hat).ThenBy(m => Extra(m.Name)).ThenBy(m => Source.ModelPieces.Rank(m.Name)).ThenByDescending(Dressed).ThenByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
         // one folder per outfit, the same file name in each: the first outfit, not whichever file is the biggest
         if (pick.Name.IndexOf('/') is > 0 and var cut)
             pick = models.Where(m => m.Name.IndexOf('/') is > 0 and var c && m.Name.AsSpan(c).SequenceEqual(pick.Name.AsSpan(cut)) && m.Size > 0.5 * pick.Size).MinBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
@@ -305,7 +303,7 @@ public static class FileIdentification
     }
 
     /// A weapon, an effect, a missile: a model that goes with a character, by its name or folder.
-    internal static bool IsExtra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal static bool IsExtra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|wep\d*|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// "x.blend1" next to "x.blend": the backup isn't a model of its own.
     static bool IsBlendBackupOfAnother(string name, List<(string Name, long Size)> all) =>
@@ -406,20 +404,32 @@ public static class FileIdentification
             foreach (var sub in Directory.EnumerateDirectories(dir))
             {
                 string n = System.IO.Path.GetFileName(sub);
-                if (CompanionFolders.Contains(n, StringComparer.OrdinalIgnoreCase) || n.Equals(stem + ".fbm", StringComparison.OrdinalIgnoreCase)
+                if (Source.ModelImporter.PictureFolder(n) || n.Equals(stem + ".fbm", StringComparison.OrdinalIgnoreCase)
                     || n.Equals(stem + "_textures", StringComparison.OrdinalIgnoreCase))
                     foreach (var f in Directory.EnumerateFiles(sub, "*", SearchOption.AllDirectories)) Add(f);
             }
+            // eighty outfits in one folder, each with pictures numbered for it ("outfit_09 5.dds"): only this one's and its pieces'
+            var pieces = Source.ModelPieces.Beside(model).Select(p => p.File).ToList();
+            var others = Directory.EnumerateFiles(dir).Where(f => IsSourceModelFile(f) && !pieces.Contains(f, StringComparer.OrdinalIgnoreCase)).Select(f => System.IO.Path.GetFileNameWithoutExtension(f))
+                .Where(s => !s.Equals(stem, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var f in Directory.EnumerateFiles(dir))
-                if (IsImageFile(f) || Has(SideExtensions, Ext(f))) Add(f);
+                if (Has(SideExtensions, Ext(f)) || IsImageFile(f) && !(Regex.Match(System.IO.Path.GetFileNameWithoutExtension(f), @"^(.+) \d+$") is { Success: true } no && others.Contains(no.Groups[1].Value))) Add(f);
             foreach (var r in References(model)) Add(System.IO.Path.Combine(dir, r));
-            // a rip that keeps its pictures beside the model's folder (Mesh\x.fbx, Material\Color01\x_base.dds): the importer
-            // finds them there (ModelImporter, Beside), and in the same place under the copy
-            if (!list.Any(f => IsImageFile(f.Item1)))
+            // a figure kept in several files (its face, its hair, its armour): they are read with it
+            foreach (var p in pieces) { Add(p); foreach (var r in References(p)) Add(System.IO.Path.Combine(dir, r)); }
+            foreach (var p in Source.ModelPieces.NamesBeside(model)) Add(p);
+            // a file the importer can't read, whose twin in another format it reads instead
+            if (Source.ModelImporter.TooOld(model) && Source.ModelImporter.CopyOf(model) is { } twin) { Add(twin); foreach (var r in References(twin)) Add(System.IO.Path.Combine(dir, r)); }
+            // a rip that keeps its pictures beside the model's folder (Mesh\x.fbx, Material\Color01\x_base.dds), and the files that
+            // say which part wears which: the importer finds them there, and in the same place under the copy
+            bool pictures = list.Any(f => IsImageFile(f.Item1));
+            if (pictures)   // with pictures of its own, only what it takes from outside its folder
+                foreach (var f in Source.ModelImporter.TakenFromBeside(model)) list.Add((f, System.IO.Path.GetRelativePath(Home(f, dir), f)));
+            else
                 for (var (up, n) = (Directory.GetParent(dir), 0); n < 2 && up?.Parent != null; n++, up = up.Parent)
                 {
                     var homes = up.EnumerateDirectories().Where(d => Source.ModelImporter.PictureFolder(d.Name)).ToList();
-                    foreach (var f in homes.SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).Where(f => IsImageFile(f.FullName)))
+                    foreach (var f in homes.SelectMany(d => d.EnumerateFiles("*", SearchOption.AllDirectories)).Where(f => IsImageFile(f.FullName) || Has(SideExtensions, f.Extension)))
                         list.Add((f.FullName, System.IO.Path.GetRelativePath(up.FullName, f.FullName)));
                     if (homes.Count > 0) break;
                 }
@@ -432,6 +442,14 @@ public static class FileIdentification
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return list.DistinctBy(c => c.Item2, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// The nearest folder above the model's that holds the file.
+    static string Home(string file, string dir)
+    {
+        for (var up = Directory.GetParent(dir); up != null; up = up.Parent)
+            if (file.StartsWith(up.FullName.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return up.FullName;
+        return System.IO.Path.GetDirectoryName(file)!;
     }
 
     /// Files a model names, as written (relative to it, or absolute).

@@ -12,6 +12,46 @@ public static class FittedPreview
     /// Texture names used for resolved materials (served by <see cref="ImportTextures"/>).
     public static string TextureName(int material, int generation = 0) => $"import{generation}:{material}";
 
+    /// A part's material as the build writes it: every texture slot of the game material it borrows, filled the way the
+    /// resolver decided, with that material's render and shader settings.
+    static PreviewMaterial Material(MaterialPlan plan, int i, int generation)
+    {
+        var r = plan.Materials[i];
+        var look = plan.Games.GetValueOrDefault(r.Borrowed)?.Look;
+        var shading = look?.Shading ?? new PreviewShading();
+        if (r.Params.Count > 0)   // colours taken from the made-from character
+        {
+            var colours = (Vector3?[])shading.ParamColours.Clone();
+            for (int c = 0; c < colours.Length; c++)
+                if (r.Params.TryGetValue($"ns_param_color{c}", out var v) && v.Length >= 12)
+                    colours[c] = new Vector3(BitConverter.ToSingle(v, 0), BitConverter.ToSingle(v, 4), BitConverter.ToSingle(v, 8));
+            shading = shading with { ParamColours = colours };
+        }
+        var mat = new PreviewMaterial
+        {
+            Name = r.Name, Borrowed = r.Borrowed, AlphaTest = r.Transparency == Transparency.CutOut, AlphaRef = r.Cutoff, Translucent = r.Transparency == Transparency.SeeThrough,
+            Faces = look?.Faces ?? DrawnFaces.Both, Shading = shading, VertexColours = look?.VertexColours ?? false,
+            Uvs = look?.Uvs?.EdgesOnly(),
+        };
+        foreach (var s in r.Slots)
+        {
+            string? name = s.Source switch
+            {
+                SlotSource.Keep or SlotSource.MadeFrom => s.GameTexture,
+                SlotSource.Neutral => SlotName(i, generation, s.Sampler),
+                SlotSource.Normal => r.Normal != null ? SlotName(i, generation, s.Sampler) : null,
+                SlotSource.Emissive => r.Emissive != null ? SlotName(i, generation, s.Sampler) : null,
+                _ => r.ShowsBaseColour ? TextureName(i, generation) : null,
+            };
+            if (name != null) mat.Textures[s.Sampler] = name;
+        }
+        if (r.ShowsBaseColour) mat.Textures["_a0"] = TextureName(i, generation);
+        mat.ConstantAlbedo = r.ConstantColour;   // a shader that takes its colour from a parameter shows that, as the built file does
+        return mat;
+    }
+
+    static string SlotName(int material, int generation, string sampler) => TextureName(material, generation) + ":" + sampler;
+
     /// <param name="generation">Bump it when the source is reloaded, so the viewport doesn't reuse the old images.</param>
     /// <param name="materials">the resolver's plan (ImportPlan.Materials); null shows plain materials (geometry checks)</param>
     /// <param name="include">parts to draw; others stay in the list (indices match the fitted parts) but empty</param>
@@ -29,17 +69,7 @@ public static class FittedPreview
         for (int i = 0; i < pm.Bones.Count; i++) pm.BoneIndex[pm.Bones[i].Name] = i;
 
         if (materials != null)
-            for (int i = 0; i < materials.Materials.Count; i++)
-            {
-                var r = materials.Materials[i];
-                var mat = new PreviewMaterial
-                {
-                    Name = r.Name, AlphaTest = r.Transparency == Transparency.CutOut, AlphaRef = r.Cutoff, Translucent = r.Transparency == Transparency.SeeThrough,
-                };
-                if (r.ShowsBaseColour) mat.Textures["_a0"] = TextureName(i, generation);
-                mat.ConstantAlbedo = r.ConstantColour;   // a shader that takes its colour from a parameter shows that, as the built file does
-                pm.Materials.Add(mat);
-            }
+            for (int i = 0; i < materials.Materials.Count; i++) pm.Materials.Add(Material(materials, i, generation));
         else
             foreach (var sm in fit.Materials) pm.Materials.Add(new PreviewMaterial { Name = sm.Name, AlphaTest = sm.FileTransparency == Transparency.CutOut, AlphaRef = sm.FileCutoff ?? 0.5f });
 
@@ -86,9 +116,19 @@ public sealed class ImportTextures(MaterialPlan materials, ITextureSource? fallb
     public DecodedTexture? Get(string textureName)
     {
         if (!textureName.StartsWith("import", StringComparison.Ordinal) || !textureName.Contains(':')) return fallback?.Get(textureName);
-        int colon = textureName.IndexOf(':');
-        if (!int.TryParse(textureName.AsSpan(colon + 1), out int i) || i < 0 || i >= materials.Materials.Count) return null;
-        var img = materials.Materials[i].BaseColour;
-        return new DecodedTexture(textureName, img.W, img.H, img.Rgba, true, "RGBA8");
+        var parts = textureName.Split(':');
+        if (!int.TryParse(parts[1], out int i) || i < 0 || i >= materials.Materials.Count) return null;
+        var r = materials.Materials[i];
+        if (parts.Length == 2) return Picture(r.BaseColour, true);
+        var slot = r.Slots.FirstOrDefault(s => s.Sampler == parts[2]);
+        if (slot?.Source == SlotSource.Emissive) return r.Emissive is { } glow ? Picture(glow, true) : null;
+        if (slot?.Source == SlotSource.Normal) return r.Normal is { } slopes ? Picture(slopes, false) : null;
+        if (slot?.Source != SlotSource.Neutral) return null;
+        var (red, green, blue, alpha) = slot.Flat ?? MaterialResolver.NeutralPixel(slot.Neutral);
+        var px = new byte[4 * 4 * 4];
+        for (int k = 0; k < px.Length; k += 4) (px[k], px[k + 1], px[k + 2], px[k + 3]) = (red, green, blue, alpha);
+        return new DecodedTexture(textureName, 4, 4, px, false, "RGBA8");
+
+        DecodedTexture Picture(RgbaImage img, bool srgb) => new(textureName, img.W, img.H, img.Rgba, srgb, "RGBA8");
     }
 }

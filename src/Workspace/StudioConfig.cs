@@ -38,6 +38,9 @@ public sealed class StudioConfig
     /// Settings › App › "Close to the system tray" (1.5.4): closing the window (its X, Alt+F4, the taskbar's Close)
     /// hides it to the notification area instead, where its icon opens it again or exits. On by default.
     public bool CloseToTray { get; set; } = true;
+    /// "Inspection mode" (Gameplay\InspectionMode.cs): the app watches the running game. Off the first time, then the
+    /// last choice.
+    public bool InspectionMode { get; set; }
     /// Settings › Tool updates: ask GitHub once a day at start-up for newer required tools and say so. On by default.
     public bool CheckToolUpdates { get; set; } = true;
     /// The one-time note "still running in the system tray" has been shown.
@@ -116,6 +119,7 @@ public sealed class StudioConfig
             cfg.ModRoot = null;
             cfg.Targets = [];
             cfg.DismissedTargets = [];
+            cfg.InspectionMode = false;   // no test run watches the owner's games
             cfg.KeptClashes = [];
             cfg.PanelWidths = [];   // the saved dragged widths never move the tests' panels
         }

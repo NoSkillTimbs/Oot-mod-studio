@@ -25,7 +25,7 @@ namespace OotModStudio.Import.Swap;
 ///  * back (Pod_A: sheath, sword and shield stowed) and hip (Pod_B: the pouch accessory): the shortest move straight
 ///    back (raised up to 9 cm when that clears a coat flaring out lower down) that takes every piece out of the body
 ///    in the rest pose and the key poses (idle, run, sword drawn, shield up, slingshot) to within 1.5 cm of Link's
-///    own depth;
+///    own depth; on an import the back's pieces first go to Link's height against the shoulders (<see cref="AtShoulders"/>);
 ///  * hands (Weapon_L sword, Weapon_R shield and slingshot): on a hand much bigger than Link's (fingers spread over
 ///    1.25 times his) the grip keeps its place against the model's own fingers (their middle in the posed wrist's
 ///    frame in a pose holding it, against Link's); then out of the body by the deepest point (hand
@@ -99,6 +99,8 @@ public static class EquipmentFit
     const float HandPushCap = 0.03f;
     /// Back and hip moves are capped here (m): further means something is wrong with the model.
     const float Cap = 0.25f;
+    /// An import's back pieces further off Link's height against the shoulders than this hang from a misplaced joint (m).
+    const float SeatOff = 0.04f;
     /// An import's back and hip pieces come in to a slim body at most this far (m).
     const float InCap = 0.12f;
 
@@ -781,8 +783,8 @@ public static class EquipmentFit
                 return w.Worst > 0 ? (w.Worst, w.Push, w.At) : (0, default, -1);
             }
 
-            var start = Vector3.Zero;
-            string why = "";
+            var start = import && place == Place.Back ? AtShoulders(model, b, gear.Link, lb) : Vector3.Zero;
+            string why = start != Vector3.Zero ? "at the height of the shoulders" : "";
             // the hand holding it: the first pose that has one of this bone's pieces in hand
             int held = checks.Select(c => c.Pose).FirstOrDefault(pi => gear.Poses[pi].Clip != null, -1);
             if (place == Place.Hand && held >= 0 && Palm(model, bodies[held], gear.Link, links[held], bone, hand, lhand) is { } palm && palm.Length() >= PalmDeadZone)
@@ -837,7 +839,7 @@ public static class EquipmentFit
                     for (float t = 0.02f; t <= Cap + 1e-4f; t += 0.02f)   // 2 cm steps, then the last one in 0.5 cm steps
                     {
                         var at = start + outward * t + up * u;
-                        if (at.Length() >= bestLen) break;
+                        if (Vector3.Distance(at, start) >= bestLen) break;
                         var (e, _, _) = Worst(at, best > 0 ? best : 0);
                         if (e <= 0) { hit = t; break; }
                         if (e < best) { best = e; d = at; }
@@ -846,7 +848,7 @@ public static class EquipmentFit
                     for (float t = hit - 0.015f; t < hit + 1e-4f; t += 0.005f)
                     {
                         var at = start + outward * t + up * u;
-                        if (Worst(at, 0).Excess <= 0) { if (at.Length() < bestLen) { bestLen = at.Length(); best = 0; d = at; } break; }
+                        if (Worst(at, 0).Excess <= 0) { if (Vector3.Distance(at, start) < bestLen) { bestLen = Vector3.Distance(at, start); best = 0; d = at; } break; }
                     }
                 }
             }
@@ -865,8 +867,8 @@ public static class EquipmentFit
                     if (e < best) { best = e; d = cur; }
                 }
             }
-            if (d != start && place is (Place.Back or Place.Hip)) why = "out of the body";
-            if (import && best <= 0 && place is (Place.Back or Place.Hip) && PullIn()) why = "in to a slim body";
+            if (d != start && place is (Place.Back or Place.Hip)) why = (why.Length > 0 ? why + ", then " : "") + "out of the body";
+            if (import && best <= 0 && place is (Place.Back or Place.Hip) && PullIn()) why = (start != Vector3.Zero ? "at the height of the shoulders, then " : "") + "in to a slim body";
             // a body slimmer than Link's leaves the pieces in the air: in until the nearest one is as close as on Link, standing still
             bool PullIn()
             {
@@ -1098,6 +1100,17 @@ public static class EquipmentFit
     {
         int toe = m.Bone("Toe_L"), ankle = m.Bone("Ankle_L");
         return toe >= 0 && ankle >= 0 && m.Bones[toe].BindWorld.Translation.Z < m.Bones[ankle].BindWorld.Translation.Z ? -1 : 1;
+    }
+
+    /// The move up or down that hangs the back's pieces as high against the shoulders as on Link. They hang from the upper
+    /// back's joint, which sits anywhere between the waist and the neck in a file's own skeleton (one is 7 cm under her
+    /// shoulders, Link's 14), so the shield covered the back of her head. Zero: nearly there (a body built a little
+    /// differently keeps Link's own placement), or no shoulders.
+    static Vector3 AtShoulders(PreviewModel model, int b, PreviewModel link, int lb)
+    {
+        static float? Over(PreviewModel m, int bone) => m.Bone("Arm_1_L") is >= 0 and var l && m.Bone("Arm_1_R") is >= 0 and var r
+            ? m.Bones[bone].BindWorld.Translation.Y - (m.Bones[l].BindWorld.Translation.Y + m.Bones[r].BindWorld.Translation.Y) / 2 : null;
+        return Over(link, lb) - Over(model, b) is { } up && MathF.Abs(up) is > SeatOff and <= Cap ? new(0, up, 0) : Vector3.Zero;
     }
 
     /// The move that puts a hand attach bone where Link's sits against his own fingers, in a pose where the hand

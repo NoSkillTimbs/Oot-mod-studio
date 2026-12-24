@@ -12,6 +12,10 @@ public sealed class GameMaterial
     public List<(string Sampler, string Texture)> Slots { get; } = [];
     public Transparency Transparency { get; set; }
     public float Cutoff { get; set; } = 0.5f;
+    /// The material as the preview reads it (maps, wrapping, shader settings).
+    public PreviewMaterial? Look { get; set; }
+    /// The sides the game draws with this material's render settings.
+    public Preview.DrawnFaces Faces { get; set; } = Preview.DrawnFaces.Both;
     public Vector3? ConstantAlbedo { get; set; }
     /// The colour parameter the shader takes its albedo from (ns_albedo_select 110..115 → ns_param_color0..5), if any.
     public string? AlbedoParam { get; set; }
@@ -60,7 +64,7 @@ public sealed class GameMaterial
     /// The same view of a preview material (no parameters), e.g. for tests.
     public static GameMaterial From(PreviewMaterial m, IReadOnlyList<int>? skinCounts = null)
     {
-        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours, SkinCounts = skinCounts };
+        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, Faces = m.Faces, Look = m, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours, SkinCounts = skinCounts };
         foreach (var kv in m.Textures) g.Slots.Add((kv.Key, kv.Value));
         return g;
     }

@@ -74,6 +74,7 @@ public static class ModInspector
         if (File.Exists(source))
         {
             temp = Path.Combine(AppPaths.Temp, "inspect_" + Guid.NewGuid().ToString("N"));
+            UnpackedCopies.App.Use(temp, source);
             Directory.CreateDirectory(temp);
             // only an archive goes to the extractor: any other file is refused with what it is, not 7-Zip's error
             if (!OotModStudio.Import.FileIdentification.IsArchiveName(source) && !OotModStudio.Import.FileIdentification.IsArchiveFile(source))
@@ -81,7 +82,7 @@ public static class ModInspector
                 try { Directory.Delete(temp, true); } catch { }
                 throw new InvalidDataException($"{Path.GetFileName(source)} isn't a mod archive (.zip, .7z, .rar, .tar.gz …) or a mod folder.");
             }
-            try { ExtractArchive(source, temp); }
+            try { UnpackedCopies.App.Room(source, () => OotModStudio.Import.ModelPackage.SizeOf(source)); ExtractArchive(source, temp); }
             catch { try { Directory.Delete(temp, true); } catch { } throw; }   // no package to clean it up later
             root = temp;
         }
@@ -249,13 +250,17 @@ public static class ModInspector
     {
         if (!Regex.IsMatch(Path.GetFileName(archive), @"\.(tar\.\w+|tgz|tbz2|txz|tzst)$", RegexOptions.IgnoreCase) || SevenZip() == null) return archive;
         var fi = new FileInfo(archive); if (!fi.Exists) return archive;
-        string dir = Path.Combine(AppPaths.Temp, $"tar_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}")))[..16]}");
-        if (Directory.Exists(dir) && Directory.GetFiles(dir) is [var there]) return there;
-        string part = dir + "." + Guid.NewGuid().ToString("N")[..8];
-        Directory.CreateDirectory(part); Extract7z(archive, part);
-        if (Directory.GetFiles(part) is not [_]) return archive;
-        try { Directory.Move(part, dir); } catch (IOException) when (Directory.Exists(dir)) { Directory.Delete(part, true); }
-        return Directory.GetFiles(dir) is [var tar] ? tar : archive;
+        string dir = Path.Combine(AppPaths.Temp, $"tar_{UnpackedCopies.Key(archive)[..16]}");
+        // (a .gz tells its size only up to 4 GB: at least its own is needed)
+        UnpackedCopies.App.Make(dir, archive, () => List7z(archive)?.Sum(e => e.Size) is > 0 and var n ? Math.Max(n, fi.Length) : null, part => Extract7z(archive, part), part => Directory.GetFiles(part) is [_]);
+        return Directory.Exists(dir) && Directory.GetFiles(dir) is [var tar] ? tar : archive;
+    }
+
+    /// Reading what a .tar.gz holds unpacks it first: throws <see cref="NoRoomException"/> when it doesn't fit, which a listing
+    /// that only says "can't be read" would hide. Any other trouble is left to the reading itself.
+    internal static void RoomFor(string archive)
+    {
+        try { Untarred(archive); } catch (Exception e) when (e is not NoRoomException and (IOException or UnauthorizedAccessException or InvalidOperationException)) { }
     }
 
     /// The files in a .7z / .rar (7-Zip's listing): name ('/' separated) and size. Null when 7-Zip isn't installed.

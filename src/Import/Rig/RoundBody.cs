@@ -11,8 +11,8 @@ namespace OotModStudio.Import.Rig;
 /// never changed: one uniform scale, to her size.
 public static class RoundBody
 {
-    static readonly Regex ArmName = new(@"shoulder|arm(?!or|our|ature)|elbow|wrist|hand(?!le)|finger|thumb|^[lr]_(s|a|w|slv|thb|fng?)_\d", RegexOptions.IgnoreCase);
-    static readonly Regex LegName = new(@"leg|knee|foot|feet|toe|ankle|shoe|thigh|calf|^[lr]_(l|f|t)_\d", RegexOptions.IgnoreCase);
+    static readonly Regex ArmName = new(@"shoulder|arm(?!or|our|ature)|elbow|wrist|hand(?!le)|finger|thumb|^[lr]_(s|a|w|slv|thb|fng?)_\d|(^|_)(sakotsu|kata|ude|hiji|tekubi|te)(_|$)", RegexOptions.IgnoreCase);
+    static readonly Regex LegName = new(@"leg|knee|foot|feet|toe|ankle|shoe|thigh|calf|^[lr]_(l|f|t)_\d|(^|_)(momo|hiza|hizakozo|ashi|ashikubi|tsumasaki)(_|$)", RegexOptions.IgnoreCase);
     static readonly Regex LeftName = new(@"left|Left|^L(?=[A-Z0-9])|(^|[_.\-\s])l([_.\-\s]|$)|[a-z]L$", RegexOptions.None);
 
     static readonly Regex RightName = new(@"right|Right|^R(?=[A-Z0-9])|(^|[_.\-\s])r([_.\-\s]|$)|[a-z]R$", RegexOptions.None);
@@ -201,11 +201,16 @@ public static class RoundBody
         return least > 0 && most < 1.45f * least && d.Y > 0.6f * (all.Hi.Y - all.Lo.Y) && !HeadOnBody(src, parts, d.Y);
     }
 
-    static readonly Regex HeadName = new(@"head(?!itm)|face|neck", RegexOptions.IgnoreCase);
+    static readonly Regex HeadName = new(@"head(?!itm)|face|neck|(^|_)(atama|kubi|ago)(_|$)", RegexOptions.IgnoreCase);
 
     /// A head of its own over a body, however big the head: a small person, not a ball.
     static bool HeadOnBody(SourceModel src, Part[] parts, float height)
     {
+        // a neck with skin and the head over it, however little of the whole they are (a figure on a lower body like a pumpkin)
+        var skin = new HashSet<int>(); foreach (var m in src.Meshes) for (int i = 0; i < m.Weights.Length && i < m.VertexCount * MeshData.MaxInfluences; i++) if (m.Weights[i] > 0) skin.Add(m.BoneIndices[i]);
+        float mid = Box(src.Meshes.SelectMany(m => m.Positions)) is var (bottom, top) ? bottom.Y + 0.6f * (top.Y - bottom.Y) : 0;
+        for (int i = 0; i < src.Bones.Count; i++)
+            if (skin.Contains(i) && Regex.IsMatch(src.Bones[i].Name, @"(?<![a-z])(neck|kubi)(?![a-z])", RegexOptions.IgnoreCase) && src.Bones[i].BindWorld.Translation.Y > mid && Enumerable.Range(0, src.Bones.Count).Any(b => BoneMapper.IsHead(src.Bones[b].Name) && src.Bones[b].BindWorld.Translation.Y > src.Bones[i].BindWorld.Translation.Y)) return true;
         var head = new bool[src.Bones.Count];
         for (int i = 0; i < head.Length; i++) for (int b = i, n = 0; b >= 0 && n++ < head.Length; b = src.Bones[b].Parent) if (HeadName.IsMatch(src.Bones[b].Name)) { head[i] = true; break; }
         float hw = 0, tw = 0, hy = 0, ty = 0;

@@ -69,6 +69,7 @@ internal static class GlShaders
         uniform float uAlphaRef;  // discard below this (0 = opaque material, never discard)
         uniform vec3 uTint;      // linear
         uniform vec3 uEye;
+        uniform float uPulse;    // 0..1, where the picked part's pulse is
         uniform vec3 uLightDir;  // direction the light travels FROM (normalized, world)
         uniform int uLit;
         uniform vec4 uFlat;      // a > 0 -> output this color (wire overlay)
@@ -79,6 +80,16 @@ internal static class GlShaders
         uniform sampler2D uNormalMap;    // red, green: the slope across and up the picture (blue follows from them)
         uniform sampler2D uSurfaceMap;   // occlusion, roughness, metal
         uniform int uHas;    // the maps this material has: 1 normal, 2 occlusion, 4 roughness, 8 metal
+        uniform vec3 uSun;       // the light's colour and strength, and the light from below and above (the light setup)
+        uniform vec3 uAmbLow;
+        uniform vec3 uAmbHigh;
+        uniform int uShading;    // shader settings drawn beside the maps: 1 soft skin, 2 glow
+        uniform sampler2D uSkinLut;
+        uniform sampler2D uEmission;
+        uniform float uGlow;
+        uniform vec3 uScatter;       // linear colours from the material's parameters (black: none)
+        uniform vec3 uTransmission;
+        uniform int uBlend;      // 1: see-through, drawn after the solid parts
         uniform int uShow;   // 0 the lit model; by itself, unlit: 1 colour, 2 normal, 3 roughness, 4 metal, 5 occlusion
         out vec4 oColor;
         vec3 slope() { vec2 xy = texture(uNormalMap, vUv).rg * 2.0 - 1.0; return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); }
@@ -152,8 +163,8 @@ internal static class GlShaders
                 vec3 H = normalize(uLightDir + V);
                 float nh = max(dot(N, H), 0.0), a = rough * rough;
                 vec3 f0 = mix(vec3(0.04), base.rgb, metal);
-                vec3 sun = vec3(1.0, 0.97, 0.92) * 0.85;
-                vec3 amb = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.45, 0.52), 0.5 + 0.5 * N.y) * ao;
+                vec3 sun = uSun;
+                vec3 amb = mix(uAmbLow, uAmbHigh, 0.5 + 0.5 * N.y) * ao;
                 // GGX highlight (times pi: the light is as strong as the plain shading's)
                 float k = nh * nh * (a * a - 1.0) + 1.0;
                 vec3 F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
@@ -167,20 +178,35 @@ internal static class GlShaders
             }
             else if (uLit != 0) {
                 float hemi = 0.5 + 0.5 * N.y;
-                vec3 amb = mix(vec3(0.20, 0.19, 0.18), vec3(0.42, 0.45, 0.52), hemi);
+                vec3 amb = mix(uAmbLow, uAmbHigh, hemi);
                 float d = max(dot(N, uLightDir), 0.0);
                 vec3 H = normalize(uLightDir + V);
                 float s = pow(max(dot(N, H), 0.0), 32.0) * 0.12;
                 float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.10;
-                c = base.rgb * (amb + vec3(1.0, 0.97, 0.92) * d * 0.85) + vec3(s + rim);
+                c = base.rgb * (amb + uSun * d) + vec3(s + rim);
             }
+            if (uLit != 0) {
+                // An approximation, not the game's shader. Skin: its light goes a little toward the LUT's mid-way colour (where
+                // light turns to shadow; red, Zora blue), mostly in the shaded band. Weak on purpose: judged on the game's own
+                // characters (SkinShadingTests), whose colours are painted for their skin already.
+                float lit = max(dot(N, uLightDir), 0.0), edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+                if ((uShading & 1) != 0) {
+                    vec3 lut = texture(uSkinLut, vec2(0.5, 0.5)).rgb;
+                    float most = max(max(lut.r, lut.g), max(lut.b, 0.001));
+                    c *= mix(vec3(1.0), lut / most, 0.04 + 0.20 * (1.0 - smoothstep(0.0, 0.5, lit))) * 0.95;   // and a touch darker
+                }
+                c += base.rgb * (uScatter * (1.0 - lit) * 0.06 + uTransmission * edge * 0.08);
+                if ((uShading & 2) != 0) c += texture(uEmission, vUv).rgb * uGlow;
+            }
+            // below zero: the picked part, pulsing between yellow and blue so that it shows on any colour
+            if (vHighlight < 0.0) c = mix(c, mix(vec3(1.0, 0.85, 0.05), vec3(0.04, 0.2, 0.95), uPulse), 0.75);
             if (vHighlight > 0.0) c = mix(c, vec3(0.95, 0.04, 0.03) * (0.55 + 0.45 * max(dot(N, uLightDir), 0.0)), clamp(vHighlight, 0.0, 1.0) * 0.8);
             // linear -> display with the sRGB curve (the default framebuffer is not sRGB); the old curve was pow(1/2.2),
             // which lifted the shadows (PREV-GAMMA)
             c = clamp(c, 0.0, 1.0);
             if (uLegacyCurve != 0) c = pow(c, vec3(1.0 / 2.2));
             else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-            oColor = vec4(c, 1.0);
+            oColor = vec4(c, uBlend != 0 ? base.a : 1.0);
         }
         """;
 

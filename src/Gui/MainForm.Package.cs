@@ -17,7 +17,7 @@ public sealed partial class MainForm
         string name = Path.GetFileName(archive);
         try
         {
-            var (id, entries) = await Task.Run(() => (FileIdentification.Identify(archive), FileIdentification.ListArchive(archive)));
+            var (id, entries) = await Task.Run(() => { Mods.ModInspector.RoomFor(archive); return (FileIdentification.Identify(archive), FileIdentification.ListArchive(archive)); });
             if (entries == null)
             {
                 Say(Repair.ToolRepair.SevenZip() == null && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? $"{name} needs 7-Zip (7-zip.org) to be read. Install it, or unpack the archive and import the folder."

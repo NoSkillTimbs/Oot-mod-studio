@@ -13,6 +13,8 @@ public sealed partial class ImportScreen
     Label _checksStatus = null!;
     readonly HashSet<string> _ignored = new(StringComparer.Ordinal);
     string? _ignoredFor, _lastFix;
+    string? _surfaceFix;   // what the automatic surface fix did
+    readonly ComboBox _light = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, AccessibleName = "Light" };
 
     void NewChecksPanel()
     {
@@ -20,6 +22,18 @@ public sealed partial class ImportScreen
         _checksStatus = new Label { AutoSize = true, MaximumSize = new Size(320, 0), Tag = "muted", UseMnemonic = false, Text = "Animation checks run after fitting." };
         _checksPanel.Controls.Add(_checksStatus);
         _checkStep.Controls.Add(_checksPanel);
+        // under the preview: what the game draws, or every surface from both sides
+        var bothSides = new ToggleField("Both sides");
+        bothSides.CheckedChanged += (_, _) => { if (_vp != null) _vp.BothSides = bothSides.Checked; };
+        Ui.Tip(bothSides, "Off: the preview draws what the game draws, so a surface facing inward shows as a hole. On: every surface is drawn from both sides.");
+        // the light the model stands in, also on the L key
+        var light = _light;
+        light.Items.AddRange(["Usual light", "Day", "Indoors", "Night"]);   // in PreviewLight's order
+        light.SelectedIndex = (int)Preview.Render.PreviewLight.Follows;
+        light.SelectedIndexChanged += (_, _) => { if (_vp != null) _vp.Lighting = (Preview.Render.PreviewLight)light.SelectedIndex; };
+        Ui.Tip(light, "The preview's light. Day, Indoors and Night are roughly like the game's places and stay put as you turn the model.");
+        _play.Row(bothSides, light);
+        NewFinishedPreview();
     }
 
     /// What every import is checked for (<see cref="ImportCheck"/>): what was put right and what to look at, then how many
@@ -63,17 +77,19 @@ public sealed partial class ImportScreen
         var c = _checksPanel;
         c.SuspendLayout();
         while (c.Controls.Count > 1) { var x = c.Controls[1]; c.Controls.RemoveAt(1); x.Dispose(); }
-        _findingCount = res?.Findings.Count(x => !_ignored.Contains(x.Key)) ?? 0;
+        var holes = res == null ? [] : _session.Holes.Where(x => !_ignored.Contains(x.Key)).ToList();
+        _findingCount = (res?.Findings.Count(x => !_ignored.Contains(x.Key)) ?? 0) + holes.Count;
         ShowStatus();
         c.Controls.AddRange([.. FileChecks()]);
         if (res != null)
         {
             string who = Target?.DisplayName ?? "the character";
             var shown = res.Findings.Where(x => !_ignored.Contains(x.Key)).OrderByDescending(x => x.CanCorrect).ToList();   // what one press fixes first, the worst of each kind on top
-            int ignored = res.Findings.Count - shown.Count;
-            _checksStatus.Text = (shown.Count == 0 ? $"Nothing stretches or pokes through in {who}'s animations ({res.Clips.Count} tried)."
+            int ignored = res.Findings.Count - shown.Count + _session.Holes.Count - holes.Count;
+            _checksStatus.Text = (shown.Count + holes.Count == 0 ? $"Nothing stretches or pokes through in {who}'s animations ({res.Clips.Count} tried)."
                                                    : $"Seen in {who}'s animations ({res.Clips.Count} tried). You can save either way.")
-                                 + (ignored > 0 ? $" {ignored} ignored." : "") + (_lastFix != null ? "\r\n" + _lastFix : "");
+                                 + (ignored > 0 ? $" {ignored} ignored." : "") + (_lastFix != null ? "\r\n" + _lastFix : "")
+                                 + (_surfaceFix != null && _session.Settings.PartFixes.Count > 0 ? "\r\n" + _surfaceFix : "");
             // every correctable finding in one go (one Undo puts them all back)
             var correctable = shown.Where(x => x.CanCorrect).ToList();
             if (correctable.Count >= 2)
@@ -81,6 +97,16 @@ public sealed partial class ImportScreen
                 var all = Button($"Fix what can be fixed ({correctable.Count})", async () => await Correct(correctable));
                 all.Tag = "accent";
                 c.Controls.Add(all);
+            }
+            foreach (var part in holes)
+            {
+                var row = new FlowLayoutPanel { BackColor = Color.Transparent, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, Px(6), 0, 0) };
+                row.Controls.Add(new Label { Text = part.Text, AutoSize = true, MaximumSize = new Size(Px(320), 0), UseMnemonic = false, Tag = "warn" });
+                var buttons = new FlowLayoutPanel { BackColor = Color.Transparent, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                buttons.Controls.Add(Button("Show", () => ShowHole(part)));
+                buttons.Controls.Add(Button("Ignore", () => { _ignored.Add(part.Key); ShowFindings(_session.Result); }));
+                row.Controls.Add(buttons);
+                c.Controls.Add(row);
             }
             var said = new HashSet<string>(StringComparer.Ordinal);   // why something can't be corrected, once
             foreach (var finding in shown.Take(_allFindings ? shown.Count : FindingsShown))
@@ -123,6 +149,22 @@ public sealed partial class ImportScreen
         clip?.Sample(model, finding.Frame, pose);
         _vp.SetPose(pose);
         _vp.SetHighlight(finding.Highlight(model));
+    }
+
+    /// Turns the camera to where the holes show most (rest pose) with the part tinted red.
+    void ShowHole(SeeThroughPart part)
+    {
+        var model = _session.Preview;
+        if (_vp == null || model == null || part.Mesh >= model.Meshes.Count) return;
+        ShowingNow($"Showing \u201c{part.Name}\u201d");
+        StopTestClip();
+        _vp.SetPose(Pose.Bind(model));
+        _vp.Camera.Yaw = MathF.Atan2(part.ToViewer.X, part.ToViewer.Z);
+        _vp.Camera.Pitch = MathF.Asin(Math.Clamp(part.ToViewer.Y, -1f, 1f));
+        var mark = new float[]?[model.Meshes.Count];
+        Array.Fill(mark[part.Mesh] = new float[model.Meshes[part.Mesh].Positions.Length], 1f);
+        _vp.SetHighlight(mark);
+        _vp.Invalidate();
     }
 
     /// Moves the over-stretched joints partway toward the target character's own, re-checks, and offers Undo.

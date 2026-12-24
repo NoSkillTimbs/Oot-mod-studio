@@ -48,13 +48,23 @@ static class DressFindings
     }
 
     /// The cloth files a player pack names (its ControllerSet's ClothList).
-    static IEnumerable<string> ClothOf(byte[]? pack, string player)
+    internal static IEnumerable<string> ClothOf(byte[]? pack, string player)
     {
-        if (pack == null) return [];
-        var files = GameSarc.Read(pack);
-        if (ActorPacks.Merged(files, ResourcePaths.ActorParamMember(player))?.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) return [];
-        var cs = ModelSwap.CharacterControllerSet(files, comps.Where(kv => kv.Value is string).ToDictionary(kv => kv.Key, kv => ResourcePaths.Member((string)kv.Value!)), out _);
+        var (_, cs) = Controllers(pack, player);
         return (cs?.GetValueOrDefault("ClothList") as List<object?> ?? []).OfType<Dictionary<string, object?>>()
             .Select(e => e.GetValueOrDefault("Path") as string).OfType<string>().Select(ResourcePaths.ClothName).OfType<string>().Select(ResourcePaths.Cloth);
+    }
+
+    /// The helper-bone document an actor's pack names (merged), or null.
+    internal static Dictionary<string, object?>? HelperOf(byte[]? pack, string actor) =>
+        Controllers(pack, actor) is var (files, cs) && (cs?.GetValueOrDefault("HelperBoneList") as List<object?>)?.OfType<Dictionary<string, object?>>().FirstOrDefault()?.GetValueOrDefault("FilePath") is string path
+            ? ActorPacks.Merged(files, ResourcePaths.Member(path)) : null;
+
+    static (Dictionary<string, byte[]> Files, Dictionary<string, object?>? Set) Controllers(byte[]? pack, string actor)
+    {
+        if (pack == null) return ([], null);
+        var files = GameSarc.Read(pack);
+        if (ActorPacks.Merged(files, ResourcePaths.ActorParamMember(actor))?.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) return (files, null);
+        return (files, ModelSwap.CharacterControllerSet(files, comps.Where(kv => kv.Value is string).ToDictionary(kv => kv.Key, kv => ResourcePaths.Member((string)kv.Value!)), out _));
     }
 }

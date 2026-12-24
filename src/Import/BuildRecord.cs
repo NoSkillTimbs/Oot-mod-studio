@@ -36,9 +36,11 @@ public sealed class BuildSettings
     /// The fit the build had: "own shape" (the model's own joints, one uniform scale) or "onto the game's joints"
     /// (snapped, stretched; reshaped for an N64 model when <see cref="N64Proportions"/> says so). Null: older builds.
     public string? Fit { get; set; }
-    /// An own-shape build: what its one uniform scale matched ("hip", "height", "oot": Rig.ImportFit.Word); a rebuild
+    /// An own-shape build: what its one uniform scale matched ("hip", "height", "exact"...: Rig.ImportFit.Word); a rebuild
     /// repeats it. Null: older builds, or another fit.
     public string? Size { get; set; }
+    /// The user set the size's switch themselves. Null: it was the default.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? SizeChosen { get; set; }
     /// The model file the build wrote when it isn't the record's key (an import onto the player written like a player
     /// swap: Model/Player_Adult.Player_Import_Adult.bfres.zs under the key Model/Player_Adult.Player_Adult.bfres.zs).
     public string? Model { get; set; }
@@ -67,6 +69,8 @@ public sealed class BuildSettings
     /// The masks this import moved onto the model's own head (<see cref="Swap.MaskSeat"/>): path -> SHA-256 of the file as
     /// written. A mask in the mod that differs is somebody else's and is left alone. Null: none, or an older build.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Masks { get; set; }
+    /// Choices for single parts (<see cref="Mesh.PartFix"/>), by part name. Null: none, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, Mesh.PartFix>? PartFixes { get; set; }
     /// What the tunics show instead of the model itself (<see cref="Outfits"/>), their files inside the mod. Null: none.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, TunicLook>? Tunics { get; set; }
     /// A swap's choices (<see cref="Swap.SwapBuild"/>: <see cref="Fit"/> is "swap"), so the Mods tab's Rebuild makes

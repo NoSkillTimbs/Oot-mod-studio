@@ -1,6 +1,7 @@
 using OotModStudio.Catalog;
 using OotModStudio.Gui.Shell2;
 using OotModStudio.Import;
+using OotModStudio.Import.Mesh;
 using OotModStudio.Import.Source;
 using OotModStudio.Mods;
 using OotModStudio.Preview;
@@ -24,7 +25,9 @@ public sealed partial class MainForm
     /// watched for saves.</param>
     /// <param name="preloaded">A source already read (a game model swapped in); <paramref name="sourceFile"/> is then its name.</param>
     /// <param name="showCard">The build's result card is shown by ShowResult (false: the caller shows it, the Swap panel).</param>
-    async Task<ImportScreen.BuildResult?> OpenImportScreen(string sourceFile, string? targetId = null, LibraryMod? intoMod = null, SourceModel? preloaded = null, string? originRomfs = null, string? original = null, bool showCard = true, (string Name, TunicLook Look)? tunic = null)
+    /// <param name="proposal">A change to make on the opened model (a gameplay finding's); the mod is then asked for, a new one first.</param>
+    /// <param name="proposed">Told what was changed for it, once the screen is closed.</param>
+    async Task<ImportScreen.BuildResult?> OpenImportScreen(string sourceFile, string? targetId = null, LibraryMod? intoMod = null, SourceModel? preloaded = null, string? originRomfs = null, string? original = null, bool showCard = true, (string Name, TunicLook Look)? tunic = null, ImportScreen.Proposal? proposal = null, Action<(string Part, PartFix Fix)?>? proposed = null)
     {
         if (_catalog == null) { Toast(Tone.Info, "The characters are still being read from the game dump; try again in a few seconds."); return null; }
         if (!_studio.EnsureExternalStrings()) { NeedSetup(SetupItem.GameDump, "Set your game dump first: the import screen reads the characters from it."); return null; }
@@ -74,14 +77,16 @@ public sealed partial class MainForm
             targetId = _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(before.Target, StringComparer.OrdinalIgnoreCase))?.Id;
         var target = ImportScreen.DefaultTarget(_catalog, session.Source, sourceFile, targetId, _chars.Selected);
         // the working mod, unless the caller named one (a drop into a mod)
-        var mod = intoMod != null ? ModWrites.For(_studio, intoMod.Folder) : WorkingMod;
+        var mod = intoMod != null ? ModWrites.For(_studio, intoMod.Folder) : proposal != null ? null : WorkingMod;
         string? dropped, keepTarget;
         ImportScreen.BuildResult? result;
         // each save opens its own write session (ImportHost.OpenWrite): an install waits for a save, not for the window
-        using (var f = new ImportScreen(new ImportHost(this), session, Path.GetFileName(sourceFile), preloaded != null, target, mod, originRomfs))
+        using (var f = new ImportScreen(new ImportHost(this, asks: proposal != null), session, Path.GetFileName(sourceFile), preloaded != null, target, mod, originRomfs))
         {
             if (tunic is { } t) f.WearIn(t.Name, t.Look);
+            if (proposal != null) f.Propose(proposal);
             f.ShowDialog(this);
+            proposed?.Invoke(f.Proposed);
             dropped = f.DroppedFile; keepTarget = f.TargetId; result = f.Result;
         }   // disposing releases the 3D view and everything the screen held
         if (dropped != null) return await OpenImportScreen(dropped, keepTarget, intoMod, showCard: showCard);
@@ -93,7 +98,8 @@ public sealed partial class MainForm
     string? ImportChoicesFile => _cfg.NoSave ? null : Path.Combine(Workspace.AppPaths.Roaming, "import-choices.json");
 
     /// The window's services for the import screen.
-    sealed class ImportHost(MainForm form) : IImportHost
+    /// <param name="asks">The mod is always asked for, whatever the working mod is.</param>
+    sealed class ImportHost(MainForm form, bool asks = false) : IImportHost
     {
         public Studio Studio => form._studio;
         public GameCatalog Catalog => form._catalog!;
@@ -107,12 +113,12 @@ public sealed partial class MainForm
         /// fitted again to this one it squashed its shoulders and neck (and no clip passed as the character's own).
         public Task<AnimationArchive?> LoadSet(AnimArchive set) => form.LoadArchive(set, useMods: false);
         /// No blocking chooser: the working mod (null when there is none; the screen asks through AskForModAsync).
-        public ModTarget? AskForMod(string question) => form.WorkingMod;
+        public ModTarget? AskForMod(string question) => asks ? null : form.WorkingMod;
 
         /// No mod yet: the Into list, opened at the window's own button (this window can't be reached under it).
         public async Task<ModTarget?> AskForModAsync(string newModName, Control? at)
         {
-            if (form.WorkingMod is { } working) return working;
+            if (!asks && form.WorkingMod is { } working) return working;
             return await form.PickWorkingMod(newModName, newModName, at) is { } ? form.WorkingMod : null;
         }
         public string? ChoicesFile => form.ImportChoicesFile;
@@ -287,7 +293,7 @@ public sealed partial class MainForm
 
     /// What the centre showed for the selected character when a swap source replaced it: put back as it was on the
     /// flip back to Animations, instead of selecting the character again (loading, the clip list, the equipment).
-    sealed record ShownTarget(CatalogEntry Entry, PreviewModel Model, PreviewModel? Own, List<Attachment> Attachments, List<string> Hidden,
+    sealed record ShownTarget(CatalogEntry Entry, PreviewModel Model, PreviewModel? Own, List<Attachment> Attachments, List<string> Hidden, IReadOnlyCollection<string> OnBack,
                               string Title, string Description, bool LoadOrderTextures, string Key);
     readonly Dictionary<CatalogView, ShownTarget> _shownTargets = [];
 
@@ -302,7 +308,7 @@ public sealed partial class MainForm
         // only a finished selection (the model it ends with is on screen)
         var expected = v.PlayOnId.Length > 0 && v.PlayOnModel != null ? v.PlayOnModel : v.SourceModel;
         if (!ReferenceEquals(shown, expected)) return;
-        _shownTargets[v] = new ShownTarget(e, shown, v.SourceModel, [.. vp.Attachments], [.. vp.HiddenBones], v.Frame.Title, v.Frame.Description,
+        _shownTargets[v] = new ShownTarget(e, shown, v.SourceModel, [.. vp.Attachments], [.. vp.HiddenBones], v.Player.OnBack, v.Frame.Title, v.Frame.Description,
                                            ScopeOfViewport(vp) == LoadOrderScope, ShownTargetKey(v));
     }
 
@@ -335,7 +341,8 @@ public sealed partial class MainForm
             foreach (var b in s.Hidden) vp.HiddenBones.Add(b);
             vp.Attachments.Clear();
             vp.Attachments.AddRange(s.Attachments);
-            v.Player.Show(s.Model, v.UseMods, s.Own);
+            v.Player.Show(s.Model, v.UseMods, s.Own, cloth: s.Model == s.Own ? ClothOf(target, v.UseMods) : null);
+            v.Player.Wear(s.OnBack);
             v.Frame.Title = s.Title; v.Frame.Description = s.Description;
             vp.Invalidate();
             return;

@@ -38,12 +38,16 @@ public sealed record ImportSettings
     public float? N64Proportions { get; init; }
     /// What an own-shape fit's one scale matches; null: <see cref="Rig.ImportFit.DefaultSize"/>.
     public Rig.SizeRule? Size { get; init; }
+    /// The user set the size's switch themselves: only then a new import of the same file starts with it (<see cref="SizeAgain"/>).
+    public bool SizeChosen { get; init; }
     /// The made-from character's cloth physics comes along.
     public bool Physics { get; init; } = true;
     /// Link's voice is replaced with the made-from character's.
     public bool Voice { get; init; } = true;
     /// Same-character edits: the per-part "flat detail maps" switches.
     public IReadOnlyDictionary<string, bool> FlatDetail { get; init; } = new Dictionary<string, bool>();
+    /// Surface, transparency and borrowed material chosen for single parts (fitted mesh name); a part without one is automatic.
+    public IReadOnlyDictionary<string, Mesh.PartFix> PartFixes { get; init; } = new Dictionary<string, Mesh.PartFix>();
     /// The user's ticks in the Parts list; a part without one follows the file (hidden ones start left out).
     public IReadOnlyDictionary<string, bool> Parts { get; init; } = new Dictionary<string, bool>();
     /// Bones the user picked for body parts: game bone → the file's bone.
@@ -70,7 +74,7 @@ public sealed record ImportSettings
     /// can leave the preview or the checks behind.
     public static Redo Needed(ImportSettings a, ImportSettings b) =>
         a.Target != b.Target || a.MadeFrom != b.MadeFrom || a.KeepColours != b.KeepColours || a.PlayAsColours != b.PlayAsColours
-        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) ? Redo.Fit
+        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) || !Same(a.PartFixes, b.PartFixes) ? Redo.Fit
         : a.GameWeights != b.GameWeights || a.Physics != b.Physics || !Same(a.Parts, b.Parts) || !Same(a.Corrections, b.Corrections) || !Same(a.HandOffsets, b.HandOffsets) || !Same(a.HandTurns, b.HandTurns) ? Redo.Skeleton
         : Redo.Nothing;
 
@@ -121,16 +125,25 @@ public sealed record ImportSettings
         JointOverrides = Points(Corrections), HandJointOffsets = Points(HandOffsets), HandJointTurns = Turns(HandTurns),
         Fit = plan.Item != null ? OotModStudio.Import.Item.ItemImport.FitWord : Rig.RigFitter.IsGameModel(plan.Source) ? null : plan.OwnShape ? "own shape" : "onto the game's joints",
         Item = plan.Item?.Clone(),
+        PartFixes = PartFixes.Count > 0 ? new(PartFixes) : null,
         Tunics = Tunics.Count > 0 ? new(Tunics) : null,
-        Size = plan.Size is { } sz ? Rig.ImportFit.Word(sz) : null,
+        Size = plan.Size is { } sz ? Rig.ImportFit.Word(sz) : null, SizeChosen = SizeChosen ? true : null,
     };
+
+    /// These settings, remembered from the file's last save, with the size to start from. A model already in the mod keeps
+    /// the size it has there; else the user's own choice; else a new import's (before the switch was off by default, "its own
+    /// height" was saved without anybody having asked for it, so an unmarked size says nothing).
+    /// <param name="inMod">the mod's record of this file on this character, if it has one</param>
+    public ImportSettings SizeAgain(BuildSettings? inMod) =>
+        inMod != null ? this with { Size = Rig.ImportFit.Parse(inMod.Size) ?? Rig.SizeRule.RealHeight, SizeChosen = inMod.SizeChosen == true }
+        : SizeChosen && Size != null ? this : this with { Size = Rig.ImportFit.NewImport, SizeChosen = false };
 
     /// The settings a record was made with, for <paramref name="target"/>.
     public static ImportSettings FromRecord(string target, BuildSettings s) => new()
     {
         Target = target, MadeFrom = s.Nothing ? null : s.MadeFrom, Triangles = s.Triangles, Quality = s.Quality, KeepHead = s.KeepHead,
         GameWeights = s.WeightsFollowFile == true ? null : s.GameWeights,
-        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size),
+        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size), SizeChosen = s.SizeChosen == true,
         Physics = s.Physics ?? true, Voice = s.Voice ?? true,
         FlatDetail = s.FlatDetail ?? [],
         // the window's own ticks; a record without them: what was left out, and what wasn't
@@ -138,6 +151,7 @@ public sealed record ImportSettings
         Bones = s.BoneChoice ?? [],
         Corrections = Points(s.JointOverrides), HandOffsets = Points(s.HandJointOffsets), HandTurns = Turns(s.HandJointTurns),
         Tunics = s.Tunics ?? [],
+        PartFixes = s.PartFixes ?? [],
     };
 }
 

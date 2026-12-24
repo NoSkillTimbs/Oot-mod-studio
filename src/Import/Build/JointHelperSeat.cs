@@ -54,7 +54,11 @@ internal static class JointHelperSeat
     /// BaseTranslate moves by how far the built bind of its bone moved in its base bone's frame against the
     /// character's own model (rotations stay: the built bones rest as the character's). Null when nothing moved by
     /// 0.5 mm or more. <paramref name="changed"/>: the helpers whose entries moved.
-    internal static Dictionary<string, object?>? ReExpress(Dictionary<string, object?> doc, PreviewModel character, PreviewModel built, out List<string> changed)
+    /// <param name="strands">bones that carry the model's own hair or tail (<see cref="Physics.HairStrands.Bones"/>). They were
+    /// put and turned for it, and Link's belt strap and cap turn on two of them: left at his turn, a tail starts from his
+    /// strap's direction and swings forward between her legs with every step. Their entries are the built bind outright (made
+    /// again from any document), and what turned the strap with his skirt and legs does nothing: a tail hangs from the hips.</param>
+    internal static Dictionary<string, object?>? ReExpress(Dictionary<string, object?> doc, PreviewModel character, PreviewModel built, out List<string> changed, IReadOnlyCollection<string>? strands = null)
     {
         changed = [];
         if (doc.GetValueOrDefault("BoneNames") is not List<object?> names || doc.GetValueOrDefault("DrivenParams") is not List<object?> driven) return null;
@@ -68,6 +72,12 @@ internal static class JointHelperSeat
             if (o is not Dictionary<string, object?> e || Name(e.GetValueOrDefault("BoneNameId")) is not { } bn || Name(e.GetValueOrDefault("BaseBoneNameId")) is not { } ba
                 || character.Bone(bn) is not (>= 0 and var cb) || character.Bone(ba) is not (>= 0 and var cBase) || built.Bone(bn) is not (>= 0 and var bb) || built.Bone(ba) is not (>= 0 and var bBase))
             { outList.Add(o); continue; }
+            if (strands?.Contains(bn) == true)
+            {
+                outList.Add(AtRest(e, Matrix4x4.Invert(built.Bones[bBase].BindWorld, out var up) ? built.Bones[bb].BindWorld * up : built.Bones[bb].BindWorld));
+                changed.Add(bn);
+                continue;
+            }
             var delta = Local(built, bb, bBase) - Local(character, cb, cBase);
             if (delta.Length() < 0.0005f) { outList.Add(o); continue; }
             var bt = e.GetValueOrDefault("BaseTranslate") as Dictionary<string, object?>;
@@ -83,5 +93,31 @@ internal static class JointHelperSeat
         var res = new Dictionary<string, object?>(doc, StringComparer.Ordinal) { ["DrivenParams"] = outList };
         res.Remove("$parent");
         return res;
+    }
+
+    /// An entry that holds its bone at <paramref name="place"/> in the base bone. The curves stay, all at zero: whether the
+    /// game still places a bone that nothing drives isn't known.
+    static Dictionary<string, object?> AtRest(Dictionary<string, object?> entry, Matrix4x4 place)
+    {
+        Physics.SkeletonMerge.Decompose(place, out _, out var r, out var t);
+        var res = new Dictionary<string, object?>(entry, StringComparer.Ordinal)
+        {
+            ["BaseTranslate"] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["X"] = t.X, ["Y"] = t.Y, ["Z"] = t.Z },
+            ["BaseRotate"] = new List<object?> { r.X, r.Y, r.Z, r.W },
+        };
+        foreach (var name in new[] { "BendH", "BendV", "Roll", "TranslateX", "TranslateY", "TranslateZ" })
+        {
+            if (entry.GetValueOrDefault(name) is not Dictionary<string, object?> channel) continue;
+            var still = new Dictionary<string, object?>(channel, StringComparer.Ordinal);
+            if (still.ContainsKey("StaticValue")) still["StaticValue"] = 0f;
+            if (channel.GetValueOrDefault("InConnections") is List<object?> links) still["InConnections"] = links.Select(l => l is Dictionary<string, object?> link ? Flat(link) : l).ToList();
+            res[name] = still;
+        }
+        return res;
+
+        // points x, y, in-slope, out-slope
+        static object? Flat(Dictionary<string, object?> link) =>
+            link.GetValueOrDefault("DrivenCurve") is not Dictionary<string, object?> curve || curve.GetValueOrDefault("Data") is not List<object?> data ? link
+            : new Dictionary<string, object?>(link, StringComparer.Ordinal) { ["DrivenCurve"] = new Dictionary<string, object?>(curve, StringComparer.Ordinal) { ["Data"] = data.Select((x, i) => i % 4 == 0 ? x : 0f).ToList() } };
     }
 }
