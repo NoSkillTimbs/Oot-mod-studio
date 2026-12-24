@@ -137,6 +137,7 @@ public sealed partial class MainForm : Form
         filesInner.SelectedIndexChanged += (_, _) => ModelsMaybeShown();
         var tabs = new HeadlessTabs { Dock = DockStyle.Fill };
         tabs.TabPages.AddRange([mods, catalogModels, schedules, files, settings]);
+        LayoutHold.UntilShown(settings);
 
         var header = new HeaderTabs();
         header.SetItems(tabs.TabPages.Cast<TabPage>().Select(t => t.Text));
@@ -402,18 +403,12 @@ public sealed partial class MainForm : Form
         if (!IsDisposed && !Life.IsCancellationRequested) { ReleaseInstallCheck(); AllowRecompScan(); _ = RecheckDump(); _ = NoticeToolUpdates(); StartRepairs(); }
     }
 
-    bool _catalogLoading;
+    Workspace.OneAtATime? _catalogRuns;
 
     /// Builds the catalog (Characters, Items, animations) when there is a game dump and no catalog yet: at startup,
     /// and whenever the dump is set later (Settings, "Use as game dump", a dropped .nup). LoadCatalog itself does
-    /// nothing once a catalog exists.
-    async Task EnsureCatalog()
-    {
-        if (_catalogLoading) return;
-        _catalogLoading = true;
-        try { await LoadCatalog(); }
-        finally { _catalogLoading = false; }
-    }
+    /// nothing once a catalog of that dump exists. A dump set while another is being read is read after it.
+    Task EnsureCatalog() => (_catalogRuns ??= new(LoadCatalog)).Run();
 
     /// The game dump was set or changed: everything read from it is read again.
     void GameDumpChanged()

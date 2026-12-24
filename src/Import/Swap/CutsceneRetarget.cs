@@ -122,7 +122,7 @@ public static class CutsceneRetarget
     {
         report = new Report();
         var arc = AnimationArchive.Load(archivePlain);
-        var existing = Fska.ReadAll(new BfresImage(archivePlain));
+        var existing = arc.Stored ?? Fska.ReadAll(new BfresImage(archivePlain));
         var map = new Map(from, to, sizeToOriginal, importedFace);
         bool floats = Floating.Suits(from, to);
         report.Size = map.Size;
@@ -145,6 +145,7 @@ public static class CutsceneRetarget
             if (ocarina is { Moves: true } && OcarinaHold.Plays(clip, arc.Name)) ocarina.Apply(clip, rt, null);
             var enc = FskaEncoder.Encode(rt, clip.Name, template, new FskaEncoder.Options { Loop = template.Loop, AllowLongClips = true, NoSegmentScaleCompensate = floats || map.Size != 1 });
             made[i] = (enc, floats ? 0 : KeepQuaternionTracks(enc, template, map, turns));
+            if (!floats) map.Reuse(rt);   // the encoded clip has its own copy
             clip.Release();   // three sets are fitted at once, and each holds hundreds of clips
         });
         for (int i = 0; i < made.Length; i++)
@@ -216,6 +217,15 @@ public static class CutsceneRetarget
         public const float LidOut = CutsceneRetarget.LidOut;
         /// Out of the face, in the new head's rest frame (the nose says it; else the game's forward).
         public readonly Vector3 LidForward;
+        /// Frames of fitted clips that are done with, for the next clip: a set has hundreds of clips of hundreds of frames,
+        /// and new ones for each were most of what an import threw away. Every bone of a frame is written before it is read.
+        readonly System.Collections.Concurrent.ConcurrentBag<(Quaternion[] R, Vector3[] T)> _spare = [];
+        public (Quaternion[] R, Vector3[] T) Frame() => _spare.TryTake(out var f) ? f : (new Quaternion[To.Bones.Count], new Vector3[To.Bones.Count]);
+        public void Reuse(RetargetResult done)
+        {
+            for (int f = 0; f < done.Rotation.Length; f++) _spare.Add((done.Rotation[f], done.Translation[f]));
+        }
+
         public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false, bool importedFace = false)
         {
             From = from; To = to;
@@ -509,7 +519,8 @@ public static class CutsceneRetarget
         var binding = ClipBinding.Same(clip, from);
         int nf = at != null ? 1 : clip.FrameCount + 1, nt = to.Bones.Count, ns = from.Bones.Count;
         var driven = new bool[nt];
-        for (int b = 0; b < nt; b++) driven[b] = map.Source[b] >= 0 && clip.TrackIndex(to.Bones[b].Name) >= 0;
+        var tracked = new bool[nt];
+        for (int b = 0; b < nt; b++) { tracked[b] = clip.TrackIndex(to.Bones[b].Name) >= 0; driven[b] = map.Source[b] >= 0 && tracked[b]; }
         var rot = new Quaternion[nf][]; var tr = new Vector3[nf][];
         var sWorld = new Quaternion[ns]; var tWorld = new Quaternion[nt];
         bool surface = map.Surface.Length > 0;
@@ -530,9 +541,10 @@ public static class CutsceneRetarget
         }
         bool positions = surface || feet.Count > 0;
         var srcAnkle = feet.Select(_ => new Vector3[nf]).ToArray(); var dstAnkle = feet.Select(_ => new Vector3[nf]).ToArray();
+        var rest = Pose.Bind(from); var p = new Pose(ns);
         for (int f = 0; f < nf; f++)
         {
-            var p = Pose.Bind(from);
+            p.CopyFrom(rest);
             clip.Sample(at ?? f, p, binding);
             for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sWorld[i] = Quaternion.Normalize(par >= 0 ? sWorld[par] * p.Rotation[i] : p.Rotation[i]); }
             if (positions) for (int i = 0; i < ns; i++) { int par = from.Bones[i].Parent; sPos[i] = par >= 0 ? sPos[par] + Vector3.Transform(p.Translation[i] * from.Bones[par].Scale, sWorld[par]) : p.Translation[i]; }
@@ -545,14 +557,14 @@ public static class CutsceneRetarget
                 if (gap > 0 && gap + closing < 0) lidK[at01] = Math.Clamp(-gap / closing, 0, 1);
                 if (gap > 0) shut[at01] = Math.Clamp(-closing / gap, 0, 1);
             }
-            var r = new Quaternion[nt]; var t = new Vector3[nt];
+            var (r, t) = map.Frame();
             for (int b = 0; b < nt; b++)
             {
                 int par = to.Bones[b].Parent;
                 var parentWorld = par >= 0 ? tWorld[par] : Quaternion.Identity;
                 int s = map.Source[b];
                 string name = to.Bones[b].Name;
-                if (!driven[b] || s < 0 || clip.TrackIndex(name) < 0) { r[b] = to.Bones[b].Rotation; t[b] = to.Bones[b].Translation; }
+                if (!driven[b] || s < 0 || !tracked[b]) { r[b] = to.Bones[b].Rotation; t[b] = to.Bones[b].Translation; }
                 else if (surface && map.Surface[b] && par >= 0)
                 {
                     // moved, not turned (Map.Surface): the old bone's offset from its rest, in the old head's rest frame,

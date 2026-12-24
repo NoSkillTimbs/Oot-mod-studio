@@ -209,8 +209,15 @@ public static partial class Outfits
     /// Copies the files of the looks into the mod (&lt;mod&gt;/outfits/&lt;tunic&gt;), so a rebuild has them, and returns them as
     /// the build record keeps them: the path inside the mod. All are copied before any folder is replaced (two tunics may
     /// change places); a replaced folder goes to the mod's backups. The import's own file (an empty path) has its copy already.
-    public static Dictionary<string, TunicLook> Keep(IReadOnlyDictionary<string, TunicLook> looks, string modRoot)
+    public static Dictionary<string, TunicLook> Keep(IReadOnlyDictionary<string, TunicLook> looks, string modRoot, out Action undo)
     {
+        var done = new List<(string Home, string? Aside)>();
+        undo = () =>
+        {
+            foreach (var (home, aside) in Enumerable.Reverse(done))
+                try { if (Directory.Exists(home)) Directory.Delete(home, true); if (aside != null) Directory.Move(aside, home); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        };
         var res = new Dictionary<string, TunicLook>(StringComparer.Ordinal);
         var moves = new List<(string New, string Home)>();
         foreach (var (tunic, look) in looks)
@@ -228,13 +235,16 @@ public static partial class Outfits
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         foreach (var (fresh, home) in moves)
         {
+            string? was = null;
             if (Directory.Exists(home))
             {
                 string aside = Path.Combine(modRoot, Backups.FolderName, stamp, Folder, Path.GetFileName(home));
                 for (int i = 2; Directory.Exists(aside); i++) aside = Path.Combine(modRoot, Backups.FolderName, $"{stamp}-{i}", Folder, Path.GetFileName(home));
                 Directory.CreateDirectory(Path.GetDirectoryName(aside)!); Directory.Move(home, aside);
+                done.Add((home, was = aside));
             }
             Directory.Move(fresh, home);
+            if (was == null) done.Add((home, null));
         }
         return res;
     }

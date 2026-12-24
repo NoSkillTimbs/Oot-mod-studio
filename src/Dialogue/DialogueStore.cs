@@ -287,8 +287,7 @@ public sealed class DialogueStore
     /// (the same kept copies: the dump is identified the way <see cref="Studio.DumpKey"/> does).
     internal static (byte[] Plain, Dictionary<string, byte[]> Members) GameArchive(Restbl.GameData game, VanillaStore vanilla, string romfs)
     {
-        string dump = $"{vanilla.Description}|{vanilla.Count}";
-        string key = dump + "|" + romfs;
+        string key = vanilla.Key + "|" + romfs;
         lock (GameCopies)
         {
             int i = GameCopies.FindIndex(c => c.Key == key);
@@ -300,7 +299,7 @@ public sealed class DialogueStore
         var members = GameSarc.Read(plain);
         lock (GameCopies)
         {
-            GameCopies.RemoveAll(c => c.Key == key || !c.Key.StartsWith(dump + "|", StringComparison.Ordinal));
+            GameCopies.RemoveAll(c => c.Key == key || !c.Key.StartsWith(vanilla.Key + "|", StringComparison.Ordinal));
             GameCopies.Add(new GameCopy(key, plain, members));
             while (GameCopies.Count > GameCopiesKept) GameCopies.RemoveAt(0);
         }

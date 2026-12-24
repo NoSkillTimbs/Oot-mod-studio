@@ -249,7 +249,7 @@ public sealed partial class MainForm
     async Task ReplayClip(ClipView v, ClipRef clip)
     {
         bool Same(ClipRef r) => r.Archive.Path == clip.Archive.Path && r.Clip.Name == clip.Clip.Name;
-        if (v.Clips.Selected is { } now && Same(now)) await v.Player.Play(now, v.UseMods);
+        if (v.Clips.Selected is { } now && Same(now)) await v.Player.Play(now);
         else v.Clips.Select(Same);
     }
 

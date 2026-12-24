@@ -114,6 +114,8 @@ public static class SwapMemory
         public SwapReads.Recorder Recorder { get; } = new();
         public byte[]? Game(string romfsPath) { Recorder.Saw('g', romfsPath, inner.GameKey); return inner.Game(romfsPath); }
         public byte[]? Mod(string romfsPath) { Recorder.Saw('m', romfsPath, inner.ModStamp(romfsPath)); return inner.Mod(romfsPath); }
+        public bool GameHas(string romfsPath) { Recorder.Saw('g', romfsPath, inner.GameKey); return inner.GameHas(romfsPath); }
+        public bool ModHas(string romfsPath) { Recorder.Saw('m', romfsPath, inner.ModStamp(romfsPath)); return inner.ModHas(romfsPath); }
         public IEnumerable<string> GamePaths => inner.GamePaths;
     }
 

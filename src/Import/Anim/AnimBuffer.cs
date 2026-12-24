@@ -11,7 +11,7 @@ public sealed class AnimBuffer
     int _len;
     public int Base { get; }
     /// Absolute positions of relocated pointer slots written so far.
-    public readonly SortedSet<int> Pointers = [];
+    public readonly HashSet<int> Pointers = [];
     readonly List<(int Slot, string Text)> _strings = [];
 
     public AnimBuffer(int baseOffset, int capacity = 4096) { Base = baseOffset; _b = new byte[Math.Max(64, capacity)]; }
@@ -76,6 +76,8 @@ public sealed class AnimBuffer
     }
 
     public IEnumerable<string> ReferencedStrings => _strings.Select(s => s.Text);
+
+    public ReadOnlySpan<byte> Written => _b.AsSpan(0, _len);
 
     public byte[] ToArray() => _b.AsSpan(0, _len).ToArray();
 

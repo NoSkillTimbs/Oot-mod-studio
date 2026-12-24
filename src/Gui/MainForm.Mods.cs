@@ -88,7 +88,7 @@ public sealed partial class MainForm
         // personal mods always load above imported ones, so each tab's order is the real priority
         var grouped = lib.Mods.Where(m => !m.IsImported).Concat(lib.Mods.Where(m => m.IsImported)).ToList();
         // (an unreadable list isn't saved over: said once by WatchLibraryList, not thrown from here)
-        if (!grouped.SequenceEqual(lib.Mods)) { lib.Mods.Clear(); lib.Mods.AddRange(grouped); if (lib.ListProblem == null && !lib.TrySave(out string? why)) Log("The mod order wasn't saved: " + why); }
+        if (!grouped.SequenceEqual(lib.Mods)) { lib.SetOrder(grouped); if (lib.ListProblem == null && !lib.TrySave(out string? why)) Log("The mod order wasn't saved: " + why); }
         WatchLibraryList(lib);   // outside changes of library.json refresh this tab (MainForm.LibraryWatch.cs)
         RefreshModsNew(lib);
         _freshenSoon?.Invoke();   // a mod switched, moved, deleted or put back: what is in view follows (MainForm.Freshness.cs)

@@ -65,6 +65,7 @@ public sealed class Studio : IDisposable
 
     // ------------------------------------------------------------------ mod manager
     ModLibrary? _library;
+    readonly object _libraryLock = new();
     VanillaStore? _vanilla;
     bool _vanillaTried;
 
@@ -77,9 +78,13 @@ public sealed class Studio : IDisposable
     {
         get
         {
-            var lib = _library ??= new ModLibrary(Config.ModLibrary ?? DefaultLibrary());
-            if (lib.ChangedOnDisk) lib.Reload();
-            return lib;
+            // the window and an install ask at the same time: one of them reads it
+            lock (_libraryLock)
+            {
+                var lib = _library ??= new ModLibrary(Config.ModLibrary ?? DefaultLibrary());
+                if (lib.ChangedOnDisk) lib.Reload();
+                return lib;
+            }
         }
     }
 

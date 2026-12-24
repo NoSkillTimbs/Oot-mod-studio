@@ -69,11 +69,13 @@ public sealed class ModSets
     }
 
     /// Reads a set: the mod's copy with <paramref name="useMods"/> when there is one, else the game's. Any thread.
-    public AnimationArchive Read(AnimArchive set, bool useMods)
+    public AnimationArchive Read(AnimArchive set, bool useMods) => ParsedArchives.View(KeyOf(set, useMods), () => ReadPlain(set, useMods));
+
+    byte[] ReadPlain(AnimArchive set, bool useMods)
     {
         var hit = useMods ? FileOf(set) : null;
         var raw = hit != null ? File.ReadAllBytes(hit.File) : _readGame(set.Path) ?? throw new FileNotFoundException($"{set.Path} isn't in the game dump.");
-        return AnimationArchive.Load(_unpack(raw, set.Path), set.Name);
+        return _unpack(raw, set.Path);
     }
 
     /// The clips of a set for a list: the mod copy's when there is one (read in the background the first time:
@@ -89,7 +91,7 @@ public sealed class ModSets
                 {
                     try
                     {
-                        var arc = AnimationArchive.Load(_unpack(File.ReadAllBytes(mod.File), set.Path), set.Name);
+                        var arc = ParsedArchives.View(key, () => _unpack(File.ReadAllBytes(mod.File), set.Path));
                         IReadOnlyDictionary<string, string?>? replaced = null;
                         try { replaced = FindReplaced?.Invoke(set.Path, mod); }
                         catch (Exception e) { string why = e.Message; _ui(() => _log($"Couldn't tell which of {mod.Mod.Name}'s {set.Name} animations are replaced: {why}")); }

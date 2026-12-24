@@ -18,7 +18,9 @@ public sealed class BfresImage
     public byte[] Data { get; }
     public readonly List<RltSection> Sections = [];
     /// Every relocated pointer slot: file position -> relocation section index of its target.
-    public readonly SortedDictionary<int, int> Pointers = [];
+    /// Read when first asked for: a file only read, not written, never needs the million of them an animation set has.
+    public SortedList<int, int> Pointers => _pointers ??= ReadPointers();
+    SortedList<int, int>? _pointers;
 
     public sealed record RltSection(ulong Ptr, uint Position, uint Size, int FirstEntry, int EntryCount);
 
@@ -35,7 +37,12 @@ public sealed class BfresImage
             int s = rlt + 16 + i * 24;
             Sections.Add(new RltSection(U64(s), U32(s + 8), U32(s + 12), (int)U32(s + 16), (int)U32(s + 20)));
         }
-        int ent = rlt + 16 + ns * 24;
+    }
+
+    SortedList<int, int> ReadPointers()
+    {
+        var found = new List<(int Pos, int Section)>();
+        int ns = Sections.Count, ent = RelocationOffset + 16 + ns * 24;
         for (int si = 0; si < ns; si++)
         {
             var sec = Sections[si];
@@ -44,9 +51,14 @@ public sealed class BfresImage
                 int p = ent + e * 8;
                 int pos = (int)U32(p); int sc = U16(p + 4); int oc = Data[p + 6]; int pc = Data[p + 7];
                 for (int a = 0; a < sc; a++)
-                    for (int b = 0; b < oc; b++) Pointers[pos + (a * (oc + pc) + b) * 8] = si;
+                    for (int b = 0; b < oc; b++) found.Add((pos + (a * (oc + pc) + b) * 8, si));
             }
         }
+        // put in order first, each then goes at the end of the list (a slot named twice: the later section's)
+        found.Sort();
+        var Pointers = new SortedList<int, int>(found.Count);
+        foreach (var (pos, section) in found) Pointers[pos] = section;
+        return Pointers;
     }
 
     public ushort U16(int o) => BinaryPrimitives.ReadUInt16LittleEndian(Data.AsSpan(o));

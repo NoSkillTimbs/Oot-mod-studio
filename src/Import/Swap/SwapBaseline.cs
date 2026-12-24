@@ -13,6 +13,9 @@ public interface ISwapFiles
     byte[]? Game(string romfsPath);
     /// The mod's own copy (decompressed), or null when the mod has none.
     byte[]? Mod(string romfsPath);
+    /// Whether the game, or the mod, has the file (a source that can say so without handing out a copy does).
+    bool GameHas(string romfsPath) => Game(romfsPath) != null;
+    bool ModHas(string romfsPath) => Mod(romfsPath) != null;
     /// Every romfs path the game ships (for the swap's searches: cutscene archives, event files).
     IEnumerable<string> GamePaths { get; }
 }
@@ -48,9 +51,9 @@ public sealed class SwapBaseline(ISwapFiles files)
     /// The game's own copy, read for what the target or source is in the game (models, skeletons, clip archives).
     public byte[]? Game(string romfsPath) => Files.Game(romfsPath);
 
-    public bool InMod(string romfsPath) => Files.Mod(romfsPath) != null;
-    public bool Exists(string romfsPath) => Files.Mod(romfsPath) != null || Files.Game(romfsPath) != null;
-    public bool GameHas(string romfsPath) => Files.Game(romfsPath) != null;
+    public bool InMod(string romfsPath) => Files.ModHas(romfsPath);
+    public bool Exists(string romfsPath) => Files.ModHas(romfsPath) || Files.GameHas(romfsPath);
+    public bool GameHas(string romfsPath) => Files.GameHas(romfsPath);
 
     /// A pack the swap edits: its members as the mod has them (the container, so other changes are kept), and the
     /// game's members, which the documents the swap rewrites start from.
@@ -100,20 +103,30 @@ public sealed class StudioSwapFiles : ISwapFiles
     /// When set, every read is noted with the stamp it saw (the built-swap memory's dependency list).
     public SwapReads.Recorder? Recorder { get; set; }
 
-    public byte[]? Game(string romfsPath)
+    public byte[]? Game(string romfsPath) => _store.Get(GameSeen(romfsPath), () => _source.ReadGame(romfsPath));
+    // an animation set is 40 to 50 MB: asking whether it is there made a copy of it each time
+    public bool GameHas(string romfsPath) => _store.Has(GameSeen(romfsPath), () => _source.ReadGame(romfsPath));
+
+    string GameSeen(string romfsPath)
     {
         string gk = _source.GameKey;
         Recorder?.Saw('g', romfsPath, gk);
-        return _store.Get("g|" + gk + "|" + romfsPath, () => _source.ReadGame(romfsPath));
+        return "g|" + gk + "|" + romfsPath;
     }
 
     public byte[]? Mod(string romfsPath)
     {
+        if (ModSeen(romfsPath) is not { } stamp) return null;
+        return _store.Get("m|" + stamp, () => _source.ReadMod(_modRoot!, romfsPath));
+    }
+    public bool ModHas(string romfsPath) => ModSeen(romfsPath) is { } stamp && _store.Has("m|" + stamp, () => _source.ReadMod(_modRoot!, romfsPath));
+
+    string? ModSeen(string romfsPath)
+    {
         if (_modRoot == null) return null;
         var stamp = _source.ModStamp(_modRoot, romfsPath);
         Recorder?.Saw('m', romfsPath, stamp);
-        if (stamp == null) return null;
-        return _store.Get("m|" + stamp, () => _source.ReadMod(_modRoot, romfsPath));
+        return stamp;
     }
 
     /// The mod's copy's stamp now (null: none), as <see cref="Mod"/> keys it.

@@ -61,12 +61,12 @@ public sealed partial class MainForm
                 return;
             }
             bool first = _catalog == null;
-            if (!first) { _modelCache.Clear(); _archiveCache.Clear(); _archiveLru.Clear(); }   // read from the other dump
+            if (!first) { _modelCache.Clear(); Preview.Animation.ParsedArchives.Clear(); }   // read from the other dump
             _catalog = catalog;
             _catalogFor = catalog.Incomplete == null ? key : null;
             Log($"Catalog: {_catalog.Entries.Count:N0} characters/items, {_catalog.Archives.Count:N0} animation archives ({_catalog.Archives.Sum(a => a.Clips.Count):N0} clips) in {sw.Elapsed.TotalSeconds:F1} s");
             // the game's actor index (a player swap's character, the Schedules picture) is read now, in the background
-            _ = ActorIndex.ForAsync(_studio).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = Task.Run(() => ActorIndex.ForAsync(_studio)).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             foreach (var a in _onCatalogChanged) a();
             if (first) foreach (var a in _onCatalogReady) a();
         }
@@ -223,7 +223,7 @@ public sealed partial class MainForm
     {
         bool characters = v.Characters;
         // ---- right: animations (+ equipment for characters, + replace for items)
-        v.Clips.Picked += async r => await v.Player.Play(r, v.UseMods);
+        v.Clips.Picked += async r => await v.Player.Play(r);
         v.Player.Measured += v.Clips.Measured;
         v.Player.PlayOnName = () => v.PlayOn.SelectedItem as string ?? "";
         v.Player.PlayerCharacter = () => ClipPlayback.IsPlayer(v.Selected);
@@ -591,7 +591,7 @@ public sealed partial class MainForm
         // with modded models shown, textures are the ones the game would load too (the load order's)
         await ShowInViewport(v.Viewport, target, null, () => v.Selected == e, loadOrderTextures: mods && target == model, of: e);
         if (v.Selected != e) return;
-        v.Player.Show(target, model);
+        v.Player.Show(target, mods, model);
         v.Clips.Show(e, target, model, mods);
         if (v.Characters) FillEquipment(v);
         if (target != null)
@@ -609,13 +609,11 @@ public sealed partial class MainForm
         finally { if (v.Viewport is { } shown) shown.KeepView = false; }
         if (clip == null || v.Selected != e || v.Player.Current != null) return;
         await ReplayClip(v, clip);
-        if (v.Player.Current == null && !await v.Player.Play(clip, v.UseMods)) return;   // (a row only just highlighted is still loading)
+        if (v.Player.Current == null && !await v.Player.Play(clip)) return;   // (a row only just highlighted is still loading)
         if (!playing) v.Player.PauseAt(frame);
     }
 
     // ------------------------------------------------------------------ animation sets
-    readonly Dictionary<string, AnimationArchive> _archiveCache = new(StringComparer.Ordinal);
-    readonly LinkedList<string> _archiveLru = new();
     readonly ClipHealthStore _clipHealth = new(ClipHealthStore.DefaultPath);
 
     LoadOrderFiles? _winners;
@@ -655,20 +653,11 @@ public sealed partial class MainForm
     ClipHost? _clipHostValue;
     ClipHost _clipHost => _clipHostValue ??= new ClipHost(this);
 
-    /// An animation set, read once per version: a mod's copy (with its imported clips) when <paramref name="useMods"/>
-    /// and the load order has one, else the game's. A few are kept (they are big).
+    /// An animation set: a mod's copy (with its imported clips) when <paramref name="useMods"/> and the load order has one,
+    /// else the game's. The app's one store keeps the last few (<see cref="Preview.Animation.ParsedArchives"/>).
     async Task<AnimationArchive?> LoadArchive(AnimArchive a, bool useMods = true)
     {
-        string cacheKey = Sets.KeyOf(a, useMods);
-        if (_archiveCache.TryGetValue(cacheKey, out var hit)) { _archiveLru.Remove(cacheKey); _archiveLru.AddFirst(cacheKey); return hit; }
-        try
-        {
-            var arc = await Task.Run(() => Sets.Read(a, useMods));
-            if (!_archiveCache.ContainsKey(cacheKey)) _archiveLru.AddFirst(cacheKey);
-            _archiveCache[cacheKey] = arc;
-            while (_archiveLru.Count > 4) { _archiveCache.Remove(_archiveLru.Last!.Value); _archiveLru.RemoveLast(); }
-            return arc;
-        }
+        try { return await Task.Run(() => Sets.Read(a, useMods)); }
         catch (Exception e) { Log($"Couldn't load {a.Name}: {e.Message}"); return null; }
     }
 
@@ -702,10 +691,10 @@ public sealed partial class MainForm
             await ShowInViewport(v.Viewport, target, null, () => mine == v.PlayOnGeneration && v.Selected == selected, loadOrderTextures: other == null && v.ShowMods.Checked, of: selected);
             if (mine != v.PlayOnGeneration || v.Selected != selected) return;
         }
-        v.Player.Show(target, v.SourceModel);
+        v.Player.Show(target, v.UseMods, v.SourceModel);
         if (v.Characters) FillEquipment(v);
         v.Clips.PlayOn(target, v.SourceModel);   // re-check which animations suit the new body
-        if (playing != null && v.Clips.Selected == playing) await v.Player.Play(playing, v.UseMods);
+        if (playing != null && v.Clips.Selected == playing) await v.Player.Play(playing);
     }
 
     // ------------------------------------------------------------------ equipment

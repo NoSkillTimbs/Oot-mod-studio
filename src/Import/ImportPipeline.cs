@@ -500,6 +500,7 @@ public static class ImportPipeline
                                      OotModStudio.Import.Build.BuiltModel? built = null, Swap.FitPolicy? policy = null, bool cutscenes = true,
                                      Func<string, bool>? cutsceneFilter = null, CancellationToken cancel = default)
     {
+        using var working = MemoryTidy.Working();
         int triangles = chosen.Triangles > 0 ? chosen.Triangles : plan.Tiers.FirstOrDefault().Triangles is > 0 and var t ? t : plan.Budget.RecommendedTriangles;
         bool keepGameHead = chosen.KeepHead, gameWeights = chosen.GameWeights ?? LooksLikeGameEdit(plan), physics = chosen.Physics;
         chosen = chosen with { Triangles = triangles };
@@ -515,6 +516,7 @@ public static class ImportPipeline
         using (ImportTimer.Time("build/built model")) built ??= OotModStudio.Import.Build.BuiltModel.Make(studio, plan, physics, gameWeights);
         var physicsNotes = new List<string>(built.Notes);
         var physicsWarnings = new List<string>(built.Warnings);
+        var beside = new List<Action>();   // what is kept beside romfs, written with the files (a build that stops keeps none of it)
         var nameNotes = new List<string>();
         var (req, lods, skelReport, planMaterials) = Request(studio, plan, built, triangles, keepGameHead, physicsNotes, nameNotes, progress);
 
@@ -587,9 +589,8 @@ public static class ImportPipeline
             var done = FinishPlayer(plan, req, modelRel, modelPlain, built.Hair == null ? clothRel : null, built.Hair == null ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits);
             finished = done;
             clipsChecked = done.Clips;
-            if (done.Clips is { } clips && (clips.Steps.Any() || adjust.Steps.Count > 0) && adjustProblem == null
-                && !Fit.ImportAdjust.SaveSteps(modelRoot, plan.RomfsPath, clips.Steps.ToList(), out var saveProblem))
-                physicsWarnings.Add($"clip fixes: the steps couldn't be kept beside the mod ({saveProblem}); a rebuild makes them again the same way");
+            if (done.Clips is { } clips && (clips.Steps.Any() || adjust.Steps.Count > 0) && adjustProblem == null)
+                beside.Add(() => { if (!Fit.ImportAdjust.SaveSteps(modelRoot, plan.RomfsPath, clips.Steps.ToList(), out var saveProblem)) physicsWarnings.Add($"clip fixes: the steps couldn't be kept beside the mod ({saveProblem}); a rebuild makes them again the same way"); });
             modelPlain = done.Final(modelRel) ?? modelPlain;
             // the import's own eyes kept off the game's eye-look controllers (after the finish: the mask fit reads Eyeball_L/R)
             if (!RigFitter.IsGameModel(plan.Source) && Swap.NpcAnimBake.EyesOffLookControl(modelPlain) is { } eyesOff)
@@ -630,9 +631,11 @@ public static class ImportPipeline
             physicsWarnings.AddRange(done.Warnings);
             // B6: the hair's own ranges are kept beside the mod, as every other path keeps them; the cloth is made again
             // from the made-from character by every build, so it counts as a plan's own copy (a rebuild starts afresh)
-            if (done.Kept is { } kept && clothRel != null && built.Hair == null)
+            if (done.Kept is { } kept && clothRel != null && built.Hair == null) beside.Add(() =>
+            {
                 try { Swap.PlayerFinish.Keep(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, kept); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { physicsWarnings.Add($"hair over the equipment: the hair's own ranges couldn't be kept in the mod ({e.Message}); a later fit starts from the ranges in the file"); }
+            });
         }
 
         else if (!RigFitter.IsGameModel(plan.Source))
@@ -674,7 +677,13 @@ public static class ImportPipeline
             return into.FileFor(rel);
         }
         var tZs = ImportTimer.Time("build/compress (model + textures, parallel)");
-        Task<byte[]> Pack(byte[] plain, string rel) => Task.Run(() => studio.Game.Compress(plain, rel), cancel);
+        // as many at once as the PC has cores to spare: a player's build has over a hundred files
+        using var packing = new SemaphoreSlim(Workspace.Throttle.Cpu);
+        Task<byte[]> Pack(byte[] plain, string rel) => Task.Run(async () =>
+        {
+            await packing.WaitAsync(cancel);
+            try { return studio.Game.Compress(plain, rel); } finally { packing.Release(); }
+        }, cancel);
         Add(modelRel, Pack(modelPlain, modelRel));
         var output = new ImportOutput { ModelFile = modelFile, Clips = clipsChecked };
         if (finished != null) { foreach (var (k, v) in finished.Moves) output.AttachMoves[k] = v; foreach (var (k, v) in finished.Turns) output.AttachTurns[k] = v; }
@@ -727,7 +736,6 @@ public static class ImportPipeline
         else if (cutKey != null) cutHash = cutWritten.Count == cutArchives.Count ? HashOf(cutWritten.Values) : null;
         tCloth.Dispose();
         output.Notes.AddRange(physicsNotes);
-        output.Warnings.AddRange(physicsWarnings);
         var settings = chosen.ToRecord(plan, built.GameWeights);
         settings.Model = asSwap ? modelRel : null;
         if (Swap.MaskSeat.For(plan.TargetName)) settings.Masks = Swap.MaskSeat.Record(ready);
@@ -740,11 +748,22 @@ public static class ImportPipeline
         progress?.Report((0.95, "writing into the mod"));
         using (ImportTimer.Time("build/write + record + previous build"))
         {
-            if (chosen.Tunics.Count > 0) settings.Tunics = Outfits.Keep(chosen.Tunics.Where(t => outfits.ContainsKey(t.Key)).ToDictionary(), modelRoot);   // the mod has their files for a rebuild
-            var writes = Mods.ModWrites.WriteAll(into, ready);
-            try { output.Removed.AddRange(ReplacePreviousBuild(modRomfs, plan, writes.Select(w => w.File).Concat(keptFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), settings)); }
-            catch { Mods.ModWrites.UndoAll(writes); throw; }
+            Action? outfitsBack = null;
+            // the files, the records beside them and the outfits' copies: all of it, or the mod as it was
+            try
+            {
+                Mods.ModWrites.AsOne(into, [Fit.ImportAdjust.FileName, Swap.HairFitStore.FileName, System.IO.Path.GetFileName(BuildRecords.PathFor(modRomfs))], () =>
+                {
+                    if (chosen.Tunics.Count > 0) settings.Tunics = Outfits.Keep(chosen.Tunics.Where(t => outfits.ContainsKey(t.Key)).ToDictionary(), modelRoot, out outfitsBack);   // the mod has their files for a rebuild
+                    var writes = Mods.ModWrites.WriteAll(into, ready);
+                    foreach (var keep in beside) keep();
+                    output.Removed.AddRange(ReplacePreviousBuild(modRomfs, plan, writes.Select(w => w.File).Concat(keptFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), settings));
+                    return true;
+                });
+            }
+            catch { outfitsBack?.Invoke(); throw; }
         }
+        output.Warnings.AddRange(physicsWarnings);
         output.Warnings.AddRange(plan.Fitted.Warnings);
         output.Notes.AddRange(nameNotes);
         output.Warnings.AddRange(result.Warnings);

@@ -179,7 +179,7 @@ public static class ScheduleReader
     {
         var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed.");
         var banc = van.Paths.Where(p => p.StartsWith("Banc/", StringComparison.Ordinal) && p.EndsWith(".bcett.byml.zs", StringComparison.Ordinal)).OrderBy(p => p, StringComparer.Ordinal).ToList();
-        string key = $"v2|{van.Description}|{van.Count}|{banc.Count}";
+        string key = $"v2|{van.Key}|{banc.Count}";
         bool own = cacheFile != null;
         cacheFile ??= ScheduleFiles.PlacesCache;
         var asked = new HashSet<string>(characters, StringComparer.Ordinal);

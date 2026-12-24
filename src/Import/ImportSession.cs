@@ -99,6 +99,9 @@ public sealed class ImportSession
     public ImportPlan? Plan { get; private set; }
     /// The built model (GLOSSARY) of <see cref="Plan"/>: what the preview, the checks and Build all use.
     public BuiltModel? Built { get; private set; }
+    // the parts and joints change the plan in place: how often they did, and how often when Built was started
+    int _changes, _builtChanges = -1;
+    internal void KeepBuiltForTests(BuiltModel b) { Built = b; _builtChanges = _changes; }
     public PreviewModel? Preview { get; private set; }
     public bool Building { get; private set; }
     public bool Reloading => _reloading;
@@ -143,6 +146,7 @@ public sealed class ImportSession
         _settings = was; Unsaved = true;
         HandAs(was);
         var redo = ImportSettings.Needed(now, was);
+        _changes++;
         if (redo == Redo.Fit || Plan is not { } p) { _keptCorrections = new(was.Corrections, StringComparer.Ordinal); _keptFor = was; return redo; }
         foreach (var bone in now.Corrections.Keys) p.JointOverrides.Remove(bone);
         foreach (var (bone, pos) in was.Corrections) p.JointOverrides[bone] = pos;
@@ -227,6 +231,7 @@ public sealed class ImportSession
     public bool SetPart(string obj, bool included)
     {
         if (!Change(s => s with { Parts = new Dictionary<string, bool>(s.Parts, StringComparer.Ordinal) { [obj] = included } })) return false;
+        _changes++;
         if (Plan is { } p) _settings.ApplyParts(p);
         return true;
     }
@@ -250,10 +255,10 @@ public sealed class ImportSession
     {
         if (Plan is not { } plan || Building) return null;
         bool gameWeights = GameWeights;
-        int ticket = _builts.Begin();
+        int ticket = _builts.Begin(), changes = _changes;
         var built = await Task.Run(() => _stages.Make(plan, gameWeights));
         if (!_builts.IsCurrent(ticket) || !ReferenceEquals(Plan, plan)) return null;
-        Built = built;
+        Built = built; _builtChanges = changes;
         Preview = built.Preview(++_previewGeneration);
         return built;
     }
@@ -322,7 +327,7 @@ public sealed class ImportSession
         if (plan == null || subject == null || clips == null || todo.Count == 0 || Building) return null;
         var fix = await Task.Run(() => SwapCheck.Correct(subject, clips, todo));
         if (fix.Count == 0 || !ReferenceEquals(Plan, plan) || Building) return null;
-        Remember(); Unsaved = true;
+        Remember(); Unsaved = true; _changes++;
         foreach (var (bone, pos) in fix) plan.JointOverrides[bone] = pos;
         ApplyHand();
         float moved = fix.Max(kv => Vector3.Distance(kv.Value, subject.Model.Bones[subject.Model.Bone(kv.Key)].BindWorld.Translation));
@@ -351,6 +356,7 @@ public sealed class ImportSession
     {
         if (restDelta.Count + (turns?.Count ?? 0) == 0 || Building) return false;
         Remember(); Unsaved = true;
+        if (restDelta.Count > 0) _changes++;
         float scale = Plan?.Fitted is { Scale: > 1e-6f } f ? f.Scale : 1;
         foreach (var (bone, d) in restDelta) _hand[bone] = _hand.GetValueOrDefault(bone) + d / scale;
         foreach (var (bone, q) in turns ?? new Dictionary<string, Quaternion>())
@@ -368,7 +374,7 @@ public sealed class ImportSession
     {
         var back = _hand.Keys.Concat(_turns.Keys).Where(b => bones == null || bones.Contains(b)).ToList();
         if (back.Count == 0 || Building) return false;
-        Remember(); Unsaved = true;
+        Remember(); Unsaved = true; _changes++;
         foreach (var b in back) { _hand.Remove(b); _turns.Remove(b); }
         ApplyHand();
         return true;
@@ -418,7 +424,8 @@ public sealed class ImportSession
         {
             var settings = Settings with { };
             settings = settings with { Triangles = settings.TrianglesFor(plan) };
-            var built = ReferenceEquals(Built?.Plan, plan) ? Built : null;   // the one the preview showed, when it is of this plan
+            // the one the preview showed, when it is of this plan as it is now (a change's rebuild may still be running)
+            var built = Built is { } b && ReferenceEquals(b.Plan, plan) && _builtChanges == _changes && b.GameWeights == GameWeights ? b : null;
             using var writing = await open();   // not committed: ended as failed
             cts.Token.ThrowIfCancellationRequested();
             var output = await Task.Run(() => _stages.Build(plan, built, settings, mod.Romfs, progress, cts.Token));

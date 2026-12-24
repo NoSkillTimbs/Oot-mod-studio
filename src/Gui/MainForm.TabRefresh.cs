@@ -91,7 +91,7 @@ public sealed partial class MainForm
         try { _studio.Library.Reload(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("Refresh: the mod library couldn't be read: " + e.Message); }
         RefreshMods();
-        await LoadCatalog();
+        await EnsureCatalog();
         if (IsDisposed || _catalog == null || view == null) return;
         FillCatalogList(view);
         Log($"Models: refreshed ({_studio.Library.Mods.Count} mods)");

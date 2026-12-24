@@ -25,7 +25,7 @@ public static partial class ModelSwap
             {
                 var names = clipsOf[mp] = new HashSet<string>(StringComparer.Ordinal);
                 if (B.Current(ResourcePaths.AnimArchive(mp)) is { } a)
-                    try { foreach (var c in Preview.ResLoader.Load(a).SkeletalAnims) { charClips.Add(c.Name); names.Add(c.Name); } } catch { }
+                    try { foreach (var c in Anim.Fska.Names(new Write.BfresImage(a))) { charClips.Add(c); names.Add(c); } } catch { }
             }
         // the game's own sequence file (the swap baseline: an earlier swap's face nodes are redone)
         if (asGame != null) FaceClipMap(plan, AsbFile.Parse(asGame), charClips, plan.Kind!.Value.ToString());

@@ -225,7 +225,7 @@ public sealed partial class ImportScreen : ImportWindow
         WatchFile();
         HookDrop(this);
         Shown += async (_, _) => await Fit();
-        FormClosed += (_, _) => { _session.Close(); _anim.Dispose(); _watcher?.Dispose(); _debounce.Dispose(); };
+        FormClosed += (_, _) => { _session.Close(); _checkTip.Dispose(); _anim.Dispose(); _watcher?.Dispose(); _debounce.Dispose(); };
     }
 
     /// What the last build that the user asked for wrote: the opener turns it into

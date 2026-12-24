@@ -31,7 +31,7 @@ public static class SwapInspect
 
     /// Every bone track name the archive's skeletal clips have.
     public static IReadOnlySet<string> Tracks(byte[] plainBfres) =>
-        Preview.ResLoader.Load(plainBfres).SkeletalAnims.SelectMany(a => a.BoneAnims.Select(b => b.Name)).ToHashSet(StringComparer.Ordinal);
+        Preview.Animation.AnimationArchive.Load(plainBfres).Skeletal.SelectMany(a => a.BoneNames).ToHashSet(StringComparer.Ordinal);
 
     public static ArchiveSummary Archive(byte[] plainBfres)
     {

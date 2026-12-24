@@ -38,6 +38,10 @@ public static class FskaEncoder
         var order = template != null ? template.Bones.Select(b => b.Name).Where(n => target.Bone(n) >= 0).ToList() : target.Bones.Select(b => b.Name).ToList();
         foreach (var b in target.Bones) if (r.Driven[target.Bone(b.Name)] && !order.Contains(b.Name)) order.Add(b.Name);
         int nf = r.FrameCount + 1;
+        // per frame values of one bone: rotation as continuous Euler XYZ, translation (written whole for every bone)
+        var ex = new float[nf]; var ey = new float[nf]; var ez = new float[nf];
+        var tx = new float[nf]; var ty = new float[nf]; var tz = new float[nf];
+        var slope = new float[nf];
         foreach (var bn in order)
         {
             int ti = target.Bone(bn);
@@ -48,9 +52,6 @@ public static class FskaEncoder
                 Name = bn,
                 BeginRotate = tplBone?.BeginRotate ?? 3, BeginTranslate = tplBone?.BeginTranslate ?? 6, BeginBaseTranslate = tplBone?.BeginBaseTranslate ?? 7,
             };
-            // per frame values: rotation as continuous Euler XYZ, translation
-            var ex = new float[nf]; var ey = new float[nf]; var ez = new float[nf];
-            var tx = new float[nf]; var ty = new float[nf]; var tz = new float[nf];
             Vector3 prev = default;
             for (int f = 0; f < nf; f++)
             {
@@ -67,7 +68,7 @@ public static class FskaEncoder
             void Channel(uint target32, float[] v, float tol)
             {
                 if (Range(v) <= tol * 0.25f) return;
-                fb.Curves.Add(MakeCurve(target32, v, tol, r.FrameCount, floatFrames));
+                fb.Curves.Add(MakeCurve(target32, v, tol, r.FrameCount, floatFrames, slope));
                 flags |= FskaBone.CurveBit(target32);
             }
             Channel(16, tx, o.TranslationTolerance); Channel(20, ty, o.TranslationTolerance); Channel(24, tz, o.TranslationTolerance);
@@ -117,15 +118,16 @@ public static class FskaEncoder
 
     /// A value-keyed Hermite curve (flags 0x4805) through the frame values, with keys added until it stays within
     /// <paramref name="tol"/> of every frame.
+    /// <param name="slopes">room for the slopes (as long as <paramref name="v"/>), when the caller makes many curves</param>
     /// <param name="floatFrames">key frames as f32 (flags 0x4804) instead of s16 1/32-frame steps (0x4805), for clips
     /// longer than <see cref="MaxFrames"/></param>
-    public static FskaCurve MakeCurve(uint target, float[] v, float tol, int frameCount, bool floatFrames = false)
+    public static FskaCurve MakeCurve(uint target, float[] v, float tol, int frameCount, bool floatFrames = false, float[]? slopes = null)
     {
         int n = v.Length;
-        var slope = new float[n];
+        var slope = slopes?.Length == n ? slopes : new float[n];
         for (int i = 0; i < n; i++)
             slope[i] = n == 1 ? 0 : i == 0 ? v[1] - v[0] : i == n - 1 ? v[n - 1] - v[n - 2] : (v[i + 1] - v[i - 1]) * 0.5f;
-        var keys = new SortedSet<int> { 0, n - 1 };
+        var keys = new List<int> { 0 }; if (n > 1) keys.Add(n - 1);   // each is found once: a split lies strictly between its ends
         var stack = new Stack<(int, int)>();
         stack.Push((0, n - 1));
         while (stack.Count > 0)
@@ -142,6 +144,7 @@ public static class FskaEncoder
             keys.Add(worst);
             stack.Push((a, worst)); stack.Push((worst, b));
         }
+        keys.Sort();
         var k = keys.ToArray();
         float lo = k.Min(i => v[i]), hi = k.Max(i => v[i]);
         float slo = k.Min(i => slope[i]), shi = k.Max(i => slope[i]);

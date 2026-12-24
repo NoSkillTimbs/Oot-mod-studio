@@ -266,6 +266,8 @@ public static class ModelImporter
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
         bool madeUpTints = ext == ".gltf" && UmodelTints(file);
+        // materials with files of their own say their pictures: no one sheet stands in for a link that leads nowhere
+        bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
         foreach (var m in scene.Materials)
         {
             var sm = new SourceMaterial { Name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name };
@@ -274,6 +276,9 @@ public static class ModelImporter
             if (gltfAlpha.TryGetValue(sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
             string? alb = TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse);
+            // a converter links every material to one sample picture that was never there: read as a material that links none
+            bool nowhere = ownFiles && alb != null && Emb(alb) == null && !texIndex.Exists(alb);
+            if (nowhere) { alb = null; sm.BaseColor = Vector4.One; }
             string? nrm = TexPath(m, A.TextureType.Normals) ?? TexPath(m, A.TextureType.NormalCamera) ?? TexPath(m, A.TextureType.Height);
             if (alb != null)
             {
@@ -284,6 +289,7 @@ public static class ModelImporter
             }
             // an .obj's colour doesn't tint its texture (Blender and the rippers' own viewers don't): some carry random ones
             if (ext == ".obj" && alb != null && (sm.AlbedoFile != null || sm.EmbeddedAlbedo != null)) sm.BaseColor = Vector4.One;
+            if (nowhere && nrm != null && Emb(nrm) == null && !texIndex.Exists(nrm)) nrm = null;
             if (nrm != null && Emb(nrm) == null) sm.NormalFile = texIndex.Find(nrm, sm.Name, "normal map");
             // a converter's placeholder ("dummy_material_0") that names no texture at all (umodel's .gltf; its .fbx names one that
             // never existed): the colour sheet beside the model, as for the .fbx
@@ -924,7 +930,7 @@ public static class ModelImporter
 
         /// umodel writes each material beside the model ("Material\X.mat": "Diffuse=X_Head_C"): an eyelash or an
         /// eye takes another material's picture. A layer blended in ("_Br", "_Bb") stands for the colours of the same name.
-        string? MaterialFile(string material)
+        public string? MaterialFile(string material)
         {
             try
             {
@@ -1011,6 +1017,15 @@ public static class ModelImporter
                 users.Add($"{material} {what}");
             }
             return hit;
+        }
+
+        /// The picture a link names is there (nothing is said when it isn't).
+        public bool Exists(string reference)
+        {
+            int said = warnings.Count;
+            bool there = _cache.TryGetValue(reference, out var hit) ? hit != null && !StoodIn(reference) : Resolve(reference) != null;
+            warnings.RemoveRange(said, warnings.Count - said);
+            return there;
         }
 
         readonly HashSet<string> _stoodIn = new(StringComparer.OrdinalIgnoreCase);

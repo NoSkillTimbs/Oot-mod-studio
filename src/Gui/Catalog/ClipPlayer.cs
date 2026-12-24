@@ -169,8 +169,11 @@ public sealed class ClipPlayer
     /// previous model is dropped. <paramref name="madeFor"/>: the model the clips belong to when it isn't this one.
     /// <paramref name="playback"/>: how the game plays them on it; by default worked out from the two models (a model
     /// marked as a mod's swap plays as the game retargets it, see <see cref="ClipPlayback"/>).
-    public void Show(PreviewModel? model, PreviewModel? madeFor = null, ClipPlayback? playback = null)
+    /// <paramref name="modClips"/>: it plays the animations as the mods change them (a mod's model does, whose sets are
+    /// fitted to it), else the game's own. It belongs to the model: the game's clips stretch a model a mod fitted its sets to.
+    public void Show(PreviewModel? model, bool modClips, PreviewModel? madeFor = null, ClipPlayback? playback = null)
     {
+        ModClips = modClips;
         _generation++;
         SetPlaying(false);
         Model = model; MadeFor = madeFor ?? model;
@@ -185,9 +188,12 @@ public sealed class ClipPlayer
         ApplyForm();
     }
 
+    /// Whose animations the shown model plays (<see cref="Show"/>).
+    public bool ModClips { get; private set; } = true;
+
     /// Loads the clip's set and plays the clip on the model. False when it wasn't started: no model, the clip
     /// isn't in the set, or the tab moved on (another clip or model) while the set was loading.
-    public async Task<bool> Play(ClipRef r, bool useMods)
+    public async Task<bool> Play(ClipRef r)
     {
         var model = Model;
         if (model == null || Viewport == null) return false;
@@ -195,7 +201,7 @@ public sealed class ClipPlayer
         _host.Status($"Loading {CatalogRules.ShortArchive(r.Archive.Name)}…");
         _loading++;
         AnimationArchive? arc;
-        try { arc = await _host.LoadSet(r.Archive, useMods); }
+        try { arc = await _host.LoadSet(r.Archive, ModClips); }
         finally { if (--_loading == 0) _host.Status(""); }
         if (mine != _generation || !ReferenceEquals(model, Model)) return false;   // another clip was picked or another model is shown
         var clip = arc?.FindSkeletal(r.Clip.Name);

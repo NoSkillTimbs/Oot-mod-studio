@@ -24,13 +24,37 @@ public sealed class OwnedToolTip : ToolTip
         if (IsDisposed || control.IsDisposed || control.Disposing) return;
         // the tip is shown in the app's language (Loc.cs); its English is kept, so a language change redoes it
         _english.Remove(control);
-        if (!string.IsNullOrEmpty(caption)) _english.Add(control, caption);
-        if (!_listening) { _listening = true; Loc.Changed += Retranslate; }
+        if (!string.IsNullOrEmpty(caption))
+        {
+            _english.Add(control, caption);
+            // a ToolTip keeps every control it was given: one that is gone is let go, or its window stays in memory
+            if (!_watched.TryGetValue(control, out _)) { _watched.Add(control, this); control.Disposed += Forget; }
+        }
+        if (_language == null) Listen();
         base.SetToolTip(control, caption == null ? null : Loc.T(caption));
     }
 
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, string> _english = new();
-    bool _listening;
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> _watched = new();
+    Action? _language;
+
+    void Forget(object? sender, EventArgs e)
+    {
+        if (sender is not Control c) return;
+        c.Disposed -= Forget;
+        _watched.Remove(c); _english.Remove(c);
+        if (!IsDisposed) base.SetToolTip(c, null);
+    }
+
+    /// The language change reaches this tooltip without keeping it: a static event kept each one its window forgot to
+    /// dispose, and with it the window and everything in it.
+    void Listen()
+    {
+        var me = new WeakReference<OwnedToolTip>(this);
+        Action? told = null;
+        told = () => { if (me.TryGetTarget(out var t)) t.Retranslate(); else Loc.Changed -= told; };
+        Loc.Changed += _language = told;
+    }
 
     void Retranslate()
     {
@@ -42,7 +66,7 @@ public sealed class OwnedToolTip : ToolTip
     protected override void Dispose(bool disposing)
     {
         Interlocked.Exchange(ref _disposed, 1);
-        if (_listening) { _listening = false; Loc.Changed -= Retranslate; }
+        if (_language is { } told) { _language = null; Loc.Changed -= told; }
         base.Dispose(disposing);
     }
 }

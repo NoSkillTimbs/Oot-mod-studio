@@ -54,6 +54,6 @@ public static class ClipPoses
         return res;
     }
 
-    /// Link's parsed clip archive, from the app's one cache of parsed archives.
-    internal static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(key, bytes);
+    /// Link's opened animation set, from the app's one store of them.
+    internal static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(bytes);
 }

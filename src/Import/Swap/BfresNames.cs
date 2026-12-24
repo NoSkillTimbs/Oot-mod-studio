@@ -78,13 +78,11 @@ public static class BfresNames
         }
 
         // pointer slots: positions in the CPU data stay; targets past the CPU data move with it
-        var slots = new SortedDictionary<int, int>();
         int redirected = 0;
         foreach (var kv in img.Pointers)
         {
             if (kv.Value == 0 && redirect.TryGetValue(img.U64(kv.Key), out int to)) { PutU64(outFile, kv.Key, (ulong)to); redirected++; }
             if (kv.Key >= cpuEnd) throw new NotSupportedException($"A relocated pointer sits outside the CPU data (0x{kv.Key:X}); this layout isn't handled.");
-            slots[kv.Key] = kv.Value;
             if (kv.Value >= 1 && delta != 0) PutU64(outFile, kv.Key, BinaryPrimitives.ReadUInt64LittleEndian(outFile.AsSpan(kv.Key)) + (ulong)delta);
         }
         if (redirect.Count > 0 && redirected == 0) throw new InvalidOperationException("None of the names to change is used by the file.");
@@ -93,12 +91,12 @@ public static class BfresNames
 
         // ---- relocation table
         var secPtrs = Enumerable.Range(0, img.Sections.Count).Select(_ => new List<int>()).ToArray();
-        foreach (var (pos, sec) in slots) secPtrs[Math.Clamp(sec, 0, secPtrs.Length - 1)].Add(pos);
+        foreach (var (pos, sec) in img.Pointers) secPtrs[Math.Clamp(sec, 0, secPtrs.Length - 1)].Add(pos);
         var entries = new List<(uint, ushort, byte, byte)>();
         var info = new List<(int First, int Count)>();
         foreach (var list in secPtrs)
         {
-            var e = BfresImage.EncodeEntries(list.OrderBy(x => x).ToList());
+            var e = BfresImage.EncodeEntries(list);
             info.Add((entries.Count, e.Count)); entries.AddRange(e);
         }
         var rlt = new MemoryStream();

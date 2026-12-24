@@ -80,20 +80,28 @@ public static class SwapReads
         public int SourceReads;
 
         /// The bytes for <paramref name="key"/> (a copy), read with <paramref name="read"/> when they aren't kept.
-        public byte[]? Get(string key, Func<byte[]?> read)
+        public byte[]? Get(string key, Func<byte[]?> read) => Kept(key, read)?.ToArray();
+
+        /// Whether there are bytes for <paramref name="key"/>: read (and kept) as <see cref="Get"/> does, without the copy.
+        public bool Has(string key, Func<byte[]?> read) => Kept(key, read) != null;
+
+        byte[]? Kept(string key, Func<byte[]?> read)
         {
             var e = _map.GetOrAdd(key, _ => new Entry { Bytes = new Lazy<byte[]?>(() => { Interlocked.Increment(ref SourceReads); return read(); }, LazyThreadSafetyMode.ExecutionAndPublication) });
             byte[]? b;
             try { b = e.Bytes.Value; }
             catch { _map.TryRemove(new KeyValuePair<string, Entry>(key, e)); throw; }   // a failed read isn't kept
             e.Used = Interlocked.Increment(ref _tick);
+            // counted once, and only while it is kept (two callers get a new one at once; a trim may have let go of it)
             if (e.Size == 0 && b != null)
+            lock (_map)
             {
-                if (b.Length > Budget / 8) { _map.TryRemove(new KeyValuePair<string, Entry>(key, e)); return b.ToArray(); }   // too big to keep (a caller waiting on the same read shares it: copied)
+                if (e.Size != 0 || !_map.TryGetValue(key, out var kept) || !ReferenceEquals(kept, e)) return b;
+                if (b.Length > Budget / 8) { _map.TryRemove(new KeyValuePair<string, Entry>(key, e)); return b; }   // too big to keep
                 e.Size = b.Length;
                 if (Interlocked.Add(ref _bytes, b.Length) > Budget) Trim();
             }
-            return b?.ToArray();
+            return b;
         }
 
         void Trim()

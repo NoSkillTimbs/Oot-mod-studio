@@ -47,16 +47,21 @@ public static partial class ModWrites
         string? saved = Backups.Save(file);
         CopyWhole(v.File, file);
         var w = new ModWrite(mod, rel, Path.GetFullPath(file), saved);
+        Track(w);
         Wrote(w, inside);
         return w;
     }
 
     /// Undoes a write: puts back what it replaced (its backup), or removes the file it added. Null when there was
-    /// nothing to do. No new backup is made (the write's own backup is the older version).
+    /// nothing to do. No new backup is made (the write's own backup is the older version); when that backup is gone the
+    /// mod's file stays (it is the only copy left) and this throws.
     public static ModWrite? Undo(ModWrite w)
     {
+        if (w.Same) return null;
         bool inside = Inside(w.Mod, w.RomfsPath);
-        if (w.Backup != null && File.Exists(w.Backup)) CopyWhole(w.Backup, w.File);
+        if (w.Backup != null && !File.Exists(w.Backup)) throw new IOException($"{w.RomfsPath} was left as it is: the copy of what it replaced ({w.Backup}) is gone.");
+        Untrack(w);
+        if (w.Backup != null) CopyWhole(w.Backup, w.File);
         else if (File.Exists(w.File)) File.Delete(w.File);
         else return null;
         var undone = new ModWrite(w.Mod, w.RomfsPath, w.File, null);

@@ -251,11 +251,18 @@ public static partial class ModelSwap
         }
         int total = made.Count + cutscenes.Count, done = 0;
         var toBake = new List<(string Path, byte[] Plain)>();
-        foreach (var f in made)
+        // each is read and renamed on its own (Maker.Make on these two kinds keeps nothing but its warnings), listed in their order
+        var plains = new byte[]?[made.Count];
+        Parallel.For(0, made.Count, Workspace.Throttle.CpuOptions(cancel), i =>
         {
-            cancel.ThrowIfCancellationRequested();
-            progress?.Report((done++ / (double)Math.Max(1, total), f.RomfsPath));
-            if (maker.Make(f.Source!) is not { } plain) continue;
+            plains[i] = maker.Make(made[i].Source!);
+            lock (plains) progress?.Report((done++ / (double)Math.Max(1, total), made[i].RomfsPath));
+        });
+        for (int i = 0; i < made.Count; i++)
+        {
+            var f = made[i];
+            if (plains[i] is not { } plain) continue;
+            plains[i] = null;
             if (bakeFrom.ContainsKey(f.RomfsPath)) toBake.Add((f.RomfsPath, plain));
             else outFiles.Add((f.RomfsPath, plain));
         }

@@ -342,7 +342,7 @@ public static partial class ModelSwap
             if (B.Game(ResourcePaths.AnimArchive(mp)) is not { } setPlain)
             { plan.Notes.Add($"{ResourcePaths.AnimArchive(mp)} isn't in the game: that entry is left as it is"); plan.KeptSets.Add(mp); list.Add(Clone(d)); continue; }
             bool skeletal;
-            try { skeletal = Preview.ResLoader.Load(setPlain).SkeletalAnims.Count > 0; } catch { skeletal = true; }
+            try { skeletal = Anim.Fska.Count(new Write.BfresImage(setPlain)) > 0; } catch { skeletal = true; }   // the header says it: opening a set takes seconds
             if (!skeletal) { plan.KeptSets.Add(mp + " (material animations only)"); list.Add(Clone(d)); continue; }
 
             string skel = B.GameHas(ResourcePaths.Skeleton(mp)) ? ResourcePaths.Skeleton(mp) : B.GameHas(demoSkeleton) ? demoSkeleton : targetModel;

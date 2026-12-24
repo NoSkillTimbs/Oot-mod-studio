@@ -84,10 +84,10 @@ public static class AnimArchiveWriter
         foreach (var s in added) placed[s] = w.PoolString(s);
         w.U32At(newBlk + 0x10, img.U32(blk + 0x10) + (uint)added.Count);
         // copied clip headers name their strings at the old block's place: they follow it too
-        var chunk = w.ToArray();
+        // (read in place: the archive isn't copied to look at them; writing a slot moves nothing)
         foreach (var slot in copied)
         {
-            ulong v = BinaryPrimitives.ReadUInt64LittleEndian(chunk.AsSpan(slot - blk));
+            ulong v = BinaryPrimitives.ReadUInt64LittleEndian(w.Written[(slot - blk)..]);
             if (v >= (ulong)blk && v < (ulong)cpuEnd) w.U64At(slot, v + (ulong)delta);
         }
         w.ResolveStrings(s => pool.TryGetValue(s, out int p) ? p + delta : placed[s]);
@@ -188,10 +188,6 @@ public static class AnimArchiveWriter
     static byte[] Assemble(byte[] head, int oldCpuEnd, AnimBuffer chunk, int newCpuEnd, List<int> pointers, int strBlock)
     {
         int rltPos = (newCpuEnd + 7) & ~7;
-        var outFile = new byte[rltPos];
-        head.AsSpan(0, Math.Min(head.Length, oldCpuEnd)).CopyTo(outFile);
-        if (chunk.Length > 0) chunk.ToArray().CopyTo(outFile, chunk.Base);
-        PutU32(outFile, strBlock + 8, (uint)(rltPos - strBlock));
         var sorted = pointers.Distinct().OrderBy(x => x).ToList();
         var entries = RelocationEncoder.Encode(sorted);
         var rlt = new MemoryStream();
@@ -205,7 +201,9 @@ public static class AnimArchiveWriter
         }
         foreach (var (pos, sc, oc, pc) in entries) { RU32(pos); rlt.WriteByte((byte)sc); rlt.WriteByte((byte)(sc >> 8)); rlt.WriteByte(oc); rlt.WriteByte(pc); }
         var res = new byte[rltPos + rlt.Length];
-        outFile.CopyTo(res, 0);
+        head.AsSpan(0, Math.Min(head.Length, oldCpuEnd)).CopyTo(res);
+        chunk.Written.CopyTo(res.AsSpan(chunk.Base));
+        PutU32(res, strBlock + 8, (uint)(rltPos - strBlock));
         rlt.ToArray().CopyTo(res, rltPos);
         PutU32(res, 24, (uint)rltPos);
         PutU32(res, 28, (uint)res.Length);

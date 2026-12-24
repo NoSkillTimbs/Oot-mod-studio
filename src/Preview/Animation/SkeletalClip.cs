@@ -1,4 +1,5 @@
 using System.Numerics;
+using OotModStudio.Import.Anim;
 using Syroot.NintenTools.NSW.Bfres;
 
 namespace OotModStudio.Preview.Animation;
@@ -73,6 +74,32 @@ public sealed class BoneTrack
         QuaternionRotation = HasRotation && (b.FlagsCurve.HasFlag(BoneAnimFlagsCurve.RotateW) || (HasBase[9] && MathF.Abs(Base[9] - 1f) > 1e-4f));
     }
 
+    /// The track as the file stores it (see <see cref="CurveTrack.FromStored"/>).
+    internal BoneTrack(FskaBone b, RawCurveReader raw, int clip, int bone)
+    {
+        Name = b.Name;
+        SegmentScaleCompensate = (b.Flags & FskaBone.SegmentScaleCompensate) != 0;
+        int at = 0;
+        float Next() => at < b.Base.Length ? b.Base[at++] : 0;
+        if ((b.Flags & FskaBone.BaseScale) != 0) { Set(0, Next()); Set(1, Next()); Set(2, Next()); HasScale = true; }
+        else if ((b.Flags & FskaBone.ScaleOne) == FskaBone.ScaleOne) { Set(0, 1); Set(1, 1); Set(2, 1); HasScale = true; }
+        if ((b.Flags & FskaBone.BaseRotate) != 0) { Set(6, Next()); Set(7, Next()); Set(8, Next()); Set(9, Next()); HasRotation = true; }
+        else if ((b.Flags & FskaBone.RotateZero) != 0) { Set(6, 0); Set(7, 0); Set(8, 0); Set(9, 1); HasRotation = true; }
+        if ((b.Flags & FskaBone.BaseTranslate) != 0) { Set(3, Next()); Set(4, Next()); Set(5, Next()); HasTranslation = true; }
+        else if ((b.Flags & FskaBone.TranslateZero) != 0) { Set(3, 0); Set(4, 0); Set(5, 0); HasTranslation = true; }
+        for (int k = 0; k < b.Curves.Count; k++)
+        {
+            var c = b.Curves[k];
+            int ch = Channel(c.Target);
+            if (ch < 0) continue;
+            var curve = Curves[ch] = CurveTrack.FromStored(c);
+            CurveCount++;
+            if (ch >= 6 && raw.Quaternions(clip, bone, k) is { } keys && keys.Length == curve.KeyCount) _turn = ([.. curve.Frames], keys);
+            if (ch <= 2) HasScale = true; else if (ch <= 5) HasTranslation = true; else HasRotation = true;
+        }
+        QuaternionRotation = HasRotation && ((b.Flags & FskaBone.CurveBit(44)) != 0 || (HasBase[9] && MathF.Abs(Base[9] - 1f) > 1e-4f));
+    }
+
     void Set(int i, float v) { Base[i] = v; HasBase[i] = true; }
 
     static int Channel(uint off) => off switch
@@ -111,7 +138,9 @@ public sealed class BoneTrack
 /// Metadata (name, frames, loop, bone names) is read immediately; curves are compiled on the first sample.
 public sealed class SkeletalClip
 {
-    readonly SkeletalAnim _anim;
+    // where its curves are read from: the file as stored, or the loader's copy
+    readonly SkeletalAnim? _anim;
+    FskaClip? _stored;
     readonly RawCurveReader? _raw;
     readonly int _index;
     BoneTrack[]? _tracks;
@@ -143,6 +172,20 @@ public sealed class SkeletalClip
         _boneNames = (anim.BoneAnims ?? []).Select(b => b.Name ?? "").ToArray();
     }
 
+    /// The clip as the file stores it, every curve one <see cref="CurveTrack.Stored"/> takes.
+    internal SkeletalClip(FskaClip clip, RawCurveReader raw, int index)
+    {
+        _stored = clip;
+        _raw = raw; _index = index;
+        Name = clip.Name;
+        FrameCount = clip.FrameCount;
+        Loop = clip.Loop;
+        Baked = (clip.Flags & 1) != 0;
+        RotationMode = clip.Flags & 0x7000;
+        Euler = RotationMode != (uint)SkeletalAnimFlagsRotate.Quaternion;
+        _boneNames = clip.Bones.Select(b => b.Name).ToArray();
+    }
+
     /// Compiled per bone tracks, in the clip's bone order (same order as <see cref="BoneNames"/>).
     public IReadOnlyList<BoneTrack> Tracks
     {
@@ -152,7 +195,7 @@ public sealed class SkeletalClip
             {
                 if (_released) throw new InvalidOperationException($"{Name}: its curves were let go of");
                 var t = new BoneTrack[_boneNames.Length];
-                for (int i = 0; i < t.Length; i++) t[i] = new BoneTrack(_anim.BoneAnims[i], _raw, _index, i);
+                for (int i = 0; i < t.Length; i++) t[i] = _stored != null ? new BoneTrack(_stored.Bones[i], _raw!, _index, i) : new BoneTrack(_anim!.BoneAnims[i], _raw, _index, i);
                 _tracks = t;
             }
             return _tracks;
@@ -164,7 +207,8 @@ public sealed class SkeletalClip
     internal void Release()
     {
         _tracks = null;
-        foreach (var b in _anim.BoneAnims ?? []) b.Curves = null;
+        _stored = null;
+        foreach (var b in _anim?.BoneAnims ?? []) b.Curves = null;
         _released = true;
     }
     bool _released;

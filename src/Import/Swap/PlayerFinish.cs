@@ -166,12 +166,13 @@ public static class PlayerFinish
         if (o.Final(ch.Model) == null || ModelSwap.IsLinkOnLink(ch.Model)) return o;   // the game's own Link: used as he is
 
         // 1) equipment placement (an import: fitted here; a swap: made with the model)
-        if (i.Placement.FitEquipment) PlaceEquipment(i, o);
+        if (i.Placement.FitEquipment) using (ImportTimer.Time("finish/equipment")) PlaceEquipment(i, o);
 
         // 2) tunic variants and hide groups (an import's; a swap's come with the plan)
         var tunics = ch.Tunics.ToList();
         if (i.Tunics != null)
         {
+            using var timed = ImportTimer.Time("finish/tunics");
             var t = i.Tunics(o.Final(ch.Model)!, p => o.Final(p) ?? i.Current(p));
             foreach (var (path, plain) in t.Files)
             {
@@ -187,7 +188,7 @@ public static class PlayerFinish
         // attach points placed, its tunic copies made) and a player swap of a game character (FixClips) get the safe
         // fixes and the gear fit; a mod package is only checked.
         // Skipped for the library's hair-only fix (BodyFit off: it never changes the mod's models)
-        if (i.BodyFit) Fit.ClipStep.Run(i, o, tunics, fix: i.FixClips ?? i.Placement.FitEquipment);
+        if (i.BodyFit) using (ImportTimer.Time("finish/clip check")) Fit.ClipStep.Run(i, o, tunics, fix: i.FixClips ?? i.Placement.FitEquipment);
 
         // 3) the body fit, from the placed model and the tunic variants as they are now
         var body = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -218,7 +219,7 @@ public static class PlayerFinish
         }
         o.Warnings.AddRange(fit.Warnings);
         // what is left of the legs showing through a long skirt, from the cloth and the model as they will be written
-        if (i.BodyFit) Check.DressCheck.Step(i, o);
+        if (i.BodyFit) using (ImportTimer.Time("finish/skirt check")) Check.DressCheck.Step(i, o);
         return o;
     }
 

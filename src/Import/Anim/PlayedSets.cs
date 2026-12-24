@@ -224,10 +224,12 @@ public static class PlayedSets
         Func<(PreviewModel Now, List<PreviewModel> MadeFor)?>? models = null)
     {
         if (!set.EndsWith(".anim.bfres.zs", StringComparison.OrdinalIgnoreCase)) return made;
-        if (inMod(set) is not { } mine) return made;
+        // the record first: a set nothing was changed in isn't opened (it is made again whole, even when its file is damaged)
         var read = ClipSwap.ReadRecord(modRoot);
+        var said = read.Unreadable ? null : read.ValueOr([]).GetValueOrDefault(set);
+        if (!read.Unreadable && said is not { Count: > 0 }) return made;
+        if (inMod(set) is not { } mine) return made;
         if (read.Unreadable) throw new Workspace.LibraryFileUnreadableException(read);
-        if (read.ValueOr([]).GetValueOrDefault(set) is not { Count: > 0 } said) return made;
         var res = CarryOver(made, mine, said, out var carried);
         if (carried.Count > 0) notes.Add($"{set}: {carried.Count} changed animation(s) kept from the mod's copy ({string.Join(", ", carried)})");
         if (carried.Count > 0 && models?.Invoke() is { } m) res = ShownModel.Refit(res, carried, m.Now, m.MadeFor, notes, set);

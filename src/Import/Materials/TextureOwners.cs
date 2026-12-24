@@ -89,7 +89,7 @@ public sealed class TextureOwners
         var van = studio.Vanilla ?? throw new InvalidOperationException("Set the game dump in Settings first.");
         var models = van.Paths.Where(p => p.StartsWith("Model/", StringComparison.Ordinal) && p.EndsWith(".bfres.zs", StringComparison.Ordinal) && !p.Contains(".anim.", StringComparison.Ordinal))
                               .OrderBy(p => p, StringComparer.Ordinal).ToList();
-        string key = $"{van.Description}|{van.Count}|{models.Count}|v{CacheSchema}";
+        string key = $"{van.Key}|{models.Count}|v{CacheSchema}";
         lock (Lock)
         {
             if (_loaded != null && _loadedKey == key) return _loaded;

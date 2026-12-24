@@ -39,8 +39,7 @@ public static class ModdedRomfs
             var fi = new FileInfo(f);
             return $"mod|{fi.FullName}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}";
         }
-        var van = studio.Vanilla;
-        return $"game|{van?.Description}|{van?.Count}|{romfsPath}";
+        return $"game|{studio.DumpKey}|{romfsPath}";
     }
 
     /// The file as the mod has it, else as the game has it; null when neither does. Unpacked when it is zstd.
@@ -62,6 +61,8 @@ public static class ModdedRomfs
 public sealed record ModWrite(ModTarget Mod, string RomfsPath, string File, string? Backup)
 {
     public string Folder => Path.GetDirectoryName(File)!;
+    /// The mod had these very bytes already: nothing was written, and there is nothing to undo.
+    public bool Same { get; init; }
 }
 
 /// Writing into a mod. Every editor (schedules, dialogue, animation import, sequence slots, dropped textures)
@@ -129,18 +130,57 @@ public static partial class ModWrites
             throw;
         }
         var w = new ModWrite(mod, romfsPath, file, backup);
+        Track(w);
         Wrote(w, inside);
         return w;
     }
 
+    static bool Has(string file, byte[] bytes) =>
+        new FileInfo(file) is { Exists: true } f && f.Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes);
+
     /// Writes several files as one change: when one can't be written (held by another program, a full disk), the ones
-    /// already written go back to what they were and the failure is thrown. Make every file's bytes first.
+    /// already written go back to what they were and the failure is thrown. Make every file's bytes first. A file the mod
+    /// has byte for byte is left alone (<see cref="ModWrite.Same"/>) and listed with the others.
     public static List<ModWrite> WriteAll(ModTarget mod, IReadOnlyList<(string RomfsPath, byte[] Bytes)> files)
     {
         var done = new List<ModWrite>();
-        try { foreach (var (path, bytes) in files) done.Add(WriteRaw(mod, path, bytes)); }
+        try { foreach (var (path, bytes) in files) done.Add(Has(mod.FileFor(path), bytes) ? new ModWrite(mod, path, mod.FileFor(path), null) { Same = true } : WriteRaw(mod, path, bytes)); }
         catch { UndoAll(done); throw; }
         return done;
+    }
+
+    // what a change running as one wrote so far (the threads and awaits it starts follow it)
+    static readonly AsyncLocal<List<ModWrite>?> Tracked = new();
+    static void Track(ModWrite w) { if (Tracked.Value is { } t) lock (t) t.Add(w); }
+    static void Untrack(ModWrite w) { if (Tracked.Value is { } t) lock (t) t.Remove(w); }
+
+    /// Runs a change of several writes as one: when it throws, every file it wrote or removed in <paramref name="mod"/>
+    /// goes back to what it was, and so do the records beside romfs named in <paramref name="beside"/>.
+    public static T AsOne<T>(ModTarget mod, IEnumerable<string> beside, Func<T> change)
+    {
+        var records = beside.Select(n => Path.Combine(mod.Root, n)).Select(f => (File: f, Had: File.Exists(f) ? File.ReadAllBytes(f) : null)).ToList();
+        var outer = Tracked.Value; var mine = new List<ModWrite>();
+        Tracked.Value = mine;
+        try
+        {
+            var res = change();
+            if (outer != null) lock (outer) outer.AddRange(mine);   // part of a bigger change: undone with it
+            return res;
+        }
+        catch
+        {
+            Tracked.Value = null;
+            UndoAll(mine);
+            foreach (var (file, had) in records)
+                try
+                {
+                    if (had == null) File.Delete(file);
+                    else if (!Has(file, had)) File.WriteAllBytes(file, had);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        finally { Tracked.Value = outer; }
     }
 
     /// Puts back what <paramref name="writes"/> replaced, the last first. One that can't be put back doesn't stop the others.
@@ -159,6 +199,7 @@ public static partial class ModWrites
         string? backup = Backups.Save(file) ?? throw new IOException($"Couldn't back up {file}, so it was left in place.");
         File.Delete(file);
         var w = new ModWrite(mod, romfsPath, file, backup);
+        Track(w);
         Wrote(w, inside);
         return w;
     }

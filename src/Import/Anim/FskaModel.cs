@@ -165,7 +165,9 @@ public static class Fska
         float F(int o) => BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(o));
     }
 
-    /// All FSKAs of the file, in order.
+    /// How many clips the file has.
+    public static int Count(BfresImage img) => img.U16(0xE2);
+
     /// The clips' names alone (reading the clips of Link's sets took 15 seconds).
     public static List<string> Names(BfresImage img)
     {
@@ -173,6 +175,7 @@ public static class Fska
         return Enumerable.Range(0, n).Select(i => img.InlineString(img.U64(arr + i * ClipSize + 8)) ?? "").ToList();
     }
 
+    /// All FSKAs of the file, in order.
     public static List<FskaClip> ReadAll(BfresImage img)
     {
         int arr = img.Ptr(0x58), n = img.U16(0xE2);

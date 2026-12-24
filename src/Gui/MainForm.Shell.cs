@@ -680,7 +680,7 @@ public sealed partial class MainForm : IIntoList
         if (s != _installStatus || _installPill?.Text != s.PillText) SetInstallStatus(s);
         if (_installPill is { Busy: true } p && _jobs.Running.FirstOrDefault(j => j.Key == InstallJob) is { } job) p.Progress = job.Progress.Fraction;
         foreach (var panel in new[] { _setupCardPanel, _welcome?.Checklist, _setupDrop?.Panel })
-            panel?.SetBusy(SetupItem.GameDump, _catalogLoading);
+            panel?.SetBusy(SetupItem.GameDump, _catalogRuns is { Running: true });
         if (++_shellTicks % 6 == 0) RefreshReadiness();
     }
 

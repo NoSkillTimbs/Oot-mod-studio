@@ -31,7 +31,7 @@ public sealed partial class MainForm
         if (!OcarinaPicked(v) || _catalog == null || v.Selected == null || IsOcarinaClip(v.Player.Current?.Clip.Name)) return;
         if (_catalog.ArchivesFor(v.Selected).SelectMany(a => a.Clips.Select(c => new ClipRef(a, c))).FirstOrDefault(c => OcarinaHold.IsPlayed(c.Clip.Name)) is not { } clip) return;
         v.Clips.Select(c => c == clip);
-        if (v.Clips.Selected != clip) await v.Player.Play(clip, v.UseMods);
+        if (v.Clips.Selected != clip) await v.Player.Play(clip);
     }
 
     static bool IsOcarinaClip(string? name) => name?.StartsWith("Ocarina_", StringComparison.Ordinal) == true;

@@ -498,8 +498,7 @@ public static class ModOrder
         group.RemoveAt(from);
         group.Insert(to, mod);
         var others = Group(lib, !mod.IsImported);
-        lib.Mods.Clear();
-        lib.Mods.AddRange(mod.IsImported ? others.Concat(group) : group.Concat(others));
+        lib.SetOrder(mod.IsImported ? others.Concat(group) : group.Concat(others));
         lib.Save();
         return from;
     }

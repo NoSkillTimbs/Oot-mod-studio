@@ -1104,6 +1104,9 @@ public sealed partial class MainForm : IPanelWidthStore
                 }
                 if (!changed) break;
             }
+            // the column around the cards only grows on its own: it kept the room of cards that got shorter
+            foreach (Control column in scroll.Controls)
+                if (column.Controls.Count > 0) column.Height = column.Controls.Cast<Control>().Max(c => c.Bottom) + column.Padding.Bottom;
         }
         finally { _settling = false; }
     }

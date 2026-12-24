@@ -258,7 +258,7 @@ public sealed partial class MainForm
         await ShowInViewport(vp, model, into.Root, () => v.Selected == target && !v.SwapPreviewing, of: target);
         if (v.Selected != target || !ReferenceEquals(vp.Model, model)) return;
         v.SourceModel = model;
-        v.Player.Show(model, model);
+        v.Player.Show(model, v.UseMods, model);
         v.Frame.Title = $"{target.DisplayName} in “{into.Name}”";
         v.Frame.Description = $"As the game shows it once “{into.Name}” is on: {model.Meshes.Sum(x => x.Indices.Length / 3):N0} triangles · {model.Bones.Count} bones · {shown}";
     }

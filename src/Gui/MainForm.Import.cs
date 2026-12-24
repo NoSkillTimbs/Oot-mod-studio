@@ -335,7 +335,7 @@ public sealed partial class MainForm
             foreach (var b in s.Hidden) vp.HiddenBones.Add(b);
             vp.Attachments.Clear();
             vp.Attachments.AddRange(s.Attachments);
-            v.Player.Show(s.Model, s.Own);
+            v.Player.Show(s.Model, v.UseMods, s.Own);
             v.Frame.Title = s.Title; v.Frame.Description = s.Description;
             vp.Invalidate();
             return;

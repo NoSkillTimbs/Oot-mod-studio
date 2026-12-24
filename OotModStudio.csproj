@@ -75,6 +75,17 @@
     <EmbeddedResource Include="src\Gui\Guide\fairy.png" LogicalName="Guide.fairy.png" />
   </ItemGroup>
 
+  <!-- Files of the .NET runtime only a debugger or a form designer uses (about 13 MB of a published build). Taken out before
+       the build's list of files is written: the start checks that every file on that list is there. Microsoft.VisualBasic.Core
+       stays (the recycle bin), and so does the .pdb (line numbers in an error report). -->
+  <Target Name="LeaveOutDebuggerAndDesignerFiles" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <NotNeededToRun Include="@(RuntimePackAsset)" Condition="'%(Filename)' == 'System.Windows.Forms.Design' Or '%(Filename)' == 'System.Windows.Forms.Design.Editors' Or '%(Filename)' == 'System.Design' Or '%(Filename)' == 'System.Drawing.Design' Or '%(Filename)' == 'Microsoft.VisualBasic.Forms' Or '%(Filename)' == 'Microsoft.DiaSymReader.Native.amd64' Or '%(Filename)' == 'mscordbi' Or '%(Filename)' == 'createdump' Or '%(Filename)' == 'clrgc' Or '%(Filename)' == 'clrgcexp' Or $([System.String]::Copy('%(Filename)').StartsWith('mscordaccore'))" />
+      <RuntimePackAsset Remove="@(NotNeededToRun)" />
+      <ReferenceCopyLocalPaths Remove="@(NotNeededToRun)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="OotModStudio.Tests" />
   </ItemGroup>

@@ -222,7 +222,7 @@ public static class EquipmentFit
     static readonly (string Actor, string Words)[] MaskItems = [("Armor_Child_Mask_Keaton", "Keaton Mask"), ("Armor_Child_Mask_Amiibo0", "amiibo Mask 1")];
 
     /// Link's parsed clip archive, from the app's one cache of parsed archives.
-    static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(key, bytes);
+    static AnimationArchive Archive(string key, byte[] bytes) => ParsedArchives.Get(bytes);
 
     /// The archives kept now (tests).
     internal static int ArchivesCached => ParsedArchives.Count;

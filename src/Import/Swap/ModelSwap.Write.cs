@@ -15,8 +15,13 @@ public static partial class ModelSwap
     /// <param name="cancel">checked before each file: a file being made is finished and written whole (with its
     /// backup, through ModWrites), and nothing after it is made. A cancelled write keeps what it wrote, says so in
     /// <see cref="SwapResult.Warnings"/> (<see cref="WasCancelled"/>), and leaves the text-box names alone.</param>
-    public static SwapResult Write(Studio studio, SwapPlan plan, ModTarget target, IProgress<(double Fraction, string File)>? progress = null, CancellationToken cancel = default)
+    /// A write that fails (a file held by another program, a full disk) leaves the mod as it was, its records too.
+    public static SwapResult Write(Studio studio, SwapPlan plan, ModTarget target, IProgress<(double Fraction, string File)>? progress = null, CancellationToken cancel = default) =>
+        ModWrites.AsOne(target, SwapRestore.SideFiles, () => WriteFiles(studio, plan, target, progress, cancel));
+
+    static SwapResult WriteFiles(Studio studio, SwapPlan plan, ModTarget target, IProgress<(double Fraction, string File)>? progress, CancellationToken cancel)
     {
+        using var working = Preview.MemoryTidy.Working();
         if (!SameRoot(plan.ModRoot, target.Root)) plan = Plan(studio, plan.TargetActor, plan.SourceActor, target.Root, plan.Options);
         // the animations changed by hand are carried over from it: one that can't be read would lose them
         if (Anim.ClipSwap.ReadRecord(target.Root) is { Unreadable: true } clips) throw new Workspace.LibraryFileUnreadableException(clips);
@@ -97,7 +102,9 @@ public static partial class ModelSwap
     /// The swap's animation set copies written again (the renamed archives with their tracks left out), nothing else:
     /// for a mod made before a track was left out that a turned equipment point needs left out
     /// (<see cref="EquipmentOffsets.TurnHeld"/>, 1.5.4). An archive the mod already has as made is left as it is.
-    public static SwapResult WriteAnimSets(Studio studio, SwapPlan plan, ModTarget target)
+    public static SwapResult WriteAnimSets(Studio studio, SwapPlan plan, ModTarget target) => ModWrites.AsOne(target, SwapRestore.SideFiles, () => AnimSetFiles(studio, plan, target));
+
+    static SwapResult AnimSetFiles(Studio studio, SwapPlan plan, ModTarget target)
     {
         if (!SameRoot(plan.ModRoot, target.Root)) plan = Plan(studio, plan.TargetActor, plan.SourceActor, target.Root, plan.Options);
         var B = new SwapBaseline(new StudioSwapFiles(studio, target.Root));
@@ -114,7 +121,9 @@ public static partial class ModelSwap
         return res;
     }
 
-    public static SwapResult WriteModel(Studio studio, SwapPlan plan, ModTarget target)
+    public static SwapResult WriteModel(Studio studio, SwapPlan plan, ModTarget target) => ModWrites.AsOne(target, SwapRestore.SideFiles, () => ModelFiles(studio, plan, target));
+
+    static SwapResult ModelFiles(Studio studio, SwapPlan plan, ModTarget target)
     {
         if (!SameRoot(plan.ModRoot, target.Root)) plan = Plan(studio, plan.TargetActor, plan.SourceActor, target.Root, plan.Options);
         var B = new SwapBaseline(new StudioSwapFiles(studio, target.Root));
@@ -300,7 +309,7 @@ public static partial class ModelSwap
             _ => throw new NotSupportedException(source.GetType().Name),
         };
 
-        byte[]? Missing(string warning) { res.Warnings.Add(warning); return null; }
+        byte[]? Missing(string warning) { lock (res) res.Warnings.Add(warning); return null; }
 
         byte[] Ocarina(byte[] archive) => plan.Ocarina is { } at && plan.Player is { } player ? OcarinaHold.Nudge(archive, player, at, B.Game) : archive;
 
@@ -468,7 +477,8 @@ public static partial class ModelSwap
             if (files.Mod(f.RomfsPath) is not { } plain) { problems.Add($"{f.RomfsPath}: not in the mod"); continue; }
             try
             {
-                if (f.RomfsPath.Contains(".bfres")) { var r = Preview.ResLoader.Load(plain); if (r.Models.Count == 0 && r.SkeletalAnims.Count == 0) problems.Add($"{f.RomfsPath}: empty"); }
+                if (f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.Ordinal)) { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) problems.Add($"{f.RomfsPath}: empty"); }
+                else if (f.RomfsPath.Contains(".bfres")) { var r = Preview.ResLoader.Load(plain); if (r.Models.Count == 0 && r.SkeletalAnims.Count == 0) problems.Add($"{f.RomfsPath}: empty"); }
                 else if (f.RomfsPath.EndsWith(".pack.zs", StringComparison.Ordinal))
                 {
                     var members = GameSarc.Read(plain);

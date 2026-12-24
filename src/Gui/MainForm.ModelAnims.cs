@@ -17,7 +17,7 @@ public sealed partial class MainForm
     Control ModelAnimationsPanel()
     {
         var v = _modelAnims;
-        v.Clips.Picked += async r => await v.Player.Play(r, v.UseMods);
+        v.Clips.Picked += async r => await v.Player.Play(r);
         v.Player.Measured += v.Clips.Measured;
         v.Player.PlayRequested += () =>
         {
@@ -59,7 +59,7 @@ public sealed partial class MainForm
         v.Selected = model == null || _catalog == null ? null
             : _catalog.Entries.FirstOrDefault(c => c.Kind == CatalogKind.Character && c.ModelPaths.Any(p => p.Equals(e.RomfsPath, StringComparison.OrdinalIgnoreCase)))
               ?? _catalog.Entries.FirstOrDefault(c => c.ModelPaths.Any(p => p.Equals(e.RomfsPath, StringComparison.OrdinalIgnoreCase)));
-        v.Player.Show(model);   // stops the clip of the previous model and drops one still loading for it
+        v.Player.Show(model, v.UseMods);   // stops the clip of the previous model and drops one still loading for it
         v.Player.Note.Text = v.Selected == null ? (model == null ? "" : "No game animations for this model.") : $"{v.Selected.DisplayName}'s animations.";
         v.Clips.Search.Text = "";
         v.Clips.Show(v.Selected, model, model, v.UseMods);

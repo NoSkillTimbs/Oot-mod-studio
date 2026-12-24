@@ -156,7 +156,8 @@ public static class NpcAnimBake
         {
             var (arc, from, _) = jobs[i];
             byte[]? src;
-            lock (readGate) src = studio.Vanilla.Read(arc) is { } z ? studio.Game.Decompress(z, arc) : null;
+            lock (readGate) src = studio.Vanilla.Read(arc);   // one read at a time (the disk); unpacked beside the others
+            if (src != null) src = studio.Game.Decompress(src, arc);
             if (src == null) { warn.Add($"{arc} not found: left as it is"); return; }
             try
             {
@@ -167,8 +168,9 @@ public static class NpcAnimBake
             lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
         });
         foreach (var (a, b) in baked) if (b != null) res.Files.Add((a, b));
-        foreach (var (_, _, sk) in jobs.Take(nSets))
-            if (sk != null) res.Files.Add((sk, BfresNames.Rename(model, sk["Model/".Length..^".bfres.zs".Length], "Skeleton")));
+        // a set left as the game has it keeps the skeleton it was made for
+        for (int i = 0; i < nSets; i++)
+            if (jobs[i].WriteSkeleton is { } sk && baked[i].Item2 != null) res.Files.Add((sk, BfresNames.Rename(model, sk["Model/".Length..^".bfres.zs".Length], "Skeleton")));
         res.Warnings.AddRange(warn.Order(StringComparer.Ordinal));
         int setsDone = res.Files.Count(f => jobs.Take(nSets).Any(j => j.Archive == f.RomfsPath));
         res.Notes.Add($"animations: {setsDone} of the character's {nSets} own animation set(s) fitted to the model's bone lengths{(jobs.Take(nSets).Any(j => j.WriteSkeleton != null) ? ", with the model as their retarget skeleton" : "")}");

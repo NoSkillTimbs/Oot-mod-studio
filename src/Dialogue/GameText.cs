@@ -197,14 +197,14 @@ public static class GameText
     /// Drops the kept results (tests).
     internal static void ForgetMerged() { lock (MergedCache) MergedCache.Clear(); }
 
-    /// What a merged result depends on, without opening a file: the game data and the game dump (its description and
-    /// file count, as <see cref="Studio.DumpKey"/>), the archive, and for each mod that ships it, in load order: its
+    /// What a merged result depends on, without opening a file: the game data and the game dump
+    /// (<see cref="VanillaStore.Key"/>), the archive, and for each mod that ships it, in load order: its
     /// name, the archive file's path, size and time, and the size and time of its swap record. A result is kept
     /// under this key, so any of them changing gives a new one.
     public static string KeyOf(Restbl.GameData game, VanillaStore vanilla, string romfsPath, IReadOnlyList<(string Name, string Root)> mods)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append(InstallCache.IdOf(game)).Append('|').Append(vanilla.Description).Append('|').Append(vanilla.Count).Append('|').Append(romfsPath);
+        sb.Append(InstallCache.IdOf(game)).Append('|').Append(vanilla.Key).Append('|').Append(romfsPath);
         foreach (var (name, root) in mods)
         {
             if (ModdedRomfs.Override(root, romfsPath) is not { } file) continue;

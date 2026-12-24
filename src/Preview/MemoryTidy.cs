@@ -22,6 +22,13 @@ public static class MemoryTidy
     static long _lastTidy = Environment.TickCount64 - (long)Between.TotalMilliseconds;
     static int _busy;
 
+    static int _working;
+
+    /// Until disposed no tidy runs: a save or a swap makes gigabytes of garbage on its way, and a full collection in the
+    /// middle of it stops every thread for a second or more.
+    public static IDisposable Working() { Interlocked.Increment(ref _working); return new Work(); }
+    sealed class Work : IDisposable { int _done; public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) Interlocked.Decrement(ref _working); } }
+
     /// Tidies made since the app started (tests).
     public static int Count { get; private set; }
 
@@ -40,7 +47,7 @@ public static class MemoryTidy
     /// Looks once, and tidies when it is due. Any thread.
     public static void Check(TimeSpan? quietForTests = null)
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (Volatile.Read(ref _working) > 0 || Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
             long now = Environment.TickCount64;

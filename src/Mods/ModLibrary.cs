@@ -57,7 +57,9 @@ public sealed class ModLibrary
     sealed class State { public List<string> Order { get; set; } = []; public List<string> Enabled { get; set; } = []; }
 
     public string Root { get; }
-    public List<LibraryMod> Mods { get; } = [];
+    /// The mods in load order. A read of the library makes a new list, so one being gone through elsewhere (an install)
+    /// doesn't change under it.
+    public List<LibraryMod> Mods { get; private set; } = [];
     string StateFile => Path.Combine(Root, "library.json");
 
     public ModLibrary(string root)
@@ -180,8 +182,7 @@ public sealed class ModLibrary
             m.Enabled = list.Enabled.Contains(n);
             next.Add(m);
         }
-        Mods.Clear();
-        Mods.AddRange(next);
+        Mods = next;
     }
 
     internal static Workspace.LibraryRead<ModInfo> InfoOf(string dir) =>
@@ -276,6 +277,9 @@ public sealed class ModLibrary
         _seen = list;
         try { _stateSeen = StateNow(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
+
+    /// The mods in another order (or without some): not saved.
+    public void SetOrder(IEnumerable<LibraryMod> mods) => Mods = [.. mods];
 
     public LibraryMod Get(string name) => Mods.FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                                           ?? throw new ArgumentException($"No mod named '{name}' in {Root}");
