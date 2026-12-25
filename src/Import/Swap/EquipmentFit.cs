@@ -426,21 +426,28 @@ public static class EquipmentFit
             _lo = (x0 - Pad, y0 - Pad, z0 - Pad); _n = (x1 - x0 + 1 + 2 * Pad, y1 - y0 + 1 + 2 * Pad, z1 - z0 + 1 + 2 * Pad);
             var ring = new byte[_n.X * _n.Y * _n.Z];
             Array.Fill(ring, (byte)255);
-            var q = new Queue<int>();
-            foreach (var (x, y, z) in _cells.Keys) { int i = ((x - _lo.X) * _n.Y + (y - _lo.Y)) * _n.Z + (z - _lo.Z); ring[i] = 0; q.Enqueue(i); }
-            while (q.Count > 0)   // chessboard distance (the search below goes ring by ring)
-            {
-                int i = q.Dequeue(); int z = i % _n.Z, y = i / _n.Z % _n.Y, x = i / (_n.Z * _n.Y);
-                byte d = ring[i];
-                if (d >= 254) continue;
-                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++)
+            foreach (var (x, y, z) in _cells.Keys) ring[((x - _lo.X) * _n.Y + (y - _lo.Y)) * _n.Z + (z - _lo.Z)] = 0;
+            // chessboard distance (the search below goes ring by ring): once over the box from each end, each cell from the
+            // thirteen neighbours already done
+            Span<int> rows = stackalloc int[4];
+            foreach (int way in new[] { 1, -1 })
+                for (int i = 0; i < _n.X * _n.Y; i++)
                 {
-                    int X = x + dx, Y = y + dy, Z = z + dz;
-                    if (X < 0 || Y < 0 || Z < 0 || X >= _n.X || Y >= _n.Y || Z >= _n.Z) continue;
-                    int j = (X * _n.Y + Y) * _n.Z + Z;
-                    if (ring[j] > d + 1) { ring[j] = (byte)(d + 1); q.Enqueue(j); }
+                    int row = way > 0 ? i : _n.X * _n.Y - 1 - i, x = row / _n.Y, y = row % _n.Y, count = 0;
+                    foreach (var (dx, dy) in ((int, int)[])[(-1, -1), (-1, 0), (-1, 1), (0, -1)])
+                        if (x + dx * way is >= 0 and var X && X < _n.X && y + dy * way is >= 0 and var Y && Y < _n.Y) rows[count++] = (X * _n.Y + Y) * _n.Z;
+                    var own = ring.AsSpan(row * _n.Z, _n.Z);
+                    for (int k = 0; k < count; k++)
+                    {
+                        var beside = ring.AsSpan(rows[k], _n.Z);
+                        for (int z = 0; z < own.Length; z++)
+                        {
+                            int near = beside[z]; if (z > 0) near = Math.Min(near, beside[z - 1]); if (z + 1 < beside.Length) near = Math.Min(near, beside[z + 1]);
+                            if (near + 1 < own[z]) own[z] = (byte)(near + 1);
+                        }
+                    }
+                    for (int k = 1; k < own.Length; k++) { int z = way > 0 ? k : own.Length - 1 - k; if (own[z - way] + 1 < own[z]) own[z] = (byte)(own[z - way] + 1); }
                 }
-            }
             _ring = ring;
         }
 
@@ -463,26 +470,49 @@ public static class EquipmentFit
             for (int r = first; r <= rings; r++)
             {
                 if (tri >= 0 && (r - 1) * cell > MathF.Sqrt(best)) break;
-                for (int x = cx - r; x <= cx + r; x++)
-                    for (int y = cy - r; y <= cy + r; y++)
+                // (nothing lies outside the box; the cells in it say how far the next one with a triangle is, so the empty ones
+                // between are passed over: deep in a big round body they are thousands)
+                int xe = Math.Min(cx + r, _lo.X + _n.X - 1), ye = Math.Min(cy + r, _lo.Y + _n.Y - 1), z0 = Math.Max(cz - r, _lo.Z), ze = Math.Min(cz + r, _lo.Z + _n.Z - 1);
+                for (int x = Math.Max(cx - r, _lo.X); x <= xe; x++)
+                    for (int y = Math.Max(cy - r, _lo.Y); y <= ye; y++)
                     {
                         bool face = Math.Abs(x - cx) == r || Math.Abs(y - cy) == r;   // on the shell: every z; inside it: the two ends
-                        for (int z = cz - r; z <= cz + r; z += face || r == 0 ? 1 : 2 * r)
+                        int row = ((x - _lo.X) * _n.Y + (y - _lo.Y)) * _n.Z - _lo.Z;
+                        for (int z = face ? z0 : cz - r; z <= ze; )
                         {
-                            if (!_cells.TryGetValue((x, y, z), out var l)) continue;
-                            foreach (int t in l)
+                            int empty = z < _lo.Z ? 1 : _ring[row + z], here = z;
+                            z += face || r == 0 ? Math.Max(1, empty) : 2 * r;
+                            if (empty > 0) continue;
+                            // a cell further off than the nearest so far (a hair of room for rounding): what is near of its triangles lies in a nearer cell too
+                            var low = new Vector3(x, y, here) * cell; var away = Vector3.Max(Vector3.Max(low - p, p - low - new Vector3(cell)), Vector3.Zero);
+                            if (away.LengthSquared() > best + 1e-6f) continue;
+                            foreach (int t in _cells[(x, y, here)])
                             {
                                 if (_stamp[t] == stamp) continue;
                                 _stamp[t] = stamp;
                                 var (k, a, b, c) = _tris[t];
                                 var q = ClosestOnTriangle(p, _pos![k][a], _pos[k][b], _pos[k][c], out var w);
                                 float d2 = Vector3.DistanceSquared(p, q);
-                                if (d2 < best) { best = d2; tri = t; at = q; bary = w; }
+                                if (d2 < best || d2 == best && tri >= 0 && First(t, (cx, cy, cz)).CompareTo(First(tri, (cx, cy, cz))) < 0) { best = d2; tri = t; at = q; bary = w; }
                             }
                         }
                     }
             }
             return tri >= 0;
+        }
+
+        /// Where a search from a cell comes to a triangle first, ring by ring: of two equally near ones, the earlier is taken.
+        (int Ring, int X, int Y, int Z, int Tri) First(int t, (int X, int Y, int Z) from)
+        {
+            var (k, a, b, c) = _tris[t]; var pos = _pos![k];
+            var (x0, y0, z0) = Cell(Vector3.Min(pos[a], Vector3.Min(pos[b], pos[c]))); var (x1, y1, z1) = Cell(Vector3.Max(pos[a], Vector3.Max(pos[b], pos[c])));
+            var first = (int.MaxValue, 0, 0, 0, t);
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++)
+            {
+                var here = (Math.Max(Math.Abs(x - from.X), Math.Max(Math.Abs(y - from.Y), Math.Abs(z - from.Z))), x, y, z, t);
+                if (here.CompareTo(first) < 0) first = here;
+            }
+            return first;
         }
 
         public (int Mesh, int A, int B, int C) Tri(int t) => _tris[t];
@@ -620,28 +650,33 @@ public static class EquipmentFit
 
     static Matrix4x4 Inverse(Matrix4x4 m) => Matrix4x4.Invert(m, out var i) ? i : Matrix4x4.Identity;
 
-    /// The deepest point of an item inside the body: depth (m), and the push that takes that point out.
-    static (float Depth, Vector3 Push) Deepest(Item item, Body body, Grid grid, Matrix4x4 attach, float stopAt = float.MaxValue)
+    /// The deepest point of an item inside the body: depth (m), the push that takes that point out, and which sample it is.
+    static (float Depth, Vector3 Push, int Sample) Deepest(Item item, Body body, Grid grid, Matrix4x4 attach, float stopAt = float.MaxValue)
     {
-        float worst = 0; Vector3 push = default;
-        var place = item.Offset * attach;
-        foreach (var v in Samples.Get(item.Model))
-        {
-            var p = Vector3.Transform(v, place);
-            // inside: enclosed by the body (deep), or just under its surface by the surface's own normal (shallow)
-            bool enclosed = grid.Enclosed(p);
-            if (!enclosed && !grid.Near(p)) continue;
-            if (!grid.Closest(p, enclosed ? 0.3f : 0.032f, out int t, out var at, out var w)) continue;
-            var (k, a, b, c) = grid.Tri(t);
-            var n = body.Nrm[k][a] * w.X + body.Nrm[k][b] * w.Y + body.Nrm[k][c] * w.Z;
-            if (n.LengthSquared() < 1e-12f) n = Vector3.Cross(body.Pos[k][b] - body.Pos[k][a], body.Pos[k][c] - body.Pos[k][a]);
-            var off = p - at;
-            if (!enclosed && Vector3.Dot(off, n) >= 0) continue;   // outside
-            float depth = off.Length();
-            var outward = enclosed && depth > 1e-5f ? -off / depth : Vector3.Normalize(n);
-            if (depth > worst) { worst = depth; push = at - p + outward * 0.002f; if (worst > stopAt) break; }
-        }
-        return (worst, push);
+        float worst = 0; Vector3 push = default; int sample = -1;
+        var place = item.Offset * attach; var points = Samples.Get(item.Model);
+        for (int i = 0; i < points.Length; i++)
+            if (Inside(body, grid, Vector3.Transform(points[i], place), out float depth, out var way) && depth > worst) { worst = depth; push = way; sample = i; if (worst > stopAt) break; }
+        return (worst, push, sample);
+    }
+
+    /// Whether a point is inside the body, how deep (m), and the push that takes it out.
+    static bool Inside(Body body, Grid grid, Vector3 p, out float depth, out Vector3 push)
+    {
+        depth = 0; push = default;
+        // inside: enclosed by the body (deep), or just under its surface by the surface's own normal (shallow)
+        bool enclosed = grid.Enclosed(p);
+        if (!enclosed && !grid.Near(p)) return false;
+        if (!grid.Closest(p, enclosed ? 0.3f : 0.032f, out int t, out var at, out var w)) return false;
+        var (k, a, b, c) = grid.Tri(t);
+        var n = body.Nrm[k][a] * w.X + body.Nrm[k][b] * w.Y + body.Nrm[k][c] * w.Z;
+        if (n.LengthSquared() < 1e-12f) n = Vector3.Cross(body.Pos[k][b] - body.Pos[k][a], body.Pos[k][c] - body.Pos[k][a]);
+        var off = p - at;
+        if (!enclosed && Vector3.Dot(off, n) >= 0) return false;   // outside
+        depth = off.Length();
+        var outward = enclosed && depth > 1e-5f ? -off / depth : Vector3.Normalize(n);
+        push = at - p + outward * 0.002f;
+        return true;
     }
 
     /// How deep every piece goes in every pose, with the attach bones moved by <paramref name="offsets"/>, against
@@ -716,7 +751,7 @@ public static class EquipmentFit
             {
                 int b = model.Bone(item.Bone);
                 if (b < 0 || !linkDepth.TryGetValue((pi, item.Key), out var ld)) continue;
-                var (d, _) = Deepest(item, body, body.For(item.Place, HandRoot(model, item.Bone)), AttachWorld(model, body, b, offsets.GetValueOrDefault(item.Bone), turns?.GetValueOrDefault(item.Bone) ?? default));
+                var (d, _, _) = Deepest(item, body, body.For(item.Place, HandRoot(model, item.Bone)), AttachWorld(model, body, b, offsets.GetValueOrDefault(item.Bone), turns?.GetValueOrDefault(item.Bone) ?? default));
                 list.Add(new Depth(item.Bone, item.Words, pose.Name, d * 100, ld * 100));
             }
         });
@@ -735,9 +770,9 @@ public static class EquipmentFit
     {
         var res = new Result();
         res.Notes.AddRange(gear.Notes);
-        var bodies = Posed(model, gear, leftOut, cancel, import);
-        var links = Posed(gear.Link, gear, null, cancel);
-        var linkDepth = LinkDepths(gear, links, cancel);
+        List<Body> bodies, links; Dictionary<(int, string), float> linkDepth;
+        using (ImportTimer.Time("equipment/poses")) { bodies = Posed(model, gear, leftOut, cancel, import); links = Posed(gear.Link, gear, null, cancel); }
+        using (ImportTimer.Time("equipment/Link's own depths")) linkDepth = LinkDepths(gear, links, cancel);
         var linkFace = LinkFaces(gear, links);
         foreach (var group in gear.Items.GroupBy(i => i.Bone).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
@@ -755,16 +790,23 @@ public static class EquipmentFit
                     if (linkDepth.TryGetValue((pi, item.Key), out var ld)) checks.Add((pi, item, ld + (place == Place.Face ? FaceTolerance : Tolerance)));
             if (checks.Count == 0) { res.Looked.Add(bone); continue; }
             res.Looked.Add(bone);
+            using var timed = ImportTimer.Time("equipment/" + bone);
             var byPose = checks.GroupBy(c => c.Pose).Select(g => g.ToArray()).ToArray();
-            foreach (var g in byPose) bodies[g[0].Pose].For(place, hand);   // made before the threads share them
+            Parallel.ForEach(byPose, Throttle.CpuOptions(cancel), g => bodies[g[0].Pose].For(place, hand));   // made before the threads share them
 
             // the face point (masks) is turned to the face first: every depth below is with that turn
             var turn = Vector3.Zero;
             // the worst excess over the allowed depth with the bone moved by d, and the push out of it
             // (bound: stop as soon as one piece goes past it; the excess returned is then only known to be over it)
+            var last = new List<(int Pose, Item Item, float Allowed, int Sample)>();   // the points that went too deep before, the latest first
             (float Excess, Vector3 Push, int Pose) Worst(Vector3 d, float bound = float.MaxValue)
             {
-                var res = new (float Worst, Vector3 Push, int At)[byPose.Length];
+                // a small step on, it is mostly the same point that is still too deep: one look instead of all of them
+                if (bound < float.MaxValue)
+                    foreach (var (pi, item, allowed, i) in last)
+                        if (Inside(bodies[pi], bodies[pi].For(place, hand), Vector3.Transform(Samples.Get(item.Model)[i], item.Offset * AttachWorld(model, bodies[pi], b, d, turn)), out float deep, out var way) && deep - allowed > bound)
+                            return (deep - allowed, way, pi);
+                var res = new (float Worst, Vector3 Push, int At)[byPose.Length]; var where = new (int Pose, Item Item, float Allowed, int Sample)[byPose.Length];
                 int stop = 0;
                 Parallel.For(0, byPose.Length, Throttle.CpuOptions(cancel), gi =>
                 {
@@ -773,13 +815,18 @@ public static class EquipmentFit
                     {
                         if (Volatile.Read(ref stop) != 0) break;
                         var body = bodies[pi];
-                        var (depth, p) = Deepest(item, body, body.For(place, hand), AttachWorld(model, body, b, d, turn), allowed + bound);
-                        if (depth - allowed > worst) { worst = depth - allowed; push = p; at = pi; }
+                        var (depth, p, i) = Deepest(item, body, body.For(place, hand), AttachWorld(model, body, b, d, turn), allowed + bound);
+                        if (depth - allowed > worst) { worst = depth - allowed; push = p; at = pi; where[gi] = (pi, item, allowed, i); }
                         if (worst > bound) { Volatile.Write(ref stop, 1); break; }
                     }
                     res[gi] = (worst, push, at);
                 });
                 var w = res.OrderByDescending(r => r.Worst).First();
+                if (w.Worst > 0)
+                {
+                    var one = where[Array.IndexOf(res, w)]; last.Remove(one); last.Insert(0, one);
+                    if (last.Count > 8) last.RemoveAt(8);
+                }
                 return w.Worst > 0 ? (w.Worst, w.Push, w.At) : (0, default, -1);
             }
 
@@ -919,6 +966,7 @@ public static class EquipmentFit
             res.Notes.Add($"equipment fit: {EquipmentOffsets.PlainName(bone)} ({string.Join(", ", group.Where(i => gear.Poses.Any(p => p.Items.Contains(i.Key))).Select(i => i.Words))}) moved {EquipmentOffsets.Cm(d)}" +
                           $"{(turned ? " and turned " + EquipmentOffsets.Deg(turn) : "")}: {why}");
         }
+        using var measured = ImportTimer.Time("equipment/before and after");
         res.Before.AddRange(Measure(model, gear, new Dictionary<string, Vector3>(), bodies, linkDepth, cancel));
         res.After.AddRange(Measure(model, gear, res.Offsets, bodies, linkDepth, cancel, res.Turns));
         res.Before.AddRange(MeasureFaces(model, gear, new Dictionary<string, Vector3>(), bodies, linkFace));

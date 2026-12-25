@@ -1415,6 +1415,7 @@ public sealed class DialoguePanel : UserControl
         string why = _box.Problem is { } problem ? " · " + problem : "";
         _reads.Text = (pages.Count > 1 ? $"How it reads · {pages.Count} pages (▼ = the player presses a button)" : "How it reads") + why;
         _tips.SetToolTip(_reads, why.Length > 0 ? _box.Problem : null);
+        PerformLayout();   // the line's height depends on what it says
         _preview.Text = string.Join(" ▼\r\n\r\n", pages.Select(p => p.Replace("\n", "\r\n")));
         if (_current == null) _box.ShowLine(null, null);
         else if (restart) _box.ShowLine(_current.Markup, SpeakerOf(_current), ElsewhereNote(_current));
@@ -1899,7 +1900,13 @@ public sealed class DialoguePanel : UserControl
         _hint.SetBounds(rx, yy, Math.Max(40, rw - links), lineH); yy += lineH;
         _box.Visible = graphic; _reads.Visible = _preview.Visible = !graphic;
         if (graphic) { yy += 2; _box.SetBounds(rx, yy, rw, prevH); }
-        else { _reads.SetBounds(rx, yy, rw, lineH); yy += lineH; _preview.SetBounds(rx, yy, rw, prevH); }
+        else
+        {
+            // a long note (the text box couldn't be loaded) takes a second line: the text preview gives up the difference
+            int readH = Math.Clamp(_reads.GetPreferredSize(new Size(rw, 0)).Height, lineH, 2 * lineH);
+            _reads.SetBounds(rx, yy, rw, readH); yy += readH;
+            prevH = Math.Max(lineH, prevH - (readH - lineH)); _preview.SetBounds(rx, yy, rw, prevH);
+        }
         yy += prevH + 2;
         _used.SetBounds(rx, yy, rw, usedH);
         if (cards)
