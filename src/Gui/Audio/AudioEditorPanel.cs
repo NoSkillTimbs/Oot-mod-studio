@@ -66,8 +66,8 @@ public sealed class AudioEditorPanel : Panel
         static Button Make(string text, string tip, OwnedToolTip tips) { var b = new Button { Text = text, UseMnemonic = false, AutoSize = false }; tips.SetToolTip(b, tip); return b; }
         RandomizeAll = Make("Randomize all", "A random sound of the same kind for every sound not locked.", _tips);
         ResetAll = Make("Reset all", "Every sound not locked back to the game's own.", _tips);
-        LockAll = Make("Lock all", "Randomize and Reset leave every sound alone.", _tips);
-        UnlockAll = Make("Unlock all", "Randomize and Reset may change every sound again.", _tips);
+        LockAll = Make("Lock all", "“Shuffle All” and “Reset” leave every sound alone.", _tips);
+        UnlockAll = Make("Unlock all", "“Shuffle All” and “Reset” may change every sound again.", _tips);
         ImportFile = Make("Import a file…", $"Use a music or sound file for the selected sound ({AudioImport.ExtensionsText}), made into the game's format.", _tips);
         ExportWav = Make("Export .wav…", "Saves the game's own sound as a .wav file (cutscene mixes keep their 6 channels).", _tips);
         ExportAll = Make("Export all…", "Saves every sound of the listed voice languages as .wav files, in folders by category.", _tips);
@@ -562,7 +562,7 @@ public sealed class AudioList : Control
             Hit.PlayPick => pick.IsOriginal ? "Play (the original: nothing picked)" : $"Play the pick: {PickText(pick)}",
             Hit.Reset => "Back to the game's own sound",
             Hit.Randomize => "A random sound of the same kind",
-            Hit.Lock => _model.IsLocked(e.Cue) ? "Locked: Randomize and Reset leave it alone (click to unlock)" : "Lock it, so Randomize and Reset leave it alone",
+            Hit.Lock => _model.IsLocked(e.Cue) ? "Locked: “Shuffle All” and “Reset” leave it alone (click to unlock)" : "Lock it, so “Shuffle All” and “Reset” leave it alone",
             Hit.PickBox => $"Plays: {PickText(pick)}\r\nClick to pick another {e.KindText.ToLowerInvariant()} sound, or a file",
             _ => $"{e.Name}\r\nIn the game: {e.Cue}\r\n{e.KindText}, {e.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(e.Banks.Count > 1 ? $", in {e.Banks.Count} banks" : "")}",
         };

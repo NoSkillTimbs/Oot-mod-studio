@@ -243,6 +243,10 @@ public sealed class BfresBuilder
         ReadShapes(plainBfres).Where(s => s.Skin >= 2).GroupBy(s => s.Material, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)g.Select(s => s.Skin).Distinct().OrderBy(x => x).ToList(), StringComparer.Ordinal);
 
+    /// The materials the game draws with one bone per vertex only (a headband, an eye): it has no shader for more.
+    public static HashSet<string> OneBoneMaterials(byte[] plainBfres) =>
+        ReadShapes(plainBfres).GroupBy(s => s.Material, StringComparer.Ordinal).Where(g => g.All(s => s.Skin < 2)).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+
     public static List<ShapeMesh> ReadShapes(byte[] plainBfres)
     {
         var tpl = new Template(plainBfres);

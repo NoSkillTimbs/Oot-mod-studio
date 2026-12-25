@@ -5,6 +5,13 @@ static partial class LocData
 {
     static partial void AddMore(Dictionary<string, string[]> t)
     {
+        t.TryAdd("3D preview", ["3Dプレビュー", "Aperçu 3D", "3D-Vorschau", "Vista 3D", "Anteprima 3D", "3D 미리보기", "3D 预览", "3D 預覽"]);
+        t.TryAdd("{0} available", ["{0} 件", "{0} disponibles", "{0} verfügbar", "{0} disponibles", "{0} disponibili", "{0}개 사용 가능", "{0} 个可用", "{0} 個可用"]);
+        t.TryAdd("1 file", ["1 ファイル", "1 fichier", "1 Datei", "1 archivo", "1 file", "파일 1개", "1 个文件", "1 個檔案"]);
+        t.TryAdd("{0} file", ["{0} ファイル", "{0} fichier", "{0} Datei", "{0} archivo", "{0} file", "파일 {0}개", "{0} 个文件", "{0} 個檔案"]);
+        t.TryAdd("{0} files", ["{0} ファイル", "{0} fichiers", "{0} Dateien", "{0} archivos", "{0} file", "파일 {0}개", "{0} 个文件", "{0} 個檔案"]);
+        t.TryAdd("Characters & gear", ["キャラと装備", "Persos et objets", "Figuren & Zubehör", "Personajes y equipo", "Personaggi e oggetti", "캐릭터와 장비", "角色与装备", "角色與裝備"]);
+        t.TryAdd("The program the Edit buttons open.", ["「編集」ボタンで開くプログラム。", "Le programme qu’ouvrent les boutons de modification.", "Das Programm, das die Bearbeiten-Buttons öffnen.", "El programa que abren los botones de edición.", "Il programma aperto dai pulsanti di modifica.", "편집 버튼으로 여는 프로그램입니다.", "“编辑”按钮打开的程序。", "「編輯」按鈕開啟的程式。"]);
         t["Mouth"] = ["口", "Bouche", "Mund", "Boca", "Bocca", "입", "嘴巴", "嘴巴"];
         t["{0}'s spot{1}"] = ["{0}の場所{1}", "Emplacement de {0}{1}", "Platz von {0}{1}", "Sitio de {0}{1}", "Posto di {0}{1}", "{0}의 자리{1}", "{0} 的位置{1}", "{0} 的位置{1}"];
         t["Add .nup…"] = [".nup追加…", "Ajouter .nup…", ".nup dazu…", "Añadir .nup…", "Aggiungi .nup…", ".nup 추가…", "添加 .nup…", "新增 .nup…"];

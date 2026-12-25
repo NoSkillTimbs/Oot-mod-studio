@@ -278,7 +278,7 @@ public sealed partial class MainForm
     }
 
     /// A clip under a new name plays only where a sequence names it: where to go for that.
-    const string AnimImportNote = "A new animation plays in a schedule once a sequence names it: on the Schedules tab, pick the character, open Imported in Storage and use New node (it binds the animation to a spare sequence).";
+    const string AnimImportNote = "A new animation plays in a schedule once a sequence names it: on the Schedules tab, pick the character, open Imported in Storage and use “Add Node” (it binds the animation to a spare sequence).";
 
     /// A small button opening the full Import animation window (clip choice, rest-pose and loop options, HKX skeleton,
     /// Convert HKX to FBX / Blend).

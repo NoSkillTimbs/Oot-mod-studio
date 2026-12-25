@@ -260,7 +260,7 @@ public sealed partial class SchedulePanel
         _tips.SetToolTip(_linesHere, "The lines said at this place, in the line editor (a line to type over is added when it has none). Experimental: not tested in the game yet.");
         _tips.SetToolTip(_newLineHere, "Adds a line said at this place and opens it in the line editor");
         _tips.SetToolTip(_removePlace, "The character is no longer created here. Its schedule and its other places stay. Undo brings it back.");
-        _tips.SetToolTip(_movePlace, "Move the character to a new location (the Move drawer)");
+        _tips.SetToolTip(_movePlace, "Move the character to a new location (the Storage drawer)");
         return page;
     }
     Label? _otherTitle;
@@ -321,7 +321,7 @@ public sealed partial class SchedulePanel
         head.Controls.Add(_drawerClose);
         _drawerSwitch.SelectedChanged += i => { if (_settingDrawer) return; _drawerSide = i == 0 ? MoveSide.Step : MoveSide.Place; ApplyDrawer(); PageShown(); };
         _drawerClose.Click += (_, _) => CloseDrawer();
-        _tips.SetToolTip(_drawerClose, "Fold the Move drawer (Esc)");
+        _tips.SetToolTip(_drawerClose, "Fold the Storage drawer (Esc)");
         _tips.SetToolTip(_drawerSwitch, "This step: move the selected step to another time or row, or keep it in storage. New Location: put the character somewhere else in the game.");
 
         // ---- "This step": the step, where it goes, storage (everything the storage box had)
@@ -571,7 +571,7 @@ public sealed partial class SchedulePanel
         for (int i = 0; i < lines.Count; i++) _placeSays.Items.Add(new ListViewItem([lines[i].Label, lines[i].Preview]) { Tag = (p.Key, i) });
         _placeSays.EndUpdate();
         _placeSays.BackColor = Theme.Back; _placeSays.ForeColor = Theme.Text;
-        _placeLinesTitle.Text = lines.Count == 0 ? "LINES AT THIS PLACE · EXPERIMENTAL: none of its own (Lines here adds one)" : $"LINES AT THIS PLACE · EXPERIMENTAL ({lines.Count})";
+        _placeLinesTitle.Text = lines.Count == 0 ? "LINES AT THIS PLACE · EXPERIMENTAL: none of its own (“Lines” adds one)" : $"LINES AT THIS PLACE · EXPERIMENTAL ({lines.Count})";
         bool own = _current is { InPack: false };
         _linesHere.Enabled = _newLineHere.Enabled = own;
         _removePlace.Enabled = own && _session.Places.Ready;

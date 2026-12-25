@@ -103,7 +103,9 @@ public static class BoneMapper
                     foreach (int i in b.Where(i => Line(s, i))) a[i] = null;
                     Set(s, up); continue;
                 }
-                if (u.Count == 0 && l.Count >= 2 && Line(l[0], l[1])) { Set(l[0], up); continue; }                                        // leg, knee
+                // leg, knee: the second on the way to the foot (a helper beside it, "calf_L_AS01" under "knee_L", makes no thigh of the knee)
+                var feet = Enumerable.Range(0, a.Length).Where(i => a[i] is { Twist: false } f && f.Part == end && f.Side == side && l.Count > 0 && Line(l[0], i)).ToList();   // (one with the game's own name too)
+                if (u.Count == 0 && l.Count >= 2 && Line(l[0], l[1]) && (feet.Count == 0 || l.Skip(1).Any(i => Line(l[0], i) && feet.Any(f => Line(i, f))))) { Set(l[0], up); continue; }
                 if (u.Count == 0 && l.Count == 1 && b.Count >= 2 && before == Part.Clavicle && Line(b[^1], l[0])) { Set(b[^1], up); continue; }  // collar, shoulder, elbow
                 if (u.Count == 0 && l.Count == 1 && b.Count == 1 && before == Part.Clavicle && Line(b[0], l[0]) && Vector3.Distance(sk.Pos(b[0]), sk.Pos(l[0])) > 0.6f * Far(l[0], e)) { Set(b[0], up); continue; }   // shoulder, elbow
                 if (l.Count == 0 && u.Count >= 2 && Line(u[0], u[^1])) { Set(u[^1], lo); continue; }                                      // arm 1, arm 2
@@ -898,6 +900,8 @@ public static class NameClassifier
         if (words.Count > 1 && words[^1] is "n" or "j") { words.RemoveAt(words.Count - 1); if (words is ["bust"]) words[0] = "chest"; }
         string w = string.Concat(words);
         if (SkipWords.Any(s => words.Contains(s)) && !w.Contains("spine") && !(w is "hiproot" or "pelvisroot")) return null;
+        // fur on a limb ("armhair_R_A00", "footfur_L"): it hangs on the limb, it isn't the limb
+        if (words.Any(x => x == "fur" || x.Length > 4 && (x.EndsWith("hair", StringComparison.Ordinal) || x.EndsWith("fur", StringComparison.Ordinal)))) return null;
         bool twist = words.Any(x => x is "twist" or "roll" or "twst" or "share") || w.Contains("twist") || w.Contains("roll");
         int num = digits.Count > 0 && int.TryParse(digits[^1], out var nn) ? nn : -1;
 

@@ -152,7 +152,7 @@ public sealed partial class MainForm
         ShowAudioForGame(_audioGame ?? _game);
     }
 
-    const string AudioTabHint = "Pick a sound on the left to hear it and change it.\r\nSave to… keeps the changes in the mod under Into: at the top; Install puts them in the game.\r\nOn Models, ♪ Open in Audio brings a character's sounds here.";
+    const string AudioTabHint = "Pick a sound on the left to hear it and change it.\r\n“Save to…” keeps the changes in the mod under Into: at the top; Install puts them in the game.\r\nOn Models, “Open in Audio” brings a character's sounds here.";
 
     /// The Audio tab's centre for the selected sound: its name, what it is, what it will play and what the mod plays
     /// now. Called again on every change of the model and after an Apply (review AUD-B5).

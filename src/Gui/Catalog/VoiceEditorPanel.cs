@@ -79,12 +79,12 @@ public sealed class VoiceEditorPanel : Panel
     {
         RandomizeAll = Make("Randomize all", "A random clip for every action (locked ones stay).", _tips);
         ResetAll = Make("Reset all", "Every action back to the automatic match.", _tips);
-        LockAll = Make("Lock all", "Randomize leaves every action alone.", _tips);
-        UnlockAll = Make("Unlock all", "Randomize may change every action again.", _tips);
+        LockAll = Make("Lock all", "“Shuffle” leaves every action alone.", _tips);
+        UnlockAll = Make("Unlock all", "“Shuffle” may change every action again.", _tips);
         RandomizeGroup = Make("Randomize", "A random clip for each action on this tab (locked ones stay).", _tips);
         ResetGroup = Make("Reset", "This tab's actions back to the automatic match.", _tips);
-        LockGroup = Make("Lock", "Randomize leaves this tab's actions alone.", _tips);
-        UnlockGroup = Make("Unlock", "Randomize may change this tab's actions again.", _tips);
+        LockGroup = Make("Lock", "“Shuffle” leaves this tab's actions alone.", _tips);
+        UnlockGroup = Make("Unlock", "“Shuffle” may change this tab's actions again.", _tips);
         SaveChoices = Make("Save choices", "Keeps these choices in the mod (.voice-choices.json); the next swap uses them.", _tips);
         ApplyNow = Make("Save to…", "Saves the voice into the mod under Into: at the top, without swapping the model again.", _tips);
         _tips.SetToolTip(AnyCharacter, "List every voice clip in the game, not only the new character's.");
@@ -624,7 +624,7 @@ public sealed class VoiceRowView : Panel
         tips.SetToolTip(Play, "Play the chosen clip (Original: the character's own sound)");
         tips.SetToolTip(Reset, "Back to the automatic match");
         tips.SetToolTip(Randomize, "A random clip of the new character's");
-        tips.SetToolTip(Lock, state.Locked ? "Locked: Randomize leaves it alone. Click to unlock." : "Lock it against Randomize");
+        tips.SetToolTip(Lock, state.Locked ? "Locked: “Shuffle” leaves it alone. Click to unlock." : "Lock it against Randomize");
         tips.SetToolTip(Chevron, "Set each take on its own");
         SyncTakes();
         Invalidate();

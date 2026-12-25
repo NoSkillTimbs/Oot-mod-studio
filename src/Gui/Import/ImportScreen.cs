@@ -417,7 +417,7 @@ public sealed partial class ImportScreen : ImportWindow
             {
                 // a file the import refuses (a ModLoader64 weapon) says what to do instead: trying again won't help
                 ShowProblem($"Couldn't fit {Path.GetFileNameWithoutExtension(_name)} to {e.DisplayName}: {ex.Message}",
-                    ex is Import.ImportRefusedException refused ? refused.Hint : "Try again, or choose another character at the top.", Fit);
+                    ex is Import.ImportRefusedException refused ? refused.Hint : "Press “Retry”, or choose another character at the top.", Fit);
                 BuildOff("Saving is off until the model fits (see the message above the preview).");
             }
             return false;
@@ -479,7 +479,7 @@ public sealed partial class ImportScreen : ImportWindow
             {
                 // the preview would show an older model (or none) over an enabled Build: say it and keep Build off
                 _builtFailed = true;
-                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", $"Try again, or change \"{MadeFromWords}\" or \"Use the game's skin weights\" (in More options).", Fit);
+                ShowProblem($"Couldn't make the skeleton and weights for {Target?.DisplayName ?? plan.TargetName}: {ex.Message}", $"Press “Retry”, or change \"{MadeFromWords}\" or \"Use the game's skin weights\" (in More options).", Fit);
                 BuildOff("Saving is off: the skeleton couldn't be made (see the message above the preview).");
             }
             return false;
@@ -672,7 +672,7 @@ public sealed partial class ImportScreen : ImportWindow
         catch (Exception ex)
         {
             _host.UpdateProgress(bar, "Build", 0, "failed"); _host.Log($"Build failed: {ex.Message}");
-            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "The mod is as it was. Try again, or choose another mod at the top.", () => BuildInto(mod, quiet: false));
+            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "The mod is as it was. Press “Retry”, or choose another mod at the top.", () => BuildInto(mod, quiet: false));
         }
         finally
         {
@@ -756,7 +756,7 @@ public sealed partial class ImportScreen : ImportWindow
         catch (Exception ex)
         {
             _host.Log($"Couldn't reload {file}: {ex.Message} (it may still be saving; save again to retry)");
-            if (!IsDisposed) ShowProblem($"Couldn't reload {file}: {ex.Message}", "It may still be saving: save it again, or click Try again.", () => ReloadAfterSave(asked: true));
+            if (!IsDisposed) ShowProblem($"Couldn't reload {file}: {ex.Message}", "It may still be saving: save it again, or click “Retry”.", () => ReloadAfterSave(asked: true));
         }
         if (_session.ReadAgain && !_saving && !_session.Reloading && !IsDisposed) { _session.ReadAgain = false; await ReloadAfterSave(); }
     }

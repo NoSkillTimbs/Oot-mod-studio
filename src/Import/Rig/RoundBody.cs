@@ -71,8 +71,9 @@ public static class RoundBody
             }
             else (root, tip) = arm ? (c + new Vector3(side * 0.9f * half.X, 0, 0), c + new Vector3(side * 1.2f * half.X, 0, 0))
                                    : (c + new Vector3(side * 0.4f * half.X, -0.9f * half.Y, 0), c + new Vector3(side * 0.4f * half.X, -1.1f * half.Y, 0));
-            // an arm turns about a point inside the ball: about its edge, a raised stub would come off it
-            if (arm) { float x = c.X + side * MathF.Min(MathF.Abs(root.X - c.X), 0.45f * half.X); root = new(x, root.Y, float.Lerp(root.Z, c.Z, 0.5f)); }
+            // an arm turns about the ball's own middle: it slides over the ball however far it is raised or let down. About the
+            // edge a raised stub would come off it, about a point between the two a hanging one would sink into it
+            if (arm) root = new(c.X + side * MathF.Min(MathF.Abs(root.X - c.X), 0.04f * half.X), c.Y, float.Lerp(root.Z, c.Z, 0.5f));
             // a foot pointing forward is still stood on: the leg goes down to it
             if (!arm) { float floor = limb[i].Count > 0 ? limb[i].Min(p => p.Y) : tip.Y; root = new(root.X, MathF.Max(root.Y, floor + 0.15f * half.Y), root.Z); tip = new(root.X, floor + 0.03f * half.Y, root.Z); }
             if (Vector3.Distance(root, tip) < 0.05f * half.Y) tip = root + (arm ? new Vector3(side, 0, 0) : new Vector3(0, -1, 0)) * 0.05f * half.Y;

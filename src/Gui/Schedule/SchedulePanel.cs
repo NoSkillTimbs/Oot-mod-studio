@@ -430,7 +430,7 @@ public sealed partial class SchedulePanel : UserControl
         _tips.SetToolTip(_newAnim, "The character's animation sequences. A step names a sequence; the sequence decides which clips play.");
         _tips.SetToolTip(_importedAnim, "Clips your mods added to this character, each with the sequences that play it. A step names a sequence, so a clip no sequence plays can't be reached from a schedule: import it as \"Replace the clip\" onto one a sequence plays.");
         _tips.SetToolTip(_importAnim, "Opens the animation import window for this character. What you import shows in the Imported list.");
-        _tips.SetToolTip(_importDay, "Opens the animation import window for this character. What you import shows in the Move drawer under Imported, ready to drop on the timeline.");
+        _tips.SetToolTip(_importDay, "Opens the animation import window for this character. What you import shows in the Storage drawer under Imported, ready to drop on the timeline.");
         _dialogue.DirtyChanged += UpdateButtons;
         _dialogue.ConversationsReady += () => { _lineTriggers.Clear(); if (!IsDisposed) { ShowNode(); OpenFirstLine(); } };
         _anims.Changed += AnimationsArrived;
@@ -443,7 +443,7 @@ public sealed partial class SchedulePanel : UserControl
         _hint.Visible = false;
         _timeline.IdleTip = IdleHint.Replace("   ·   ", "\n").Replace(".   ", ".\n");
         StorageTitles();
-        _tips.SetToolTip(_storageBtn, "Opens the Move drawer: move the selected step to another time or row, keep nodes in storage to use on any character, or move the character to a new location. It also opens by itself while you drag a node.");
+        _tips.SetToolTip(_storageBtn, "Opens the Storage drawer: move the selected step to another time or row, keep nodes in storage to use on any character, or move the character to a new location. It also opens by itself while you drag a node.");
         ShowNode();
         Theme.Apply(this);
         _report.BackColor = _details.BackColor = Theme.Back;

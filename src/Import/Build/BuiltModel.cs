@@ -161,6 +161,8 @@ public sealed class BuiltModel
         {
             var counts = BfresBuilder.SkinCountsByMaterial(plan.TemplatePlain);
             string? Mat(int i) => i < plan.Materials.PartMaterial.Length && plan.Materials.PartMaterial[i] >= 0 && plan.Materials.PartMaterial[i] < plan.Materials.Materials.Count ? plan.Materials.For(i).Borrowed : null;
+            // (a material for single bones only: each vertex goes with its strongest one, or the part isn't drawn at all)
+            foreach (var one in BfresBuilder.OneBoneMaterials(plan.TemplatePlain)) counts[one] = [1];
             parts = parts.Select((m, i) => Mat(i) is { } mat && counts.TryGetValue(mat, out var c) ? LimitInfluences(m, c) : m).ToList();
         }
 

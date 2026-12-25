@@ -152,7 +152,7 @@ public sealed partial class MainForm
             };
         return new("Models", "Export and re-import adult Ruto", "Blender files and the import menu", "It exports adult Ruto for Blender and brings her back, in a test mod.",
         [
-            new("Find adult Ruto", "Type **Ruto** here. Right-click adult Ruto and choose **Export to Blender (.glb)…**", () => GuideSpot.Of(_chars.Search))
+            new("Find adult Ruto", "Type **Ruto** here. Right-click adult Ruto and choose **Export to Blender (.glb)**…", () => GuideSpot.Of(_chars.Search))
                 { Enter = () => { ShowTab("Characters"); exported = _lastGlb; }, Done = () => _lastGlb != exported },
             new("Bring her back", "You could change the file in Blender first. Press **From a 3D file…** and choose the file you just exported.", () => GuideSpot.Of(_chars.Swap?.FromFile))
                 { Enter = () => SwapList(_chars, GuideRuto), Done = () => Screen() != null },
@@ -177,7 +177,7 @@ public sealed partial class MainForm
             Setting("Test animation", "Pick a move and the model in the preview plays it. Drag the preview to turn the model. Try a few before you build.", ImportScreen.Part.Animation),
             Setting("Show the game’s own", "Switches the preview between your model and the character it replaces, to compare size and pose.", ImportScreen.Part.Compare),
             Setting("Undo", "Takes back your last change here: a switch, a part, a correction or a moved joint. **Ctrl+Z** does the same.", ImportScreen.Part.Undo),
-            new("Build it", "Press **Save to {mod}**. That’s a new mod for this lesson, switched off. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
+            new("Build it", "Press **Save**. That’s a new mod for this lesson, switched off. If it’s grey, wait a moment: the model is still being fitted.", () => Screen()?.Spot(ImportScreen.Part.Build))
                 { Window = Screen, Done = () => Screen()?.Result != null, Where = again, Clear = () => Screen()?.Column },
             new("Where it is", "Ruto is in **{mod}**, switched off. Close the import window, then turn the mod on in **Mods** to see her in game. To remove it, right-click it there and choose **Delete**.", () => null) { Window = Screen, Clear = () => Screen()?.Column, Instead = () => Screen()?.Result != null ? null : NothingMade },
         ])
@@ -239,7 +239,7 @@ public sealed partial class MainForm
                 { Enter = () => ShowTab("Audio"), Done = () => List()?.Selected?.Category == AudioCategory.Music, Width = 440 },
             new("Hear it", "Press ▶ to hear the game’s own sound. The second ▶ plays what you put in its place.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.None)) { Enter = Open, Width = 440 },
             new("Pick another", "Open this drop-down and choose another sound.", () => Spot(AudioList.Kind.Sound, AudioList.Hit.PickBox)) { Enter = Open, Done = () => AudioModel is { Dirty: true }, Width = 440 },
-            new("Save it", "Press **Save to {mod}**. That mod is switched off. Turn it on in **Mods** to hear it in game, or right-click it there and choose **Delete**.", () => GuideSpot.Of(_tabAudio?.Panel.ApplyNow)) { Enter = () => ShowTab("Audio"), Width = 440 },
+            new("Save it", "Press **Save**. That mod is switched off. Turn it on in **Mods** to hear it in game, or right-click it there and choose **Delete**.", () => GuideSpot.Of(_tabAudio?.Panel.ApplyNow)) { Enter = () => ShowTab("Audio"), Width = 440 },
         ])
         {
             Missing = () => _studio.Vanilla == null ? DumpMissing : AudioModel is { Dirty: true } ? "You have sound changes that aren’t saved. Save or reset them, then run this again." : null,

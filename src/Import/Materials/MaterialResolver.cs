@@ -483,11 +483,18 @@ public static class MaterialResolver
         return pick != null ? (pick, $"role: {role.ToString().ToLowerInvariant()}") : (null, "no match");
     }
 
-    /// No vertex of the part is shared between bones.
-    static bool HangsOnOneBone(MeshData m)
+    /// The whole part moves with one bone. (Two stiff halves on two bones are not enough: the fit blends them where they
+    /// meet, and the game draws nothing where it has no shader for that.)
+    internal static bool HangsOnOneBone(MeshData m)
     {
-        for (int i = 0; i < m.Weights.Length; i++) if (m.Weights[i] is > 0.004f and < 0.996f) return false;
-        return m.Weights.Length > 0;
+        int bone = -1;
+        for (int i = 0; i < m.Weights.Length && i < m.BoneIndices.Length; i++)
+        {
+            if (m.Weights[i] <= 0.004f) continue;
+            if (m.Weights[i] < 0.996f || bone >= 0 && m.BoneIndices[i] != bone) return false;
+            bone = m.BoneIndices[i];
+        }
+        return bone >= 0;
     }
 
     /// The target material a part borrows its shader and render settings from. Transparency must match (a cut-out part
@@ -496,7 +503,7 @@ public static class MaterialResolver
     /// they would ignore the part's base colour texture.
     /// <param name="colour">the part's base colour (linear mean), when known: a skin role that comes only from the part's
     /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
-    /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too</param>
+    /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too when the name asks for them</param>
     public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
@@ -507,6 +514,9 @@ public static class MaterialResolver
         foreach (var n in new[] { name, madeFrom })
             if (n != null && target.FirstOrDefault(t => t.Transparency == want && string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)) is { } same0)
                 return (same0, n == name ? "same name" : "same name as the made-from material");
+        // by its role or for want of a better one: never a one-bone material (another part of the figure on another bone, or a
+        // bone the game gives no stiff place, and the part isn't drawn)
+        if (target.Where(t => !t.OneBoneOnly).ToList() is { Count: > 0 } bending) target = bending;
         var usable = target.Where(t => t.ConstantAlbedo == null && t.AlbedoSampler != null).ToList();
         if (usable.Count == 0) usable = target.ToList();
         var same = usable.Where(t => t.Transparency == want).ToList();

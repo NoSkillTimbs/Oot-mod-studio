@@ -779,13 +779,13 @@ public sealed partial class AnimImportForm : ImportWindow
             _saved = true;
             if (!IsDisposed) ShowDone($"Saved into {mod.Name}", _builtRequest?.Replace is { } was
                 ? $"{WhoName} now plays this instead of {ClipWords.Text(was)}. Install the mod to see it in game."
-                : "To use it: open the Schedules tab, pick the character, then New node under Imported in Storage.", written);
+                : "To use it: open the Schedules tab, pick the character, then “Add Node” under Imported in Storage.", written);
             Wrote?.Invoke(f, archive, mod);
         }
         catch (Exception ex)
         {
             _log("Couldn't save the animation: " + ex.Message);
-            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "Try again, or choose another mod at the top.", () => WriteInto(mod));
+            if (!IsDisposed) ShowProblem($"Saving to {mod.Name} failed: {ex.Message}", "Press “Retry”, or choose another mod at the top.", () => WriteInto(mod));
         }
         finally
         {

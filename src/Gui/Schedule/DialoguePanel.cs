@@ -78,7 +78,7 @@ public sealed class DialoguePanel : UserControl
     const string UnusedNote = "Nothing in the game speaks this line yet. The event flow decides which lines are spoken; this app doesn't edit event flows.";
     const string HelpLine = "Tags: " + MsbtMarkup.Help;
     /// Under the editor in the Schedules tab (the tags' help is its tooltip).
-    const string IdleHint = "Changes wait for Save text · Ctrl+Z takes them back";
+    const string IdleHint = "Changes wait for “Save” · Ctrl+Z takes them back";
 
     /// Whose text, the edits, the kept edits, the misfits and the write: everything but the controls.
     readonly DialogueSession _session;
@@ -1252,7 +1252,7 @@ public sealed class DialoguePanel : UserControl
     {
         if (_current == null || ElsewhereNote(_current) != null || Fit is not { } fit || !fit.CanMeasure(_editor.Text)) return null;
         var problems = fit.Problems(_editor.Text.Replace("\r\n", "\n"));
-        return problems.Count == 0 ? null : string.Join(" · ", problems.Take(2)) + (problems.Count > 2 ? $" · and {problems.Count - 2} more" : "") + " — the game does not wrap text. Fit to box (Ctrl+Shift+F) breaks it for you.";
+        return problems.Count == 0 ? null : string.Join(" · ", problems.Take(2)) + (problems.Count > 2 ? $" · and {problems.Count - 2} more" : "") + " — the game does not wrap text. “Fit” (Ctrl+Shift+F) breaks it for you.";
     }
 
     static string MsbtMarkupPreview(string markup)
@@ -1585,8 +1585,8 @@ public sealed class DialoguePanel : UserControl
         _list.Invalidate();
         UpdateDirty();
         UpdateStatus();
-        SetStatus(only ? $"Your line {label} comes out of the text layer at Save text: the game won't have it after the next install. Ctrl+Z takes it back."
-                       : $"{label} comes out of your text layer at Save text: it reads as {_session.WhoseText(_session.LoadedMod)} text again, in the game from the next install. Ctrl+Z takes it back.", warn: false);
+        SetStatus(only ? $"Your line {label} comes out of the text layer at “Save”: the game won't have it after the next install. Ctrl+Z takes it back."
+                       : $"{label} comes out of your text layer at “Save”: it reads as {_session.WhoseText(_session.LoadedMod)} text again, in the game from the next install. Ctrl+Z takes it back.", warn: false);
         _list.Focus();
     }
 

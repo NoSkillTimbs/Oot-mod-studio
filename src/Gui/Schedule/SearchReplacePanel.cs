@@ -119,8 +119,8 @@ internal sealed class SearchReplacePanel : UserControl
         _tips.SetToolTip(_caseLabel, "On: \"Link\" finds Link, not link.");
         _tips.SetToolTip(_whole, "On: a match is a whole word (\"Link\" doesn't find \"Linked\").");
         _tips.SetToolTip(_wholeLabel, "On: a match is a whole word (\"Link\" doesn't find \"Linked\").");
-        _tips.SetToolTip(_replace, "Replace the term in the selected line. Nothing is written until Save text; Ctrl+Z takes it back.");
-        _tips.SetToolTip(_replaceAll, "Replace the term in every ticked line, as one change: one Ctrl+Z takes it all back. Nothing is written until Save text (Ctrl+Enter).");
+        _tips.SetToolTip(_replace, "Replace the term in the selected line. Nothing is written until “Save”; Ctrl+Z takes it back.");
+        _tips.SetToolTip(_replaceAll, "Replace the term in every ticked line, as one change: one Ctrl+Z takes it all back. Nothing is written until “Save” (Ctrl+Enter).");
         _tips.SetToolTip(_save, "Save the edited lines into your text layer (and schedule edits into the mod for edits).");
         _tips.SetToolTip(_undo, "Undo (Ctrl+Z)");
         _tips.SetToolTip(_redo, "Redo (Ctrl+Y)");
@@ -343,7 +343,7 @@ internal sealed class SearchReplacePanel : UserControl
         if (!_running && _hits.Count > 0)
             _foot.Text = _with.Text.Length == 0 && !_banner.Visible
                 ? $"{_hits.Count:N0} lines found · Space ticks the selected row · a character's tick box ticks all its lines · Ctrl+Enter replaces all ticked"
-                : $"{ticked} of {_hits.Count:N0} ticked · nothing is written until Save text · Replace all is one step that Ctrl+Z takes back";
+                : $"{ticked} of {_hits.Count:N0} ticked · nothing is written until “Save” · Replace all is one step that Ctrl+Z takes back";
         LayoutAll();
     }
 
@@ -388,9 +388,9 @@ internal sealed class SearchReplacePanel : UserControl
     {
         string save = mod == null ? "Save to…" : "Save to " + WorkingModWrite.Short(mod);
         static string Lines(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
-        if (places == 0) return "Not saved yet: Save text puts them in your text layer.";
+        if (places == 0) return "Not saved yet: “Save” puts them in your text layer.";
         if (texts == 0) return $"Not saved yet: {save} writes them into the mod (they are lines said at places).";
-        return $"Not saved yet: Save text puts the {Lines(texts, "text line")} in your text layer; {save} writes the {Lines(places, "line")} said at places into the mod. One Undo takes both back.";
+        return $"Not saved yet: “Save” puts the {Lines(texts, "text line")} in your text layer; {save} writes the {Lines(places, "line")} said at places into the mod. One Undo takes both back.";
     }
 
     /// "Fit…" on a line the change would run off the box: the change on that line, then the line in the Lines page's

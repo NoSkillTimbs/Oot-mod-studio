@@ -847,7 +847,7 @@ public sealed partial class MainForm : IPanelWidthStore
     internal static string? OpenModFolderProblem(string? root) =>
         root == null ? "Pick the mod in Step 2 first."
         : Directory.Exists(root) ? null
-        : $"The folder of \"{Path.GetFileName(root.TrimEnd('\\', '/'))}\" isn't there any more ({root}). Pick the mod again in Step 2 (Other folder… finds one that was moved).";
+        : $"The folder of \"{Path.GetFileName(root.TrimEnd('\\', '/'))}\" isn't there any more ({root}). Pick the mod again in Step 2 (“Folder…” finds one that was moved).";
 
     /// Opens the file selected in the Workshop list in Switch Toolbox, or says why it can't.
     void EditModFileInToolbox()
@@ -945,7 +945,7 @@ public sealed partial class MainForm : IPanelWidthStore
             PathRow("Game dump: .nup file (optional)", "Read when there is no romfs folder.", _sNup, () => PickFile("NUP dumps (*.nup)|*.nup"), p => File.Exists(p)),
             PathRow("RESTBL Calculator data", "Vanilla size tables, checksums and zstd dictionaries (the RESTBL Calculator is a required download).", _sData, () => PickFolder("RestblCalculator-win-x64\\Data"), p => GameData.FindDataRoot(p) != null),
             RestblToolRow(),
-            PathRow("Switch Toolbox", "The editor opened by \"Edit in Switch Toolbox\".", _sToolbox, () => PickFile("Toolbox.exe|Toolbox.exe"), File.Exists),
+            PathRow("Switch Toolbox", "The program the Edit buttons open.", _sToolbox, () => PickFile("Toolbox.exe|Toolbox.exe"), File.Exists),
             _sToolboxRomfs);
         _sToolboxRomfs.Dock = DockStyle.Top; _sToolboxRomfs.AutoSize = false; _sToolboxRomfs.Height = 22; _sToolboxRomfs.Tag = "muted";
 

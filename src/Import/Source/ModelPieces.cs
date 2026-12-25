@@ -133,6 +133,35 @@ public static partial class ModelPieces
         }
         return true;
     }
+    /// The top of the head lies under something (a hood, a helmet, hair): seen from inside the head, most of the way up is shut.
+    internal static bool Covered(SourceModel m)
+    {
+        int head = Head(m); if (head < 0) return false;
+        var (low, high) = Span(m); float tall = high - low; if (!(tall > 1e-4f)) return false;
+        var from = m.Bones[head].BindWorld.Translation + new Vector3(0, 0.03f * tall, 0); float reach = 0.2f * tall;
+        const int Rings = 4, Round = 12; int shut = 0;
+        for (int r = 0; r < Rings; r++)
+            for (int a = 0; a < Round; a++)
+            {
+                // from a third of the way up to nearly straight up
+                float up = (0.35f + 0.6f * r / (Rings - 1)) * MathF.PI / 2, turn = (a + 0.5f * (r % 2)) * MathF.Tau / Round;
+                var way = new Vector3(MathF.Cos(up) * MathF.Cos(turn), MathF.Sin(up), MathF.Cos(up) * MathF.Sin(turn));
+                if (m.Meshes.Any(x => Hits(x, from, way, reach))) shut++;
+            }
+        return shut > Rings * Round / 2;
+    }
+    static bool Hits(MeshData m, Vector3 from, Vector3 way, float reach)
+    {
+        for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+        {
+            Vector3 a = m.Positions[m.Indices[t]], e1 = m.Positions[m.Indices[t + 1]] - a, e2 = m.Positions[m.Indices[t + 2]] - a, p = Vector3.Cross(way, e2);
+            float det = Vector3.Dot(e1, p); if (MathF.Abs(det) < 1e-12f) continue;
+            var s = from - a; float u = Vector3.Dot(s, p) / det; if (u is < 0 or > 1) continue;
+            var q = Vector3.Cross(s, e1); float v = Vector3.Dot(way, q) / det; if (v < 0 || u + v > 1) continue;
+            float d = Vector3.Dot(e2, q) / det; if (d > 0 && d < reach) return true;
+        }
+        return false;
+    }
     static int Head(SourceModel m)
     {
         int at = -1;
@@ -145,8 +174,9 @@ public static partial class ModelPieces
     internal static void Join(SourceModel m, string file, Func<string, SourceModel> read)
     {
         var lack = Missing(m); var beside = lack == Lack.Nothing && !Faceless(m) ? [] : Beside(file);
-        // a hood or a helmet covers the head and the face under it is a file of its own
-        bool face = lack == Lack.Nothing; if (face) { beside.RemoveAll(p => p.What != "face"); lack = Lack.Head; }
+        // a hood or a helmet covers the head and the face under it is a file of its own; a head that lies open (only a mask or a
+        // collar on it) lacks its hair too
+        bool face = lack == Lack.Nothing; if (face) { bool covered = beside.Count > 0 && Covered(m); beside.RemoveAll(p => p.What != "face" && (covered || p.What != "hair")); lack = Lack.Head; }
         if (beside.Count == 0) return;
         var added = new List<string>();
         var waiting = new List<(string File, SourceModel Model)>();

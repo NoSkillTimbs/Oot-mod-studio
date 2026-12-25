@@ -891,7 +891,7 @@ public sealed partial class MainForm : Form
         if (e.DiskPath == null) return e.ReadRaw();
         if (readGame == null) { why = "View original needs the game dump: set it in Settings (Game files)."; return null; }
         var bytes = readGame(e.RomfsPath);
-        if (bytes == null) why = $"{e.FileName} is new in this mod: the game has no original of it. Edit in Switch Toolbox opens this copy.";
+        if (bytes == null) why = $"{e.FileName} is new in this mod: the game has no original of it. “Edit” opens this copy.";
         return bytes;
     }
 
@@ -992,8 +992,8 @@ public sealed partial class MainForm : Form
     /// above it already says to pick one.
     internal static string ModFilesEmptyText(bool haveMod, int files) =>
         !haveMod || files > 0 ? ""
-        : "This mod has no files yet. To edit a game model, find it on the Models tab and use Save to <mod> (or Save original to <mod> on Items); " +
-          "you can also drop a file on the window, or use Add edited file… for one from disk.";
+        : "This mod has no files yet. To edit a game model, find it on the Models tab and use “Save to…” (or Save original to <mod> on Items); " +
+          "you can also drop a file on the window, or use “Add File…” for one from disk.";
 
     /// Lists the Workshop mod's files. Every model file is read and checked against the game, which takes a while
     /// for a big mod: that runs in the background (it used to hold the window after every Switch Toolbox save),

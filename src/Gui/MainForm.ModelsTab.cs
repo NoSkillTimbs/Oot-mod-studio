@@ -257,12 +257,13 @@ public sealed partial class MainForm
         if (_itemsView != null) _itemsView.Shown = shown.Where(e => ModelChips.IsItemSide(e)).ToList();
         bool mods = m.ShowMods.Checked;
         var winners = mods ? Winners.Snapshot() : null;
+        var replaced = winners != null ? ReplacedModels(winners) : [];
         var sections = new Dictionary<string, ModelChip>(StringComparer.Ordinal);
         var entries = new List<TreeEntry>(shown.Count);
         foreach (var e in shown)
         {
             var kind = ModelChips.ChipOf(e);
-            string? mod = winners != null ? e.ModelPaths.Select(p => winners.Winner(p)?.Mod.Name).FirstOrDefault(n => n != null) : null;
+            string? mod = winners != null ? e.ModelPaths.Select(p => (replaced.GetValueOrDefault(p) ?? winners.Winner(p)?.Mod)?.Name).FirstOrDefault(n => n != null) : null;
             var (name, variant) = CharacterNames.FromDisplay(e.DisplayName);
             if (name.Length == 0) name = e.DisplayName;
             string heading = ModelsHeading(e, kind);
@@ -292,6 +293,16 @@ public sealed partial class MainForm
             m.List.SelectedTag = sel != null && shown.Contains(sel) ? sel : null;
         }
         finally { m.Filling = false; }
+    }
+
+    (int Version, Dictionary<string, ModTarget> Of) _replacedModels = (-1, []);
+
+    /// The characters shown with a model of another name (an import onto Link, a swap), read once per change to the mods.
+    Dictionary<string, ModTarget> ReplacedModels(LoadOrderFiles.View winners)
+    {
+        if (_replacedModels.Version != winners.Version)
+            _replacedModels = (winners.Version, RecentModels.Replaced(winners.Under("Model/").Where(kv => kv.Key.Contains(".bfres", StringComparison.OrdinalIgnoreCase)).Select(kv => (kv.Key, kv.Value.Mod))));
+        return _replacedModels.Of;
     }
 
     internal const string RecentHeading = "Recently edited";

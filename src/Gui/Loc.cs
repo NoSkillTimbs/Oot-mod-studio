@@ -80,6 +80,7 @@ public static partial class Loc
         int lead = 0, tail = s.Length;
         while (lead < s.Length && !char.IsLetterOrDigit(s[lead]) && s[lead] != '{') lead++;
         while (tail > lead && !char.IsLetterOrDigit(s[tail - 1]) && s[tail - 1] != '}') tail--;
+        if (lead > 0 && lead < s.Length && Translate(s[lead..], depth + 1) is var after && after != s[lead..]) return s[..lead] + after;
         if (tail > lead && (lead > 0 || tail < s.Length))
         {
             string core = s[lead..tail], suffix = s[tail..];

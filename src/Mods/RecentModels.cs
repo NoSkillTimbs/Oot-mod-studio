@@ -16,11 +16,53 @@ public static class RecentModels
             {
                 var dir = new DirectoryInfo(Path.Combine(m.Romfs, "Model"));
                 if (!dir.Exists) continue;
+                var instead = new Stands(m.Folder);
                 foreach (var f in dir.EnumerateFiles("*.bfres*"))
-                    if ("Model/" + f.Name is var path && (!all.TryGetValue(path, out var had) || had.At < f.LastWriteTime)) all[path] = new Edit(path, m.Name, f.LastWriteTime);
+                    if (instead.For("Model/" + f.Name) is var path && (!all.TryGetValue(path, out var had) || had.At < f.LastWriteTime)) all[path] = new Edit(path, m.Name, f.LastWriteTime);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // a mod being written or taken away: without it
         return [.. all.Values.OrderByDescending(e => e.At)];
+    }
+
+    /// Whose model a mod's file stands for. An import onto Link and a character swap write a model under a name of their
+    /// own (Model/Player_Adult.Player_Import_Adult.bfres.zs) and the character's pack points at it; the mod's build record
+    /// says whose it is.
+    public sealed class Stands(string modFolder)
+    {
+        Dictionary<string, string>? _of;
+        /// The character's own model path, or the path itself.
+        public string For(string romfsPath)
+        {
+            string[] name = Path.GetFileName(romfsPath).Split('.');
+            if (name.Length < 4 || name[0] == name[1]) return romfsPath;   // (an animation file, a character's own model)
+            _of ??= Read();
+            if (_of.TryGetValue(romfsPath, out var whose)) return whose;
+            // an import whose record is gone: its name says it
+            return name[1] is "Player_Import_Adult" or "Player_Import_Child" ? $"Model/{name[0]}.{name[0]}.{string.Join('.', name.Skip(2))}" : romfsPath;
+        }
+
+        Dictionary<string, string> Read()
+        {
+            var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, entry) in Import.BuildRecords.ForMod(modFolder))
+                // an import is recorded under the character's model, a swap under its own with the character's beside it
+                if (entry.Build is { Swap: not null, MadeFrom: { } whose }) { res[key] = whose; foreach (var f in entry.Files) res.TryAdd(f, whose); }
+                else if (entry.Build?.Model is { } own) res[own] = key;
+            return res;
+        }
+    }
+
+    /// The characters whose model a mod replaces with a file of another name, and that mod: what a look at the character's
+    /// own file can't tell. <paramref name="winners"/>: the model files the game loads and whose they are.
+    public static Dictionary<string, ModTarget> Replaced(IEnumerable<(string RomfsPath, ModTarget Mod)> winners)
+    {
+        var res = new Dictionary<string, ModTarget>(StringComparer.OrdinalIgnoreCase); var mods = new Dictionary<string, Stands>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, mod) in winners)
+        {
+            if (!mods.TryGetValue(mod.Root, out var s)) mods[mod.Root] = s = new(mod.Root);
+            if (s.For(path) is var whose && whose != path) res.TryAdd(whose, mod);
+        }
+        return res;
     }
 
     /// "just now", "20 minutes ago", "3 hours ago", "yesterday", "5 days ago", else the date.

@@ -225,7 +225,7 @@ public sealed partial class MainForm
                 {
                     ShowTab("Workshop");
                     if (_modes != null) _modes.OpenCtrFile(path);
-                    else Reject($"{Path.GetFileName(path)}: open the Workshop tab, then use Open .zar / .gar / .cmb… there.");
+                    else Reject($"{Path.GetFileName(path)}: open the Workshop tab, then use “Open…” there.");
                 }
                 else Reject($"{Path.GetFileName(path)} is a 3DS file: switch the game (top right) to Ocarina of Time 3D or Majora's Mask 3D, then drop it again.");
                 break;

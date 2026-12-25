@@ -5,6 +5,7 @@ static partial class LocData
 {
     internal static readonly Dictionary<string, (string Short, string Help)> Buttons = new(StringComparer.Ordinal)
     {
+        ["Show the setting"] = ("Show Setting", "Scrolls to this setting further down the page."),
         ["More actions"] = ("More Actions", "Opens a menu with more things you can do here."),
         ["More library actions"] = ("More Library Actions", "Opens a menu with more things you can do with your mod library."),
         ["Browse…"] = ("Browse", "Pick a folder or file on your PC."),
@@ -218,6 +219,7 @@ static partial class LocData
 
     internal static readonly Dictionary<string, string[]> ButtonWords = new(StringComparer.Ordinal)
     {
+        ["Show Setting"] = ["設定を表示", "Voir réglage", "Zeig Option", "Ver ajuste", "Mostra opzione", "설정 보기", "查看设置", "查看設定"],
         ["Close Storage ({0})"] = ["保管庫を閉じる ({0})", "Fermer stock ({0})", "Speicher zu ({0})", "Cerrar almacén ({0})", "Chiudi archivio ({0})", "보관함 닫기 ({0})", "关闭存储 ({0})", "關閉儲存區 ({0})"],
         ["Open Storage ({0})"] = ["保管庫を開く ({0})", "Ouvrir stock ({0})", "Speicher auf ({0})", "Abrir almacén ({0})", "Apri archivio ({0})", "보관함 열기 ({0})", "打开存储 ({0})", "開啟儲存區 ({0})"],
         ["Open in Audio"] = ["オーディオで開く", "Ouvrir dans Audio", "In Audio öffnen", "Abrir en Audio", "Apri in Audio", "오디오에서 열기", "在音频中打开", "在音訊中開啟"],
@@ -301,7 +303,7 @@ static partial class LocData
         ["File…"] = ["ファイル…", "Fichier…", "Datei…", "Archivo…", "File…", "파일…", "文件…", "檔案…"],
         ["Search…"] = ["検索…", "Chercher…", "Suchen…", "Buscar…", "Cerca…", "검색…", "查找…", "尋找…"],
         ["Shuffle All"] = ["すべてシャッフル", "Tout mélanger", "Alle mischen", "Mezclar todo", "Mescola tutto", "모두 섞기", "全部打乱", "全部打亂"],
-        ["Reset"] = ["リセット", "Réinit.", "Zurück", "Restablecer", "Ripristina", "초기화", "重置", "重設"],
+        ["Reset"] = ["リセット", "Réinit.", "Rücksetzen", "Restablecer", "Ripristina", "초기화", "重置", "重設"],
         ["Lock"] = ["ロック", "Bloquer", "Sperren", "Bloquear", "Blocca", "잠금", "锁定", "鎖定"],
         ["Unlock"] = ["解除", "Libérer", "Entsperren", "Liberar", "Sblocca", "잠금 해제", "解锁", "解鎖"],
         [".wav…"] = [".wav…", ".wav…", ".wav…", ".wav…", ".wav…", ".wav…", ".wav…", ".wav…"],
@@ -387,6 +389,7 @@ static partial class LocData
 
     static partial void AddButtons(Dictionary<string, string[]> t)
     {
+        t.TryAdd("Scrolls to this setting further down the page.", ["ページ下のこの設定まで移動します。", "Fait défiler la page jusqu’à ce réglage.", "Scrollt weiter unten auf der Seite zu dieser Einstellung.", "Baja en la página hasta este ajuste.", "Scorre la pagina fino a questa impostazione.", "페이지 아래의 이 설정으로 이동합니다.", "滚动到页面下方的这项设置。", "捲動到頁面下方的這項設定。"]);
         t.TryAdd("Opens this sound on the Audio tab.", ["この音をオーディオタブで開きます。", "Ouvre ce son dans l’onglet Audio.", "Öffnet diesen Ton im Audio-Tab.", "Abre este sonido en la pestaña Audio.", "Apre questo suono nella scheda Audio.", "이 소리를 오디오 탭에서 엽니다.", "在音频标签页中打开此声音。", "在音訊分頁開啟此聲音。"]);
         t.TryAdd("Opens a menu with more things you can do here.", ["ここでできるその他の操作のメニューを開きます。", "Ouvre un menu avec d’autres actions possibles ici.", "Öffnet ein Menü mit weiteren Aktionen, die du hier ausführen kannst.", "Abre un menú con más cosas que puedes hacer aquí.", "Apre un menu con altre cose che puoi fare qui.", "여기에서 할 수 있는 다른 작업의 메뉴를 엽니다.", "打开菜单，显示此处的更多操作。", "開啟選單，顯示此處的更多操作。"]);
         t.TryAdd("Opens a menu with more things you can do with your mod library.", ["MODライブラリに対するその他の操作のメニューを開きます。", "Ouvre un menu avec d’autres actions pour votre bibliothèque de mods.", "Öffnet ein Menü mit weiteren Aktionen für deine Mod-Bibliothek.", "Abre un menú con más cosas que puedes hacer con tu biblioteca de mods.", "Apre un menu con altre cose che puoi fare con la tua libreria di mod.", "모드 라이브러리로 할 수 있는 다른 작업의 메뉴를 엽니다.", "打开菜单，显示模组库的更多操作。", "開啟選單，顯示模組庫的更多操作。"]);
