@@ -940,14 +940,14 @@ public partial class ModelViewport : GLControl
         }
         else order.AddRange(Enumerable.Range(0, g.Meshes.Length).Where(SeeThrough));
         prog.Int("uBlend", 0);
-        for (int pass = 0; pass < (anyEye ? 3 : 1); pass++)
+        for (int pass = 0; pass < (anyEye ? EyeLayers.Passes.Length : 1); pass++)
         {
         if (pass > 0)
         {
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.DepthMask(false);
-            prog.Int("uEyeLayer", pass);
+            prog.Int("uEyeLayer", EyeLayers.Passes[pass].Shader);
             prog.Vec3("uShadowColour", EyeLayers.ShadowColour);
             prog.Float("uShadowStrength", EyeLayers.ShadowStrength);
         }
@@ -963,9 +963,7 @@ public partial class ModelViewport : GLControl
             }
             var pm = m.Meshes[i];
             var gm = g.Meshes[i];
-            if (pm.Material >= 0 && pm.Material < m.Materials.Count && matEye[pm.Material] == EyeLayer.Nothing) continue;
-            int layer = pm.Material >= 0 && pm.Material < m.Materials.Count ? (int)matEye[pm.Material] : 0;
-            if (layer != pass) continue;
+            if ((pm.Material >= 0 && pm.Material < m.Materials.Count ? matEye[pm.Material] : EyeLayer.None) != EyeLayers.Passes[pass].Layer) continue;
             if (!pm.Visible || gm.IndexCount == 0 || (HiddenParts.Count > 0 && HiddenParts.Contains(pm.Name))) continue;
             if (hiddenMaterials is { Count: > 0 } && pm.Material >= 0 && pm.Material < m.Materials.Count && hiddenMaterials.Contains(m.Materials[pm.Material].Name)) continue;
             if (anyHidden && gm.TopBones.Length > 0)

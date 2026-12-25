@@ -203,3 +203,15 @@ _Avoid_: summary dialog, log output
 **Activity**:
 The collapsible log under every page (it was the Terminal). Closed by default; results go to result cards and toasts, and Activity keeps the details.
 _Avoid_: terminal, console
+
+**Open line**:
+The line of dialogue being edited. One place says which it is; the editor, the Lines list and the conversation cards read it from there.
+_Avoid_: current line, selected line (as separate things)
+
+**Kept files**:
+Files the app keeps on disk only to be quicker and can make again (textures, copies of the user's files, head pictures). One rule: those used last stay, up to a size.
+_Avoid_: cache folder, temp files
+
+**Memory plan**:
+What each of the app's caches may hold on a PC with a given amount of RAM: one table, never more than half of the RAM together.
+_Avoid_: memory budget (for one cache alone)

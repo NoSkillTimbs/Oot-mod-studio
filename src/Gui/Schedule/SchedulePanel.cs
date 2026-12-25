@@ -366,6 +366,7 @@ public sealed partial class SchedulePanel : UserControl
         _addStep.Accepted += AddStep;
         Controls.Add(_addStep);
         _cards.Find = _dialogue.LineOf;
+        _cards.Open = _dialogue.Open;
         _cards.PlaysOnce = _dialogue.PlaysOnce;
         _cards.DrawHead = _dialogue.DrawHead = _heads.Draw;
         _cards.LinePicked += EditCardLine;
@@ -1258,20 +1259,19 @@ public sealed partial class SchedulePanel : UserControl
     void OpenFirstLine()
     {
         if (_tabs.Selected != 0 || _inspectorView != InspectorView.Step || _cards.FirstShown is not { } first) return;
-        if (_dialogue.EditedLine is { } now && (_cards.Selected != null || _dialogue.PickedByUser)
-            && _cards.Cards.SelectMany(c => c.Talk.Rows).Select(r => r.Reference).FirstOrDefault(r => r != null && _dialogue.LineOf(r) is { } l && l.File == now.File && l.Label == now.Label) is { } open)
+        if (_cards.Selected is { } open && (!_cards.Fresh || _dialogue.PickedByUser))
         {
-            if (_cards.Selected == null && _cards.Reveal(open)) { _cards.Mark(open); _dialogue.CardsChanged(); }
+            if (_cards.Fresh && _cards.Reveal(open)) _dialogue.CardsChanged();
             return;
         }
-        _cards.Mark(first);
+        _cards.Reveal(first);
         EditCardLine(first, focus: false);
     }
 
     /// Where the edited line stands in the cards (the editor's title and its Previous and Next line).
     DialoguePanel.CardPlace? PlaceInCards(Dialogue.DialogueLine line)
     {
-        if (_inspectorView != InspectorView.Step || _cards.Selected is not { } sel || !ReferenceEquals(_dialogue.LineOf(sel), line) || _cards.Place is not { } p) return null;
+        if (_inspectorView != InspectorView.Step || _cards.Selected is not { } sel || !ReferenceEquals(_dialogue.Open.Line, line) || _cards.Place is not { } p) return null;
         string file = sel[..sel.IndexOf(':')];
         return new(p.Card, p.Where, _cards.Beside(-1) != null, _cards.Beside(1) != null, file[(file.LastIndexOf('/') + 1)..]);
     }

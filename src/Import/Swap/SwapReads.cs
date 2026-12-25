@@ -47,13 +47,13 @@ public sealed class StudioFileSource(Studio studio) : ISwapFileSource
 ///  * Immutable results: what is kept is never handed out; each read gets its own copy (a memory copy, against a
 ///    read from the dump on the hard disk and an unpack), so a caller that changes the bytes it got (several steps
 ///    patch in place) can't change what the next caller reads.
-///  * A byte budget (<see cref="Workspace.Throttle.MemoryBudget"/>): the least recently used go first; a file
+///  * A byte budget (<see cref="Workspace.MemoryPlan"/>): the least recently used go first; a file
 ///    bigger than an eighth of it is read and not kept.
 ///  * <see cref="Recorder"/>: what one operation read, with stamps (the built-swap memory keys on it).
 public static class SwapReads
 {
     /// The store every <see cref="StudioSwapFiles"/> shares.
-    public static Store Shared { get; } = new(Workspace.Throttle.MemoryBudget(16, 96L << 20, 768L << 20));
+    public static Store Shared { get; } = new(Workspace.MemoryPlan.Here.SwapFiles);
 
     /// What an operation read: (kind "g"/"m", romfs path) -> the stamp it saw (null: the file wasn't there).
     public sealed class Recorder

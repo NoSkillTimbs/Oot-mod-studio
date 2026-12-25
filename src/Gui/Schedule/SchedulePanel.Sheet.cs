@@ -618,7 +618,7 @@ public sealed partial class SchedulePanel
         {
             if (_saysRow is not { } r || _dialogue.LinesOfRow(r.Character, r.Schedule, r.Table).ElementAtOrDefault(index) is not { Label: { } label } said) return;
             if (_cards.Cards.SelectMany(c => c.Talk.Rows).Select(x => x.Reference).FirstOrDefault(x => x != null && _dialogue.LineOf(x) is { } line && line.File == said.File && line.Label == label) is not { } reference) return;
-            _cards.Reveal(reference); _cards.Mark(reference);
+            _cards.Reveal(reference);
             EditCardLine(reference, focus: false);
             return;
         }

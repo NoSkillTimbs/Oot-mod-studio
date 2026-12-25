@@ -214,7 +214,7 @@ public sealed partial class MainForm
         Search = _modelsTab.Search, List = _modelsTab.List, ShowMods = _modelsTab.ShowMods };
 
     /// Models shown in the previews, kept by size: clamp(RAM/32, 64-256 MB) (a Link model is 40+ MB, most are 5-15).
-    readonly PreviewModelCache _modelCache = new(PreviewBudget.ModelBytes);
+    readonly PreviewModelCache _modelCache = new(Workspace.MemoryPlan.Here.PreviewModels);
 
     /// One view's centre and right side in the Models tab (MainForm.ModelsTab.cs builds the page and the list):
     /// the preview frame with its player bar, and the right panel's pages (characters: Animations | Swap model |

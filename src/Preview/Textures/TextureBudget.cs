@@ -7,7 +7,7 @@ namespace OotModStudio.Preview.Textures;
 /// <see cref="Shared"/> is sized by the machine's memory: clamp(RAM/16, 128 MB, 512 MB) (<see cref="PreviewBudget"/>).
 public sealed class TextureBudget
 {
-    public static TextureBudget Shared { get; } = new(PreviewBudget.TextureBytes);
+    public static TextureBudget Shared { get; } = new(Workspace.MemoryPlan.Here.PreviewTextures);
 
     internal sealed class Entry(TextureLibrary owner, DecodedTexture texture)
     {

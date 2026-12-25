@@ -11,9 +11,7 @@ namespace OotModStudio.Preview;
 public static class MemoryTidy
 {
     /// How much more than was held after the last tidy has to be held.
-    public static long Garbage { get; } = GarbageFor(PreviewBudget.Ram);
-    /// RAM/32, at least 128 MB, at most 512 MB: on a small PC half a gigabyte of garbage is what the game next to the app needs.
-    public static long GarbageFor(long ram) => Math.Clamp(ram / 32, 128L << 20, 512L << 20);
+    public static long Garbage => Workspace.MemoryPlan.Here.Garbage;
     /// No input for this long first, so the short pause of the collection is never felt while working. Input into another
     /// program doesn't count: someone playing the game with the app behind it wants the memory most.
     public static readonly TimeSpan Quiet = TimeSpan.FromSeconds(3);

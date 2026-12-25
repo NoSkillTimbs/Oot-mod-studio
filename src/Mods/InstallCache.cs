@@ -8,7 +8,7 @@ namespace OotModStudio.Mods;
 /// so the install check (which plans again and again) reads nothing that hasn't changed:
 ///  * the first bytes of every file (is it zstd, with which dictionary);
 ///  * bytes the plan made: merged packs, files repacked or decompressed for the game, with their hash.
-/// The made bytes are held within a memory budget (<see cref="Throttle.MemoryBudget"/>): the least recently used go
+/// The made bytes are held within a memory budget (<see cref="MemoryPlan"/>): the least recently used go
 /// first. They live for the session only (their outcomes are Deployer's own types); the file heads are also kept
 /// across sessions (<see cref="InstallMemory"/>).
 internal static class InstallCache
@@ -66,7 +66,7 @@ internal static class InstallCache
     static readonly LinkedList<string> Order = new();   // least recently used first
     static long _bytes;
 
-    static long Budget => Throttle.MemoryBudget(64, 16L << 20, 128L << 20);
+    static long Budget => MemoryPlan.Here.InstallFiles;
 
     static long SizeOf(string key, Made made) => (made.Data?.Length ?? 0) + key.Length * 2 + 64;
 

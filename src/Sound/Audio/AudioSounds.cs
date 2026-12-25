@@ -5,7 +5,7 @@ namespace OotModStudio.Sound.Audio;
 /// keep 64 MB and 32 MB each). Least recently used out first; the budget is a share of the RAM (16 to 64 MB).
 public static class WavCache
 {
-    static readonly long Limit = Workspace.Throttle.MemoryBudget(128, 16L << 20, 64L << 20);
+    static readonly long Limit = Workspace.MemoryPlan.Here.DecodedSounds;
     static readonly object Gate = new();
     static readonly Dictionary<string, LinkedListNode<(string Key, byte[] Wav)>> ByKey = new(StringComparer.Ordinal);
     static readonly LinkedList<(string Key, byte[] Wav)> Order = new();

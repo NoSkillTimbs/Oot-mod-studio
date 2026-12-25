@@ -92,7 +92,9 @@ public sealed class DialoguePanel : UserControl
     bool _loading, _started, _settingEditor, _settingLang, _lastDirty, _compact;
     string? _loadError, _progress;
     List<DialogueLine> _base = [];
-    DialogueLine? _current;
+    /// The line in the editor (the cards beside it read the same one).
+    internal OpenLine Open { get; } = new();
+    DialogueLine? _current { get => Open.Line; set => Open.Set(value); }
 
     public DialoguePanel(Studio studio, Func<string?> modRoot, Action<string> log)
     {

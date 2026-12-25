@@ -14,9 +14,9 @@ public static class ParsedArchives
     const int Opened = 6;
 
     /// What the sets may take together while they are only played.
-    public static long ViewBudget { get; } = Throttle.MemoryBudget(32, 256L << 20, 512L << 20);
+    public static long ViewBudget { get; } = MemoryPlan.Here.ViewClips;
     /// What they may take while a fit or a check uses them.
-    public static long FitBudget { get; } = Throttle.MemoryBudget(8, 1L << 30, 3L << 30);
+    public static long FitBudget { get; } = MemoryPlan.Here.FitClips;
 
     /// This long after the last use the sets are let go of: a position being tried out asks again within seconds.
     public static readonly TimeSpan Unused = TimeSpan.FromMinutes(2);

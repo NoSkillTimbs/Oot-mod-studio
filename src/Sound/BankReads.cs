@@ -38,11 +38,11 @@ internal sealed class ModBank(string? file, AudioBars? bars, Exception? error)
 /// bank is unpacked and parsed once for the scan, the rebuild and the check after it (it was unpacked 3–4 times per
 /// bank, and twice per sound by the check), and the mod's copy once before the rebuild and once after. A
 /// <see cref="SoundBankLease"/> keeps one for as long as it is held; the static entry points make one per call.
-/// The game's banks are kept up to a share of the RAM (<see cref="Workspace.Throttle.MemoryBudget"/>); past it the
+/// The game's banks are kept up to a share of the RAM (<see cref="Workspace.MemoryPlan"/>); past it the
 /// least recently used is let go and read again if it is asked for (counted: <see cref="BankTally"/>).
 internal sealed class BankReads(Studio studio)
 {
-    static readonly long Budget = Workspace.Throttle.MemoryBudget(8, 128L << 20, 1L << 30);
+    static readonly long Budget = Workspace.MemoryPlan.Here.SoundBanks;
 
     public Studio Studio { get; } = studio;
 
@@ -127,7 +127,7 @@ internal sealed class BankReads(Studio studio)
 /// fit a share of the RAM (48 to 256 MB), least recently used out first, always at least the last one.
 internal static class GameBanks
 {
-    static readonly long Budget = Workspace.Throttle.MemoryBudget(32, 48L << 20, 256L << 20);
+    static readonly long Budget = Workspace.MemoryPlan.Here.BankSources;
     static readonly object Gate = new();
     static readonly Dictionary<string, LinkedListNode<(string Key, AudioBars Bars, long Bytes)>> ByKey = new(StringComparer.Ordinal);
     static readonly LinkedList<(string Key, AudioBars Bars, long Bytes)> Order = new();

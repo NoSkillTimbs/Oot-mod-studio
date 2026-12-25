@@ -248,7 +248,7 @@ public static class GlbColorFix
             string outp = Path.Combine(cacheDir, $"{Path.GetFileNameWithoutExtension(glb)}_{key}_fc.glb");
             if (Whole(outp))
             {
-                Workspace.ImportCopies.Used(outp);
+                Workspace.KeptFiles.Used(outp);
                 try { note = File.Exists(outp + ".note") ? File.ReadAllText(outp + ".note") : null; } catch { }
                 return outp;
             }

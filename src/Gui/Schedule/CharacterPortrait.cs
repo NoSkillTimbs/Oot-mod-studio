@@ -37,6 +37,7 @@ public sealed class CharacterPortrait : UserControl
     const string Look = "v10";
 
     public static string Folder => Path.Combine(OotModStudio.Schedule.ScheduleFiles.Folder, "headshots");
+    internal static readonly Workspace.KeptFiles Kept = new(() => Folder, 64L << 20, Workspace.KeptFiles.Each(".png"));
 
     public CharacterPortrait(Studio studio)
     {
@@ -163,6 +164,7 @@ public sealed class CharacterPortrait : UserControl
                 Directory.CreateDirectory(Folder);
                 Render(Model, Textures, File);
                 Image = ReadPng(File);
+                Kept.Added(File);
             }
             catch (Exception e) { Why = "No picture (" + e.Message + ")"; }
             finally { if (OwnTextures) (Textures as TextureLibrary)?.Clear(); }
@@ -184,7 +186,7 @@ public sealed class CharacterPortrait : UserControl
             r.File = FileFor(modelPath, ModdedRomfs.Stamp(studio, modelPath, null));
             if (System.IO.File.Exists(r.File))
             {
-                try { r.Image = ReadPng(r.File); return r; } catch { System.IO.File.Delete(r.File); }
+                try { r.Image = ReadPng(Workspace.KeptFiles.Used(r.File)); return r; } catch { System.IO.File.Delete(r.File); }
             }
             if (!canRender) { r.Why = ""; return r; }   // nothing made before, and no OpenGL here: the name alone
             var file = ModdedRomfs.ReadGame(studio, modelPath);

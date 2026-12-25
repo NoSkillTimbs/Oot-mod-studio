@@ -170,15 +170,13 @@ public static partial class ModelSwap
         var cs = Clone(cs0);
         if (cs.GetValueOrDefault("HelperBoneList") is not List<object?> helpers) return null;   // the player's ControllerSet names its own
         var hs = helpers.OfType<Dictionary<string, object?>>().Where(e => e.GetValueOrDefault("FilePath") is string).ToList();
-        // a document an earlier build of this mod wrote is moved already: moved again each time, the helpers crept away from
-        // the joints (6 builds put the hip's 46 cm off). Those start over from the game's own.
+        // (moved again by every build of the same mod, the helpers crept away from the joints)
         var games = GameHelpers(pack, gameComps);
         string own = $"Phive/HelperBoneParam/{fmdb}"; bool restored = false;
         for (int i = 0; i < hs.Count && i < games.Count; i++)
         {
-            string was = ResourcePaths.Member((string)hs[i]["FilePath"]!);
-            if (was != $"{own}.phive__HelperBoneParam.bgyml" && was != $"{own}_{i}.phive__HelperBoneParam.bgyml") continue;
-            hs[i]["FilePath"] = games[i]; restored = true;
+            string was = ResourcePaths.Member((string)hs[i]["FilePath"]!), start = PackEdit.StartOf(was, fmdb, ResourcePaths.Member(games[i]));
+            if (start != was) { hs[i]["FilePath"] = games[i]; restored = true; }
         }
         var moved = new SortedSet<string>(StringComparer.Ordinal); var written = new List<string>();
         for (int i = 0; i < hs.Count; i++)

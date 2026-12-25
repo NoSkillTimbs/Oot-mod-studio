@@ -32,7 +32,7 @@ public static class BlendAnimExport
         string dir = Workspace.ImportCopies.Converted;
         Directory.CreateDirectory(dir);
         string glb = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(blend)}_anim_{key}.glb");
-        if (File.Exists(glb) && new FileInfo(glb).Length > 0) return Workspace.ImportCopies.Used(glb);
+        if (File.Exists(glb) && new FileInfo(glb).Length > 0) return Workspace.KeptFiles.Used(glb);
         string script = Path.Combine(dir, "export_anim_glb.py");
         File.WriteAllText(script, Script.Replace("\r\n", "\n"));
         progress?.Report((0.05, "Blender is exporting the .blend's animations"));

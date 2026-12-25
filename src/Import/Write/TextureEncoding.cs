@@ -10,7 +10,7 @@ namespace OotModStudio.Import.Write;
 /// import doesn't take more of a weak PC than the rest of the app's background work.
 public static class EncodeThreads
 {
-    public static int Budget => Math.Min(Workspace.Throttle.Cpu, For(Environment.ProcessorCount, TotalMemoryBytes()));
+    public static int Budget => Math.Min(Workspace.Throttle.Cpu, For(Environment.ProcessorCount, Workspace.MemoryPlan.Here.Ram));
 
     public static int For(int processors, long memoryBytes)
     {
@@ -20,18 +20,13 @@ public static class EncodeThreads
         if (memoryBytes > 0 && memoryBytes < 6 * GB) return Math.Min(n, 2);
         return n;
     }
-
-    static long TotalMemoryBytes()
-    {
-        try { return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes; } catch { return 0; }
-    }
 }
 
 /// Encoded BC7 mip chains kept on disk by content (the image's bytes, size and format, the encoder settings), so
 /// importing again with the same textures skips the encoding: about 85% of an import's time. A hit gives back the
 /// very bytes the encoder gave (the file stores a SHA-256 of them and is checked on every read; a damaged or cut
 /// short file is a miss and is made again). Files are written to a temporary name and moved into place. The folder is
-/// kept under <see cref="MaxBytes"/> by removing the least recently used files.
+/// bounded (<see cref="Workspace.KeptFiles"/>).
 public static class EncodedTextureCache
 {
     const uint Magic = 0x43374342;   // "BC7C"
@@ -41,7 +36,7 @@ public static class EncodedTextureCache
 
     /// Where the files go; null = off (tests set their own folder).
     public static string? Folder { get; set; } = Path.Combine(Workspace.AppPaths.Local, "texture_cache");
-    public static long MaxBytes { get; set; } = 512L << 20;
+    internal static readonly Workspace.KeptFiles Kept = new(() => Folder, 512L << 20, Workspace.KeptFiles.Each(".bc7"));
 
     /// <param name="variant">everything else that decides the bytes (the colour pipeline's version, the texture's use,
     /// alpha rule, cut-off and channel layout)</param>
@@ -81,7 +76,7 @@ public static class EncodedTextureCache
                 mips[i] = body.Slice(at, len).ToArray(); at += len;
             }
             if (at != body.Length) return null;
-            try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch { }
+            Workspace.KeptFiles.Used(path);
             return mips;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
@@ -103,26 +98,8 @@ public static class EncodedTextureCache
             string path = Path.Combine(dir, key + ".bc7"), tmp = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             try { File.WriteAllBytes(tmp, b); File.Move(tmp, path, overwrite: true); }
             finally { try { File.Delete(tmp); } catch { } }
-            Trim(dir);
+            Kept.Added(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // a cache: never fails the build
-    }
-
-    static readonly object TrimLock = new();
-
-    /// Removes the least recently used files while the folder is over <see cref="MaxBytes"/>.
-    static void Trim(string dir)
-    {
-        lock (TrimLock)
-        {
-            var files = new DirectoryInfo(dir).GetFiles("*.bc7");
-            long total = files.Sum(f => f.Length);
-            if (total <= MaxBytes) return;
-            foreach (var f in files.OrderBy(f => f.LastAccessTimeUtc > f.LastWriteTimeUtc ? f.LastAccessTimeUtc : f.LastWriteTimeUtc))
-            {
-                if (total <= MaxBytes * 3 / 4) break;
-                try { long l = f.Length; f.Delete(); total -= l; } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            }
-        }
     }
 }

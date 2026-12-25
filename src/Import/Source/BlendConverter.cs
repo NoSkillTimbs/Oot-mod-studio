@@ -103,7 +103,7 @@ public static class BlendConverter
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{ScriptVersion}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
         Directory.CreateDirectory(CacheDir);
         string glb = Path.Combine(CacheDir, $"{Path.GetFileNameWithoutExtension(blend)}_{key}.glb");
-        if (File.Exists(glb) && new FileInfo(glb).Length > 0) { progress?.Report((0.1, "using the cached Blender conversion")); return Workspace.ImportCopies.Used(glb); }
+        if (File.Exists(glb) && new FileInfo(glb).Length > 0) { progress?.Report((0.1, "using the cached Blender conversion")); return Workspace.KeptFiles.Used(glb); }
         foreach (var old in Directory.EnumerateFiles(CacheDir, Path.GetFileNameWithoutExtension(blend) + "_*.glb*")) try { File.Delete(old); } catch { }
 
         string script = Path.Combine(CacheDir, "export_glb.py");

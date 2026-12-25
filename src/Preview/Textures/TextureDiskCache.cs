@@ -10,18 +10,15 @@ namespace OotModStudio.Preview.Textures;
 /// is the decoded RGBA byte for byte.
 ///
 /// Off until the app names a folder (<see cref="UseFolder"/>): tests and command-line tools don't write here. The
-/// folder is bounded (<see cref="MaxBytes"/>): the least recently used files go first. Writes happen in the background
+/// folder is bounded (<see cref="Workspace.KeptFiles"/>): the least recently used files go first. Writes happen in the background
 /// and never block a preview; a damaged or half-written file is simply a miss.
 public static class TextureDiskCache
 {
     const int Version = 1;
     const uint Magic = 0x43544D4F;   // "OMTC"
-    /// The most the folder may hold.
-    public static long MaxBytes { get; set; } = 1024L * 1024 * 1024;
+    internal static readonly Workspace.KeptFiles Kept = new(() => _folder, 1L << 30, Workspace.KeptFiles.Each(".tex"));
 
     static string? _folder;
-    static long _total = -1;   // bytes in the folder (-1: not counted yet)
-    static readonly object Gate = new();
     static readonly ConcurrentDictionary<string, Task> Pending = new(StringComparer.Ordinal);
 
     /// The folder in use, or null when the cache is off.
@@ -30,11 +27,7 @@ public static class TextureDiskCache
     /// Turns the cache on (or moves it) for this process.
     public static void UseFolder(string? folder)
     {
-        lock (Gate)
-        {
-            _folder = string.IsNullOrWhiteSpace(folder) ? null : folder;
-            _total = -1;
-        }
+        _folder = string.IsNullOrWhiteSpace(folder) ? null : folder;
     }
 
     /// The key of a texture: its name and a hash of the file's bytes as read (compressed or not).
@@ -69,7 +62,7 @@ public static class TextureDiskCache
                 int got = d.Unwrap(file.AsSpan((int)ms.Position), rgba);
                 if (got != len) return null;
             }
-            try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // recently used
+            Workspace.KeptFiles.Used(path);
             return new DecodedTexture(name, w, h, rgba, srgb, format);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or EndOfStreamException or ZstdException or InvalidDataException) { return null; }
@@ -102,33 +95,11 @@ public static class TextureDiskCache
                 w.Write(packed);
             }
             File.Move(tmp, path, overwrite: true);
-            long size = new FileInfo(path).Length;
-            lock (Gate)
-            {
-                if (_total < 0) _total = CountFolder();
-                else _total += size;
-                if (_total > MaxBytes) _total = Shrink((long)(MaxBytes * 0.8));
-            }
+            Kept.Added(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ZstdException)
         {
             try { File.Delete(tmp); } catch (Exception) { }
         }
-    }
-
-    static long CountFolder() => _folder is { } f && Directory.Exists(f) ? new DirectoryInfo(f).EnumerateFiles("*.tex").Sum(x => x.Length) : 0;
-
-    /// Deletes the least recently used files until the folder holds at most <paramref name="target"/> bytes.
-    static long Shrink(long target)
-    {
-        if (_folder is not { } f || !Directory.Exists(f)) return 0;
-        var files = new DirectoryInfo(f).EnumerateFiles("*.tex").OrderBy(x => x.LastWriteTimeUtc).ToList();
-        long total = files.Sum(x => x.Length);
-        foreach (var x in files)
-        {
-            if (total <= target) break;
-            try { x.Delete(); total -= x.Length; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-        return total;
     }
 }

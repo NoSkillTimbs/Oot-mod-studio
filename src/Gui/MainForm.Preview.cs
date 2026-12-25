@@ -59,7 +59,7 @@ public sealed partial class MainForm
 
     /// Light 3D (no MSAA, textures at most 1024 px, 30 fps): the setting when there is one (StudioConfig.Light3D), else
     /// on for PCs with little memory or a weak GPU (PreviewBudget.LightByDefault).
-    static bool WantsLight3D(bool? setting) => setting ?? PreviewBudget.LightByDefault(PreviewBudget.Ram, GlSupport.Renderer);
+    static bool WantsLight3D(bool? setting) => setting ?? PreviewBudget.LightByDefault(Workspace.MemoryPlan.Here.Ram, GlSupport.Renderer);
 
     /// Applies the light 3D setting now (Settings calls this after changing StudioConfig.Light3D): texture sizes and
     /// the frame rate change at once; MSAA changes for previews made after (each preview's context keeps its own).

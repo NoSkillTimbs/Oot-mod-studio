@@ -39,8 +39,32 @@ internal sealed class TalkCardsView : Control
     /// A line (or an answer) was picked; true: the caret goes into the editor.
     public event Action<string, bool>? LinePicked;
 
-    /// The reference of the line in the editor (marked in the list).
-    public string? Selected { get; private set; }
+    /// The line being edited, shared with the editor.
+    public OpenLine Open
+    {
+        get => _line;
+        set { _line.Changed -= OpenChanged; _line = value; _line.Changed += OpenChanged; OpenChanged(); }
+    }
+    OpenLine _line = new();
+    string? _selected; bool _asked;
+    /// The reference of the open line where these cards say it (it is marked); null: they don't.
+    public string? Selected
+    {
+        get
+        {
+            if (!_asked && Find != null) { _selected = _line.In(_cards, Find); _asked = true; }
+            return _selected;
+        }
+    }
+    void OpenChanged()
+    {
+        _asked = false; _selected = null;
+        AccessibleDescription = Selected == null ? null : _line.Line?.Preview;
+        Invalidate();
+    }
+
+    /// Other cards came and no line of them was picked or shown since.
+    public bool Fresh { get; private set; } = true;
     public IReadOnlyList<TalkCard> Cards => _cards;
 
     public TalkCardsView()
@@ -58,7 +82,7 @@ internal sealed class TalkCardsView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Theme.Changed -= Invalidate; Loc.Changed -= Relay; _bold.Dispose(); _tip.Dispose(); }
+        if (disposing) { _line.Changed -= OpenChanged; Theme.Changed -= Invalidate; Loc.Changed -= Relay; _bold.Dispose(); _tip.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -71,10 +95,11 @@ internal sealed class TalkCardsView : Control
         bool same = cards.Count > 0 && cards.Select(c => c.Key).SequenceEqual(_cards.Select(c => c.Key));
         _cards = cards;
         _empty = empty;
+        _asked = false; _selected = null;
         if (!same)
         {
             _open.Clear(); _picks.Clear();
-            Selected = _at = null;
+            _at = null; Fresh = true;
             if (_scrolls) _bar.Value = 0;
             if (cards.Count > 0) { _open.Add(cards[0].Key); if (cards[0].Parts.Count > 0) _open.Add(cards[0].Parts[0].Key); }
         }
@@ -297,17 +322,8 @@ internal sealed class TalkCardsView : Control
 
     void Pick(string reference, bool focus)
     {
-        Mark(reference);
+        Fresh = false;
         LinePicked?.Invoke(reference, focus);
-    }
-
-    /// Marks the line in the editor, without opening anything.
-    public void Mark(string? reference)
-    {
-        if (Selected == reference) return;
-        Selected = reference;
-        AccessibleDescription = reference == null ? null : Find?.Invoke(reference)?.Preview;
-        Invalidate();
     }
 
     /// Opens the card and part a line is in, with the answers that lead to it picked, and scrolls to it. False: no card
@@ -327,6 +343,7 @@ internal sealed class TalkCardsView : Control
             }
         }
         if (_items.FirstOrDefault(Has) is not { } it) return false;
+        Fresh = false;
         _at = it.Key;
         Into(it);
         Invalidate();

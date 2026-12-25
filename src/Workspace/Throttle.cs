@@ -18,21 +18,8 @@ public static class Throttle
     /// Logical processors the process may use.
     public static int Processors => Environment.ProcessorCount;
 
-    /// Less than 8 GB of RAM: fewer threads at once, and smaller caches (<see cref="MemoryBudget"/>).
-    public static bool LowMemory => TotalMemory < (8L << 30) - (512L << 20);   // "8 GB" machines report a little under 8
-
-    /// The RAM the process can count on (the GC's view: physical memory, or a container limit).
-    public static long TotalMemory
-    {
-        get
-        {
-            long b = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-            return b > 0 ? b : 8L << 30;
-        }
-    }
-
     /// Threads for CPU-bound work: ProcessorCount − 1, between 1 and 6 (2 with little RAM).
-    public static int Cpu => CpuFor(Processors, LowMemory);
+    public static int Cpu => CpuFor(Processors, MemoryPlan.Here.Small);
 
     internal static int CpuFor(int processors, bool lowMemory) => Math.Clamp(processors - 1, 1, lowMemory ? 2 : 6);
 
@@ -53,10 +40,6 @@ public static class Throttle
 
     /// <see cref="ParallelOptions"/> for reading the files under <paramref name="path"/>.
     public static ParallelOptions DiskOptions(string? path, CancellationToken ct = default) => new() { MaxDegreeOfParallelism = Disk(path), CancellationToken = ct };
-
-    /// A memory budget for a cache: <paramref name="share"/> of the RAM (1/16 → RAM/16), between
-    /// <paramref name="min"/> and <paramref name="max"/> bytes.
-    public static long MemoryBudget(int share, long min, long max) => Math.Clamp(TotalMemory / Math.Max(1, share), min, max);
 
     // ------------------------------------------------------------------ hard disk or not
 

@@ -18,7 +18,7 @@ public sealed partial class MainForm
         UnpackedCopies.Allow(() => _cfg.ModLibrary);
         Copies.Log = s => UI(() => Log(s, Tone.Info));
         Copies.CleanSoon();
-        if (!StudioConfig.RunningUnderTests) UnpackedCopies.Quietly(() => ImportCopies.Clean(now: false));
+        if (!StudioConfig.RunningUnderTests) UnpackedCopies.Quietly(() => KeptFiles.CleanApp(now: false));
         Preview.MemoryTidy.Start();   // what models and textures leave behind goes back to Windows when the app is idle
     }
 
@@ -40,8 +40,8 @@ public sealed partial class MainForm
         var copies = Copies;
         UnpackedCopies.Quietly(() =>
         {
-            bool own = copies == UnpackedCopies.App;   // the importers' copies are the app's own as well
-            long? freed = clean != null ? copies.Clean(now: true) + (own ? ImportCopies.Clean(now: true) : 0) : null; long size = copies.Size() + (own ? ImportCopies.Size() : 0);
+            bool own = copies == UnpackedCopies.App;   // what the app keeps to be quicker counts and goes too
+            long? freed = clean != null ? copies.Clean(now: true) + (own ? KeptFiles.CleanApp(now: true) : 0) : null; long size = copies.Size() + (own ? KeptFiles.SizeApp() : 0);
             UI(() =>
             {
                 _countingTemp = false; if (clean != null) clean.Enabled = true;

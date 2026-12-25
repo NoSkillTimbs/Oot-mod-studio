@@ -75,6 +75,17 @@ public sealed record PackEdit(string RomfsPath, byte[] Plain, Dictionary<string,
     /// The members being written: a copy of <see cref="Before"/> the swap adds to and replaces in.
     public Dictionary<string, byte[]> Files { get; } = new(Before, StringComparer.Ordinal);
 
+    /// Whether a member is one the app made for the model <paramref name="fmdb"/> (it names them after it). A build before this
+    /// one wrote it, already changed: a rewrite that started from it would make its change twice.
+    public static bool Made(string member, string fmdb)
+    {
+        string name = member[(member.LastIndexOf('/') + 1)..];
+        return name.StartsWith(fmdb + ".", StringComparison.Ordinal) || name.StartsWith(fmdb + "_", StringComparison.Ordinal);
+    }
+
+    /// The member a rewrite starts from: the one in use, unless the app made it; then the <paramref name="game"/>'s own.
+    public static string StartOf(string member, string fmdb, string? game) => game != null && Made(member, fmdb) ? game : member;
+
     public byte[] Write() => Catalog.ActorPacks.WriteSarc(Plain, Files);
 }
 

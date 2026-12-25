@@ -1,19 +1,19 @@
 namespace OotModStudio.Preview;
 
-/// How the preview draws one of the game's eye layers (preview only: nothing here is written into mods). The numbers are
-/// the drawing pass and what the shader's uEyeLayer asks for.
+/// How the preview draws one of the game's eye layers (preview only: nothing here is written into mods); when
+/// each is drawn: <see cref="EyeLayers.Passes"/>.
 public enum EyeLayer
 {
     /// Not an eye overlay: drawn as every other material (the iris Mt_Eye_Inner is one of these).
-    None = 0,
+    None,
     /// The lid's shadow (Mt_EyeShadow / Mt_Eye_Shadow): its albedo is a red-channel MASK, not a colour. Drawn as a
     /// near-black overlay whose opacity is the mask's red x <see cref="EyeLayers.ShadowStrength"/>.
-    Shadow = 1,
+    Shadow,
     /// The clear cornea shell (Mt_Eye_Outer) with no colour texture: drawn see-through with a small glossy rim.
-    Cornea = 2,
+    Cornea,
     /// A lid shadow whose mask the game doesn't have (a dozen townspeople's): there is nothing to draw. As a plain
     /// surface it would lie over the eye as a white sheet.
-    Nothing = 3,
+    Nothing,
 }
 
 /// The game's eyes are three layers its shader composes (iris, clear cornea shell, lid-shadow mask). Drawn as plain
@@ -22,6 +22,10 @@ public enum EyeLayer
 /// the shadow needs an albedo whose green and blue are (near) zero across the image; the cornea needs no albedo.
 public static class EyeLayers
 {
+    /// The drawing passes in their order: the layer drawn in each, and what the shader's uEyeLayer is then. A layer without
+    /// a pass (<see cref="EyeLayer.Nothing"/>) isn't drawn.
+    public static readonly (EyeLayer Layer, int Shader)[] Passes = [(EyeLayer.None, 0), (EyeLayer.Shadow, 1), (EyeLayer.Cornea, 2)];
+
     /// Opacity of the shadow where its mask is full (VideoMocap's strength).
     public const float ShadowStrength = 0.6f;
     /// The shadow's colour (linear RGB; VideoMocap's diffuse 0.02, 0.02, 0.03).
