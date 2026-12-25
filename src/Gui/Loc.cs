@@ -10,7 +10,7 @@ namespace OotModStudio.Gui;
 /// Controls are translated in place (<see cref="Attach"/>): each keeps its English text, so switching language always
 /// starts from English, and a text the app sets later is translated as it is set.
 /// </summary>
-public static class Loc
+public static partial class Loc
 {
     /// Every language the game was released in (N64, GameCube, Wii, 3DS and Switch releases, the iQue Player's Chinese
     /// included). Code, the language's own name. The order is the data's column order (LocData.Table, English left out).
@@ -33,10 +33,11 @@ public static class Loc
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(english))]
     public static string? T(string? english)
     {
-        if (Current == "en" || string.IsNullOrEmpty(english) || english == AppName) return english;
+        if (string.IsNullOrEmpty(english) || english == AppName) return english;
+        if (Current == "en") return QuotedButtons(english, english);
         string lang = Current;
         if (_cache.TryGetValue((lang, english), out var had)) return had;
-        string result = Translate(english, 0);
+        string result = QuotedButtons(english, Translate(english, 0));
         if (_cache.Count > 20_000) _cache.Clear();
         _cache[(lang, english)] = result;
         return result;
@@ -212,6 +213,7 @@ public static class Loc
             c.TextChanged += (_, _) => Fit(c);
             c.SizeChanged += (_, _) => Fit(c);
         }
+        if (c is Button) c.MouseEnter += (_, _) => Help(c);
         Apply(c);
         Fit(c);
     }
@@ -287,7 +289,7 @@ public static class Loc
             {
                 var now = c.Text ?? "";
                 if (!(o.Text != null && now == o.TextShown)) o.Text = now;
-                if (o.Text is { Length: > 0 } en) { Seen(en); var t = T(en); if (c.Text != t) c.Text = t; o.TextShown = t; }
+                if (o.Text is { Length: > 0 } en) { Seen(en); var t = c is Button && ButtonFor(en) is { } b ? b.Label : T(en); if (c is Button btn && ButtonFor(en) != null) Shrinks(btn); if (c.Text != t) { c.Text = t; if (c is Button) c.Parent?.PerformLayout(c, "Text"); } o.TextShown = t; if (c is Button) Help(c); }
             }
             if (c is not LanguageButton && !string.IsNullOrEmpty(c.AccessibleName))
             {

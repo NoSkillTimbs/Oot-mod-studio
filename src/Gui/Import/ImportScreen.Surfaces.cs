@@ -179,7 +179,7 @@ public sealed partial class ImportScreen
         int current = targets.FindIndex(t => t.Name == now.Borrowed);
         var labels = MaterialLabels([.. targets.Select(t => t.Name)]);
         var material = Combo("Material", labels.Select((l, i) => no[i] is { } r ? $"{l} - can't: {r}" : l), current);
-        var tip = new ToolTip();
+        var tip = new OwnedToolTip();
         material.Disposed += (_, _) => tip.Dispose();
         if (current >= 0) tip.SetToolTip(material, $"The game's {targets[current].Name}");
         material.SelectionChangeCommitted += async (_, _) =>

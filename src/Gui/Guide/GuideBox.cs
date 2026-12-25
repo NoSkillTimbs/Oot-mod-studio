@@ -76,7 +76,7 @@ public sealed class GuideBox : Form
     {
         int width = Math.Min(Px(card.Width), room), inner = width - Px(48);
         var title = new GuideText(Loc.T(card.Title), _title, _title, inner - Px(40));
-        var body = new GuideText(Loc.T(card.Body), _body, _bold, inner - Px(12));
+        var body = new GuideText(Loc.T(Loc.ButtonNames(card.Body)), _body, _bold, inner - Px(12));
         int y = Px(20), titleY = y;
         y += title.Height - Px(3);
         y += Px(8);

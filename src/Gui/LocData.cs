@@ -11,9 +11,11 @@ static partial class LocData
         Add(t);
         AddGuide(t);
         AddMore(t);
+        AddButtons(t);
         return t;
     }
     static partial void Add(Dictionary<string, string[]> t);
     static partial void AddGuide(Dictionary<string, string[]> t);
     static partial void AddMore(Dictionary<string, string[]> t);
+    static partial void AddButtons(Dictionary<string, string[]> t);
 }

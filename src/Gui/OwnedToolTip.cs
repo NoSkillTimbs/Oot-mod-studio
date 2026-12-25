@@ -14,6 +14,14 @@ namespace OotModStudio.Gui;
 public sealed class OwnedToolTip : ToolTip
 {
     int _disposed;
+    static readonly List<WeakReference<OwnedToolTip>> _all = [];
+    public OwnedToolTip() { lock (_all) { _all.RemoveAll(w => !w.TryGetTarget(out var t) || t.IsDisposed); _all.Add(new(this)); } }
+
+    /// Some other tooltip of the window already says something for this control.
+    public static bool AnotherHas(Control control, OwnedToolTip than)
+    {
+        lock (_all) return _all.Any(w => w.TryGetTarget(out var t) && t != than && !t.IsDisposed && t._english.TryGetValue(control, out _));
+    }
 
     /// Disposed (its owner is gone): it takes no more tips.
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
