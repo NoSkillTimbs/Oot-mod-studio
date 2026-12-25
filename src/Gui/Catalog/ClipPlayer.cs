@@ -149,7 +149,6 @@ public sealed class ClipPlayer
     public bool Playing { get; private set; }
     public float Frame { get; private set; }
     public int FrameCount => _clip?.FrameCount ?? 0;
-    public string CounterText => _counter.Shown;
 
     // ------------------------------------------------------------------ operations
 
@@ -419,7 +418,7 @@ public sealed class ClipPlayer
         Viewport.MapOverride = _faceClip?.MapOverride(Frame, cats);
         // Visibility: the model's defaults on every frame, then what the clip's visibility track lists.
         Viewport.HiddenBones.Clear();
-        Viewport.HiddenBones.UnionWith(m.HiddenFor(BallForm.Checked));
+        Viewport.HiddenBones.UnionWith(m.PreviewHidden(BallForm.Checked));
         _vis?.ApplyOver(Viewport.HiddenBones, Frame);
         int f = (int)Frame;
         if (_scrub.Value != Math.Min(f, _scrub.Maximum)) _scrub.Value = Math.Clamp(f, 0, _scrub.Maximum);
@@ -431,7 +430,7 @@ public sealed class ClipPlayer
     {
         if (Viewport == null || Model == null) return;
         Viewport.HiddenBones.Clear();
-        foreach (var b in Model.HiddenFor(BallForm.Checked)) Viewport.HiddenBones.Add(b);
+        foreach (var b in Model.PreviewHidden(BallForm.Checked)) Viewport.HiddenBones.Add(b);
         Viewport.Invalidate();
     }
 

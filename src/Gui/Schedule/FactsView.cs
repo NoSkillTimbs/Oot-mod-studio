@@ -36,9 +36,12 @@ public sealed class FactsView : Control
     /// A link fact was clicked: its label.
     public event Action<string>? LinkClicked;
 
+    /// One line shown in place of the facts, which stay in the tooltip and in <see cref="Control.Text"/>.
+    public string? Brief { get; set; }
+
     int Line => Math.Max(TextRenderer.MeasureText("Ag", Font).Height, 16) + 2;
 
-    int RowAt(int y) => y < Padding.Top ? -1 : (y - Padding.Top) / Line is var i && i < _facts.Count ? i : -1;
+    int RowAt(int y) => Brief != null || y < Padding.Top ? -1 : (y - Padding.Top) / Line is var i && i < _facts.Count ? i : -1;
     bool LinkAt(int y) => RowAt(y) is var i && i >= 0 && _facts[i].Label.Length > 0 && IsLink?.Invoke(_facts[i].Label) == true;
 
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = LinkAt(e.Y) ? Cursors.Hand : Cursors.Default; }
@@ -52,7 +55,7 @@ public sealed class FactsView : Control
 
     void Fit()
     {
-        int h = Math.Max(Line, _facts.Count * Line + Padding.Vertical);
+        int h = Math.Max(Line, (Brief != null ? 1 : _facts.Count) * Line + Padding.Vertical);
         if (Dock is DockStyle.Top or DockStyle.Bottom or DockStyle.None && Height != h) Height = h;
     }
 
@@ -63,6 +66,7 @@ public sealed class FactsView : Control
         e.Graphics.Clear(Parent?.BackColor is { A: 255 } b ? b : Theme.Back);
         int y = Padding.Top, lw = LabelWidth, line = Line;
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+        if (Brief != null) { TextRenderer.DrawText(e.Graphics, Loc.T(Brief), Font, new Rectangle(Padding.Left, y, Math.Max(10, Width - Padding.Horizontal), line), Theme.Muted, flags); return; }
         foreach (var (label, value) in _facts)
         {
             if (label.Length > 0)

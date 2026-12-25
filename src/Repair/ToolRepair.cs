@@ -154,7 +154,7 @@ public static class ToolRepair
 
     static string? LastGood(RequiredTool t) => RepairPaths.In(Path.Combine("last-good", t == RequiredTool.Toolbox ? "toolbox" : "calculator"));
 
-    static string[] FilesOf(RequiredTool t) => t == RequiredTool.Toolbox ? [.. RequiredTools.ToolboxDlls, RequiredTools.SwizzleDll] : RequiredTools.CalculatorDlls;
+    static string[] FilesOf(RequiredTool t) => t == RequiredTool.Toolbox ? RequiredTools.ToolboxDlls : RequiredTools.CalculatorDlls;
 
     /// The kept libraries of a tool, when they are whole; null otherwise.
     internal static string? KeptLibraries(RequiredTool t) => LastGood(t) is { } d && FilesOf(t).All(f => File.Exists(Path.Combine(d, f))) ? d : null;
@@ -164,14 +164,14 @@ public static class ToolRepair
     {
         if (!tool.Ready || tool.Fallback != null || tool.Folder is not { } from || LastGood(tool.Tool) is not { } to) return;
         string key = "libraries:" + tool.Tool;
-        string? Source(string f) => f == RequiredTools.SwizzleDll ? RequiredTools.SwizzleIn(from) : Path.Combine(from, f);
+        string Source(string f) => Path.Combine(from, f);
         string stamp = string.Join(";", FilesOf(tool.Tool).Select(f => KnownGood.StampOf(Source(f))));
         if (KnownGood.Get(key)?.Stamp == stamp && KeptLibraries(tool.Tool) != null) return;
         string tmp = to + "." + Guid.NewGuid().ToString("N")[..8];
         try
         {
             Directory.CreateDirectory(tmp);
-            foreach (var f in FilesOf(tool.Tool)) File.Copy(Source(f) ?? throw new FileNotFoundException(f), Path.Combine(tmp, f));
+            foreach (var f in FilesOf(tool.Tool)) File.Copy(Source(f), Path.Combine(tmp, f));
             if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
             Directory.Move(tmp, to);
             KnownGood.Set(key, new(tool.Path ?? from, KnownGood.VersionOf(tool.Path), stamp));

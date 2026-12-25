@@ -9,7 +9,7 @@ public static class PreviewScene
     {
         if (textures != null && !ReferenceEquals(vp.Textures, textures)) vp.Textures = textures;
         vp.HiddenBones.Clear();
-        if (model != null) vp.HiddenBones.UnionWith(model.DefaultHidden);
+        if (model != null) vp.HiddenBones.UnionWith(model.PreviewHidden());
         vp.Model = model;
     }
 }

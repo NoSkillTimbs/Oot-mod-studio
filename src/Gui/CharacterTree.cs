@@ -90,11 +90,14 @@ public static partial class CharacterNames
 /// Keys: Up/Down move, Right opens, Left closes or goes to the parent, Enter or Space folds a heading.
 public class FoldingTree : ListBox
 {
+    /// Draws a small picture before a name (null: the rows are words only). A name with variants shows its first one's.
+    internal Action<Graphics, TreeEntry, Rectangle>? DrawPicture { get; set; }
+
     enum Kind { Heading, Name, Item, Section }
     sealed class Row
     {
         public Kind Kind; public string Text = ""; public string Key = ""; public int Depth; public string Right = "";
-        public TreeEntry? Entry; public bool Open;
+        public TreeEntry? Entry, First; public bool Open;
         public override string ToString() => Text;
     }
 
@@ -286,7 +289,7 @@ public class FoldingTree : ListBox
                 }
                 string nk = "N:" + group + "/" + name;
                 bool no = searching || _open.Contains(nk);
-                rows.Add(new Row { Kind = Kind.Name, Text = name, Key = nk, Depth = 1, Right = "×" + variants.Count, Open = no });
+                rows.Add(new Row { Kind = Kind.Name, Text = name, Key = nk, Depth = 1, Right = "×" + variants.Count, Open = no, First = variants[0] });
                 if (no) foreach (var e in variants) rows.Add(new Row { Kind = Kind.Item, Text = e.Variant.Length > 0 ? e.Variant : name, Key = ItemKey(e), Depth = 2, Right = e.Right, Entry = e });
             }
         }
@@ -424,6 +427,13 @@ public class FoldingTree : ListBox
         if (heading)
         {
             x += Chevron(g, x, b.Y + b.Height / 2f, r.Open, Theme.Text);
+        }
+        if (DrawPicture != null && r.Kind is Kind.Item or Kind.Name && (r.Entry ?? r.First) is { } pictured)
+        {
+            int side = b.Height - Math.Max(2, s / 2);
+            if (r.Kind == Kind.Item) x -= r.Depth * s;      // the picture stands out by itself: less indent, more room for the name
+            DrawPicture(g, pictured, new Rectangle(x, b.Y + (b.Height - side) / 2, side, side));
+            x += side + s;
         }
         int rw = r.Right.Length > 0 ? TextRenderer.MeasureText(g, r.Right, Font).Width : 0;
         if (rw > 0) TextRenderer.DrawText(g, r.Right, Font, new Rectangle(b.Right - rw - s, b.Y, rw, b.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.Right);

@@ -72,9 +72,6 @@ public sealed class GameZstd : IDisposable
     internal static int LargeFile = 1 << 20;   // a test compares with files packed the slow way
     readonly byte[]? _zsDictionary;   // the one the game packs *.zs with
 
-    /// How many dictionaries the pack held.
-    public int DictionaryCount => _byId.Count;
-
     public static bool IsZstd(ReadOnlySpan<byte> d) => d.Length >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(d) == 0xFD2FB528;
 
     /// The dictionary a frame names (0: none).

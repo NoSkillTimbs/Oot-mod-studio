@@ -9,7 +9,7 @@ namespace OotModStudio.Import.Write;
 /// header + memory pool storage, _STR, _DIC, BRTI (flags 9, 2D, access 0x21, layout2 0x100C9, alignment 512),
 /// mip pointers, BRTD data at a 4096-aligned offset, then the _RLT table. Image data is Orin block-linear with a
 /// block height of one GOB (BlockHeightLog2 0, as vanilla albedos), each mip padded to 64 bytes x 8 block rows.
-/// Swizzling is the exact inverse of the decoder's deswizzle (tegra_swizzle_x64.dll), so what the app's
+/// Swizzling is the exact inverse of the decoder's deswizzle (TegraSwizzle), so what the app's
 /// TextureDecoder shows is what the game reads.
 public static class BntxBuilder
 {

@@ -2,13 +2,13 @@ using OotModStudio.Dialogue;
 
 namespace OotModStudio.Gui.Schedule;
 
-/// The filter chips above the Lines list: All / Everyday / Masks / Quest steps / Changed lines, each with its count;
+/// The filter chips above the Lines list: All / Everyday / Quest steps / Masks / Changed lines, each with its count;
 /// one is chosen at a time. Mouse: click; keyboard: Left/Right move, Space or Enter chooses. Painted from
 /// <see cref="Theme"/> (the chosen one gold-edged with a tick).
 internal sealed class LinesChips : Control
 {
     public static readonly (LinesChip Chip, string Text)[] All =
-        [(LinesChip.All, "All"), (LinesChip.Everyday, "Everyday"), (LinesChip.Masks, "Masks"), (LinesChip.QuestSteps, "Quest steps"), (LinesChip.Changed, "Changed lines")];
+        [(LinesChip.All, "All"), (LinesChip.Everyday, "Everyday"), (LinesChip.QuestSteps, "Quest steps"), (LinesChip.Masks, "Masks"), (LinesChip.Changed, "Changed lines")];
 
     LinesChip _chosen = LinesChip.All;
     int _focus;
@@ -39,18 +39,6 @@ internal sealed class LinesChips : Control
 
     /// What a chip reads ("Masks 13").
     public string TextOf(LinesChip chip) => All.First(c => c.Chip == chip).Text + (chip != LinesChip.All && _counts.TryGetValue(chip, out int n) ? " " + n : "");
-
-    /// The width the chips need in one row.
-    public int NeededWidth
-    {
-        get
-        {
-            _bold ??= new Font(Font, FontStyle.Bold);
-            int w = 0;
-            foreach (var (chip, _) in All) w += ChipWidth(chip) + 6;
-            return w;
-        }
-    }
 
     int ChipWidth(LinesChip chip)
     {

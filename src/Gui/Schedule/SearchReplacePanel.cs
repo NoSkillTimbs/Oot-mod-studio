@@ -77,7 +77,6 @@ internal sealed class SearchReplacePanel : UserControl
     internal string BannerText => _bannerText.Text;
     internal string FootText => _foot.Text;
     internal string TitleText => _title.Text;
-    internal string SubText => _sub.Text;
     internal bool NoResultsShown => _none.Visible;
     internal string NoResultsText => _noneTitle.Text + " " + _noneSub.Text;
     internal SearchResultsList ResultsList => _list;

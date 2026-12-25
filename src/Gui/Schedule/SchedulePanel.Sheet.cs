@@ -26,10 +26,11 @@ public sealed partial class SchedulePanel
     bool _asTextOn;
 
     // ---- the step view's own controls (the rest are SchedulePanel.cs's)
-    /// "Where it stands" and "Rows": their captions in one column, the chips beside them.
-    readonly Panel _standsRow = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 2, 0, 0) };
-    string _chipsFor = "";
-    ActionRow? _animRow;
+    readonly Button _changeAnim = new() { Text = "Change animation…", AutoSize = true }, _changePlace = new() { Text = "Change place…", AutoSize = true },
+        _importIdle = new() { Text = "Import animation…", AutoSize = true, Enabled = false };
+    ActionRow? _animRow, _linkRow;
+    /// "Change animation…" was pressed: what the step plays, Change, Import and the rest show under it.
+    bool _animOpen;
 
     // ---- the place view
     string? _placeKey;
@@ -93,30 +94,24 @@ public sealed partial class SchedulePanel
         // (moving a step is the toolbar's "Move ▸")
         var animRow = _animRow = new ActionRow(Lbl("Plays"), _anim, _apply) { Folds = true, Tips = _tips, Padding = new Padding(0, 3, 0, 3) }.More(_importDay, _keep).More(_remove);
         var saysBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 0) };
-        _says.Columns.Add("Conversation", 140); _says.Columns.Add("Line", 260);
-        _openLine.Text = "All lines ›";
-        // "All lines ›" at the right of the list's title (the list keeps the height)
-        var saysHead = new Panel { Dock = DockStyle.Top, Height = 30 };
-        _saysTitle.Dock = DockStyle.Fill;
-        _openLine.Dock = DockStyle.Right;
-        saysHead.Controls.Add(_saysTitle);
-        saysHead.Controls.Add(_openLine);
-        saysBox.Controls.Add(_says);
-        saysBox.Controls.Add(saysHead);
+        saysBox.Controls.Add(_cards);
+        saysBox.Controls.Add(_saysTitle);
+        var linkRow = _linkRow = new ActionRow(_changeAnim, _changePlace, _importIdle) { Folds = true, Tips = _tips, Padding = new Padding(0, 3, 0, 3) };
         _report.Dock = DockStyle.Bottom; _report.Height = 0;
         _report.TextChanged += (_, _) => _report.Height = _report.TextLength == 0 ? 0 : 60;
-        // docked last-to-first: the title, the facts, what it plays, where it stands, its rows; the lines fill the rest
+        // docked last-to-first: the title, what it does and where, the two buttons, what "Change animation…" opens; the
+        // conversations fill the rest
         nodePage.Controls.Add(saysBox);
         nodePage.Controls.Add(_report);
-        nodePage.Controls.Add(_standsRow);
         nodePage.Controls.Add(animRow);
+        nodePage.Controls.Add(linkRow);
         nodePage.Controls.Add(_nodeSub);
         nodePage.Controls.Add(_nodeTitle);
-        saysBox.Resize += (_, _) => FitColumns(_says, 140);
-        WireSays(_says);
-        _says.SelectedIndexChanged += (_, _) => _openLine.Enabled = _says.SelectedItems.Count > 0;
-        _openLine.Click += (_, _) => OpenSaid();
-        _tips.SetToolTip(_openLine, "Shows the picked line among all the character's lines (the Lines view)");
+        _changeAnim.Click += (_, _) => { if (_animOpen) { _animOpen = false; AfterNode(); } else ChangeWhatItPlays(); };
+        _changePlace.Click += (_, _) => { if (StepPlace() is { } p) ShowPlaceView(p.Key); else OpenDrawer(MoveSide.Place); };
+        _importIdle.Click += (_, _) => ImportAnimation();
+        _tips.SetToolTip(_changeAnim, "What this step plays: another of the character's animations, or one you import");
+        _tips.SetToolTip(_changePlace, "Where the character stands: this place and its lines, its other places, and moving it to a new one");
 
         _nodeSub.IsLink = l => l == "Place" && StepPlace() != null;
         _nodeSub.LinkClicked += _ => { if (StepPlace() is { } p) ShowPlaceView(p.Key); };
@@ -213,7 +208,7 @@ public sealed partial class SchedulePanel
 
     void ViewNote(bool lines) => _viewNote.Text = lines
         ? "Every line, in sections. The line editor is on the right; Esc comes back to the day."
-        : "Click a step, a row's name on the timeline or a place: it shows here. A line you pick opens in the editor on the right.";
+        : "Pick a step on the timeline to see what is said then. Double-click a spot on it to add a step there.";
 
     void WireSays(ListView list)
     {
@@ -479,28 +474,28 @@ public sealed partial class SchedulePanel
         if (_placePage == null) return;
         bool has = _timeline.Selected != null && _timeline.SelectedSchedule != null;
         _drawerKeep.Enabled = has;
-        // the step view: what it plays and its buttons; nothing selected: where it stands and its rows (4.1, 4.4)
-        if (_animRow is { } row) foreach (Control c in row.Controls) if (c != _importDay && c != row.MoreButton) row.Show(c, has);
-        _standsRow.Visible = !has;
+        // a step: its two buttons, and what "Change animation…" opened; nothing selected: the import and the place
+        if (!has) _animOpen = false;
+        _linkRow!.Show(_changeAnim, has);
+        _linkRow.Show(_importIdle, !has);
+        _changePlace.Enabled = _current != null;
+        if (_animRow is { } row)
+        {
+            row.Visible = _animOpen;
+        }
         _drawerRemove.Enabled = _remove.Enabled;
-        FillChips();
         _nodeSub.Invalidate();
         if (_drawerOpen && _drawerSide == MoveSide.Step) FillMoveStep();
     }
 
-    /// "Where it stands" and "Rows": a button for each place and each row of the character's day (the keyboard's way
-    /// to the place and row views; the mouse can also click the facts' Place or a row's name on the timeline).
-    void FillChips()
+    /// Opens what the step plays, ready to pick another (the button, Enter on a step, the timeline's menu).
+    void ChangeWhatItPlays()
     {
-        var day = _current == null ? null : Day();
-        var places = day?.Places.GroupBy(p => p.Key).Select(g => g.First()).ToList() ?? [];
-        var rows = day?.Rows.Where(r => _timeline.TableFilter?.Invoke(_current!, r.Table) ?? true).ToList() ?? [];
-        string sig = (_current?.Name ?? "") + "|" + string.Join(";", places.Select(p => p.Key + p.InGame + p.Unsaved)) + "|" + string.Join(";", rows.Select(r => r.Table.Index + (r.Area ?? r.Label)));
-        if (sig == _chipsFor) return;
-        _chipsFor = sig;
-        Chips(_standsRow,
-            ("Where it stands", places.Select(p => ("⌂ " + p.Where + (p.InGame ? "" : " · moved"), NpcDay.PlaceDetail(p), (Action)(() => ShowPlaceView(p.Key))))),
-            ("Rows", rows.Select(r => (Short(r.Area ?? r.Label, 26), $"{r.Area ?? r.Label}: its condition, its steps and its lines", (Action)(() => ShowRowView(_current!, r.Table.Index))))));
+        ShowPage(0);
+        ShowInspector(InspectorView.Step);
+        _animOpen = true;
+        AfterNode();
+        _anim.Focus(); _anim.SelectAll();
     }
 
     /// Rows of a caption and its chips, in place of the ones that were there; more chips than fit go on under the first.
@@ -615,12 +610,19 @@ public sealed partial class SchedulePanel
     internal string PlaceViewName => _placeName.Text;
     internal string PlaceViewDetail => _placeDetail.Text;
     internal IReadOnlyList<(string Label, string Value)> PlaceViewFacts => _placeFacts.Facts;
-    internal IReadOnlyList<string> PlaceViewLines => _placeSays.Items.Cast<ListViewItem>().Select(i => i.SubItems[1].Text).ToList();
     /// Picks a line of a list in the inspector as a click does (tests): 0 the step's "Says on this row", 1 the place's
     /// lines, 2 the row's.
     internal void PickInspectorLine(int list, int index)
     {
-        var l = list switch { 1 => _placeSays, 2 => _rowSays, _ => _says };
+        if (list == 0)
+        {
+            if (_saysRow is not { } r || _dialogue.LinesOfRow(r.Character, r.Schedule, r.Table).ElementAtOrDefault(index) is not { Label: { } label } said) return;
+            if (_cards.Cards.SelectMany(c => c.Talk.Rows).Select(x => x.Reference).FirstOrDefault(x => x != null && _dialogue.LineOf(x) is { } line && line.File == said.File && line.Label == label) is not { } reference) return;
+            _cards.Reveal(reference); _cards.Mark(reference);
+            EditCardLine(reference, focus: false);
+            return;
+        }
+        var l = list == 1 ? _placeSays : _rowSays;
         if (index < 0 || index >= l.Items.Count) return;
         l.SelectedIndices.Clear();
         l.Items[index].Selected = true;
@@ -695,10 +697,8 @@ public sealed partial class SchedulePanel
         return o;
     }
 
-    internal string RowViewName => _rowName.Text;
     internal string RowViewSentence => _rowSentence.Text;
     internal IReadOnlyList<string> RowViewSteps => _rowSteps.Items.Cast<ListViewItem>().Select(i => i.SubItems[0].Text + " " + i.SubItems[1].Text).ToList();
-    internal IReadOnlyList<string> RowViewLines => _rowSays.Items.Cast<ListViewItem>().Select(i => i.SubItems[1].Text).ToList();
 
     // ------------------------------------------------------------------ the Move drawer (R7)
 

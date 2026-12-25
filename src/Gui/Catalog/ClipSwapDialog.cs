@@ -111,7 +111,6 @@ public sealed class ClipSwapDialog : FooterDialog
     public string NoteText => _note.Text;
     public string SharedText => _shared.Text;
     public Button ReplaceButton => _replace;
-    public Button FromFileButton => _file;
 
     void Fill()
     {

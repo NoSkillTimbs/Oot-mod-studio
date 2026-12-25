@@ -126,8 +126,7 @@ public sealed partial class AnimImportForm : ImportWindow
         _several.Visible = _named.Visible = _hkx.Visible = false;
 
         // ---- the preview, with how to start while there is no animation yet
-        _empty.Controls.AddRange([new Label { Text = "Drop an animation here", AutoSize = true, Font = Theme.UiFont(15f, FontStyle.Bold), Anchor = AnchorStyles.None },
-            new Label { Text = "FBX, glTF, DAE, Blender or .hkx", AutoSize = true, Tag = "muted", Anchor = AnchorStyles.None }]);
+        _empty.Controls.AddRange([new Label { Text = "Import or Drag animation file here", AutoSize = true, Font = Theme.UiFont(15f, FontStyle.Bold), Anchor = AnchorStyles.None }]);
         Frame.Stage.Controls.Add(_empty);
         Frame.Stage.Layout += (_, _) => _empty.Location = new Point((Frame.Stage.Width - _empty.Width) / 2, (Frame.Stage.Height - _empty.Height) / 2);
         var bar = new Panel { Dock = DockStyle.Fill, Tag = "card", Padding = new Padding(6, 4, 6, 4) };

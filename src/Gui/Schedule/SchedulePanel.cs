@@ -104,11 +104,11 @@ public sealed partial class SchedulePanel : UserControl
     readonly Button _apply = new() { Text = "Change", AutoSize = true };
     readonly Button _keep = new() { Text = "Keep a copy in storage", AutoSize = true };
     readonly Button _remove = new() { Text = "Remove piece", AutoSize = true };
-    /// The inspector's "Says on this row" (day sheet R4): the lines the selected step's row says; double-click (or
-    /// Enter, or "Open line") opens one in the line editor on the Lines page.
-    readonly Label _saysTitle = new() { Dock = DockStyle.Top, Height = 22, Text = "SAYS ON THIS ROW", TextAlign = ContentAlignment.BottomLeft, Tag = "gold", UseMnemonic = false };
-    readonly ListView _says = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, BorderStyle = BorderStyle.None };
-    readonly Button _openLine = new() { Text = "Open line ›", AutoSize = true, Dock = DockStyle.Bottom, Enabled = false };
+    /// What the selected step's row says, as conversation cards; a line picked there opens in the editor beside them.
+    readonly Label _saysTitle = new() { Dock = DockStyle.Top, Height = 22, Text = "CONVERSATIONS", TextAlign = ContentAlignment.BottomLeft, Tag = "gold", UseMnemonic = false };
+    readonly TalkCardsView _cards = new() { Dock = DockStyle.Fill };
+    readonly HeadPictures _heads;
+    readonly AddStepPanel _addStep = new();
     readonly TextBox _report = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
     readonly TextBox _details = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f), BorderStyle = BorderStyle.None };
     /// The one sheet's "Day | Lines" switch (day sheet option A, owner's answer P14): Day (the inspector and the line
@@ -174,7 +174,6 @@ public sealed partial class SchedulePanel : UserControl
     /// (one location, or none). <see cref="_slots"/>: every slot of the character shown.
     LocationSlot? _slot;
     IReadOnlyList<LocationSlot> _slots = [];
-    internal LocationSlot? CurrentSlot => _slot;
     internal IReadOnlyList<LocationSlot> CurrentSlots => _slots;
 
     /// A slot row's tag in the Characters list: equal by schedule and slot key (the slots are worked out again on every fill).
@@ -245,6 +244,7 @@ public sealed partial class SchedulePanel : UserControl
             ShowWritten = () => _tools.Press(_shown),
         };
         _rail.Closed += () => SetRail(false);
+        _heads = new HeadPictures(studio, this);
         _portrait = new CharacterPortrait(studio) { Dock = DockStyle.Left, Width = 58, ShowName = false, Padding = new Padding(0) };
         _timelineRow.Controls.Add(_timeline);
         var names = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 0, 0) };
@@ -355,22 +355,30 @@ public sealed partial class SchedulePanel : UserControl
         _write.Click += (_, _) => Write();
         _shown.Click += (_, _) => { try { if (_writtenFolder != null && Directory.Exists(_writtenFolder)) System.Diagnostics.Process.Start("explorer.exe", $"\"{_writtenFolder}\""); } catch (Exception ex) { _status.Text = "Couldn't open the folder: " + ex.Message; } };
 
-        _timeline.SelectionChanged += () => { ShowInspector(InspectorView.Step); ShowNode(); };
+        _timeline.SelectionChanged += () => { _addStep.Hide(); ShowInspector(InspectorView.Step); ShowNode(); OpenFirstLine(); };
         _timeline.RowHeaderClicked += (s, t) => { if (s == _current || s == _timeline.Pinned) ShowRowView(s, t.Index); };
         _timeline.PlayheadChanged += PlayheadMoved;
         _timeline.NodeDropped += Dropped;
         _timeline.StartMoved += (key, minute) => Show(_session.MoveStart(key, minute), (key.Schedule, key.Table, minute));
         _timeline.DeleteRequested += RemoveSelected;
-        _timeline.NodeActivated += () => { _tabs.Selected = 0; _anim.Focus(); _anim.SelectAll(); };
+        _timeline.NodeActivated += ChangeWhatItPlays;
+        _timeline.AddRequested += AskNewStep;
+        _addStep.Accepted += AddStep;
+        Controls.Add(_addStep);
+        _cards.Find = _dialogue.LineOf;
+        _cards.PlaysOnce = _dialogue.PlaysOnce;
+        _cards.DrawHead = _dialogue.DrawHead = _heads.Draw;
+        _cards.LinePicked += EditCardLine;
+        _dialogue.PlaceInCards = PlaceInCards;
+        _dialogue.StepLine += by => _cards.Go(by);
+        _heads.Changed += () => { _list.Invalidate(); _cards.Invalidate(); _dialogue.HeadChanged(); };
+        _list.DrawPicture = (g, e, r) => { if (((e.Tag as SlotTag)?.Schedule ?? e.Tag as CharacterSchedule) is { } who) _heads.Draw(g, who.Character, r); };
         _timeline.UnpinRequested += () => { _timeline.Pinned = null; PinChanged(); };
         // the hint row shows only while it says something about what is being done (a drag): its usual words are the
         // timeline's tooltip and the "?" beside the timeline's buttons
         _timeline.Hint += h => { _hint.Text = h ?? IdleHint; _hint.Visible = h != null && _tabs.Selected != 1; };
         _timeline.ContextRequested += ShowMenu;
         _timeline.LabelOf = (s, anim) => Facts(s.Character)?.BoundClip(anim);
-        // a switched-on mod showing another character in one's place: the headshot and the Places spots say so
-        _portrait.OverrideOf = OverrideOf;
-        _where.ShowsOf = a => OverrideOf(a) is { Kind: Catalog.ModelOverrideKind.OtherCharacter } o ? o.ShownName : null;
         // a new area the character was placed in has a row of its own (ScheduleEditor.AreaTable): its label says where
         _timeline.AreaOf = (s, t) => AreaRowsOf(s).GetValueOrDefault(t.Index);
         _split.SplitterMoved += (_, _) => _userSized = true;
@@ -423,7 +431,7 @@ public sealed partial class SchedulePanel : UserControl
         _tips.SetToolTip(_importAnim, "Opens the animation import window for this character. What you import shows in the Imported list.");
         _tips.SetToolTip(_importDay, "Opens the animation import window for this character. What you import shows in the Move drawer under Imported, ready to drop on the timeline.");
         _dialogue.DirtyChanged += UpdateButtons;
-        _dialogue.ConversationsReady += () => { _lineTriggers.Clear(); if (!IsDisposed) ShowNode(); };
+        _dialogue.ConversationsReady += () => { _lineTriggers.Clear(); if (!IsDisposed) { ShowNode(); OpenFirstLine(); } };
         _anims.Changed += AnimationsArrived;
         // the timeline and the Where page follow the session themselves; the timeline first, so the node shown
         // below is the step it reselected
@@ -455,7 +463,7 @@ public sealed partial class SchedulePanel : UserControl
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Theme.Changed -= OnTheme; _tips.Dispose(); _anims.Dispose(); }
+        if (disposing) { Theme.Changed -= OnTheme; _tips.Dispose(); _anims.Dispose(); _heads.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -478,7 +486,7 @@ public sealed partial class SchedulePanel : UserControl
 
     /// The drawer is open on its "This step" side, where storage is (tests; the old storage box).
     internal bool StorageOpen => _storageOpen;
-    internal bool CanImportFromDay => _importDay.Enabled && (_importDay.Visible || _animRow?.InMenu.Contains(_importDay) == true);
+    internal bool CanImportFromDay => _importDay.Enabled && (_importDay.Visible || _animRow?.InMenu.Contains(_importDay) == true || _importIdle.Visible);
     /// The Day tab's line under the node title (tests).
     internal string NodeText => _nodeSub.Text;
     /// The Day page's facts, one per line (tests).
@@ -527,7 +535,8 @@ public sealed partial class SchedulePanel : UserControl
 
     // ------------------------------------------------------------------ what switched-on mods show
 
-    /// What the library's switched-on mods show in characters' places (e.g. Link in Malon's place), by
+    /// What the library's switched-on mods show in characters' places, for the list's tooltips only: the tab itself shows
+    /// the game's own characters. By
     /// actor (Catalog.ModelOverrides). Read in the background when the tab is shown; empty until then.
     IReadOnlyDictionary<string, Catalog.ModelOverride> _overrides = new Dictionary<string, Catalog.ModelOverride>();
     /// For tests: the overrides to use instead of the library's switched-on mods.
@@ -552,9 +561,6 @@ public sealed partial class SchedulePanel : UserControl
                     _overrides = now;
                     if (same) return;
                     Fill();
-                    UpdateHeader();
-                    _portrait.Show(_current?.Character, _current?.Name, ModRoot);
-                    _where.Invalidate(true);
                 });
             }
             catch (InvalidOperationException) { }
@@ -562,7 +568,6 @@ public sealed partial class SchedulePanel : UserControl
     }
 
     Catalog.ModelOverride? OverrideOf(string actor) => _overrides.GetValueOrDefault(actor);
-    static string Shows(Catalog.ModelOverride o) => o.Kind == Catalog.ModelOverrideKind.OtherCharacter ? "shows " + o.ShownName : "own model changed";
     internal string HeaderText => _who.Text;
 
     internal DialoguePanel DialoguePage => _dialogue;
@@ -580,7 +585,7 @@ public sealed partial class SchedulePanel : UserControl
         _editing = EditingWords(mod?.Name);
         _copyName.Visible = _current != null;
         if (_current == null) { _who.Text = "No character chosen"; _whereNow.Text = "Choose a character on the left."; return; }
-        _who.Text = WhoText(_current) + (OverrideOf(_current.Character) is { } ov ? "  ·  " + ov.Describe() : "");
+        _who.Text = WhoText(_current);
         _tips.SetToolTip(_who, PeopleNames.Tip(_current.Character) + (_current.Name != _current.Character ? "\nSchedule: " + _current.Name : ""));
         _tips.SetToolTip(_copyName, "Copies " + _current.Name + " (the game's name for this schedule) to the clipboard");
         _whereNow.Text = _slot is { Everywhere: false } sl
@@ -1074,8 +1079,8 @@ public sealed partial class SchedulePanel : UserControl
             var day = NpcDay.Of(s, places, unsaved: dirty, textLayerLines: layer.GetValueOrDefault(DialogueStore.CharacterFile(s.Character)));
             if (_changedOnly.Checked && !day.Changed && !shown) continue;
             var o = OverrideOf(s.Character);
-            string? note = o != null ? Shows(o) : null, tip = o != null ? "In the game: " + o.Describe() : null;
-            if (day.Badges.Length > 0) { note = note == null ? day.Badges : note + "  " + day.Badges; tip = tip == null ? day.BadgeTip : tip + "\n" + day.BadgeTip; }
+            string? note = null, tip = o != null ? "In the game: " + o.Describe() : null;
+            if (day.Badges.Length > 0) { note = day.Badges; tip = tip == null ? day.BadgeTip : tip + "\n" + day.BadgeTip; }
             var slots = SlotsOf(s);
             if (slots.Count == 0) { chars.Add(new TreeCharacter(s.Name, s.Character, s, s.StepCount, dirty, s.InPack, note, tip)); continue; }
             // one row per location (owner's request): "Young Malon — Hyrule Castle", grouped under the character
@@ -1168,7 +1173,7 @@ public sealed partial class SchedulePanel : UserControl
         _current = s;
         ApplySlot();
         _timeline.Schedule = _current;
-        _portrait.Show(_current?.Character, _current?.Name, ModRoot);
+        _portrait.Show(_current?.Character, _current?.Name);
         UpdateHeader();
         FitTimeline();
         // one the switches leave out (no day cycle, a quest step's own day): listed while it is shown
@@ -1228,27 +1233,75 @@ public sealed partial class SchedulePanel : UserControl
     /// The inspector's lines: the selected step's row (nothing selected: the character's Default row).
     void FillSays(CharacterSchedule? s, int? table)
     {
-        _says.BeginUpdate();
-        _says.Items.Clear();
-        if (s != null && table is { } t)
-            foreach (var (conv, file, label, text) in _dialogue.LinesOfRow(s.Character, s.Name, t))
-                _says.Items.Add(new ListViewItem([conv, text]) { Tag = (file, label), ToolTipText = label });
-        _says.EndUpdate();
-        _says.BackColor = Theme.Back; _says.ForeColor = Theme.Text;
-        _saysTitle.Text = s == null ? "SAYS ON THIS ROW" : _says.Items.Count == 0 ? "SAYS ON THIS ROW: nothing (or the lines are still being read)" : $"SAYS ON THIS ROW ({_says.Items.Count})";
-        _openLine.Enabled = _says.SelectedItems.Count > 0;
+        var cards = s != null && table is { } t ? _dialogue.CardsOfRow(s.Character, s.Name, t) : [];
+        _saysRow = s != null && table is { } at ? (s.Character, s.Name, at) : null;
+        _cards.Show(cards, s == null ? "" : _dialogue.Loaded ? "Nothing is said on this row." : "The lines are still being read…");
+        _dialogue.CardsChanged();
     }
 
     /// The lines the inspector lists (tests).
-    internal IReadOnlyList<string> SaysLines => _says.Items.Cast<ListViewItem>().Select(i => i.SubItems[1].Text).ToList();
+    internal IReadOnlyList<string> SaysLines => _saysRow is { } r ? _dialogue.LinesOfRow(r.Character, r.Schedule, r.Table).Select(l => l.Text).ToList() : [];
+    (string Character, string Schedule, int Table)? _saysRow;
+    internal TalkCardsView Cards => _cards;
+    internal HeadPictures Heads => _heads;
 
-    /// "All lines ›": the line picked in "Says on this row" among all the character's lines, in the Lines view.
-    void OpenSaid()
+    /// A line picked in the cards opens in the editor beside them.
+    void EditCardLine(string reference, bool focus)
     {
-        if (_says.SelectedItems.Count == 0 || _says.SelectedItems[0].Tag is not (string file, string label) || _current == null) return;
-        ShowPage(1);
-        if (!_dialogue.SelectFileLine(file, label)) _status.Text = $"{label} isn't listed on the Lines page of {PeopleNames.Of(_current)}.";
+        if (_current == null || _dialogue.LineOf(reference) is not { } line) return;
+        if (!_dialogue.SelectReference(reference)) { _status.Text = $"{line.Label} isn't listed among {PeopleNames.Of(_current)}'s lines yet (they may still be being read)."; return; }
+        _dialogue.CardsChanged();
+        if (focus) _dialogue.FocusLineEditor();
     }
+
+    /// The editor opens on what this row says: its first line, unless one of its lines is in it already.
+    void OpenFirstLine()
+    {
+        if (_tabs.Selected != 0 || _inspectorView != InspectorView.Step || _cards.FirstShown is not { } first) return;
+        if (_dialogue.EditedLine is { } now && (_cards.Selected != null || _dialogue.PickedByUser)
+            && _cards.Cards.SelectMany(c => c.Talk.Rows).Select(r => r.Reference).FirstOrDefault(r => r != null && _dialogue.LineOf(r) is { } l && l.File == now.File && l.Label == now.Label) is { } open)
+        {
+            if (_cards.Selected == null && _cards.Reveal(open)) { _cards.Mark(open); _dialogue.CardsChanged(); }
+            return;
+        }
+        _cards.Mark(first);
+        EditCardLine(first, focus: false);
+    }
+
+    /// Where the edited line stands in the cards (the editor's title and its Previous and Next line).
+    DialoguePanel.CardPlace? PlaceInCards(Dialogue.DialogueLine line)
+    {
+        if (_inspectorView != InspectorView.Step || _cards.Selected is not { } sel || !ReferenceEquals(_dialogue.LineOf(sel), line) || _cards.Place is not { } p) return null;
+        string file = sel[..sel.IndexOf(':')];
+        return new(p.Card, p.Where, _cards.Beside(-1) != null, _cards.Beside(1) != null, file[(file.LastIndexOf('/') + 1)..]);
+    }
+
+    // ------------------------------------------------------------------ a new step on the timeline
+
+    /// "Add a step at 15:00": asked for by a double-click, the timeline's "+" or its menu.
+    internal void AskNewStep(CharacterSchedule s, int table, int minute, Point at)
+    {
+        if (s.InPack || s.Tables.FirstOrDefault(t => t.Index == table) is not { } t || Timeline.At(t, minute) is not { } seg) return;
+        FillNames(_anim, s);
+        var names = _anim.Items.Cast<object>().ToArray();
+        _anim.Text = _timeline.Selected?.Entry.Animation is { } a && a != "(default)" ? a : "";
+        _addStep.Ask((s.Name, table), minute, seg, names, Facts(s.Character)?.BoundClip(seg.Entry.Animation) ?? seg.Entry.Animation);
+        // over the timeline's upper edge, beside the spot, inside the tab
+        var p = PointToClient(_timeline.PointToScreen(at));
+        _addStep.Location = new Point(Math.Clamp(p.X + 14, 4, Math.Max(4, ClientSize.Width - _addStep.Width - 4)), Math.Clamp(p.Y - _addStep.Height - 8, 4, Math.Max(4, ClientSize.Height - _addStep.Height - 4)));
+    }
+
+    void AddStep(string animation, int minutes)
+    {
+        var (schedule, table) = _addStep.Target;
+        if (_session.Find(schedule) is not { } s) return;
+        var node = StoredNode.New(animation, minutes, s.Character);
+        if (_session.PlanDrop(s, table, _addStep.Start, node) is not { } plan) return;
+        Show(_session.Place(plan, node), (plan.Schedule, plan.Table, plan.Start), plan.Lands);
+        _timeline.Focus();
+    }
+
+    internal AddStepPanel AddStepBox => _addStep;
 
     /// A line picked in a "Says" list of the inspector: it opens in the line editor beside it (day sheet R5), the
     /// Day view stays. <paramref name="focus"/>: the caret goes into the editor (Enter, double-click).
@@ -1284,6 +1337,7 @@ public sealed partial class SchedulePanel : UserControl
         if (!has)
         {
             _nodeTitle.Text = _current == null ? "No character chosen" : PlayheadText();
+            _nodeSub.Brief = null;
             _nodeSub.Facts = (_current == null ? "Choose a character on the left." : Day()!.IdleLine).Split(Environment.NewLine).Select(l => ("", l)).ToList();
             _anim.Text = "";
             return;
@@ -1292,6 +1346,9 @@ public sealed partial class SchedulePanel : UserControl
         var facts = Facts(s!.Character);
         _nodeTitle.Text = $"{facts?.BoundClip(e.Animation) ?? e.Animation}   {ScheduleEntry.Clock(seg.Start)} – {ScheduleEntry.Clock(seg.End)}";
         var waited = _session.Dependencies?.On(s.Character, e.ActionHash).Select(d => d.Waiter).Distinct().ToList() ?? [];
+        // one line under the title; every fact is in its tooltip
+        string where = StepPlace() is { } at ? at.Where : Day(s)!.PlaceSentence ?? "";
+        _nodeSub.Brief = string.Join(" · ", new[] { NodeBin.Length(seg.Minutes), where, waited.Count > 0 ? $"{string.Join(", ", waited.Select(PeopleNames.Name))} wait{(waited.Count == 1 ? "s" : "")} here" : "" }.Where(x => x.Length > 0));
         _nodeSub.Facts = Day(s)!.StepFacts(seg, NodeBin.Length(seg.Minutes), facts?.PlaysText(e.Animation) ?? "", waited.Select(PeopleNames.Name).ToList());
         if (s != _current) FillNames(_anim, s);
         else if (_anim.Items.Count == 0 && _current != null) FillNames(_anim, _current);
@@ -1505,7 +1562,7 @@ public sealed partial class SchedulePanel : UserControl
     /// <see cref="CharacterAnimations"/>; a newer answer fills it again). Nothing is read here.
     void FillImported()
     {
-        _importAnim.Enabled = _importDay.Enabled = _current != null;
+        _importAnim.Enabled = _importDay.Enabled = _importIdle.Enabled = _current != null;
         var facts = _current == null ? null : Facts(_current.Character);
         var clips = facts?.Imported ?? [];
         object? was = _importedAnim.SelectedItem;
@@ -1695,7 +1752,13 @@ public sealed partial class SchedulePanel : UserControl
         var menu = new ContextMenuStrip();
         bool has = _timeline.Selected != null;
         menu.Items.Add("Keep a copy in storage", null, (_, _) => KeepSelected()).Enabled = has;
-        menu.Items.Add("Change what it plays…", null, (_, _) => { ShowPage(0); _anim.Focus(); _anim.SelectAll(); }).Enabled = has;
+        menu.Items.Add("Change animation…", null, (_, _) => ChangeWhatItPlays()).Enabled = has;
+        if (_timeline.SelectedSchedule is { InPack: false } on && _timeline.Selected is { } step)
+        {
+            int minute = _timeline.MinuteAt(at);
+            menu.Items.Add($"Add a step at {ScheduleEntry.Clock(minute)}…", null, (_, _) => AskNewStep(on, step.Table.Index, minute, at));
+            menu.Items.Add("Show this row", null, (_, _) => ShowRowView(on, step.Table.Index));
+        }
         menu.Items.Add("Move…", null, (_, _) => OpenDrawer(MoveSide.Step)).Enabled = has;
         menu.Items.Add("Remove piece", null, (_, _) => RemoveSelected()).Enabled = _remove.Enabled;
         menu.Items.Add(new ToolStripSeparator());
@@ -1940,7 +2003,7 @@ public sealed partial class SchedulePanel : UserControl
     /// It never touches the user's files: the storage box is a throwaway file (deleted afterwards), the places
     /// cache is read but not written, imports are looked for only in <paramref name="importMod"/> (none when null),
     /// and the user's storage box can't be opened while it runs (<see cref="ScheduleFiles.KeepOut"/>).
-    public static void SaveScreenshot(Studio studio, string character, string png, (string Table, string Start, int Minutes, string Anim)? edit = null, string? pin = null, Size? size = null, int tab = 0, string? importMod = null, string? bindClip = null, NodeStore? store = null)
+    public static void SaveScreenshot(Studio studio, string character, string png, (string Table, string Start, int Minutes, string Anim)? edit = null, string? pin = null, Size? size = null, int tab = 0, string? importMod = null, string? bindClip = null, NodeStore? store = null, int? step = null, int? add = null)
     {
         bool keptOut = ScheduleFiles.KeepOut;
         ScheduleFiles.KeepOut = true;
@@ -1985,12 +2048,18 @@ public sealed partial class SchedulePanel : UserControl
                 if (task.IsCompletedSuccessfully && task.Result != null) { p._timeline.PlayheadMinute = 12 * 60; p.PlaceAtPlayhead(); }
                 Pump(() => false, 1);
             }
+            if (step is { } m0) { Pump(() => p._dialogue.Loaded, 60); p.SelectStep(p._current!.Tables[0].Index, m0); }
+            if (add is { } m1) p.AskNewStep(p._current!, p._current!.Tables[0].Index, m1, p._timeline.PointAt(p._current!, p._current!.Tables[0].Index, m1));
             Pump(() => p._portrait.Loading.IsCompleted, 30);
+            // a window off the screen isn't painted: painted once here, so the list asks for its heads
+            using (var once = new Bitmap(form.Width, form.Height)) form.DrawToBitmap(once, new Rectangle(Point.Empty, form.Size));
+            Pump(() => p._heads.Idle, 60);
             Pump(() => false, 0.3);
             Application.DoEvents();
             using var bmp = new Bitmap(form.Width, form.Height);
             form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
-            // the headshot is a plain picture: DrawToBitmap draws it with the rest
+            // the headshot is a plain picture: DrawToBitmap draws it with the rest; the box over the timeline is drawn on top
+            if (p._addStep.Visible) p._addStep.DrawToBitmap(bmp, form.RectangleToClient(p._addStep.RectangleToScreen(p._addStep.ClientRectangle)));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(png))!);
             bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
             form.Close();

@@ -94,6 +94,15 @@ public sealed partial class MainForm
         _freshenSoon?.Invoke();   // a mod switched, moved, deleted or put back: what is in view follows (MainForm.Freshness.cs)
     }
 
+    /// The window opens with the mod last worked in picked, so its details and its model show, not only its mark in the
+    /// list. A mod picked meanwhile stays; one no longer in the library picks nothing.
+    void PickWorkingModAtStart()
+    {
+        if (_selectedMod != null || PeekWorkingMod() is not { } working) return;
+        try { _selectedMod = _studio.Library.Mods.FirstOrDefault(m => PathsEqual.Same(m.Folder, working.Root)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }   // RefreshMods says why
+    }
+
     /// Whether edits can go into <paramref name="m"/>: its folder is there and not read-only. (Library mods are always
     /// folders: packages are unpacked when imported.)
     internal static bool CanWorkOn(LibraryMod m)

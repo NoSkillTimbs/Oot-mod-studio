@@ -20,7 +20,7 @@ public sealed record StepLines(QuestStepInfo Step, IReadOnlyList<DialogueLine> L
 public sealed record LinesListing(List<ListRow> Rows, int Shown, int Conversations, IReadOnlyDictionary<LinesChip, int> Chips, IReadOnlyList<StepLines> Steps);
 
 /// The Lines page (Schedules › Lines): a character's lines in five sections, always in this order — Everyday, Nearby,
-/// Masks, Quest steps, Other — one row per line (When | Line | ID), worked out without any control from the
+/// Quest steps, Masks, Other — one row per line (When | Line | ID), worked out without any control from the
 /// conversation rows of <see cref="ConversationRows.Build"/>:
 ///   the condition notes above a line become its When, in short words (<see cref="WhenWords"/>; the full words are its
 ///   tooltip), and the "goes on as listed above" notes a small note after the line;
@@ -40,7 +40,7 @@ public sealed record LinesListing(List<ListRow> Rows, int Shown, int Conversatio
 public static class LinesLayout
 {
     public const string Everyday = "Everyday", Nearby = "Nearby", Masks = "Masks", QuestSteps = "Quest steps", Other = "Other";
-    public static readonly string[] Sections = [Everyday, Nearby, Masks, QuestSteps, Other];
+    public static readonly string[] Sections = [Everyday, Nearby, QuestSteps, Masks, Other];
     /// A section's key ("§Everyday"); a step's is <see cref="StepPrefix"/> + its key.
     public static string KeyOf(string section) => "§" + section;
     public const string StepPrefix = "~step:";
@@ -228,7 +228,10 @@ public static class LinesLayout
                 if (gfold) continue;
                 // without a sub-header, the conversation's exact names are each line's tooltip
                 string? exact = !sub || first.ConvName == null ? first.ConvTip : null;
-                foreach (var it in g)
+                // what is said the first time stands first, the rest in the order it is said
+                // (with a mask on: after the plain greeting)
+                static int Rank(Item i) => i.Row.WhenTip is not { } when || !when.StartsWith("The first time", StringComparison.Ordinal) ? 2 : when.StartsWith("The first time, wearing", StringComparison.Ordinal) && !when.StartsWith("The first time, wearing no mask", StringComparison.Ordinal) ? 1 : 0;
+                foreach (var it in g.OrderBy(Rank))
                     rows.Add(it.Row with { Key = sub && first.ConvKey != null ? first.ConvKey : skey, Tip = exact == null ? it.Row.Tip : it.Row.Tip == null ? exact : it.Row.Tip + "\n" + exact });
             }
         }

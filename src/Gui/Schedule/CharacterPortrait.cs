@@ -28,14 +28,13 @@ public sealed class CharacterPortrait : UserControl
     readonly Label _note = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Tag = "muted" };
     readonly PictureBox _picture = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Visible = false };
     TextureLibrary? _textures;
-    string? _texturesFor = "\0";
     int _asked;
-    (string? Actor, string? Display, string? Mod) _shown;
+    (string? Actor, string? Display) _shown;
 
     /// Pixels of a headshot (square; shown at about half that, so it stays sharp on high-DPI screens).
     const int Px = 320;
     /// Bumped when the framing or the look changes, so older pictures are made again.
-    const string Look = "v5";
+    const string Look = "v10";
 
     public static string Folder => Path.Combine(OotModStudio.Schedule.ScheduleFiles.Folder, "headshots");
 
@@ -68,7 +67,7 @@ public sealed class CharacterPortrait : UserControl
         BackColor = Theme.Back;
         _picture.BackColor = Theme.Back;
         // the picture carries the theme's stage colours: the other theme's picture is made (or read) again
-        if (_shown.Actor != null && IsHandleCreated) Show(_shown.Actor, _shown.Display, _shown.Mod);
+        if (_shown.Actor != null && IsHandleCreated) Show(_shown.Actor, _shown.Display);
     }
 
     protected override void Dispose(bool disposing)
@@ -82,21 +81,17 @@ public sealed class CharacterPortrait : UserControl
     }
 
     /// Shows a character (its actor name, e.g. "Npc_Hylia_Malon_Child"), or nothing.
-    /// <paramref name="modRoot"/>: the mod whose copies come first (the one edits go into).
-    /// What a switched-on mod shows in a character's place (Catalog.ModelOverrides): the headshot is of that model,
-    /// read through the mod that holds it. Null, or no answer: the character's own model.
-    public Func<string, Catalog.ModelOverride?>? OverrideOf { get; set; }
-
-    public void Show(string? actor, string? display, string? modRoot)
+    /// Always the game's own model, whatever a mod puts in its place: the tab is about the game's characters.
+    public void Show(string? actor, string? display)
     {
         int ask = ++_asked;
-        _shown = (actor, display, modRoot);
+        _shown = (actor, display);
         _name.Text = display ?? "";
         _note.Text = actor == null ? "" : "…";
         SetPicture(null, null);
         ModelPath = null;
         if (actor == null) { Loading = Task.CompletedTask; return; }
-        Loading = LoadPortrait(ask, actor, modRoot);
+        Loading = LoadPortrait(ask, actor);
     }
 
     void SetPicture(Image? image, string? path)
@@ -104,6 +99,7 @@ public sealed class CharacterPortrait : UserControl
         var old = _picture.Image;
         _picture.Image = image;
         _picture.Visible = image != null;
+        _note.Visible = image == null;     // never both: pictures of the window draw the lower one over it
         PicturePath = image != null ? path : null;
         if (!ReferenceEquals(old, image)) old?.Dispose();
     }
@@ -124,50 +120,12 @@ public sealed class CharacterPortrait : UserControl
     /// Finds the model off the window thread; a headshot made before is read from its file, else the model and its
     /// textures are read and the picture is rendered once on the window thread (handed back by hand: a host without
     /// a Windows Forms context would otherwise touch the controls from a pool thread).
-    Task LoadPortrait(int ask, string actor, string? modRoot)
+    Task LoadPortrait(int ask, string actor)
     {
-        // a mod that shows another model in the character's place: that model, read through that mod
-        var ov = OverrideOf?.Invoke(actor);
-        string? overridePath = ov?.ModelPath;
-        if (overridePath != null) modRoot = ov!.ModRoot;
-        if (_texturesFor != modRoot || _textures == null)
-        {
-            string? root = modRoot;
-            _textures = new TextureLibrary(rel => ModdedRomfs.Read(_studio, rel, root)?.Plain, null, 128L * 1024 * 1024);
-            _texturesFor = modRoot;
-        }
-        var textures = _textures;
+        var textures = _textures ??= new TextureLibrary(rel => ModdedRomfs.ReadGame(_studio, rel)?.Plain, null, 128L * 1024 * 1024);
         bool canRender = Program.MainThreadId == Environment.CurrentManagedThreadId;
         var done = new TaskCompletionSource();
-        Task.Run(() =>
-        {
-            var r = new Found();
-            try
-            {
-                if (!_studio.EnsureExternalStrings()) { r.Why = "No game dump"; return r; }
-                // the actor as the mod has it (its own pack, if it changed it), else the game's: the one actor index
-                string? modelPath = overridePath;
-                if (modelPath == null)
-                {
-                    if (ActorIndex.Read(_studio, actor, modRoot) is not { } info) { r.Why = "No actor pack"; return r; }
-                    if (info.ModelPath is not { } own) { r.Why = "No model"; return r; }
-                    modelPath = own;
-                }
-                r.Path = modelPath;
-                r.File = FileFor(modelPath, ModdedRomfs.Stamp(_studio, modelPath, modRoot));
-                if (File.Exists(r.File))
-                {
-                    try { r.Image = ReadPng(r.File); return r; } catch { File.Delete(r.File); }
-                }
-                if (!canRender) { r.Why = ""; return r; }   // nothing made before, and no OpenGL here: the name alone
-                var file = ModdedRomfs.Read(_studio, modelPath, modRoot);
-                r.Model = file == null ? null : PreviewModelLoader.Load(file.Plain, Path.GetFileName(modelPath));
-                if (r.Model == null) { r.Why = "No model"; return r; }
-                try { textures.PrefetchAsync(r.Model.Materials.SelectMany(PreviewPictures.Colours)).Wait(); } catch { }
-            }
-            catch (Exception e) { r.Why = e.Message; }
-            return r;
-        }).ContinueWith(t =>
+        Task.Run(() => Read(_studio, actor, canRender, textures)).ContinueWith(t =>
         {
             if (IsDisposed || Disposing || !IsHandleCreated) { t.Result.Image?.Dispose(); done.TrySetResult(); return; }
             try { BeginInvoke(() => { try { Show(t.Result); } finally { done.TrySetResult(); } }); }
@@ -179,27 +137,66 @@ public sealed class CharacterPortrait : UserControl
         {
             if (IsDisposed || ask != _asked) { r.Image?.Dispose(); return; }
             ModelPath = r.Path;
-            if (r.Image == null && r.Model != null && r.File != null)
-            {
-                try
-                {
-                    Directory.CreateDirectory(Folder);
-                    Render(r.Model, textures, r.File);
-                    r.Image = ReadPng(r.File);
-                }
-                catch (Exception e) { r.Why = "No picture (" + e.Message + ")"; }
-            }
+            r.Make();
             if (r.Image == null) { _note.Text = r.Why ?? "No model"; return; }
             _note.Text = "";
             SetPicture(r.Image, r.File);
         }
     }
 
-    sealed class Found
+    /// What was found of a character's head: its picture when one was made before, else the model to make it from.
+    internal sealed class Found
     {
         public string? Path, File, Why;
         public PreviewModel? Model;
         public Image? Image;
+        internal ITextureSource? Textures;
+        /// The textures are this picture's own: let go of once it is drawn.
+        internal bool OwnTextures;
+
+        /// Renders the picture when there is none yet (the main thread only); <see cref="Why"/> says what went wrong.
+        public void Make()
+        {
+            if (Image != null || Model == null || File == null || Textures == null) return;
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                Render(Model, Textures, File);
+                Image = ReadPng(File);
+            }
+            catch (Exception e) { Why = "No picture (" + e.Message + ")"; }
+            finally { if (OwnTextures) (Textures as TextureLibrary)?.Clear(); }
+        }
+    }
+
+    /// Looks a character's head up (any thread): the picture made before, else, when one can be rendered, the model and
+    /// its textures (for <see cref="Found.Make"/>). Only the game's own files are read.
+    /// <paramref name="textures"/>: null makes a source of its own.
+    internal static Found Read(Studio studio, string actor, bool canRender, TextureLibrary? textures)
+    {
+        var r = new Found();
+        try
+        {
+            if (!studio.EnsureExternalStrings()) { r.Why = "No game dump"; return r; }
+            if (ActorIndex.Read(studio, actor, null) is not { } info) { r.Why = "No actor pack"; return r; }
+            if (info.ModelPath is not { } modelPath) { r.Why = "No model"; return r; }
+            r.Path = modelPath;
+            r.File = FileFor(modelPath, ModdedRomfs.Stamp(studio, modelPath, null));
+            if (System.IO.File.Exists(r.File))
+            {
+                try { r.Image = ReadPng(r.File); return r; } catch { System.IO.File.Delete(r.File); }
+            }
+            if (!canRender) { r.Why = ""; return r; }   // nothing made before, and no OpenGL here: the name alone
+            var file = ModdedRomfs.ReadGame(studio, modelPath);
+            r.Model = file == null ? null : PreviewModelLoader.Load(file.Plain, System.IO.Path.GetFileName(modelPath));
+            if (r.Model == null) { r.Why = "No model"; return r; }
+            r.OwnTextures = textures == null;
+            textures ??= new TextureLibrary(rel => ModdedRomfs.ReadGame(studio, rel)?.Plain, null, 32L * 1024 * 1024);
+            r.Textures = textures;
+            try { textures.PrefetchAsync(r.Model.Materials.SelectMany(PreviewPictures.Colours)).Wait(); } catch { }
+        }
+        catch (Exception e) { r.Why = e.Message; }
+        return r;
     }
 
     /// A PNG read into memory (the file is not kept open, so it can be made again or cleared).
@@ -231,10 +228,30 @@ public sealed class CharacterPortrait : UserControl
         Application.DoEvents();
         PreviewScene.Put(vp, model);
         FrameHeadAndShoulders(vp, model);
+        if (model.Bone("Ph_Throat_Head") is >= 0 and var throat)
+        {
+            // a frog's file has it with its throat blown up in front of its face: let down, seen a little from above
+            var pose = Pose.Bind(model);
+            pose.Scale[throat] = new System.Numerics.Vector3(0.35f);
+            vp.SetPose(pose);
+            vp.Camera.Pitch = 0.45f;
+        }
         string tmp = png + ".tmp";
         vp.SavePng(tmp, Px, Px);
         File.Move(tmp, png, overwrite: true);
         form.Close();
+    }
+
+    /// What moves with a bone or one under it, as a box; null when nothing does.
+    static (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? BoxOf(PreviewModel model, int bone)
+    {
+        var under = new bool[model.Bones.Count];
+        for (int i = 0; i < under.Length; i++) under[i] = i == bone || model.Bones[i].Parent is >= 0 and var p && p < i && under[p];
+        System.Numerics.Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var m in model.Meshes)
+            for (int v = 0; v < m.Positions.Length; v++)
+                if (m.Bones[v * m.Influences] is >= 0 and var b && b < under.Length && under[b]) { min = System.Numerics.Vector3.Min(min, m.Positions[v]); max = System.Numerics.Vector3.Max(max, m.Positions[v]); }
+        return min.X <= max.X ? (min, max) : null;
     }
 
     /// A headshot: the head and a little of the neck, square. Framed on the head bone (Head, else Head_1 / Head_Root /
@@ -251,10 +268,26 @@ public sealed class CharacterPortrait : UserControl
         var head = new[] { "Head", "Head_1", "Head_Root", "Neck" }.Select(model.Bone).FirstOrDefault(i => i >= 0, -1);
         System.Numerics.Vector3 c;
         float span;
-        if (head >= 0 && model.Bones[head].BindWorld.Translation is var hp && hp.Y < max.Y && hp.Y > min.Y + h * 0.3f)
+        // something else can stand well above the head (the legs on a spider's back, a phonograph): then the head's own top
+        var box = head >= 0 ? BoxOf(model, head) : null;
+        float own = box is { } hb && hb.Max.Y > model.Bones[head].BindWorld.Translation.Y ? hb.Max.Y : float.MaxValue;
+        bool below = own < max.Y - h * 0.15f;
+        if (model.Bone("Mouth") is >= 0 and var mouth && model.Bones[mouth].BindWorld.Translation is { Y: < 0 } mp)
+        {
+            // the people under the spider's curse: the face is the middle of the body, and nothing moves with a head bone
+            span = h * 0.45f;
+            c = new System.Numerics.Vector3(mp.X + h * 0.05f, mp.Y + h * 0.17f, mp.Z);
+        }
+        else if (box is { } b && max.Z - min.Z > h * 1.2f)
+        {
+            // on four legs: the head hangs in front of the body, lower than its back
+            c = (b.Min + b.Max) / 2;
+            span = Math.Max(b.Max.X - b.Min.X, b.Max.Y - b.Min.Y);
+        }
+        else if (head >= 0 && model.Bones[head].BindWorld.Translation is var hp && hp.Y < max.Y && (below || hp.Y > min.Y + h * 0.3f))
         {
             // the head bone sits at the base of the skull: the head runs from there to the top
-            float top = max.Y, skull = top - hp.Y;
+            float top = below ? own + (own - hp.Y) * 0.05f : max.Y, skull = top - hp.Y;
             span = Math.Clamp(skull * 1.25f, h * 0.10f, h * 0.5f);
             c = new System.Numerics.Vector3(hp.X, top - span * 0.5f, hp.Z);
         }

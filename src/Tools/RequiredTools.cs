@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
@@ -75,34 +74,6 @@ public static partial class RequiredTools
     internal static void Register()
     {
         AssemblyLoadContext.Default.Resolving += Resolve;
-        NativeLibrary.SetDllImportResolver(typeof(RequiredTools).Assembly, ResolveNative);
-    }
-
-    /// The texture swizzle library that ships beside Toolbox.exe (tegra_swizzle by ScanMountGoat), used by the
-    /// texture decoder and writer.
-    public const string SwizzleDll = "tegra_swizzle_x64.dll";
-
-    /// Where the swizzle library is in a Toolbox folder: beside the exe, else in Lib. Null: not there.
-    public static string? SwizzleIn(string? toolboxLibraries)
-    {
-        if (toolboxLibraries == null) return null;
-        foreach (var d in new[] { Path.GetDirectoryName(toolboxLibraries.TrimEnd('\\', '/')), toolboxLibraries })
-            if (d != null && File.Exists(Path.Combine(d, SwizzleDll))) return Path.Combine(d, SwizzleDll);
-        return null;
-    }
-
-    static IntPtr ResolveNative(string name, Assembly assembly, DllImportSearchPath? search)
-    {
-        if (!name.StartsWith("tegra_swizzle", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
-        if (InUse.Toolbox == null) Resolve(AssemblyLoadContext.Default, new AssemblyName("Syroot.BinaryData"));   // sets the folders from the settings
-        if (SwizzleIn(InUse.Toolbox) is not { } file) return IntPtr.Zero;
-        // a copy is loaded, so the Toolbox's own file stays free to be updated or deleted while the app runs
-        var bytes = File.ReadAllBytes(file);
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OotModStudio", "toolbox", Convert.ToHexString(SHA256.HashData(bytes))[..16]);
-        string copy = Path.Combine(dir, SwizzleDll);
-        try { if (!File.Exists(copy)) { Directory.CreateDirectory(dir); File.WriteAllBytes(copy, bytes); } }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { copy = file; }
-        return NativeLibrary.Load(copy);
     }
 
     /// Where the tools' libraries are loaded from from now on (the folders of <see cref="ToolState.Folder"/>).
@@ -247,8 +218,6 @@ public static partial class RequiredTools
         if (!File.Exists(toolboxExe) && !Directory.Exists(toolboxExe)) return new(t, toolboxExe, null, $"Switch Toolbox isn't at {toolboxExe} any more.");
         if (ToolboxLibraries(toolboxExe) is not { } lib)
             return new(t, toolboxExe, null, $"The Switch Toolbox at {Path.GetDirectoryName(Path.GetFullPath(toolboxExe))} has no Syroot BFRES/BNTX libraries (Lib folder): it isn't a build the app can use.", true);
-        if (SwizzleIn(lib) == null)
-            return new(t, toolboxExe, null, $"The Switch Toolbox at {Path.GetDirectoryName(Path.GetFullPath(toolboxExe))} has no {SwizzleDll} beside Toolbox.exe: it isn't a build the app can use.", true);
         return Missing(lib, ToolboxNeeds) is { } miss
             ? new(t, toolboxExe, lib, $"The Switch Toolbox at {Path.GetDirectoryName(Path.GetFullPath(toolboxExe))} is a build the app can't use: {miss}.", true)
             : new(t, toolboxExe, lib, null);

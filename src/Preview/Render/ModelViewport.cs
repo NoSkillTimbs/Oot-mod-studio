@@ -207,7 +207,6 @@ public partial class ModelViewport : GLControl
     {
         SetStyle(ControlStyles.Selectable, true);
         TabStop = true;
-        MemoryTidy.Start();   // what models and textures leave behind goes back to Windows when the app is idle
     }
 
     /// The light 3D mode for every viewport made from now on, and for the frame rate of all: no MSAA, at most 30 frames
@@ -390,8 +389,6 @@ public partial class ModelViewport : GLControl
     // can be seen, and leaves when either stops being true, so the app's idle handler list is empty otherwise.
     [ThreadStatic] static List<ModelViewport>? _pumped;
     [ThreadStatic] static bool _pumpHooked;
-    /// Viewports the idle pump is drawing on this thread (diagnostics and tests).
-    public static int PumpedCount => _pumped?.Count ?? 0;
 
     void UpdatePump()
     {
@@ -614,9 +611,6 @@ public partial class ModelViewport : GLControl
         foreach (var a in Attachments) Uses(a.Model);
         return [.. names];
     }
-
-    /// GL textures this viewport holds (diagnostics and tests).
-    [Browsable(false)] public int GlTextureCount => _texCache.Count;
 
     /// Drops all cached GL textures (e.g. after the texture source learned new textures).
     public void ClearTextureCache()
@@ -882,6 +876,7 @@ public partial class ModelViewport : GLControl
             // the game's eye layers (preview only): the lid-shadow mask as a dark overlay (textured only: untextured keeps
             // today's look), the clear cornea shell see-through with a glossy rim (both modes)
             matEye[i] = EyeLayer.None;
+            if (_textured && !wireOverlay && !EyeLayersOffForTests && EyeLayers.IsShadowName(mat.RuleName) && mat.ConstantAlbedo == null && Texture(ov ?? EyeLayers.MaskTexture(mat)) == 0) { matEye[i] = EyeLayer.Nothing; continue; }
             if (wireOverlay || EyeLayersOffForTests || !EyeLayers.IsEyeName(mat.RuleName) || !mat.Translucent) continue;
             if (EyeLayers.IsShadowName(mat.RuleName))
             {
@@ -968,6 +963,7 @@ public partial class ModelViewport : GLControl
             }
             var pm = m.Meshes[i];
             var gm = g.Meshes[i];
+            if (pm.Material >= 0 && pm.Material < m.Materials.Count && matEye[pm.Material] == EyeLayer.Nothing) continue;
             int layer = pm.Material >= 0 && pm.Material < m.Materials.Count ? (int)matEye[pm.Material] : 0;
             if (layer != pass) continue;
             if (!pm.Visible || gm.IndexCount == 0 || (HiddenParts.Count > 0 && HiddenParts.Contains(pm.Name))) continue;

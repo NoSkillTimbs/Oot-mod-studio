@@ -22,6 +22,8 @@ internal sealed class LineList : Control
     public Func<DialogueLine, bool>? IsMuted;
     /// True for a line whose text does not fit the game's text box (a ⚠ after its label).
     public Func<DialogueLine, bool>? IsMisfit;
+    /// True for a line that plays only once in the game (a small flag with a 1 before it).
+    public Func<DialogueLine, bool>? PlaysOnce;
     public event Action? SelectionChanged;
     /// The fill of the new places' rows.
     static readonly Color Yellow = Color.FromArgb(226, 186, 52);
@@ -63,7 +65,7 @@ internal sealed class LineList : Control
         var r = _rows[index];
         // the Lines page: a line's full condition and its whole text (the row shows the short words and the start)
         if (_linesMode && r.Line is { } l)
-            return string.Join("\n", new[] { r.WhenTip, l.PlainText.Length > 300 ? l.PlainText[..300] + "…" : l.PlainText, r.Tip }.Where(s => !string.IsNullOrEmpty(s)));
+            return string.Join("\n", new[] { PlaysOnce?.Invoke(l) == true ? Loc.T(TalkCards.OnceTip) : null, r.WhenTip, l.PlainText.Length > 300 ? l.PlainText[..300] + "…" : l.PlainText, r.Tip }.Where(s => !string.IsNullOrEmpty(s)));
         return r.Tip;
     }
     public string? KeyOf(int index) => index >= 0 && index < _rows.Count ? _rows[index].Key : null;
@@ -452,7 +454,7 @@ internal sealed class LineList : Control
                 string lead = (row.When ?? "Every mask ends with") + ":  ";
                 int lw0 = TextRenderer.MeasureText(g, lead, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
                 TextRenderer.DrawText(g, lead, Font, new Rectangle(r.X + 26, r.Y, lw0, r.Height), Theme.Muted, flags);
-                TextRenderer.DrawText(g, "“" + l.Preview + "”", _bold, new Rectangle(r.X + 26 + lw0, r.Y, Math.Max(0, idx - 8 - r.X - 26 - lw0), r.Height), changed ? gold : Theme.Text, flags);
+                System.Windows.Forms.TextRenderer.DrawText(g, "“" + l.Preview + "”", _bold, new Rectangle(r.X + 26 + lw0, r.Y, Math.Max(0, idx - 8 - r.X - 26 - lw0), r.Height), changed ? gold : Theme.Text, flags);
                 continue;
             }
             // When: plain words, upright
@@ -468,17 +470,18 @@ internal sealed class LineList : Control
                 TextRenderer.DrawText(g, sign, _signs ??= new Font("Segoe UI Symbol", Font.Size), new Rectangle(x - 2, r.Y, SignW, r.Height), sel ? Theme.Text : row.Sign == RowMark.Answer ? Theme.Accent : row.Sign == RowMark.Stale ? Theme.Warn : Theme.Muted, flags);
                 x += SignW;
             }
+            if (PlaysOnce?.Invoke(l) == true) { OnceFlag.Draw(g, Font, x, r.Y + r.Height / 2f); x += OnceFlag.WidthOf(Font) + 5; }
             int room = Math.Max(0, idx - 10 - x);
             string preview = l.Preview.Length > 0 ? l.Preview : "(no text)";
             Color ink = changed ? gold : muted && !sel ? Theme.Muted : Theme.Text;
-            int tw2 = TextRenderer.MeasureText(g, preview, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+            int tw2 = System.Windows.Forms.TextRenderer.MeasureText(g, preview, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
             if (row.After is { } after && tw2 < room - 60)
             {
-                TextRenderer.DrawText(g, preview, Font, new Rectangle(x, r.Y, tw2 + 2, r.Height), ink, flags);
+                System.Windows.Forms.TextRenderer.DrawText(g, preview, Font, new Rectangle(x, r.Y, tw2 + 2, r.Height), ink, flags);
                 var small = _italic ??= new Font(Font, FontStyle.Italic);
                 TextRenderer.DrawText(g, after, small, new Rectangle(x + tw2 + 10, r.Y, Math.Max(0, room - tw2 - 10), r.Height), Theme.Muted, flags);
             }
-            else TextRenderer.DrawText(g, preview, Font, new Rectangle(x, r.Y, room, r.Height), ink, flags);
+            else System.Windows.Forms.TextRenderer.DrawText(g, preview, Font, new Rectangle(x, r.Y, room, r.Height), ink, flags);
         }
         if (_rows.Count == 0)
             TextRenderer.DrawText(g, "No lines", Font, new Rectangle(0, 0, w, Math.Min(h, rowH * 2)), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
@@ -609,7 +612,7 @@ internal sealed class LineList : Control
             x += labelW + 8;
             string preview = l.Preview;
             // an answer is what the player says: its words are the row, so they get the full text colour
-            TextRenderer.DrawText(g, preview.Length > 0 ? preview : "(no text)", Font, new Rectangle(x, r.Y, Math.Max(0, r.Right - x - 2), r.Height),
+            System.Windows.Forms.TextRenderer.DrawText(g, preview.Length > 0 ? preview : Loc.T("(no text)"), Font, new Rectangle(x, r.Y, Math.Max(0, r.Right - x - 2), r.Height),
                 altered ? gold : preview.Length > 0 ? (muted && !sel ? Theme.Muted : row.Sign == RowMark.Answer ? Theme.Text : Theme.Mix(Theme.Text, Theme.Muted, 0.35f)) : Theme.Muted, flags);
         }
         if (_rows.Count == 0)

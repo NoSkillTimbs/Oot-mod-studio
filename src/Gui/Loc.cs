@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 namespace OotModStudio.Gui;
 
@@ -59,8 +60,15 @@ public static class Loc
         {
             if (!s.Contains(p.Anchor, StringComparison.Ordinal) || p.Regex.Match(s) is not { Success: true } m) continue;
             if (Exact(p.English) is not { } form) continue;
+            // words as few as "{0} to the {1}" are in any sentence: such a pattern takes short pieces only
+            if (p.Loose && m.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).Any(g => g.Value.Length > 30 || g.Value.Contains(": ", StringComparison.Ordinal) || g.Value.Contains(". ", StringComparison.Ordinal))) continue;
             for (int i = 0; i < p.Holes.Length; i++)
-                form = form.Replace("{" + p.Holes[i] + "}", Translate(m.Groups[i + 1].Value, depth + 1));
+            {
+                // the plural "s" of "{0} thing{1}": only French and Spanish words take it
+                string piece = m.Groups[i + 1].Value;
+                bool plural = piece is "s" or "es" && Current is not ("fr" or "es");
+                form = form.Replace("{" + p.Holes[i] + "}", plural ? "" : Translate(piece, depth + 1));
+            }
             return form;
         }
         string trimmed = s.Trim();
@@ -94,7 +102,7 @@ public static class Loc
         return d;
     });
 
-    sealed record Pattern(string English, System.Text.RegularExpressions.Regex Regex, string[] Holes, string Anchor);
+    sealed record Pattern(string English, System.Text.RegularExpressions.Regex Regex, string[] Holes, string Anchor, bool Loose);
 
     static readonly System.Text.RegularExpressions.Regex Hole = new(@"\{(\d+)\}");
     static readonly Lazy<Pattern[]> Patterns = new(() => LocData.Table.Keys
@@ -105,7 +113,7 @@ public static class Loc
             if (literals.Length < 2 || literals.Sum(l => l.Count(char.IsLetter)) < 3) return null;   // a near-empty pattern would match anything
             var holes = parts.Where((_, i) => i % 2 == 1).ToArray();
             string rx = "^" + string.Join("(.*?)", literals.Select(System.Text.RegularExpressions.Regex.Escape)) + "$";
-            return new Pattern(k, new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.Singleline), holes, literals.MaxBy(l => l.Length)!);
+            return new Pattern(k, new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.Singleline), holes, literals.MaxBy(l => l.Length)!, literals.Sum(l => l.Count(char.IsLetter)) < 8);
         })
         .OfType<Pattern>().OrderByDescending(p => Hole.Replace(p.English, "").Length).ToArray());
 
@@ -136,29 +144,43 @@ public static class Loc
     static readonly ConditionalWeakTable<Control, Orig> _orig = new();
     static readonly HashSet<string> _seen = [];
     static bool _busy;
-    static Filter? _filter;
 
     /// Starts translating: the window and every control now in it, every one added later, and every window the app
     /// shows afterwards (dialogs). Call once, with the main window.
     public static void Attach(Control root)
     {
         Walk(root);
-        if (_filter != null) return;
-        _filter = new Filter();
-        Application.AddMessageFilter(_filter);
+        Watch();
     }
 
-    sealed class Filter : IMessageFilter
+    // WM_SHOWWINDOW is sent to a window, never posted, so a message filter doesn't see it: a hook on this thread does.
+    delegate nint SentProc(int code, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential)] struct Sent { public nint LParam, WParam; public int Message; public nint Window; }
+    [DllImport("user32.dll")] static extern nint SetWindowsHookEx(int hook, SentProc proc, nint module, uint thread);
+    [DllImport("user32.dll")] static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [ThreadStatic] static SentProc? _watch;
+
+    static void Watch()
     {
-        const int WM_SHOWWINDOW = 0x18;
-        public bool PreFilterMessage(ref Message m)
+        if (_watch != null) return;
+        _watch = (code, wParam, lParam) =>
         {
-            if (m.Msg != WM_SHOWWINDOW || m.WParam == 0) return false;
-            var c = Control.FromHandle(m.HWnd);
-            if (c is Form f && !_orig.TryGetValue(f, out _)) Walk(f);
-            else if (c is ToolStripDropDown dd) Menu(dd.Items);
-            return false;
-        }
+            const int WM_SHOWWINDOW = 0x18;
+            if (code >= 0 && Marshal.PtrToStructure<Sent>(lParam) is { Message: WM_SHOWWINDOW, WParam: not 0 } m)
+            {
+                // Windows calls this: an error leaving it would end the app, and a window half translated is no reason to
+                try
+                {
+                    var c = Control.FromHandle(m.Window);
+                    if (c is Form f && !_orig.TryGetValue(f, out _)) Walk(f);
+                    else if (c is ToolStripDropDown dd) Menu(dd.Items);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException) { System.Diagnostics.Debug.WriteLine(e); }
+            }
+            return CallNextHookEx(0, code, wParam, lParam);
+        };
+        SetWindowsHookEx(4 /* WH_CALLWNDPROC */, _watch, 0, GetCurrentThreadId());
     }
 
     static void Walk(Control c)
@@ -197,7 +219,7 @@ public static class Loc
     /// A label or button of a fixed size whose words need more room than that gets a slightly smaller font (down to
     /// three quarters), and its own font back when they fit again.
     static readonly ConditionalWeakTable<Control, Sized> _sized = new();
-    sealed class Sized { public Font? Own, Small; }
+    sealed class Sized { public Font? Own, Small; public int Height, Grown; }
     static bool _fitting;
     static readonly Dictionary<(Font, float), Font> _smallFonts = new();
     static void Fit(Control c)
@@ -217,6 +239,15 @@ public static class Loc
         _fitting = true;
         try
         {
+            // a description across the top of a card wraps: it gets taller, and keeps the same letters as its neighbours
+            if (c is Label { Dock: DockStyle.Top } && !c.Text.Contains('\\'))
+            {
+                if (s.Height == 0 || c.Height != s.Grown) s.Height = s.Grown = c.Height;
+                // the label's own measure: it wraps a little narrower than plain text does
+                int height = Math.Max(s.Height, c.GetPreferredSize(new Size(c.Width, 0)).Height);
+                if (c.Height != height) c.Height = s.Grown = height;
+                return;
+            }
             if (string.IsNullOrEmpty(c.Text) || Fits(own)) { if (s.Small != null) { Set(own); s.Small = null; } return; }
             Font? pick = null;
             for (float k = 0.95f; k >= 0.74f; k -= 0.05f)

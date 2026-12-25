@@ -40,18 +40,8 @@ public sealed class TextureLibrary : ITextureSource
     /// Raised (on the decoding thread) when a texture fails to load: (name, reason).
     public event Action<string, string>? TextureFailed;
 
-    /// This library's own cap (within the shared budget).
-    public long MemoryCapBytes
-    {
-        get { lock (_budget.Lock) return _cap; }
-        set { lock (_budget.Lock) { _cap = Math.Max(0, value); TrimOwnLocked(null); } }
-    }
-
     /// The budget this library shares with the others.
     public TextureBudget Budget => _budget;
-
-    /// Decoded RGBA bytes this library holds.
-    public long DecodedBytes { get { lock (_budget.Lock) return _bytes; } }
 
     public int CachedCount { get { lock (_budget.Lock) return _cache.Count; } }
 

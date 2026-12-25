@@ -14,7 +14,6 @@ public static class N64Proportions
     public readonly record struct Key(Piece Piece, int Side)
     {
         public override string ToString() => Side == 0 ? Piece.ToString() : $"{Piece}_{(Side > 0 ? "L" : "R")}";
-        public bool IsLimb => Piece is Piece.UpperArm or Piece.Forearm or Piece.Thigh or Piece.Shin;
     }
 
     /// The part a game bone belongs to: its own or its nearest ancestor's body slot (helpers, hair, cloth and face

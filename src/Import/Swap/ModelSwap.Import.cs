@@ -170,20 +170,37 @@ public static partial class ModelSwap
         var cs = Clone(cs0);
         if (cs.GetValueOrDefault("HelperBoneList") is not List<object?> helpers) return null;   // the player's ControllerSet names its own
         var hs = helpers.OfType<Dictionary<string, object?>>().Where(e => e.GetValueOrDefault("FilePath") is string).ToList();
+        // a document an earlier build of this mod wrote is moved already: moved again each time, the helpers crept away from
+        // the joints (6 builds put the hip's 46 cm off). Those start over from the game's own.
+        var games = GameHelpers(pack, gameComps);
+        string own = $"Phive/HelperBoneParam/{fmdb}"; bool restored = false;
+        for (int i = 0; i < hs.Count && i < games.Count; i++)
+        {
+            string was = ResourcePaths.Member((string)hs[i]["FilePath"]!);
+            if (was != $"{own}.phive__HelperBoneParam.bgyml" && was != $"{own}_{i}.phive__HelperBoneParam.bgyml") continue;
+            hs[i]["FilePath"] = games[i]; restored = true;
+        }
         var moved = new SortedSet<string>(StringComparer.Ordinal); var written = new List<string>();
         for (int i = 0; i < hs.Count; i++)
         {
             string member = ResourcePaths.Member((string)hs[i]["FilePath"]!);
             if (Merged(pack.Files, member) is not { } doc || Build.JointHelperSeat.ReExpress(doc, character, built, out var changed, strands) is not { } d) continue;
-            string name = $"Phive/HelperBoneParam/{fmdb}{(hs.Count > 1 ? $"_{i}" : "")}.phive__HelperBoneParam.bgyml";
+            string name = $"{own}{(hs.Count > 1 ? $"_{i}" : "")}.phive__HelperBoneParam.bgyml";
             Put(pack.Files, name, d, pack.Before);
             hs[i]["FilePath"] = ResourcePaths.WorkRef(name);
             moved.UnionWith(changed); written.Add(name);
         }
-        if (written.Count == 0) return null;
+        if (written.Count == 0 && !restored) return null;
         Put(pack.Files, csKey, cs, pack.Before);
+        if (written.Count == 0) return null;
         return $"helper bones: {string.Join(", ", written)} places {string.Join(", ", moved)} at the model's own joints (the game puts them where the document says every frame)";
     }
+
+    /// The helper documents the game's own ControllerSet names, in its order.
+    static List<string> GameHelpers(PackEdit pack, Dictionary<string, object?> gameComps) =>
+        gameComps.GetValueOrDefault("PhysicsRef") is string ph && Merged(pack.Game, ResourcePaths.Member(ph))?.GetValueOrDefault("ControllerSetPath") is string cs
+            && Merged(pack.Game, ResourcePaths.Member(cs))?.GetValueOrDefault("HelperBoneList") is List<object?> list
+            ? [.. list.OfType<Dictionary<string, object?>>().Select(e => e.GetValueOrDefault("FilePath")).OfType<string>()] : [];
 
     /// The cutscene archives the import re-fits (romfs paths, sorted): Link's, through the options' filter; none when
     /// the cutscenes are left out.

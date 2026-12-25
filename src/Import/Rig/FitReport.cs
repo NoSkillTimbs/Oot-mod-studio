@@ -24,7 +24,6 @@ public static class FitReport
         public List<string> Warnings { get; } = [];
         /// One line with every joint's move, largest first (the import's notes).
         public string Summary { get; set; } = "";
-        public bool Doubtful => Warnings.Count > 0;
     }
 
     /// The joints the report looks at: the body the game's clips move (both sides).

@@ -41,7 +41,7 @@ internal sealed class GpuModel : IDisposable
     public GpuModel(PreviewModel model)
     {
         Model = model;
-        DefaultHidden = model.DefaultHidden.ToHashSet(StringComparer.Ordinal);
+        DefaultHidden = model.PreviewHidden().ToHashSet(StringComparer.Ordinal);
         Meshes = new Mesh[model.Meshes.Count];
         for (int i = 0; i < Meshes.Length; i++) Meshes[i] = Build(model.Meshes[i], model.Bones.Count, model.Materials.ElementAtOrDefault(model.Meshes[i].Material));
         BoneTexture = GL.GenTexture();

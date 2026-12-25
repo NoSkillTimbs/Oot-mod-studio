@@ -561,7 +561,6 @@ public sealed class Clip
 public sealed class PieceResult(WornPiece piece, PreviewModel body, int poses)
 {
     public WornPiece Piece { get; } = piece;
-    public int PoseCount { get; } = poses;
     /// Per body mesh and vertex: the deepest depth through (m) in the poses where it was in the footprint (-inf: never).
     public float[][] Depth { get; } = new float[body.Meshes.Count][];
     /// In the footprint in every pose.

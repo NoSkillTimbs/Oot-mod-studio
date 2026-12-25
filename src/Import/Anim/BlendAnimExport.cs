@@ -29,10 +29,10 @@ public static class BlendAnimExport
     {
         var fi = new FileInfo(blend);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"anim{ScriptVersion}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
-        string dir = Path.Combine(AppPaths.Local, "blend_cache");
+        string dir = Workspace.ImportCopies.Converted;
         Directory.CreateDirectory(dir);
         string glb = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(blend)}_anim_{key}.glb");
-        if (File.Exists(glb) && new FileInfo(glb).Length > 0) return glb;
+        if (File.Exists(glb) && new FileInfo(glb).Length > 0) return Workspace.ImportCopies.Used(glb);
         string script = Path.Combine(dir, "export_anim_glb.py");
         File.WriteAllText(script, Script.Replace("\r\n", "\n"));
         progress?.Report((0.05, "Blender is exporting the .blend's animations"));

@@ -105,7 +105,7 @@ public static class SourceAnimationReader
         }
         string read = file;
         if (Source.BlendConverter.IsBlend(file)) read = BlendAnimExport.ToGlb(file, progress);
-        if (Source.GltfPlain.IsGltf(read)) read = Source.GltfPlain.Prepared(read, Path.Combine(OotModStudio.Workspace.AppPaths.Local, "blend_cache"), out _);
+        if (Source.GltfPlain.IsGltf(read)) read = Source.GltfPlain.Prepared(read, OotModStudio.Workspace.ImportCopies.Converted, out _);
         string ext = Path.GetExtension(read).ToLowerInvariant(); if (ext == ".vrm") ext = ".glb";
         progress?.Report((0.1, "Reading " + Path.GetFileName(file)));
         A.Scene scene;

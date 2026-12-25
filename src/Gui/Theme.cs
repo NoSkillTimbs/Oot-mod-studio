@@ -421,7 +421,7 @@ public static class Theme
     static void Style(Control c)
     {
         if (c is ScrollableControl { AutoScroll: true } scroll and not Form) DragScroll.Enable(scroll);   // click and drag to scroll
-        if (c is ListView or ListBox or TreeView or TextBoxBase { Multiline: true } or (ScrollableControl { AutoScroll: true } and not Form)) NativeScrollbars(c);
+        if (c is ListView or ListBox or TreeView or ScrollBar or TextBoxBase { Multiline: true } or (ScrollableControl { AutoScroll: true } and not Form)) NativeScrollbars(c);
         switch (c)
         {
             case ToggleSwitch t: t.BackColor = t.Parent?.BackColor ?? Back; t.Invalidate(); return;

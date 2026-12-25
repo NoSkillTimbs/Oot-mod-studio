@@ -75,8 +75,6 @@ public sealed class AnimBuffer
         _strings.Clear();
     }
 
-    public IEnumerable<string> ReferencedStrings => _strings.Select(s => s.Text);
-
     public ReadOnlySpan<byte> Written => _b.AsSpan(0, _len);
 
     public byte[] ToArray() => _b.AsSpan(0, _len).ToArray();

@@ -6,13 +6,16 @@ namespace OotModStudio.Preview;
 /// Hands memory the app no longer uses back to Windows. Loading models, textures and maps leaves hundreds of MB of
 /// garbage; on a PC with plenty of RAM .NET collects it late, so an idle app showed several GB (measured:
 /// 2.5-4 GB after browsing, 0.9-1.2 GB after a full collection). Every few seconds this looks once: when the garbage
-/// since the last tidy passes <see cref="Garbage"/> and no key or mouse has been used for <see cref="Quiet"/>, it runs
-/// one full, compacting collection that also gives the freed memory back. Started by the first 3D preview.
+/// since the last tidy passes <see cref="Garbage"/> and nobody has used the app for <see cref="Quiet"/>, it runs
+/// one full, compacting collection that also gives the freed memory back. Started with the app's window.
 public static class MemoryTidy
 {
     /// How much more than was held after the last tidy has to be held.
-    public const long Garbage = 512L << 20;
-    /// No input for this long first, so the short pause of the collection is never felt while working.
+    public static long Garbage { get; } = GarbageFor(PreviewBudget.Ram);
+    /// RAM/32, at least 128 MB, at most 512 MB: on a small PC half a gigabyte of garbage is what the game next to the app needs.
+    public static long GarbageFor(long ram) => Math.Clamp(ram / 32, 128L << 20, 512L << 20);
+    /// No input for this long first, so the short pause of the collection is never felt while working. Input into another
+    /// program doesn't count: someone playing the game with the app behind it wants the memory most.
     public static readonly TimeSpan Quiet = TimeSpan.FromSeconds(3);
     /// At most one tidy this often.
     public static readonly TimeSpan Between = TimeSpan.FromSeconds(15);
@@ -41,8 +44,8 @@ public static class MemoryTidy
     }
 
     /// Whether a tidy is due: enough garbage, nobody working, not too soon after the last.
-    public static bool Due(long held, long heldAfterLast, TimeSpan quiet, TimeSpan sinceLast) =>
-        held - heldAfterLast >= Garbage && quiet >= Quiet && sinceLast >= Between;
+    public static bool Due(long held, long heldAfterLast, TimeSpan quiet, TimeSpan sinceLast, long? garbage = null) =>
+        held - heldAfterLast >= (garbage ?? Garbage) && quiet >= Quiet && sinceLast >= Between;
 
     /// Looks once, and tidies when it is due. Any thread.
     public static void Check(TimeSpan? quietForTests = null)
@@ -51,7 +54,7 @@ public static class MemoryTidy
         try
         {
             long now = Environment.TickCount64;
-            var quiet = quietForTests ?? SinceInput();
+            var quiet = quietForTests ?? QuietFor(InFront(), SinceInput());
             if (quiet >= Quiet && Animation.ParsedArchives.DropUnused()) { Tidy(); return; }   // gigabytes, held and not garbage until now
             if (!Due(Held(), Volatile.Read(ref _inUse), quiet, TimeSpan.FromMilliseconds(now - _lastTidy))) return;
             Tidy();
@@ -77,6 +80,15 @@ public static class MemoryTidy
 
     [DllImport("user32.dll")]
     static extern bool GetLastInputInfo(ref LastInput info);
+
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
+    /// Whether one of the app's windows is the one being used.
+    static bool InFront() => GetWindowThreadProcessId(GetForegroundWindow(), out uint process) != 0 && process == (uint)Environment.ProcessId;
+
+    /// How long nobody has used the app: since the last input while it is in front, for good while it isn't.
+    internal static TimeSpan QuietFor(bool inFront, TimeSpan sinceInput) => inFront ? sinceInput : TimeSpan.MaxValue;
 
     /// How long since the last key or mouse input anywhere on the desktop (zero when Windows can't say).
     static TimeSpan SinceInput()

@@ -25,6 +25,7 @@ public sealed class RouteTile : Panel
             c.Click += (_, _) => Press();
             c.MouseEnter += (_, _) => Hot(true);
             c.MouseLeave += (_, _) => Hot(false);
+            c.TextChanged += (_, _) => { Parent?.PerformLayout(); PerformLayout(); };   // a change of language changes how tall the lines are
         }
         Click += (_, _) => Press();
         MouseEnter += (_, _) => Hot(true); MouseLeave += (_, _) => Hot(false);
@@ -54,15 +55,16 @@ public sealed class RouteTile : Panel
     void Hot(bool on) { if (_hot != on) { _hot = on; Invalidate(); } }
 
     int Pad => Metrics.Px(this, 10);
-    public int WantedHeight => Metrics.L(_caption) + Metrics.L(_value) + Metrics.L(_note) + 2 * Metrics.Px(this, 7) + Metrics.Px(this, 4);
+    static int Tall(Label l) => Math.Max(Metrics.L(l), l.Text.Length == 0 ? 0 : System.Windows.Forms.TextRenderer.MeasureText(l.Text, l.Font).Height);
+    public int WantedHeight => Tall(_caption) + Tall(_value) + Tall(_note) + 2 * Metrics.Px(this, 7) + Metrics.Px(this, 4);
 
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
         int x = Pad, w = Math.Max(1, Width - 2 * Pad), y = Metrics.Px(this, 7), chevron = Metrics.Px(this, 18);
-        _caption.SetBounds(x, y, w - chevron, Metrics.L(_caption)); y += Metrics.L(_caption) + Metrics.Px(this, 1);
-        _value.SetBounds(x, y, w, Metrics.L(_value) + Metrics.Px(this, 1)); y += Metrics.L(_value) + Metrics.Px(this, 2);
-        _note.SetBounds(x, y, w, Metrics.L(_note) + Metrics.Px(this, 1));
+        _caption.SetBounds(x, y, w - chevron, Tall(_caption)); y += Tall(_caption) + Metrics.Px(this, 1);
+        _value.SetBounds(x, y, w, Tall(_value) + Metrics.Px(this, 1)); y += Tall(_value) + Metrics.Px(this, 2);
+        _note.SetBounds(x, y, w, Tall(_note) + Metrics.Px(this, 1));
     }
 
     protected override void OnPaint(PaintEventArgs e)

@@ -159,7 +159,6 @@ public sealed class PreviewGameBar : CentredRows
     /// The last clip check shown (tests wait on it), its list (null: off or nothing worn) and the switch.
     public Task ClipsApplied { get; private set; } = Task.CompletedTask;
     public Import.Fit.ClipReport? ClipReport { get; private set; }
-    public bool ShowsClips { get => _clips.Checked; set => _clips.Checked = value; }
 
     /// Runs the clip check for the worn state and the pose shown (off the window's thread) and tints the patches red.
     async Task ShowClips()

@@ -279,8 +279,6 @@ public static partial class ModelColours
         }
     }
 
-    static int[] TextureSlots(PreviewModel m, int material) => Enumerable.Range(0, m.Materials[material].Textures.Count).ToArray();
-
     /// Reads <paramref name="plain"/> for painting. <paramref name="kept"/> (the model may already point at copies):
     /// the game's textures and parameters are taken from it. <paramref name="read"/> reads a texture file (plain).
     public static Sheet Read(byte[] plain, string file, Record? kept, Func<string, byte[]?> read, Dictionary<string, string>? driven = null)

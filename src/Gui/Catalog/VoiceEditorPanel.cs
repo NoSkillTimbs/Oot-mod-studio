@@ -124,7 +124,6 @@ public sealed class VoiceEditorPanel : Panel
 
     public IVoiceEditor? Model => _model;
     public bool VoiceOn => _on;
-    public bool AnyCharacterOn => _any;
     /// The model's summary ("212 of 325 takes use Dampé's voice · 3 changed by hand"), or what Off means.
     public string SummaryText => _summary;
     /// The rows of the tab shown, in order.

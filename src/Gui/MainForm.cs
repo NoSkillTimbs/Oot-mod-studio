@@ -367,6 +367,7 @@ public sealed partial class MainForm : Form
             SyncTargetCombos();
             if (_cfg.ModRoot != null && Directory.Exists(_cfg.ModRoot)) SetMod(_cfg.ModRoot);
             RefreshSettings();
+            PickWorkingModAtStart();
             RefreshMods();
             if (GameFiles.Undecided(_cfg))
             {
@@ -374,6 +375,7 @@ public sealed partial class MainForm : Form
                 if (await Task.Run(() => GameFiles.Settle(_cfg), Life)) _studio.ResetVanilla();
                 if (GameFiles.Of(_cfg) is { } now) Log(now.Why ?? $"Game files are read from {now.Path}.");
                 _dumpSettled?.Invoke();
+                if (_modViewport?.Model == null && _selectedMod != null) _ = PreviewMod(_selectedMod);   // asked for before the game's files were settled
             }
             catalog = EnsureCatalog();
             if (await Task.Run(() => _studio.HasGame, Life))   // may read the dump: not on the window's thread

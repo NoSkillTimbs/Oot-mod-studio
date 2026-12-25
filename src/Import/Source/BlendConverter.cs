@@ -52,7 +52,7 @@ public static class BlendConverter
         return [.. candidates.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
-    static string CacheDir => Path.Combine(AppPaths.Local, "blend_cache");
+    static string CacheDir => Workspace.ImportCopies.Converted;
 
     /// Bumped whenever the export script changes, so cached conversions made by an older script are redone.
     const int ScriptVersion = 3;
@@ -103,7 +103,7 @@ public static class BlendConverter
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{ScriptVersion}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
         Directory.CreateDirectory(CacheDir);
         string glb = Path.Combine(CacheDir, $"{Path.GetFileNameWithoutExtension(blend)}_{key}.glb");
-        if (File.Exists(glb) && new FileInfo(glb).Length > 0) { progress?.Report((0.1, "using the cached Blender conversion")); return glb; }
+        if (File.Exists(glb) && new FileInfo(glb).Length > 0) { progress?.Report((0.1, "using the cached Blender conversion")); return Workspace.ImportCopies.Used(glb); }
         foreach (var old in Directory.EnumerateFiles(CacheDir, Path.GetFileNameWithoutExtension(blend) + "_*.glb*")) try { File.Delete(old); } catch { }
 
         string script = Path.Combine(CacheDir, "export_glb.py");

@@ -32,9 +32,6 @@ public sealed partial class MainForm
     /// The window's lifetime: the close intent and what a close waits for.
     readonly WindowLifetime _life = new();
 
-    /// The lifetime (tests).
-    internal WindowLifetime Lifetime => _life;
-
     /// The window is hidden in the tray (its icon shows there; in a test run no real icon is ever put there).
     internal bool InTray { get; private set; }
 

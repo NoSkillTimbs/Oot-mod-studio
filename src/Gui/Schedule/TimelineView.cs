@@ -24,9 +24,9 @@ public sealed record NodeDrop(DropPlan Plan, NodeDrag Drag);
 public sealed class TimelineView : Control
 {
     CharacterSchedule? _schedule, _pinned;
-    public CharacterSchedule? Schedule { get => _schedule; set { _schedule = value; SelectedKey = null; Relayout(); } }
+    public CharacterSchedule? Schedule { get => _schedule; set { _schedule = value; _plus = null; SelectedKey = null; Relayout(); } }
     /// A second character shown under the first (to drag nodes between them).
-    public CharacterSchedule? Pinned { get => _pinned; set { _pinned = value; Relayout(); } }
+    public CharacterSchedule? Pinned { get => _pinned; set { _pinned = value; _plus = null; Relayout(); } }
     public DependencyIndex? Dependencies { get; set; }
     /// The selected step, by value. <see cref="Selected"/> looks the live step up each time it is asked: after an
     /// edit, an undo or a reload it is the step now at that time, or nothing when there is none.
@@ -59,6 +59,43 @@ public sealed class TimelineView : Control
     public event Action<StepKey, int>? StartMoved;
     public event Action? DeleteRequested;
     public event Action? NodeActivated;
+    /// A step is wanted at a minute of a row: a double-click there, or a click on the "+" that follows the mouse along
+    /// the row's upper edge.
+    public event Action<CharacterSchedule, int, int, Point>? AddRequested;
+    (Row Row, int Minute)? _plus;
+
+    /// Where the "+" stands for a point: over a row's track, at the five-minute mark (drawn on the row's upper edge).
+    (Row Row, int Minute)? PlusAt(Point p)
+    {
+        if (AddRequested == null || !TracksArea.Contains(p) || RowAt(p.Y) is not { T: { } t } row || row.S.InPack) return null;
+        int m = (int)Math.Round(Math.Clamp(MinuteAtX(p.X), 0, Timeline.Day - 5) / 5.0) * 5;
+        return Timeline.At(t, m) == null ? null : (row, m);
+    }
+    /// The minute under a point, at the five-minute mark.
+    internal int MinuteAt(Point p) => (int)Math.Round(Math.Clamp(MinuteAtX(p.X), 0, Timeline.Day - 5) / 5.0) * 5;
+    bool OnPlus(Point p) => _plus is { } at && Math.Abs(p.X - X(at.Minute)) <= 10 && p.Y <= PlusY(at.Row) + 6 && p.Y >= PlusY(at.Row) - 8;
+    /// On the row's upper edge, above the steps' names: a click on a name still picks the step.
+    int PlusY(Row r) => Y(r) + NodeInset + 2;
+
+    /// Only the strip the "+" and its line stand in: it moves with the mouse, and the whole day is slow to draw.
+    void InvalidatePlus()
+    {
+        if (_plus is not { } at) return;
+        int x = (int)X(at.Minute), y = (int)PlusY(at.Row) - 9;
+        Invalidate(new Rectangle(x - 10, y, 21, Math.Max(20, (int)TrackRect(at.Row).Bottom - y + 2)));
+    }
+
+    void PaintPlus(Graphics g)
+    {
+        if (_plus is not { } at) return;
+        var tr = TrackRect(at.Row);
+        float x = X(at.Minute), y = PlusY(at.Row);
+        using (var guide = new Pen(Color.FromArgb(150, Theme.GoldSolid), 1f) { DashStyle = DashStyle.Dot }) g.DrawLine(guide, x, y + 7, x, tr.Bottom);
+        using (var fill = new SolidBrush(Theme.GoldSolid)) g.FillEllipse(fill, x - 7, y - 7, 14, 14);
+        using var ink = new Pen(Color.FromArgb(28, 24, 16), 2f);
+        g.DrawLine(ink, x - 4, y, x + 4, y);
+        g.DrawLine(ink, x, y - 4, x, y + 4);
+    }
     public event Action? UnpinRequested;
     /// What a drop would do, while dragging (null when the drag leaves).
     public event Action<string?>? Hint;
@@ -379,6 +416,7 @@ public sealed class TimelineView : Control
             PaintRow(g, r, table, bold);
         }
         PaintGhost(g, bold);
+        PaintPlus(g);
         g.ResetClip();
 
         // ruler
@@ -600,6 +638,7 @@ public sealed class TimelineView : Control
             Invalidate();
             return;
         }
+        if (e.Button == MouseButtons.Left && e.Clicks == 1 && OnPlus(e.Location) && _plus is { } add) { AddRequested?.Invoke(add.Row.S, add.Row.T!.Index, add.Minute, e.Location); return; }
         var hit = Hit(e.Location);
         Select(hit?.Key);
         if (e.Button == MouseButtons.Left) _press = hit;
@@ -647,6 +686,10 @@ public sealed class TimelineView : Control
         var edge = e.Button == MouseButtons.None ? EdgeHit(e.Location) : null;
         var hover = e.Button == MouseButtons.None ? Hit(e.Location) : _hover;
         Cursor = edge != null ? Cursors.SizeWE : Cursors.Default;
+        // (it stays put while the pointer is on it)
+        var plus = e.Button != MouseButtons.None || edge != null ? null : OnPlus(e.Location) ? _plus : PlusAt(e.Location);
+        if (plus?.Minute != _plus?.Minute || plus?.Row != _plus?.Row) { InvalidatePlus(); _plus = plus; InvalidatePlus(); }
+        if (OnPlus(e.Location)) Cursor = Cursors.Hand;
         if (edge?.Key != _edgeHover?.Key || hover?.Key != _hover?.Key) { _edgeHover = edge; _hover = hover; Invalidate(); }
         // over a layer's label: the exact flag, the reverse marker and the table number
         string? tip = LabelHit(e.Location)?.T is { } lt ? LayerTip(lt) : null;
@@ -685,14 +728,16 @@ public sealed class TimelineView : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hover != null || _edgeHover != null) { _hover = null; _edgeHover = null; Invalidate(); }
+        if (_hover != null || _edgeHover != null || _plus != null) { _hover = null; _edgeHover = null; _plus = null; Invalidate(); }
         if (_tipText != null) { _tipText = null; _tip.SetToolTip(this, ""); }
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
-        if (e.Button == MouseButtons.Left && Hit(e.Location) != null) NodeActivated?.Invoke();
+        if (e.Button != MouseButtons.Left) return;
+        if (EdgeHit(e.Location) == null && PlusAt(e.Location) is { } at) AddRequested?.Invoke(at.Row.S, at.Row.T!.Index, at.Minute, e.Location);
+        else if (Hit(e.Location) != null) NodeActivated?.Invoke();
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)

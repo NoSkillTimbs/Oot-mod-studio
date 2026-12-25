@@ -10,8 +10,10 @@ static partial class LocData
         var t = new Dictionary<string, string[]>(StringComparer.Ordinal);
         Add(t);
         AddGuide(t);
+        AddMore(t);
         return t;
     }
     static partial void Add(Dictionary<string, string[]> t);
     static partial void AddGuide(Dictionary<string, string[]> t);
+    static partial void AddMore(Dictionary<string, string[]> t);
 }

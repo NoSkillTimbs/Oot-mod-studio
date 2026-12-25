@@ -170,6 +170,17 @@ public sealed class PreviewModel
             if (Bone(n) >= 0) yield return n;
     }
 
+    /// The bones a preview hides: <see cref="HiddenFor"/> without the ones the game's animations always show. Some
+    /// characters' files have the eyeballs and teeth, the face or the whole body switched off until one plays. (What is
+    /// swapped or exported still goes by the file.)
+    public IEnumerable<string> PreviewHidden(bool alternateForm = false)
+    {
+        var hidden = HiddenFor(alternateForm);
+        if (Bones.Any(b => b is { Name: "Skl_Root", Visible: false }))
+            return HasAlternateForm ? (alternateForm ? ["NormalBody", "Normal"] : new[] { "BallBody", "Ball" }).Where(n => Bone(n) >= 0) : [];
+        return hidden.Where(n => n != "Face_Root" && !n.StartsWith("Eyeball", StringComparison.Ordinal) && !n.StartsWith("Teeth", StringComparison.Ordinal) && !n.StartsWith("Tongue", StringComparison.Ordinal));
+    }
+
     public static Matrix4x4 Local(Vector3 s, Quaternion r, Vector3 t) =>
         Matrix4x4.CreateScale(s) * Matrix4x4.CreateFromQuaternion(r) * Matrix4x4.CreateTranslation(t);
 

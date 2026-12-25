@@ -8,7 +8,9 @@ public sealed partial class SchedulePanel
 {
     internal CharacterSchedule? GuideShown => _current;
     internal GuideSpot? GuideList => ListTag() is { } tag && _list.RectOf(tag) is { } r ? new(_list, r) : GuideSpot.Of(_list);
-    internal GuideSpot? GuideImport => GuideSpot.Of(_importDay);
+    /// "Import animation…" where it shows: beside "Change place…" with no step picked, else in what "Change animation…"
+    /// opens (that button, until it is open).
+    internal GuideSpot? GuideImport => GuideSpot.Of(_importIdle.Visible ? _importIdle : _importDay.Visible ? _importDay : _changeAnim);
     internal GuideSpot? GuideTabs => GuideSpot.Of(_tabs);
     internal GuideSpot? GuideSwap => GuideSpot.Of(_swap);
     internal GuideSpot? GuideUndo => GuideSpot.Of(_undo);

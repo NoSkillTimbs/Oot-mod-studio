@@ -106,9 +106,6 @@ public sealed class GamePages
     public void Register(string page, GameView otherGames, Action<GameMode>? follow = null) =>
         Register(page, g => g == GameModes.SwitchOot ? GameView.Own : otherGames, follow);
 
-    /// The page names registered.
-    public IReadOnlyCollection<string> Registered => _rules.Keys;
-
     /// The pages tracked that no one registered (a test keeps this empty).
     public IReadOnlyList<string> Unregistered => _hosts.Values.Select(IdOf).Where(t => !_rules.ContainsKey(t)).ToList();
 

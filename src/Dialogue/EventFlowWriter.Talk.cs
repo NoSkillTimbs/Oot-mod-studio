@@ -2,10 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace OotModStudio.Dialogue;
 
-/// A flow made by <see cref="EventFlowWriter"/>: its name, the plain (uncompressed) BFEVFL bytes, and the
-/// flows it calls as subflows — what its row of RSDB/GameAnalyzedEventInfo lists as "SubFlowList".
-public sealed record GeneratedFlow(string Name, byte[] Plain, IReadOnlyList<string> SubFlowList);
-
 public static partial class EventFlowWriter
 {
 

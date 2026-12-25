@@ -60,6 +60,12 @@ public sealed class DialogueIndex
 
     // ------------------------------------------------------------------ conversations
 
+    IReadOnlySet<string>? _once;
+    /// Whether a line plays only one time in the game (<see cref="TalkCards.OnlyOnce"/>).
+    public bool PlaysOnce(string reference) => Once.Contains(reference);
+    /// Worked out over the whole game's conversations: asked for once off the window's thread, when the index is read.
+    internal IReadOnlySet<string> Once => _once ??= TalkCards.OnlyOnce(_conversations);
+
     /// Every conversation of the game that says at least one line.
     public IReadOnlyList<Conversation> Conversations => _conversations;
 

@@ -62,15 +62,15 @@ public static partial class ScheduleCli
             case "slots": return Slots(studio, a);
             case "screenshot":
             {
-                // screenshot <name> <out.png> [table hh:mm minutes AS] [--pin <name>] [--tab 0|1|2] [--size WxH] [--theme light|dark|hyrule] [--import-mod <folder> [--bind <clip>]]:
+                // screenshot <name> <out.png> [table hh:mm minutes AS] [--pin <name>] [--tab 0|1|2] [--size WxH] [--theme light|dark|hyrule] [--import-mod <folder> [--bind <clip>]] [--step hh:mm] [--add hh:mm]:
                 // the Schedules view, optionally after an insert, with a second character pinned underneath
-                string? pin = Opt(a, "--pin"), tab = Opt(a, "--tab"), size = Opt(a, "--size"), importMod = Opt(a, "--import-mod"), bind = Opt(a, "--bind");
+                string? pin = Opt(a, "--pin"), tab = Opt(a, "--tab"), size = Opt(a, "--size"), importMod = Opt(a, "--import-mod"), bind = Opt(a, "--bind"), step = Opt(a, "--step"), add = Opt(a, "--add");
                 if (Opt(a, "--theme") is { } theme) Gui.Theme.Set(Enum.Parse<Gui.Theme.Mode>(theme, ignoreCase: true));
                 if (a.Count < 2) throw new ArgumentException("schedule screenshot <name> <out.png> [<table> <hh:mm> <minutes> <AS name>]");
                 ScheduleFiles.KeepOut = true;   // a picture never opens the user's storage box
                 (string, string, int, string)? edit = a.Count >= 6 ? (a[2], a[3], int.Parse(a[4]), a[5]) : null;
                 Size? sz = size?.Split('x') is [var w, var h] ? new Size(int.Parse(w), int.Parse(h)) : null;
-                Gui.Schedule.SchedulePanel.SaveScreenshot(studio, a[0], a[1], edit, pin, sz, tab != null ? int.Parse(tab) : 0, importMod, bind);
+                Gui.Schedule.SchedulePanel.SaveScreenshot(studio, a[0], a[1], edit, pin, sz, tab != null ? int.Parse(tab) : 0, importMod, bind, step: step != null ? ParseClock(step) : null, add: add != null ? ParseClock(add) : null);
                 Console.WriteLine("Saved " + Path.GetFullPath(a[1]));
                 return 0;
             }

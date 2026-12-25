@@ -137,7 +137,11 @@ public sealed class DialoguePanel : UserControl
         _box = new TextBoxPreview(studio) { Font = _font };
         _heads = new LinesHeads(_list);
 
-        Controls.AddRange([_search, _scopeChar, _scopeAll, _lang, _new, _revert, _fitButton, _write, _from, _more, _chips, _heads, _list, _ask, _staleUse, _staleDrop, _status, _byTalk, _byTalkLabel, _title, _truthLabel, _truth, _editor, _hint, _box, _reads, _preview, _used]);
+        Controls.AddRange([_search, _scopeChar, _scopeAll, _lang, _new, _revert, _fitButton, _write, _from, _more, _chips, _heads, _list, _ask, _staleUse, _staleDrop, _status, _byTalk, _byTalkLabel, _title, _truthLabel, _truth, _editor, _hint, _box, _reads, _preview, _used, _head, _before, _inCard, _after]);
+        _before.Click += (_, _) => StepLine?.Invoke(-1);
+        _after.Click += (_, _) => StepLine?.Invoke(1);
+        _head.Paint += (_, e) => { if (_cardPlace?.Speaker is { } who) DrawHead?.Invoke(e.Graphics, who, new Rectangle(0, 0, _head.Height, _head.Height)); };
+        _list.PlaysOnce = l => PlaysOnce(l.Reference);
         _more.Click += (_, _) => ShowMoreMenu();
         _tips.SetToolTip(_more, "More: All dialogue (every line), Language, New line…, Tags, Mask of Truth lines only");
         _chips.ChosenChanged += () => { _fromTop = !_picked; ApplyFilter(); };
@@ -366,7 +370,6 @@ public sealed class DialoguePanel : UserControl
     internal ToggleSwitch ByConversation => _byTalk;
     // ---- the Lines page (tests): the chips, each line's When, the headers' counts, the quest steps
     internal LinesChip Chip { get => _chips.Chosen; set => _chips.Chosen = value; }
-    internal IReadOnlyDictionary<LinesChip, int> ChipCounts => _chips.Counts;
     internal IReadOnlyList<(string Label, string When)> ListedWhens => _list.Whens().ToList();
     internal IReadOnlyList<(string Header, string Meta, bool Dim)> ListedMetas => _list.Metas().ToList();
     internal IReadOnlyList<StepLines> QuestStepLines => _stepLines;
@@ -435,12 +438,52 @@ public sealed class DialoguePanel : UserControl
     /// Reaction, "Text from ▾"); the list is the Lines view's. The same editor, the same pending entries and undo.
     internal bool EditorOnly { get => _editorOnly; set { if (_editorOnly == value) return; _editorOnly = value; MinimumSize = value ? new Size(240, 140) : new Size(420, 170); LayoutAll(); Invalidate(); } }
 
+    /// The line in the editor was picked by the user (not the one a character opens on).
+    internal bool PickedByUser => _picked;
+
+    /// Where the edited line stands in the day's conversations, while the editor is beside them: its card, its place in
+    /// it ("The first time · line 2"), whether a line comes before and after it, and who says it. Null: not in one.
+    internal sealed record CardPlace(string Card, string Where, bool Before, bool After, string? Speaker);
+    internal Func<DialogueLine, CardPlace?>? PlaceInCards { get; set; }
+    /// "‹ Previous line" (-1) or "Next line ›" (1).
+    internal event Action<int>? StepLine;
+    /// Draws the head of the one who says the line.
+    internal Action<Graphics, string, Rectangle>? DrawHead { get; set; }
+    readonly Button _before = new() { Text = "‹ Previous line", Visible = false }, _after = new() { Text = "Next line ›", Visible = false };
+    readonly Label _inCard = new() { Tag = "muted", AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter, Visible = false };
+    readonly Panel _head = new() { Visible = false };
+    CardPlace? _cardPlace;
+
+    /// The day's conversations or the pick in them changed: the title and the row under the text box follow.
+    internal void CardsChanged() { ShowTitle(); LayoutAll(); }
+    /// A head picture arrived.
+    internal void HeadChanged() => _head.Invalidate();
+    internal (string Title, string In, bool Before, bool After)? CardRow => _cardPlace == null ? null : (Loc.En(_title), Loc.En(_inCard), _before.Enabled, _after.Enabled);
+
+    /// The line a conversation row names ("file:label"); null: the message files do not have it.
+    internal DialogueLine? LineOf(string reference) =>
+        reference.IndexOf(':') is int colon and > 0 && Store?.Find(reference[..colon], reference[(colon + 1)..]) is { } line ? line : null;
+    internal bool PlaysOnce(string reference) => _index?.PlaysOnce(reference) == true;
+
+    /// The conversations a row of a character's day starts, as cards.
+    internal IReadOnlyList<TalkCard> CardsOfRow(string character, string schedule, int table) => _index == null || Store == null ? []
+        : TalkCards.Of(_index.ConversationsFor(character).Where(c => c.Triggers.Any(t => t.Schedule == schedule && t.Table == table)), r => LineOf(r) != null, c => ConversationRows.SectionOf(c, character));
+
     /// Selects a line of the character by its message file and label (the day sheet's "Says on this row"), without
     /// leaving the page it is on; false when it isn't listed.
     internal bool SelectFileLine(string file, string label)
     {
         var line = _base.FirstOrDefault(l => l.Label == label && string.Equals(l.File, file, StringComparison.OrdinalIgnoreCase)) ?? _base.FirstOrDefault(l => l.Label == label);
         if (line == null) return false;
+        _picked = true;
+        SelectLine(line, fromList: false);
+        return ReferenceEquals(_current, line);
+    }
+
+    /// Opens the very line a card names, whatever the Lines page lists just now (its switches don't hide cards).
+    internal bool SelectReference(string reference)
+    {
+        if (LineOf(reference) is not { } line) return false;
         _picked = true;
         SelectLine(line, fromList: false);
         return ReferenceEquals(_current, line);
@@ -689,7 +732,7 @@ public sealed class DialoguePanel : UserControl
                 int dump = _studio.DumpGeneration;
                 bool first = _index == null;
                 if (first) { _progress = "Finding out who speaks each line (first time only)…"; UpdateStatus(); }
-                var index = await Task.Run(() => DialogueIndex.Load(_studio));
+                var index = await Task.Run(() => { var i = DialogueIndex.Load(_studio); _ = i.Once; return i; });
                 if (IsDisposed) return;
                 _index = index; _indexDump = dump;
                 if (index.Info is { FromCache: false } info)
@@ -1061,6 +1104,16 @@ public sealed class DialoguePanel : UserControl
     void ShowTitle()
     {
         var line = _current;
+        _cardPlace = _editorOnly && line != null ? PlaceInCards?.Invoke(line) : null;
+        if (_cardPlace is { } place)
+        {
+            _before.Enabled = place.Before; _after.Enabled = place.After;
+            _inCard.Text = (Loc.Current == "en" ? "in " : "") + $"“{place.Card}”";
+            if (Loc.En(_title) != place.Where) _title.Text = place.Where;
+            _tips.SetToolTip(_title, line!.Reference);
+            _head.Invalidate();
+            return;
+        }
         // the Lines page: the label and when it is said ("Talk_02 · The first time"); the file is in the tooltip
         string? when = _list.LinesMode && _list.SelectedRow is { Line: { } sl } row && ReferenceEquals(sl, line) && !string.IsNullOrEmpty(row.When) ? row.When : null;
         string text = line == null ? "" : (_list.LinesMode ? line.Label + (when != null ? "  ·  " + when : "") : $"{line.Label}  ·  {(line.File.EndsWith(".msbt", StringComparison.Ordinal) ? line.File[..^5] : line.File)}")
@@ -1808,10 +1861,14 @@ public sealed class DialoguePanel : UserControl
             _from.Visible = true;
             _from.SetBounds(tx - fw, y, fw, rowH); tx -= fw + gap;
         }
-        _title.SetBounds(rx, y, Math.Max(20, tx - rx), rowH);
+        bool cards = _cardPlace != null, head = cards && _cardPlace!.Speaker != null && DrawHead != null;
+        _head.Visible = head; _before.Visible = _after.Visible = _inCard.Visible = cards; _used.Visible = !cards;
+        if (head) _head.SetBounds(rx, y, rowH, rowH);
+        int titleX = rx + (head ? rowH + gap : 0);
+        _title.SetBounds(titleX, y, Math.Max(20, tx - titleX), rowH);
         int btnH = rowH;
-        int usedH = lineH;
-        if (_used.Text.Length > 0 && TextWidth(_used.Text, Font) > rw && h >= 190) usedH = Font.Height * 2 + 3;
+        int usedH = cards ? btnH : lineH;
+        if (!cards && _used.Text.Length > 0 && TextWidth(_used.Text, Font) > rw && h >= 190) usedH = Font.Height * 2 + 3;
         bool graphic = _box.Problem == null;                         // the game's text box (also while it loads)
         int yy = y + rowH + 4;
         int free = bottom - yy - lineH - (graphic ? 3 : lineH) - usedH - btnH - 10;      // for editor + preview
@@ -1842,7 +1899,15 @@ public sealed class DialoguePanel : UserControl
         if (graphic) { yy += 2; _box.SetBounds(rx, yy, rw, prevH); }
         else { _reads.SetBounds(rx, yy, rw, lineH); yy += lineH; _preview.SetBounds(rx, yy, rw, prevH); }
         yy += prevH + 2;
-        _used.SetBounds(rx, yy, rw, usedH); yy += usedH + 4;
+        _used.SetBounds(rx, yy, rw, usedH);
+        if (cards)
+        {
+            int bw = Math.Min(TextWidth(_before.Text, Font) + 22, rw / 3), aw = Math.Min(TextWidth(_after.Text, Font) + 22, rw / 3);
+            _before.SetBounds(rx, yy, bw, btnH);
+            _after.SetBounds(rx + rw - aw, yy, aw, btnH);
+            _inCard.SetBounds(rx + bw + gap, yy, Math.Max(0, rw - bw - aw - 2 * gap), btnH);
+        }
+        yy += usedH + 4;
         // the editor's buttons, beside the line they work on
         int bx = rx;
         void Btn(Control c, int width) { width = Math.Min(width, Math.Max(0, rx + rw - bx)); c.SetBounds(bx, yy, width, btnH); bx += width + gap; }

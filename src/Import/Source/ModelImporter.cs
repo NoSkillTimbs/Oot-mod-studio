@@ -76,7 +76,7 @@ public static class ModelImporter
         if (gltf)
         {
             List<string> plain;
-            using (ImportTimer.Time("read/plain gltf")) file = GltfPlain.Prepared(file, Path.Combine(AppPaths.Local, "blend_cache"), out plain);
+            using (ImportTimer.Time("read/plain gltf")) file = GltfPlain.Prepared(file, Workspace.ImportCopies.Converted, out plain);
             model.Warnings.AddRange(plain.Where(x => x.Contains("where its bones rest", StringComparison.Ordinal) || x.StartsWith(GltfPlain.Failed, StringComparison.Ordinal)));
         }
         // GLB colour layers stored as normalized integers (Blender's) read as NaN in AssimpNet, and of skin weights split
@@ -84,7 +84,7 @@ public static class ModelImporter
         if (Path.GetExtension(file).ToLowerInvariant() is ".glb" or ".vrm")
             using (ImportTimer.Time("read/glb colour fix"))
             {
-                file = GlbColorFix.Prepared(file, Path.Combine(AppPaths.Local, "blend_cache"), out var skinNote);
+                file = GlbColorFix.Prepared(file, Workspace.ImportCopies.Converted, out var skinNote);
                 foreach (var line in (skinNote ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     if (line.Contains("largest", StringComparison.Ordinal) || line.StartsWith("shape keys", StringComparison.Ordinal)) model.Warnings.Add(line);
             }
@@ -589,7 +589,7 @@ public static class ModelImporter
             s = System.Text.RegularExpressions.Regex.Replace(s, "(?<=<bind_vertex_input\\b(?=[^>]*\\binput_semantic=\"TEXCOORD\")[^>]*\\binput_set=\")\\d+(?=\")", Down);
         }
         if (s == text) return file;
-        string dir = Path.Combine(AppPaths.Local, "unicode_read", Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16]);
+        string dir = Path.Combine(Workspace.ImportCopies.PlainPath, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16]);
         Directory.CreateDirectory(dir);
         string copy = Path.Combine(dir, "fixed.dae"); File.WriteAllText(copy, s);
         return copy;
@@ -599,7 +599,7 @@ public static class ModelImporter
     {
         static bool Ascii(string s) => s.All(c => c < 128);
         if (Ascii(file)) return file;
-        string root = Path.Combine(AppPaths.Local, "unicode_read");
+        string root = Workspace.ImportCopies.PlainPath;
         if (!Ascii(root)) root = Path.Combine(Path.GetTempPath(), "OotModStudio_unicode_read");
         if (!Ascii(root)) return file;   // nowhere ASCII to copy to: the reader says it can't open it
         string key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(file)))[..16];

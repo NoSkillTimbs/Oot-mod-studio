@@ -583,10 +583,6 @@ public sealed class WherePanel : UserControl
         TextRenderer.DrawText(e.Graphics, region + (home ? "  •" : ""), _regions.Font, r, on ? Theme.Back : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
     }
 
-    /// Who a switched-on mod shows in a character's place ("Young Link"), by actor; null: its own look.
-    public Func<string, string?>? ShowsOf { get; set; }
-    internal string? ShowsAt(NpcPlaces.Placed spot) => ShowsOf?.Invoke(spot.Actor);
-
     void DrawSpot(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= _spot.Items.Count) return;
@@ -595,7 +591,7 @@ public sealed class WherePanel : UserControl
         using var back = new SolidBrush(on ? Theme.Accent : Theme.Surface);
         e.Graphics.FillRectangle(back, e.Bounds);
         // day sheet change 2: the place's name on its own line, what spot it is under it, dimmer (never side by side)
-        var who = s.Who + "'s spot" + (ShowsAt(s.P) is { } shows ? $" (shows {shows})" : "") + (s.P.Actor == _current?.Character ? "  (here now)" : "");
+        var who = s.Who + "'s spot" + (s.P.Actor == _current?.Character ? "  (here now)" : "");
         var r = e.Bounds; r.X += 6; r.Width -= 6;
         int half = r.Height / 2;
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;

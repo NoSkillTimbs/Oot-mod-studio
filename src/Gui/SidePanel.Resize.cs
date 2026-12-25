@@ -34,9 +34,6 @@ public sealed partial class SidePanel
     /// The strip on the inner edge that drags (tests reach it).
     internal Control Edge => _edge;
 
-    /// The share of the page the user dragged this panel to, or null for its default width.
-    internal float? WidthShare => _share;
-
     void InitEdge()
     {
         _edge = new PanelEdge(this);
