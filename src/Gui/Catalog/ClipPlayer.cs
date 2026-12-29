@@ -128,6 +128,8 @@ public sealed class ClipPlayer
     public Func<string>? PlayOnName { get; set; }
     /// Whether the clips are the player's (Link's): a swap onto the player leaves his face tracks out.
     public Func<bool>? PlayerCharacter { get; set; }
+    /// A frame of the clip is on screen (a second character dances along, <see cref="DuoPartner"/>).
+    public event Action? FrameShown;
     /// Play was pressed with no clip chosen.
     public event Action? PlayRequested;
     /// A clip started: its worst bone stretch on this model (the clip lists remember it).
@@ -423,6 +425,7 @@ public sealed class ClipPlayer
         int f = (int)Frame;
         if (_scrub.Value != Math.Min(f, _scrub.Maximum)) _scrub.Value = Math.Clamp(f, 0, _scrub.Maximum);
         _counter.Set(f, _clip.FrameCount);
+        FrameShown?.Invoke();
     }
 
     /// The model's normal or alternate (curled up) form: which bones' meshes are hidden.

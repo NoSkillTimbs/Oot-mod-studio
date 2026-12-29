@@ -30,7 +30,7 @@ public static class RebuildFromRecord
         string? madeFrom = s is { Nothing: true } ? null : s?.MadeFrom ?? (game ? source : guessMadeFrom?.Invoke(src));
         var (keepOwn, fitOptions) = RecordedFit(s, src, target);
         // GameWeights as built, whoever set it: a rebuild makes the same model
-        var settings = ImportSettings.FromRecord(target, s ?? new BuildSettings()) with { MadeFrom = madeFrom, GameWeights = s?.GameWeights };
+        var settings = ImportSettings.FromRecord(target, s ?? new BuildSettings()) with { MadeFrom = madeFrom, GameWeights = s?.GameWeights, Hang = ImportSettings.HangAgain(s ?? new BuildSettings()), SkirtStill = s?.SkirtStill ?? true };
         var plan = ImportPipeline.Prepare(studio, src, source, settings, half, keepOwn, fitOptions);
         // the parts left out last time (or as just chosen); a record without the list left nothing out
         plan.LeftOut.Clear();

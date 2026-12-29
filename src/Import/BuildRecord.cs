@@ -41,6 +41,12 @@ public sealed class BuildSettings
     public string? Size { get; set; }
     /// The user set the size's switch themselves. Null: it was the default.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? SizeChosen { get; set; }
+    /// Bands and tails that stand straight out: what the user chose (true hung down, false as in the file). Null: nothing.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Hang { get; set; }
+    /// The model's skirt was kept stiff (false: it moves where it can; null: an older build, or one without moving parts, whose rebuild leaves it stiff).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? SkirtStill { get; set; }
+    /// They were hung in this build. Null: they weren't, there were none, or an older build.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Hung { get; set; }
     /// The model file the build wrote when it isn't the record's key (an import onto the player written like a player
     /// swap: Model/Player_Adult.Player_Import_Adult.bfres.zs under the key Model/Player_Adult.Player_Adult.bfres.zs).
     public string? Model { get; set; }

@@ -202,6 +202,7 @@ public sealed partial class ImportScreen : ImportWindow
         {
             _session.Recall(was.SizeAgain(SavedHere()));
             _remembered.Visible = true;
+            if (was.SizeChosen || SavedHere() != null) _sizeAnsweredFor = to;
         }
         else _session.Change(s => s with { Target = to, MadeFrom = _madeFrom.Romfs, FlatDetail = _madeFrom.FlatDetail, Size = Import.Rig.ImportFit.NewImport }, byUser: false);
         ShowChoices();

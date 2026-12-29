@@ -135,7 +135,9 @@ public sealed class GameClothPlayer
     {
         if (doc == null) return null;
         var on = new HashSet<int>();
-        foreach (var name in hair.SelectMany(m => m.SimSkin ?? []).SelectMany(x => x).Select(x => x.Bone).Distinct())
+        // and what a flat shape they meet is on: the skirt's panel turns with the leg by the document, not by the clip
+        var flat = hair.SelectMany(m => m.Planes.Where(f => f.Index >= 32 || m.Masks.Any(x => (x >> f.Index & 1) != 0))).Select(f => f.Bone);
+        foreach (var name in hair.SelectMany(m => m.SimSkin ?? []).SelectMany(x => x).Select(x => x.Bone).Concat(flat).Distinct())
             for (int b = model.Bone(name); b >= 0 && on.Add(b); b = model.Bones[b].Parent) { }
         return HelperBones.For(doc, model, on.Select(b => model.Bones[b].Name)) is { } rule && on.Where(b => rule.DrivenBones.Contains(model.Bones[b].Name)).ToArray() is { Length: > 0 } ruled ? (rule, ruled) : null;
     }
@@ -252,7 +254,7 @@ public sealed class GameClothPlayer
         int stride = _stride; var pieces = _pieces;
         State? Run()
         {
-            var s = new State { Sims = [.. _meshes.Select(m => new GameCloth.Sim(_model, m) { FileOrder = true })], Of = clip, Stride = stride, Pose = Pose.Bind(_model), Last = frame };
+            var s = new State { Sims = [.. _meshes.Select(m => new GameCloth.Sim(_model, m) { FileOrder = true, Planes = true })], Of = clip, Stride = stride, Pose = Pose.Bind(_model), Last = frame };
             foreach (var x in s.Sims) Dress(x, pieces);
             // a clip that walks ends steps ahead of where it began, and the preview puts the character back there: in the game it
             // walks on, and so it does for the cloth, which would be flung across the room

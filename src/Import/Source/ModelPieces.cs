@@ -25,8 +25,8 @@ public static partial class ModelPieces
     public static List<Piece> Beside(string file)
     {
         file = Path.GetFullPath(file); string stem = Path.GetFileNameWithoutExtension(file), ext = Path.GetExtension(file);
-        if (!Types.Contains(ext.ToLowerInvariant()) || Id(stem) is not { } id) return [];
-        try { return Pick(stem, id, Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*" + ext)); }
+        if (!Types.Contains(ext.ToLowerInvariant())) return [];
+        try { return Pick(stem, Id(stem), Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*" + ext)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
@@ -58,8 +58,21 @@ public static partial class ModelPieces
         return Top().IsMatch(word) ? 3 : Limb().IsMatch(word) ? 2 : Trunk().IsMatch(word) ? 1 : 0;
     }
 
-    internal static List<Piece> Pick(string stem, string id, IEnumerable<string> files)
+    /// A character without a number: its name and one word for the piece ("sol_body", "sol_head_high"). Of several heads the
+    /// plain one, then the fine one, then its variants ("_high_sp"), the coarse one last.
+    static (string Who, string What, int Number)? Named(string stem)
     {
+        var t = stem.Split('_'); if (Id(stem) != null || t.Length < 2 || t[0].Length < 2 || !t[0].All(char.IsAsciiLetter)) return null;
+        if (!Trunk().IsMatch(t[1]) && !Limb().IsMatch(t[1]) && !Top().IsMatch(t[1]) || t.Skip(2).Any(w => NotAPiece().IsMatch(w) || Regex.IsMatch(w, "^(dmg|damaged?|broken)", RegexOptions.IgnoreCase))) return null;
+        bool Is(string w) => t.Skip(2).Contains(w, StringComparer.OrdinalIgnoreCase);
+        return (t[0], t[1].ToLowerInvariant(), Is("low") ? 100 : 2 * (t.Length - 2) - (Is("high") ? 1 : 0));
+    }
+
+    internal static List<Piece> Pick(string stem, string? id, IEnumerable<string> files)
+    {
+        if (id == null)
+            return Named(stem) is not { } me ? [] : [.. files.Select(f => (File: f, Is: Named(Path.GetFileNameWithoutExtension(f)))).Where(x => x.Is is { } i && i.Who.Equals(me.Who, StringComparison.OrdinalIgnoreCase) && i.What != me.What)
+                .Select(x => new Piece(x.File, x.Is!.Value.What, x.Is.Value.Number)).GroupBy(p => p.What).Select(g => g.OrderBy(p => p.Number).ThenBy(p => p.File.Length).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).First()).OrderBy(p => p.What, StringComparer.Ordinal)];
         var own = Kind(stem, id); var all = new List<Piece>();
         foreach (var f in files)
         {
@@ -109,7 +122,7 @@ public static partial class ModelPieces
     {
         if (m.FromN64 || m.AutoRigged || m.Bones.Count < (Rank(m.File) > 0 ? 1 : 15) || m.Meshes.Count == 0) return Lack.Nothing;
         if (Rank(m.File) > 0) return Lack.Most;
-        int head = Head(m); if (head < 0) return Lack.Nothing;
+        int head = Crown(m); if (head < 0) return Lack.Nothing;
         float top = m.Bones[head].BindWorld.Translation.Y, floor = Span(m).Low, tall = top - floor; if (!(tall > 1e-4f)) return Lack.Nothing;
         float lo = m.Meshes.SelectMany(x => x.Positions).Min(p => p.Y), hi = m.Meshes.SelectMany(x => x.Positions).Max(p => p.Y);
         if (hi - lo < 0.5f * tall) return Lack.Most;
@@ -168,6 +181,12 @@ public static partial class ModelPieces
         for (int i = 0; i < m.Bones.Count; i++) if (Rig.BoneMapper.IsHead(m.Bones[i].Name) && (at < 0 || Depth(m, i) < Depth(m, at))) at = i;
         return at;
     }
+    /// The head joint; of a body told apart from its head by the file's name, else the one its neck holds the head by ("G_Head_Attach").
+    static int Crown(SourceModel m)
+    {
+        if (Head(m) is >= 0 and var head) return head; if (Named(Path.GetFileNameWithoutExtension(m.File)) == null) return -1;
+        return m.Bones.FindIndex(b => b.Parent >= 0 && Regex.IsMatch(b.Name, "(^|_)head(_|$)", RegexOptions.IgnoreCase) && Rig.NameClassifier.Classify(m.Bones[b.Parent].Name) is { Part: Rig.Part.Neck });
+    }
     static int Depth(SourceModel m, int b) { int d = 0; for (; b >= 0 && d <= m.Bones.Count; b = m.Bones[b].Parent) d++; return d; }
 
     /// Adds the missing pieces to a model just read. <paramref name="read"/> reads one of them.
@@ -179,7 +198,7 @@ public static partial class ModelPieces
         bool face = lack == Lack.Nothing; if (face) { bool covered = beside.Count > 0 && Covered(m); beside.RemoveAll(p => p.What != "face" && (covered || p.What != "hair")); lack = Lack.Head; }
         if (beside.Count == 0) return;
         var added = new List<string>();
-        var waiting = new List<(string File, SourceModel Model)>();
+        var waiting = new List<(string File, SourceModel Model)>(); bool named = !face && lack == Lack.Head && Named(Path.GetFileNameWithoutExtension(file)) != null; var why = new Dictionary<string, string>();
         foreach (var p in beside)
         {
             SourceModel? Try(string f) { try { return read(f); } catch (Exception e) when (e is InvalidDataException or IOException) { return null; } }
@@ -201,9 +220,53 @@ public static partial class ModelPieces
         for (bool more = true; more;)
         {
             more = false;
-            foreach (var p in waiting.ToList()) if (Add(m, p.Model, lack)) { added.Add(Path.GetFileName(p.File)); waiting.Remove(p); more = true; }
+            foreach (var p in waiting.ToList()) if (named ? (why[p.File] = AddFile(m, p.Model) ?? "") == "" : Add(m, p.Model, lack)) { added.Add(Path.GetFileName(p.File)); waiting.Remove(p); more = true; }
         }
         if (added.Count > 0) m.Warnings.Add($"{(face ? "the file's head has no face" : lack == Lack.Head ? "the file holds a body without a head" : "the file holds only a part of the body")}: joined with {string.Join(", ", added)}");
+        if (named) foreach (var p in waiting.Where(p => Top().IsMatch(Named(Path.GetFileNameWithoutExtension(p.File))?.What ?? ""))) m.Warnings.Add($"{Path.GetFileName(p.File)} beside the file isn't joined: {why[p.File]}");
+    }
+
+    /// Sets a piece on a figure that lacks its head (or most of itself): on the joints both have, else by the place its head
+    /// stands at. Null when it is joined, else why it can't be.
+    public static string? AddFile(SourceModel figure, SourceModel piece)
+    {
+        if (!piece.Meshes.Any(x => x.Weights.Any(w => w > 0))) return "it has no part with skin on joints";
+        var lack = Missing(figure); if (Add(figure, piece, lack == Lack.Most ? Lack.Most : Lack.Head)) return null;
+        // (a figure that has got its head still takes the hair that goes on it)
+        return Crown(figure) < 0 ? "the figure's head joint wasn't found" : ByPlace(figure, piece);
+    }
+
+    /// A head that shares no joint name with the body, made to stand on it: its head joint is at the body's (within 0.5% of the
+    /// height), so it hangs from that one. Every joint keeps its own place.
+    static string? ByPlace(SourceModel m, SourceModel piece)
+    {
+        var skin = Skin(piece); float near = 0.005f * MathF.Max(Tall(m), Tall(piece)); Vector3 P(SourceModel s, int b) => s.Bones[b].BindWorld.Translation;
+        var at = new Dictionary<string, int>(StringComparer.Ordinal); for (int i = 0; i < m.Bones.Count; i++) at.TryAdd(m.Bones[i].Name, i);
+        if (Enumerable.Range(0, skin.Length).Any(b => skin[b] > 0 && at.ContainsKey(piece.Bones[b].Name))) return "the joints both have stand elsewhere, or it is there already";
+        // the figure's head joint, else one beside or under it; of the piece the joint named so, else the one most of its skin hangs under
+        int head = Crown(m), top = Head(piece), most = Array.IndexOf(skin, skin.Max()); bool Under(int b) { for (int c = 0; b >= 0 && c++ <= m.Bones.Count; b = m.Bones[b].Parent) if (b == head) return true; return false; }
+        var on = Enumerable.Range(0, m.Bones.Count).Where(b => b == head || Under(b) || m.Bones[b].Parent == m.Bones[head].Parent && m.Bones[head].Parent >= 0).OrderByDescending(b => b == head).ToList();
+        var its = Enumerable.Range(0, piece.Bones.Count).Where(b => Rig.BoneMapper.IsHead(piece.Bones[b].Name) || b == most).OrderByDescending(b => b == top).ToList();
+        var (from, to) = its.SelectMany(i => on.Select(o => (From: i, On: o))).FirstOrDefault(x => Vector3.Distance(P(piece, x.From), P(m, x.On)) <= near, (From: -1, On: -1));
+        if (from < 0) return $"its head doesn't stand where the figure's is ({Vector3.Distance(P(piece, top < 0 ? most : top), P(m, head)) * 100:0} cm apart)";
+        // what is above that joint and has no skin (the file's own top nodes) is the figure's joint
+        var map = new int[piece.Bones.Count]; var above = new HashSet<int>(); for (int b = piece.Bones[from].Parent; b >= 0 && above.Add(b); b = piece.Bones[b].Parent) { }
+        string stem = Path.GetFileNameWithoutExtension(piece.File);
+        for (int b = 0; b < map.Length; b++)
+        {
+            var bone = piece.Bones[b]; if (above.Contains(b) && skin[b] <= 0) { map[b] = to; continue; }
+            string name = at.ContainsKey(bone.Name) ? $"{stem}_{bone.Name}" : bone.Name; map[b] = m.Bones.Count; at.TryAdd(name, map[b]);
+            m.Bones.Add(new SourceBone { Name = name, Parent = bone.Parent >= 0 && bone.Parent < b ? map[bone.Parent] : to, BindWorld = bone.BindWorld });
+        }
+        Put(m, piece, map, default); return null;
+    }
+
+    /// How much skin each joint moves.
+    static float[] Skin(SourceModel s)
+    {
+        const int K = MeshData.MaxInfluences; var skin = new float[s.Bones.Count];
+        foreach (var x in s.Meshes) for (int i = 0; i < x.Weights.Length && i < x.VertexCount * K; i++) if (x.Weights[i] > 0 && x.BoneIndices[i] is >= 0 and var b && b < skin.Length) skin[b] += x.Weights[i];
+        return skin;
     }
 
     /// Most of the skin lies far from the joints that move it.
@@ -227,9 +290,7 @@ public static partial class ModelPieces
     {
         const int K = MeshData.MaxInfluences;
         var at = new Dictionary<string, int>(StringComparer.Ordinal); for (int i = 0; i < m.Bones.Count; i++) at.TryAdd(m.Bones[i].Name, i);
-        var skin = new float[piece.Bones.Count];
-        foreach (var x in piece.Meshes) for (int i = 0; i < x.Weights.Length && i < x.VertexCount * K; i++) if (x.Weights[i] > 0 && x.BoneIndices[i] is >= 0 and var b && b < skin.Length) skin[b] += x.Weights[i];
-        float all = skin.Sum(); if (!(all > 0)) return false;
+        var skin = Skin(piece); float all = skin.Sum(); if (!(all > 0)) return false;
         var shared = Enumerable.Range(0, skin.Length).Where(b => skin[b] > 0 && at.ContainsKey(piece.Bones[b].Name)).ToList(); Vector3 P(SourceModel s, int b) => s.Bones[b].BindWorld.Translation;
         var used = new HashSet<int>(); foreach (var x in m.Meshes) for (int i = 0; i < x.Weights.Length && i < x.VertexCount * K; i++) if (x.Weights[i] > 0) used.Add(x.BoneIndices[i]);
         if (shared.Where(b => used.Contains(at[piece.Bones[b].Name])).ToList() is { Count: > 0 } both) shared = both; else if (lack == Lack.Most) shared = [];
@@ -261,6 +322,13 @@ public static partial class ModelPieces
             var bone = piece.Bones[b]; to[b] = m.Bones.Count; at[bone.Name] = m.Bones.Count;
             m.Bones.Add(new SourceBone { Name = bone.Name, Parent = bone.Parent >= 0 && bone.Parent < b ? to[bone.Parent] : -1, BindWorld = bone.BindWorld * Matrix4x4.CreateTranslation(move) });
         }
+        Put(m, piece, to, move); return true;
+    }
+
+    /// The piece's parts and materials go to the figure; <paramref name="to"/>: the figure's joint for each of the piece's.
+    static void Put(SourceModel m, SourceModel piece, int[] to, Vector3 move)
+    {
+        string stem = Path.GetFileNameWithoutExtension(piece.File);
         int first = m.Materials.Count; var names = m.Materials.Select(x => x.Name).ToHashSet(StringComparer.Ordinal); var meshes = m.Meshes.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var x in piece.Materials) { if (!names.Add(x.Name)) names.Add(x.Name = $"{stem}_{x.Name}"); m.Materials.Add(x); }
         foreach (var x in piece.Meshes)
@@ -270,6 +338,5 @@ public static partial class ModelPieces
             for (int i = 0; i < x.BoneIndices.Length; i++) x.BoneIndices[i] = x.BoneIndices[i] is >= 0 and var b && b < to.Length ? to[b] : 0;
             m.Meshes.Add(x); if (owner != was || x.Name != was) m.PartObject[x.Name] = owner == was ? x.Name : $"{stem}_{owner}";
         }
-        return true;
     }
 }

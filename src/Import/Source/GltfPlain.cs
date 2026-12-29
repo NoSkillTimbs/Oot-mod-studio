@@ -42,7 +42,9 @@ public static class GltfPlain
             var packed = Quantised(g, notes); SkinRest(g, notes); Unpack(g, packed); Layouts(g, notes); BoneNames(g, notes);
             var fi = new FileInfo(file); string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"p1{(marked ? "m" : "")}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
             string copy = Path.Combine(cacheDir, $"{Path.GetFileNameWithoutExtension(file)}_{key}_plain.glb"), tmp = copy + $".{Guid.NewGuid():N}.tmp"; Directory.CreateDirectory(cacheDir);
-            try { Write(tmp, json, all.ToArray()); File.Move(tmp, copy, overwrite: true); } finally { try { File.Delete(tmp); } catch (IOException) { } }
+            try { Write(tmp, json, all.ToArray()); File.Move(tmp, copy, overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && File.Exists(copy)) { }   // another read of the file has the same copy open
+            finally { try { File.Delete(tmp); } catch (IOException) { } }
             return copy;
         }
         catch (Exception e) when (e is not OutOfMemoryException) { notes.Clear(); notes.Add($"{Failed} ({e.Message})"); return file; }

@@ -101,11 +101,12 @@ public static class NpcAnimBake
 
     /// The baked set archives, their skeleton files (the model itself) and the baked cutscene archives for the NPC's
     /// new <paramref name="model"/> (plain, as it will be written) at <paramref name="modelRomfs"/>.
+    /// <param name="still">bones that carry the model's own hair: the clips leave them where the model has them</param>
     /// <param name="packOf">an actor pack as this build has it so far (null: the mod's, else the game's)</param>
     public static Result Make(Studio studio, string modelRomfs, byte[] model, bool cutscenes = true, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, Func<string, byte[]?>? packOf = null,
-        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null)
+        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null, IReadOnlyCollection<string>? still = null)
     {
-        var res = new Result();
+        var res = new Result(); var unbind = SwapTracks.Unbind(still ?? []);
         if (studio.Vanilla == null) { res.Warnings.Add("animations: no game dump, the character's clips aren't fitted to the model"); return res; }
         if (studio.Vanilla.Read(modelRomfs) is not { } gameZs) { res.Warnings.Add($"animations: {modelRomfs} isn't in the game; nothing to fit the clips from"); return res; }
         var gamePlain = studio.Game.Decompress(gameZs, modelRomfs);
@@ -162,7 +163,7 @@ public static class NpcAnimBake
             try
             {
                 var f = from != null && skeletons[from] is { } skp ? PreviewModelLoader.Load(skp) : fromGame.Value;
-                baked[i] = (arc, CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns));
+                baked[i] = (arc, Still(CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns), Path.GetFileName(arc).Replace(".bfres.zs", ""), unbind));
             }
             catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
             lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
@@ -174,18 +175,29 @@ public static class NpcAnimBake
         res.Warnings.AddRange(warn.Order(StringComparer.Ordinal));
         int setsDone = res.Files.Count(f => jobs.Take(nSets).Any(j => j.Archive == f.RomfsPath));
         res.Notes.Add($"animations: {setsDone} of the character's {nSets} own animation set(s) fitted to the model's bone lengths{(jobs.Take(nSets).Any(j => j.WriteSkeleton != null) ? ", with the model as their retarget skeleton" : "")}");
-        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns);
+        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns, unbind);
         if (cutscenes) res.Notes.Add($"cutscenes: {res.Files.Count(f => cuts.Contains(f.RomfsPath))} of {cuts.Count} cutscene clip archive(s) fitted to the model (made for {string.Join(", ", names)})");
         else res.Warnings.Add("cutscenes: left out (asked): the character's cutscene clips will pull the model to the old lengths");
         return res;
     }
 
+    static byte[] Still(byte[] archive, string name, IReadOnlyDictionary<string, string> unbind) => unbind.Count > 0 ? SwapTracks.RenameArchive(archive, name, unbind) : archive;
+
     /// The copy of a shared set for the model at <paramref name="modelRomfs"/>: Npc_Hylia_MF_Animation_As_Import_Npc_Hylia_MF_004.
     public static string SharedCopyName(string set, string modelRomfs) => ModelSwap.AnimProjectFor(set, "Import_" + ProjectOf(modelRomfs));
 
+    /// The path a pack member changed for the model at <paramref name="modelRomfs"/> goes under. The game knows a member by its path
+    /// alone: of 13,683 paths that several of its packs carry, none has two contents. Changed in place, whoever's pack was loaded
+    /// first counted for everybody: a market woman's import played the game's clips, since another woman there names the same list.
+    internal static string OwnMember(string member, string modelRomfs)
+    {
+        int at = member.IndexOf('.', member.LastIndexOf('/') + 1); string tag = "_As_Import_" + ProjectOf(modelRomfs);
+        return at < 0 || member[..at].EndsWith(tag, StringComparison.Ordinal) ? member : member[..at] + tag + member[at..];
+    }
+
     /// Sets other characters also play, written as a swap writes them: a renamed copy baked onto the model, played as stored,
-    /// and every actor showing the model pointed at the copy (the other characters keep the game's set).
-    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns)
+    /// and every actor showing the model pointed at the copy through a list of its own (the other characters keep the game's set).
+    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns, IReadOnlyDictionary<string, string> unbind)
     {
         byte[]? Game(string p) => studio.Vanilla!.Read(p) is { } z ? studio.Game.Decompress(z, p) : null;
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -196,21 +208,26 @@ public static class NpcAnimBake
             try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
             string copy = SharedCopyName(set, modelRomfs);
             var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
-            try { res.Files.Add((ResourcePaths.AnimArchive(copy), CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns))); }
+            try { res.Files.Add((ResourcePaths.AnimArchive(copy), Still(CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns), copy + ".anim", unbind))); }
             catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
             if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));
             copies[set] = copy;
         }
         if (copies.Count == 0) return;
-        int pointed = 0;
-        foreach (var actor in index.ActorsUsingModel(modelRomfs))
+        var packs = new List<PackEdit>(); var changedActors = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var showing = index.ActorsUsingModel(modelRomfs);
+        // whoever else plays one of the sets may carry the list too, as its own or as its list's parent; one nobody else carries (an item's) is changed where it is
+        var players = index.Actors.Values.Where(a => !showing.Contains(a.Name) && a.AnimationResources.Any(shared.Contains)).ToList();
+        bool Others(string member) => players.Any(a => a.Components.GetValueOrDefault("AnimationRef") == member)
+            || players.Any(a => Game(ResourcePaths.ActorPack(a.Name)) is { } p && Containers.GameSarc.Read(p).ContainsKey(member));
+        foreach (var actor in showing)
         {
             string packPath = ResourcePaths.ActorPack(actor);
             if ((packOf?.Invoke(packPath) ?? Game(packPath)) is not { } current || Game(packPath) is not { } game) continue;
             var pack = new PackEdit(packPath, current, Containers.GameSarc.Read(current), Containers.GameSarc.Read(game));
             if (ActorPacks.Merged(pack.Files, ResourcePaths.ActorParamMember(actor))?.GetValueOrDefault("Components") is not Dictionary<string, object?> comps
                 || comps.GetValueOrDefault("AnimationRef") is not string apRef) continue;
-            string apKey = ResourcePaths.Member(apRef);
+            string apKey = ResourcePaths.Member(apRef), mine = Others(apKey) ? OwnMember(apKey, modelRomfs) : apKey, actorKey = ResourcePaths.ActorParamMember(actor);
             if (ActorPacks.Merged(pack.Files, apKey)?.GetValueOrDefault("AnimationResources") is not List<object?> entries) continue;
             var doc = ActorPacks.Clone(ActorPacks.Doc(pack.Files, apKey) ?? new Dictionary<string, object?>(StringComparer.Ordinal));
             var list = new List<object?>(); bool changed = false;
@@ -231,11 +248,24 @@ public static class NpcAnimBake
             }
             if (!changed) continue;
             doc["AnimationResources"] = list;
-            ActorPacks.Put(pack.Files, apKey, doc, pack.Before);
-            res.Packs[packPath] = pack.Write();
-            pointed++;
+            ActorPacks.Put(pack.Files, mine, doc, pack.Before.ContainsKey(mine) ? pack.Before : new Dictionary<string, byte[]>(StringComparer.Ordinal) { [mine] = pack.Before[apKey] });
+            // the game's own list goes back as it was: an earlier build changed it in place
+            if (apKey != mine && pack.Game.TryGetValue(apKey, out var stock)) pack.Files[apKey] = stock;
+            packs.Add(pack);
+            if (mine == apKey) continue;
+            var param = ActorPacks.Clone(ActorPacks.Doc(pack.Files, actorKey)!);
+            if (param.GetValueOrDefault("Components") is not Dictionary<string, object?> parts) param["Components"] = parts = new Dictionary<string, object?>(StringComparer.Ordinal);
+            parts["AnimationRef"] = ResourcePaths.PackRef(mine);
+            ActorPacks.Put(pack.Files, actorKey, param, pack.Before);
+            changedActors[actorKey] = pack.Files[actorKey];
         }
-        res.Notes.Add($"animations: {copies.Count} set(s) other characters also play copied onto the model ({string.Join(", ", copies.Values)}), played as stored; {pointed} actor(s) showing the model play the copies, the other characters keep the game's");
+        // one of them can be another's parent (Npc_Goron_001_Child of _Adult), whose pack then carries its settings too
+        foreach (var pack in packs)
+        {
+            foreach (var (key, bytes) in changedActors) if (pack.Files.ContainsKey(key)) pack.Files[key] = bytes;
+            res.Packs[pack.RomfsPath] = pack.Write();
+        }
+        res.Notes.Add($"animations: {copies.Count} set(s) other characters also play copied onto the model ({string.Join(", ", copies.Values)}), played as stored; {packs.Count} actor(s) showing the model play the copies, the other characters keep the game's");
     }
 
     /// The model with its eyeball bones renamed (Eyeball_L/R -> Eyeball_Q/W) when its own eye meshes hang on them: the

@@ -67,7 +67,7 @@ public static class Cli
                                                            Link's voice cues <- the closest clips of that character's
                                                            voice bank; --plan prints the mapping without writing
           import <fbx|glb|obj|dae|blend|zobj|pak|o2r|zip|game model> <target romfs model> <mod folder> [--tris N | --tier Game-like|High|Ultra|Original]
-                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size exact|hip|height|game|oot|real] [--keep-proportions] [--no-cutscenes]
+                 [--made-from <romfs model> | --nothing] [--keep-head] [--game-weights] [--keep-colors] [--play-as-colours] [--size exact|hip|height|game|oot|real] [--hang down|file] [--keep-proportions] [--no-cutscenes]
                  [--reshape | --n64-proportions 0..1] [--n64-face-stretch F] [--n64-big-head] [--no-physics]
                  [--goron-tunic <model>] [--zora-tunic <model>]   another outfit of the character for that tunic (Adult Link)
                  [--leave-out A,B] [--include C] [--no-check | --check-only] [--catalog-cache] [--entry <model in a .pak>]
@@ -337,6 +337,8 @@ public static class Cli
                     string? np = Opt(args, "--n64-proportions"), nf = Opt(args, "--n64-face-stretch"); bool bigHead = Flag(args, "--n64-big-head"), reshape = Flag(args, "--reshape");
                     string? sizeWord = Opt(args, "--size");
                     var size = sizeWord == null ? Import.Rig.ImportFit.NewImport : Import.Rig.ImportFit.Parse(sizeWord) ?? throw new ArgumentException($"--size {sizeWord}: say exact, hip, height, game, oot or real");
+                    // --hang: a band or tail the file stores straight out hangs down, or stays as in the file (else: down where that is sure)
+                    bool? hang = Opt(args, "--hang") switch { null => null, "down" => true, "file" => false, var h => throw new ArgumentException($"--hang {h}: say down or file") };
                     bool keepProportions = Flag(args, "--keep-proportions"), noCutscenes = Flag(args, "--no-cutscenes");
                     if (np != null || nf != null || bigHead || reshape)
                         fitOpt = new Import.Rig.RigFitter.Options
@@ -345,7 +347,10 @@ public static class Cli
                             N64FaceStretch = nf != null ? Math.Clamp(float.Parse(nf, System.Globalization.CultureInfo.InvariantCulture), 0, 1) : 0.20f,
                             ScaleN64Head = bigHead,
                         };
-                    var plan = Import.ImportPipeline.Prepare(studio, loaded, file, rp, new SyncProgress<(double, string)>(Bar), madeFrom, keepColors, keepProportions: keepProportions, playAsColours: playAsColours, fitOptions: fitOpt, size: size);
+                    var plan = Import.ImportPipeline.Prepare(studio, loaded, file, rp, new SyncProgress<(double, string)>(Bar), madeFrom, keepColors, keepProportions: keepProportions, playAsColours: playAsColours, fitOptions: fitOpt, size: size, hang: hang);
+                    if (plan.Hanging is { } hangs) Console.WriteLine($"  note: {Import.Rig.HangingParts.Text(hangs)} {(hangs.Hung ? "It got a natural pose." : "It stays as in the file.")} ({string.Join(", ", hangs.Rows.Select(r => r.Name))})");
+                    if (plan.SizeReading is { } sr && (Import.Check.SizeFit.HeightDiffers(sr) || Import.Check.SizeFit.BuildTexts(sr, plan.TargetName).Count > 0))
+                        Console.WriteLine("  note: " + string.Join(" ", Import.Check.SizeFit.HeightDiffers(sr) ? Import.Check.SizeFit.BuildTexts(sr, plan.TargetName).Prepend(Import.Check.SizeFit.HeightText(sr, plan.TargetName)) : Import.Check.SizeFit.BuildTexts(sr, plan.TargetName)));
                     foreach (var note in plan.Fitted.Notes.Where(x => x.StartsWith("N64 model reshaped", StringComparison.Ordinal) || x.StartsWith("head sized", StringComparison.Ordinal) || x.StartsWith("size:", StringComparison.Ordinal) || x.StartsWith("kept the model's own proportions", StringComparison.Ordinal))) Console.WriteLine("  " + note);
                     Console.WriteLine();
                     Console.WriteLine($"made from: {madeFrom ?? "nothing (made from scratch)"}; vertex colours: {(keepColors ? "the file's own" : "the game's masks")}");

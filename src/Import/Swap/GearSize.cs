@@ -317,6 +317,60 @@ public static class GearSize
         return (ActorPacks.WriteSarc(modPack, outF), isGame);
     }
 
+    /// The pieces the adult player carries on the back, which an import's build is sized for (EquipmentFit.SizeFor). The Hylian
+    /// Shield is young Link's too: the game has one model of it.
+    public static readonly string[] Carried = ["Weapon_Sword_Master", "Weapon_Sword_Biggoron", "Weapon_Sword_Giant", "Weapon_Sword_BrokenGiant", "Weapon_Shield_Hylian", "Weapon_Shield_Mirror"];
+
+    /// The same for young Link. Without the Hylian Shield: it keeps one size for both Links, as the game means it.
+    public static readonly string[] CarriedYoung = ["Weapon_Sword_Kokiri", "Weapon_Shield_Deku"];
+
+    public static string[] CarriedBy(string player) => player == "Player_Child" ? CarriedYoung : Carried;
+
+    /// The files that draw the wearer's pieces (<see cref="CarriedBy"/>) at <paramref name="sizes"/> on the import whose model is <paramref name="wearerModel"/>
+    /// (romfs path -> plain): the copies and packs <see cref="Write"/> makes, for a build that writes them with its own. A piece
+    /// of another model in the mod (an item swap) stays as it is; one at 100 % gets an earlier size's pack change taken back out.
+    /// Where a piece is stowed (SheathTransOffset, which an item swap writes too) goes with its size, so sword, sheath and shield
+    /// keep their places to each other on the back. The item's own values, hit shapes and reach stay the game's.
+    internal static Dictionary<string, byte[]> Files(string wearerModel, IReadOnlyDictionary<string, float> sizes, Func<string, byte[]?> read, Func<string, byte[]?> game, ICollection<string> notes, out Dictionary<string, float> drawn)
+    {
+        var res = new Dictionary<string, byte[]>(StringComparer.Ordinal); drawn = new(StringComparer.Ordinal);
+        var parts = Path.GetFileName(wearerModel).Split('.');
+        foreach (var piece in CarriedBy(parts[0]))
+        {
+            if (game(ResourcePaths.ActorPack(piece)) is not { } own) continue;
+            float s = Clamp(sizes.GetValueOrDefault(piece, 1f)); string[] actors = [piece];
+            if (ActorPacks.Read(piece, ResourcePaths.ActorPack(piece), own)?.Facts.GetValueOrDefault("WeaponParam.SheathName") is { Length: > 0 } sn) actors = [piece, Path.GetFileName(ActorPacks.Normalize(sn)).Split('.')[0]];
+            var made = new Dictionary<string, byte[]>(StringComparer.Ordinal); string? not = null;
+            foreach (var actor in actors)
+            {
+                string packPath = ResourcePaths.ActorPack(actor);
+                if (game(packPath) is not { } gamePack || GameModelOf(game, actor) is not { } gm || game(gm) is not { } model) { if (actor == piece) not = "isn't in the game dump"; continue; }
+                var pack = read(packPath) ?? gamePack; string? at = Pointed(pack, actor); bool ours = at?.Contains(Tag, StringComparison.Ordinal) == true;
+                if (!ours && at != null && ResourcePaths.Model(at.Split('.')[0], at.Split('.')[^1]) != gm) { not = "draws another item's model in this mod"; break; }
+                if (IsOne(s)) { if (ours) made[packPath] = Repoint(actor, Stowed(pack, gamePack, actor, 1), gamePack, null).Plain; continue; }
+                var name = CopyName(parts[0], parts.Length > 2 ? parts[1] : parts[0], actor);
+                if (ScaledCopy(model, KindOf(actor) ?? Kind.Sword, s, $"{name.Project}.{name.Fmdb}", name.Fmdb, notes) is not { } copy) { not = "couldn't be sized"; break; }
+                made[name.Path] = copy; made[packPath] = Repoint(actor, Stowed(pack, gamePack, actor, s), gamePack, (name.Project, name.Fmdb)).Plain;
+            }
+            if (not != null) { if (!IsOne(s)) notes.Add($"equipment size: {piece} {not}; left as it is"); continue; }
+            foreach (var (p, b) in made) res[p] = b;
+            if (!IsOne(s)) drawn[piece] = s;
+        }
+        return res;
+    }
+
+    /// The pack with its stowed place at <paramref name="s"/> times the game's own (1: the game's document again).
+    static byte[] Stowed(byte[] pack, byte[] gamePack, string actor, float s)
+    {
+        const string Key = "SheathTransOffset";
+        var files = GameSarc.Read(pack); var game = GameSarc.Read(gamePack);
+        if (ActorPacks.Merged(game, ResourcePaths.ActorParamMember(actor))?.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) return pack;
+        if (comps.Values.OfType<string>().FirstOrDefault(c => c.Contains("/WeaponParam/", StringComparison.Ordinal) || c.Contains("/ShieldParam/", StringComparison.Ordinal)) is not { } r || !game.TryGetValue(ResourcePaths.Member(r), out var doc)) return pack;
+        if (Byml.Vec3(ItemModelSwap.PlainMerged(game, ResourcePaths.Member(r))?.GetValueOrDefault(Key)) is not { } at) return pack;
+        files[ResourcePaths.Member(r)] = IsOne(s) ? doc : ItemModelSwap.SetOffsets(doc, [new(Key, [.. at.Select(x => x * s)])], out _);
+        return ActorPacks.WriteSarc(pack, files);
+    }
+
     /// What a size write did.
     public sealed class Result
     {

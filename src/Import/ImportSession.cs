@@ -353,7 +353,7 @@ public sealed class ImportSession
     /// The same for a plan whose clips ship baked. The game's clips turn Link's sword belt; an import's tail hangs on a strap of
     /// it, and the save leaves those tracks out (<see cref="HairStrands.Still"/>).
     internal static GameCheckClip InGame(SkeletalClip clip, string set, ImportPlan plan, PreviewModel? skeleton, Func<BuiltModel?> built) =>
-        new(clip, set, plan.Target, skeleton) { Still = () => built()?.Hair?.Still };
+        new(clip, set, plan.Target, skeleton) { Still = () => built()?.OwnStill };
     readonly Dictionary<string, PreviewModel?> _skeletons = new(StringComparer.Ordinal);
 
     /// The cloth files the model in the preview would have in the game, for its hair (<see cref="GameClothPlayer"/>); the call
@@ -365,16 +365,16 @@ public sealed class ImportSession
     {
         if (ReferenceEquals(shown, Plan?.Target)) return () => (GameClothPlayer.Files(actors, game), null);
         if (!ReferenceEquals(shown, Preview) || Built is not { } built) return null;
-        var hair = Settings.Physics ? built.Hair?.Taken.Select(t => t.Mesh).ToHashSet(StringComparer.Ordinal) : null;   // a tail's strand too: it is the import's own
+        var hair = Settings.Physics && built.OwnMoves ? (built.Hair?.Taken.Select(t => t.Mesh) ?? []).Concat(built.Skirt is { } skirt ? [skirt.Mesh] : []).ToHashSet(StringComparer.Ordinal) : null;   // a tail's strand too: it is the import's own
         if (Finished is { } done) return () => (GameClothPlayer.Files(actors, p => done.Files.GetValueOrDefault(p) ?? game(p)), hair);
         // the quick model hangs on the cloth's bones with physics off too; it is saved without
-        if (!Settings.Physics && (built.HasCloth || built.Hair != null)) return null;
+        if (!Settings.Physics && (built.HasCloth || built.OwnMoves)) return null;
         return () =>
         {
             var files = GameClothPlayer.Files(actors, game);
             if (built.WriteCloth() is not { } made) return (files, hair);
             // its own hair hangs on helper bones too: from the document the save writes
-            var rule = built.Hair != null && files.Rule is { } doc ? JointHelperSeat.ReExpress(doc, built.Plan.Target, built.Skeleton, out _, [.. built.Hair.Bones]) ?? doc : null;
+            var rule = built.OwnMoves && files.Rule is { } doc ? JointHelperSeat.ReExpress(doc, built.Plan.Target, built.Skeleton, out _, [.. built.OwnBones]) ?? doc : null;
             return (new GameClothPlayer.Cloth([made.Bphcl]) { Rule = rule }, hair);
         };
     }

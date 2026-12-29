@@ -223,7 +223,7 @@ public static class EquipmentOffsets
     /// A file without sizes is written exactly as before sizes existed.
     static void Write(LibraryRead<Stored> read, Dictionary<string, Dictionary<string, Point>> all, Dictionary<string, SizeSet> sizes)
     {
-        sizes = sizes.Where(kv => kv.Value.Pieces.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        sizes = sizes.Where(kv => !kv.Value.Empty).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         if (all.Count == 0 && sizes.Count == 0) { LibraryFile.Delete(read); return; }
         var swaps = new SortedDictionary<string, SortedDictionary<string, Dictionary<string, object>>>(StringComparer.Ordinal);
         foreach (var (s, bones) in all)
@@ -248,6 +248,8 @@ public static class EquipmentOffsets
             {
                 var o = new Dictionary<string, object> { ["pieces"] = new SortedDictionary<string, float>(set.Pieces, StringComparer.Ordinal) };
                 if (set.Mode == GearSize.Mode.Replace) o["mode"] = "replace";
+                if (set.Auto.Count > 0) o["auto"] = new SortedDictionary<string, float>(set.Auto.ToDictionary(), StringComparer.Ordinal);
+                if (set.Back is { } at) { o["back"] = new[] { at.Offset.X, at.Offset.Y, at.Offset.Z }; o["backTurn"] = new[] { at.Turn.X, at.Turn.Y, at.Turn.Z }; }
                 sz[s] = o;
             }
             root["sizes"] = sz;
@@ -482,6 +484,19 @@ public static class EquipmentOffsets
     public sealed record SizeSet(Dictionary<string, float> Pieces, GearSize.Mode Mode)
     {
         public static SizeSet None => new(new Dictionary<string, float>(StringComparer.Ordinal), GearSize.Mode.Repoint);
+        /// The sizes an import's build gave (100 % too, where it gave the others one): a piece kept at another size was set by the
+        /// user, and a rebuild leaves it. Empty when a save doesn't know them: the kept ones stay.
+        public IReadOnlyDictionary<string, float> Auto { get; init; } = new Dictionary<string, float>();
+        /// Where that build put the back's attach point (from Link's placement): Auto-fit starts from there again.
+        public Point? Back { get; init; }
+        internal bool Empty => Pieces.Count == 0 && Auto.Count == 0 && Back == null;
+
+        /// The sizes for a build that would give <paramref name="auto"/>: the user's own where they set one.
+        internal Dictionary<string, float> Over(IReadOnlyDictionary<string, float> auto) => auto.ToDictionary(a => a.Key, a =>
+        {
+            float kept = Pieces.GetValueOrDefault(a.Key, 1f);
+            return Auto.TryGetValue(a.Key, out var was) ? MathF.Abs(was - kept) < 0.005f ? a.Value : kept : Pieces.ContainsKey(a.Key) ? kept : a.Value;
+        }, StringComparer.Ordinal);
     }
 
     static Dictionary<string, SizeSet> ParseSizes(JsonElement root)
@@ -495,7 +510,12 @@ public static class EquipmentOffsets
             foreach (var p in pieces.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetSingle(out var s) && float.IsFinite(s) && !GearSize.IsOne(GearSize.Clamp(s))) d[p.Name] = GearSize.Clamp(s);
             var mode = swap.Value.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String && m.GetString() == "replace" ? GearSize.Mode.Replace : GearSize.Mode.Repoint;
-            if (d.Count > 0) res[swap.Name] = new SizeSet(d, mode);
+            var auto = new Dictionary<string, float>(StringComparer.Ordinal);
+            if (swap.Value.TryGetProperty("auto", out var given) && given.ValueKind == JsonValueKind.Object)
+                foreach (var p in given.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetSingle(out var s) && float.IsFinite(s)) auto[p.Name] = GearSize.Clamp(s);
+            Vector3? Three(string key) => swap.Value.TryGetProperty(key, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() == 3 && a.EnumerateArray().All(x => x.ValueKind == JsonValueKind.Number) ? new(a[0].GetSingle(), a[1].GetSingle(), a[2].GetSingle()) : null;
+            var set = new SizeSet(d, mode) { Auto = auto, Back = Three("back") is { } at ? Point.Auto(at, Three("backTurn") ?? Vector3.Zero) : null };
+            if (!set.Empty) res[swap.Name] = set;
         }
         return res;
     }
@@ -513,7 +533,9 @@ public static class EquipmentOffsets
         var all = Swaps(read).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         var kept = read.Found && read.Value is { } st ? new Dictionary<string, SizeSet>(st.Sizes, StringComparer.Ordinal) : new Dictionary<string, SizeSet>(StringComparer.Ordinal);
         var pieces = sizes.Pieces.Select(kv => (kv.Key, S: GearSize.Clamp(kv.Value))).Where(x => !GearSize.IsOne(x.S)).ToDictionary(x => x.Key, x => x.S, StringComparer.Ordinal);
-        if (pieces.Count > 0) kept[swap] = new SizeSet(pieces, sizes.Mode); else kept.Remove(swap);
+        var had = kept.GetValueOrDefault(swap);
+        var next = new SizeSet(pieces, sizes.Mode) { Auto = sizes.Auto.Count > 0 ? sizes.Auto : had?.Auto ?? sizes.Auto, Back = sizes.Back ?? had?.Back };
+        if (!next.Empty) kept[swap] = next; else kept.Remove(swap);
         Write(read, all, kept);
     }
 

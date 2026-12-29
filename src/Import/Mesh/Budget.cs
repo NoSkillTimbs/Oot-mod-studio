@@ -30,6 +30,13 @@ public static class VanillaLimits
     public const int MaxLodCount = 10;
     /// Median triangle fraction of LODk vs LOD0 over character shapes with at least 500 triangles.
     public static readonly float[] LodCurve = [1f, 0.842f, 0.683f, 0.572f, 0.495f, 0.420f, 0.322f, 0.226f, 0.137f, 0.045f];
+    /// The most one step of the reduction may cost at each level, as a share of the figure's diagonal (LodCeilingShares: the
+    /// share of level 0's triangles the game has there). Set so that the surface ends up as near level 0's as in the game's own
+    /// townspeople, whose surface strays (95 of 100 corners) by 0.1 0.4 0.65 0.95 1.4 1.8 2.6 4.5 9 thousandths at levels 1-9.
+    /// The numbers aren't those: a cost holds skin weights and part sizes too, and near levels are held tighter, since a cloak
+    /// and its lining lie closer together than the game's layers.
+    public static readonly float[] LodCeiling = [0f, 0.002f, 0.0025f, 0.003f, 0.0035f, 0.0045f, 0.008f, 0.014f, 0.020f, 0.030f];
+    public static readonly float[] LodCeilingShares = [1f, 0.89f, 0.79f, 0.68f, 0.58f, 0.48f, 0.38f, 0.28f, 0.18f, 0.08f];
     /// Largest vanilla character RESTBL entry (Barinade, 58,686,176 bytes for a 57,197,296-byte .bfres). Ganon: 47,042,472.
     public const long LargestCharacterRestbl = 58_686_176;
     /// RESTBL required size vs the decompressed .bfres (RstbSharp OotSizeCalculator, fitted on all 717 model files over 2 MB):
@@ -104,6 +111,18 @@ public static class Budget
             r[k] = Math.Min(r[k], r[k - 1]);
         }
         return r;
+    }
+
+    /// How far a distant level may move the surface (VanillaLimits.LodCeiling): the level's own ceiling, or the one of the
+    /// share of triangles it asks for when that is further. A player model has 3 levels, and its level 2 is as light as a
+    /// townsperson's level 6 or 7.
+    public static float SurfaceCeiling(int level, float share)
+    {
+        float[] c = VanillaLimits.LodCeiling, s = VanillaLimits.LodCeilingShares;
+        int k = 1;
+        while (k < s.Length - 1 && s[k] > share) k++;
+        float byShare = c[k - 1] + (c[k] - c[k - 1]) * Math.Clamp((s[k - 1] - share) / (s[k - 1] - s[k]), 0, 1);
+        return Math.Max(c[Math.Clamp(level, 0, c.Length - 1)], byShare);
     }
 
     /// Slider presets. Each is capped by the source (nothing is ever subdivided).

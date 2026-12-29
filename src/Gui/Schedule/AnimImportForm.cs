@@ -91,6 +91,11 @@ public sealed partial class AnimImportForm : ImportWindow
     /// A set was written into a mod: the file, the set (romfs path) and the mod.
     public event Action<string, string, ModTarget>? Wrote;
 
+    /// Puts what was imported into the Schedules tab's storage; answers how many nodes were made.
+    public Func<IReadOnlyList<OotModStudio.Schedule.ImportedMove>, Task<int>>? Keep { get; set; }
+    /// The done message's sentence about it.
+    internal const string Kept = "It is also in the Schedules tab’s storage: drag it onto a day.";
+
     /// <param name="initialFile">An animation (.fbx/.glb/.gltf/.dae/.blend/.hkx) to open right away (a skeleton-only .hkx
     /// is kept for the .hkx animation opened next).</param>
     /// <param name="replace">Open set to replace this animation of the character (see <see cref="ReplacePreset"/>).</param>
@@ -172,8 +177,9 @@ public sealed partial class AnimImportForm : ImportWindow
         _fromGame.Click += (_, _) => GoTo(Step.Game);
         _duo.Click += (_, _) =>
         {
-            var duo = new DuoImportForm(_studio, _modRoot, _log);
+            var duo = new DuoImportForm(_studio, _modRoot, _log, _catalog);
             duo.Wrote += (f, set, mod) => Wrote?.Invoke(f, set, mod);
+            duo.Keep = Keep;
             duo.Show(Owner ?? this);
             Close();
         };
@@ -785,9 +791,11 @@ public sealed partial class AnimImportForm : ImportWindow
                 _log(said);
             }
             _saved = true;
+            int kept = Keep == null ? 0 : await Keep([new(actors ?? [], _builtRequest?.Replace ?? result.Clip.Name, archive, result.Plays ?? result.Clip.Name, mod)]);
+            if (kept > 0) written.Add(Loc.T(Kept));
             if (!IsDisposed) ShowDone($"Saved into {mod.Name}", _builtRequest?.Replace is { } was
                 ? $"{WhoName} now plays this instead of {ClipWords.Text(was)}. Install the mod to see it in game."
-                : "To use it: open the Schedules tab, pick the character, then “Add Node” under Imported in Storage.", written);
+                : kept > 0 ? Kept : "To use it: open the Schedules tab, pick the character, then “Add Node” under Imported in Storage.", written);
             Wrote?.Invoke(f, archive, mod);
         }
         catch (Exception ex)

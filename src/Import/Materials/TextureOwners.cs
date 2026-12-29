@@ -48,10 +48,24 @@ public sealed class TextureOwners
     /// models (20 or more, like the tiled skin detail normal: Young Link's vest maps are shared by his 4 outfit models and
     /// the Kokiri fabric tile by 14 Kokiri models, and those are still theirs). They belong to no
     /// character, so keeping them on a new part is not keeping the target's detail maps. A texture named after the
-    /// target character (<paramref name="targetName"/>) is always the target's own.
+    /// target character (<paramref name="targetName"/>) is always the target's own, and one named after any other character is
+    /// that one's: the townspeople share each other's clothes under such names (CmnTex_Chara_Mt_Cloth_Npc_Hylia_WN_003_Nrm), and
+    /// an import that kept them had the folds and shadows of a dress on its hair, as stripes.
     public bool IsCommon(string texture, string? targetName = null) =>
         (targetName == null || !texture.Contains(targetName, StringComparison.Ordinal)) &&
-        (texture.Contains("CmnTex", StringComparison.Ordinal) || UsersOf(texture).Count >= 20);
+        (texture.Contains("CmnTex", StringComparison.Ordinal) && !OfACharacter(texture) || UsersOf(texture).Count >= 20);
+
+    HashSet<string>? _projects;
+
+    /// A shared character texture laid out for one model: its name holds the name of a model the game has.
+    bool OfACharacter(string texture)
+    {
+        if (!texture.StartsWith("CmnTex_Chara_", StringComparison.Ordinal)) return false;
+        var projects = _projects ??= Users.Values.SelectMany(m => m).Select(m => Path.GetFileName(m).Split('.')[0]).ToHashSet(StringComparer.Ordinal);
+        var words = texture.Split('.')[0].Split('_');
+        for (int a = 2; a < words.Length; a++) for (int n = 2; a + n <= words.Length; n++) if (projects.Contains(string.Join('_', words, a, n))) return true;
+        return false;
+    }
 
     /// Part of the kept file's name: raised when what is indexed changes. 2: files that couldn't be read were left out for good.
     const int CacheSchema = 2;

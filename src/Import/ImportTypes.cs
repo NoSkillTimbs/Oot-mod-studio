@@ -37,6 +37,10 @@ public sealed class SourceMaterial
     /// The file's own transparency setting: glTF alphaMode, FBX opacity, or a game source's render state.
     /// Null = the file doesn't say (the material resolver then follows the made-from material, else guesses).
     public Preview.Transparency? FileTransparency { get; set; }
+    /// A glTF that names no alphaMode: the format's own rule is opaque, so transparent texels in the picture are data (how
+    /// Ruto's skin shines), not holes. Kept apart from <see cref="FileTransparency"/>: an edit of a game character still
+    /// follows that character's own material.
+    public bool SilentlyOpaque { get; set; }
     /// The file's cut-out threshold (glTF alphaCutoff, a game material's alpha test value), when it sets one.
     public float? FileCutoff { get; set; }
     /// The file's glow (emissive) colour, linear, when it isn't black (glTF emissiveFactor, FBX emissive colour).
@@ -73,6 +77,7 @@ public sealed class MeshData
     public Dictionary<string, AttributeOrigin> Origins { get; set; } = new(StringComparer.Ordinal);
     public int VertexCount => Positions.Length;
     public int TriangleCount => Indices.Length / 3;
+    internal MeshData Shallow() => (MeshData)MemberwiseClone();
 
     /// Copies the optional attributes (second UVs, colours, extras, origins) of <paramref name="src"/> for the given
     /// source vertices (null = all, same order). Positions, normals, UV0, tangents and skinning are the caller's.
@@ -107,6 +112,8 @@ public sealed class SourceModel
     public int TrianglesLeftOut { get; set; }
     /// Read from N64 data (a .zobj, a ModLoader64 .pak, a Ship of Harkinian pack): already an N64 model, in N64 units.
     public bool FromN64 { get; set; }
+    /// The file states its unit and nothing had to be guessed: its height is a real one.
+    public bool UnitsKnown { get; set; }
     /// The file had no skeleton: its bones and weights are <see cref="Rig.AutoRig"/>'s.
     public bool AutoRigged { get; set; }
     /// The file's object each mesh came from (mesh name → object name): a Blender object with two materials becomes
@@ -122,6 +129,17 @@ public sealed class SourceModel
     /// Why a part starts left out; null = it doesn't.
     public string? WhyLeftOut(string part) => HiddenInFile.Contains(part) ? "hidden in Blender" : LooseParts.GetValueOrDefault(part);
     public string ObjectOf(string meshName) => PartObject.GetValueOrDefault(meshName, meshName);
+
+    /// This model with bones and meshes of its own to pose: what isn't posed (weights, pictures, lists) is shared.
+    internal SourceModel WithOwnPose()
+    {
+        var c = new SourceModel { File = File, TrianglesLeftOut = TrianglesLeftOut, FromN64 = FromN64, UnitsKnown = UnitsKnown, AutoRigged = AutoRigged, BoneChoice = BoneChoice };
+        c.Bones.AddRange(Bones.Select(b => new SourceBone { Name = b.Name, Parent = b.Parent, BindWorld = b.BindWorld }));
+        c.Meshes.AddRange(Meshes.Select(m => m.Shallow())); c.Materials.AddRange(Materials); c.Warnings.AddRange(Warnings); c.Checks.AddRange(Checks);
+        foreach (var (k, v) in PartObject) c.PartObject[k] = v;
+        c.HiddenInFile.UnionWith(HiddenInFile); foreach (var (k, v) in LooseParts) c.LooseParts[k] = v;
+        return c;
+    }
 }
 
 /// How a source bone maps onto the game skeleton.

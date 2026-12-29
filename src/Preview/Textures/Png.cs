@@ -7,13 +7,17 @@ namespace OotModStudio.Preview.Textures;
 /// Debug/export helpers for decoded textures (System.Drawing, Windows only).
 public static class Png
 {
+    /// Windows' PNG encoder, looked up once. Bitmap.Save(..., ImageFormat.Png) fills .NET's list of encoders on first use without
+    /// a lock: of several pictures saved side by side, one could find it half filled ("Value cannot be null (encoder)").
+    internal static readonly ImageCodecInfo Encoder = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Png.Guid);
+
     /// Saves an RGBA8 texture as a 32-bit PNG.
     public static void Save(DecodedTexture tex, string path)
     {
         using var bmp = ToBitmap(tex);
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        bmp.Save(path, ImageFormat.Png);
+        bmp.Save(path, Encoder, null);
     }
 
     /// Converts an RGBA8 texture to a 32bpp ARGB bitmap (caller disposes). Set <paramref name="opaque"/> to ignore alpha.

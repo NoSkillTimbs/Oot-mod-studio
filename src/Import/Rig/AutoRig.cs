@@ -13,7 +13,52 @@ public static class AutoRig
 
     /// Gives the model bones and weights; false when its shape isn't a standing figure with two arms (nothing is changed).
     /// <param name="jointsOnly">just the bones: for a look at where the joints are (<see cref="ShapeReview"/>)</param>
-    public static bool Apply(SourceModel m, bool jointsOnly = false) => Read(m, jointsOnly) || PartRig.Apply(m, jointsOnly);
+    public static bool Apply(SourceModel m, bool jointsOnly = false) => Read(m, jointsOnly) || PartRig.Apply(m, jointsOnly) || Turned(m, jointsOnly);
+
+    /// The same again for a figure that stands sideways in its file, turned to face front; and by its parts' names.
+    static bool Turned(SourceModel m, bool jointsOnly)
+    {
+        if (m.Bones.Count > 0 || m.Meshes.Count == 0) return false;
+        if (jointsOnly)
+        {
+            // only looked at: the model is turned and straightened when it gets its bones, so these joints are where they'll be
+            var copy = new SourceModel { File = m.File }; copy.Meshes.AddRange(m.Meshes.Select(x => new MeshData { Name = x.Name, Positions = [.. x.Positions], Indices = x.Indices }));
+            if (!Turned(copy, false)) return false; m.Bones.AddRange(copy.Bones); return true;
+        }
+        if (FrontTurn.Of(m) is not { } side) return NamedRig.Apply(m);
+        if (side.Turn is not { } turn) { m.Warnings.Add("the model seems to stand sideways in its file; turn it to face front in your 3D program if it does"); return NamedRig.Apply(m); }
+        SourceRepair.Rotate(m, turn); m.Warnings.Add("the model stood sideways in its file; it was turned to face front");
+        return Read(m, false) || PartRig.Apply(m) || NamedRig.Apply(m);
+    }
+
+    /// Where an arm's rings, followed in from <paramref name="from"/>, open into the body: suddenly far thicker, or over the middle; -1: nowhere.
+    static int Opens(List<(Vector3 C, float R, float In, List<int> All)> rings, int from, float h)
+    {
+        for (int k = from + 2; k < rings.Count; k++)
+        {
+            int n = Math.Min(k - from, 8); float thick = rings.Skip(k - n).Take(n).Select(r => r.R).Order().ElementAt(n / 2);
+            if (rings[k].In < 0.02f * h || k >= from + 4 && rings[k].R > MathF.Max(1.9f * thick, 0.07f * h) && rings[k].R > rings[k - 1].R) return k;
+        }
+        return -1;
+    }
+
+    static float Reach(List<(Vector3 C, float R, float In, List<int> All)> rings, int end) => Enumerable.Range(1, Math.Max(0, end - 1)).Sum(k => Vector3.Distance(rings[k].C, rings[k - 1].C));
+
+    /// The first ring behind an opening that closes again far out from the body, as a hand does and a body doesn't; 0: it doesn't.
+    static int PastHand(List<(Vector3 C, float R, float In, List<int> All)> rings, int open, float far)
+    {
+        for (int k = open; k + 1 < rings.Count && rings[k].In > 0.5f * far; k++) if (rings[k + 1].R < 0.8f * rings[k].R) return k + 1;
+        return 0;
+    }
+
+    /// The wrist behind spread fingers: slice by slice from outside, the first place after the hand's widest that is about as thin as any.
+    static Vector3 Narrow(List<Vector3> points, float cx, int side, float c)
+    {
+        var slices = points.GroupBy(p => (int)(side * (p.X - cx) / c)).OrderByDescending(g => g.Key).Select(g => (Lo: g.Aggregate(Vector3.Min), Hi: g.Aggregate(Vector3.Max))).ToList();
+        float Span(int k) { var d = slices[k].Hi - slices[k].Lo; return MathF.Sqrt(d.Y * d.Y + d.Z * d.Z); }
+        int wide = Enumerable.Range(0, slices.Count).MaxBy(Span); float thin = Enumerable.Range(wide, slices.Count - wide).Min(Span);
+        int at = Enumerable.Range(wide, slices.Count - wide).First(k => Span(k) <= 1.4f * thin); return (slices[at].Lo + slices[at].Hi) / 2;
+    }
 
     static bool Read(SourceModel m, bool jointsOnly)
     {
@@ -116,30 +161,26 @@ public static class AutoRig
                 rings.Add((at, (hi2 - lo2).Length() / 2, r.Min(U), r));
             }
             // thickness of the arm: the middle of what lies outside; it ends where a ring is suddenly far thicker or over the middle
-            int end = -1; float reach = 0;
-            for (int k = 2; k < rings.Count; k++)
-            {
-                float thick = rings.Take(k).Skip(Math.Max(0, k - 8)).Select(r => r.R).Order().ElementAt(Math.Min(k, 8) / 2);
-                if (rings[k].In < 0.02f * h || k >= 4 && rings[k].R > MathF.Max(1.9f * thick, 0.07f * h) && rings[k].R > rings[k - 1].R) { end = k; break; }
-            }
-            if (end < 4) return false;
-            for (int k = 1; k < end; k++) reach += Vector3.Distance(rings[k].C, rings[k - 1].C);
-            if (reach < 0.12f * h) return false;
+            int hand = 0, end = Opens(rings, 0, h); float reach = Reach(rings, end);
+            // that near the fingertip it was the hand, its fingers spread: on from where it is thin again
+            if (end >= 0 && (end < 4 || reach < 0.12f * h)) { hand = PastHand(rings, end, far); end = hand > 0 ? Opens(rings, hand, h) : -1; reach = Reach(rings, end); }
+            if (end < hand + 4 || reach < 0.12f * h) return false;
             Vector3 Along(float f) { float w = f * reach; for (int k = 1; k < end; k++) { float s = Vector3.Distance(rings[k].C, rings[k - 1].C); if (w <= s) return Vector3.Lerp(rings[k - 1].C, rings[k].C, s > 0 ? w / s : 0); w -= s; } return rings[end - 1].C; }
             // the wrist: the thinnest ring a fifth to two fifths up from the fingertips; none thinner, a quarter
-            int from = Math.Max(1, (int)(end * 0.16f)), to = Math.Max(from + 1, (int)(end * 0.42f));
+            int from = Math.Max(Math.Max(1, hand), (int)(end * 0.16f)), to = Math.Max(from + 1, (int)(end * 0.42f));
             float Even(int k) => (rings[Math.Max(0, k - 1)].R + 2 * rings[k].R + rings[Math.Min(end - 1, k + 1)].R) / 4;   // the cubes make single rings jump
             float thin = Enumerable.Range(from, to - from).Min(Even);
             int wr = Enumerable.Range(from, to - from).MinBy(k => Even(k) / thin + 1.5f * MathF.Abs((float)k / end - 0.25f));   // of an even forearm, where a hand usually starts
             float palm = rings.Take(wr).Select(r => r.R).DefaultIfEmpty(0).Max();
             var wrist = palm > 1.15f * Even(wr) ? rings[wr].C : Along(0.25f);
+            if (hand > 0) wrist = Narrow(up.Select(i => mid[i]).Where(p => side * (p.X - cx) > rings[hand].In).ToList(), cx, side, c);
             var shoulder = rings[end - 1].C;
             // a hanging arm meets the body at the armpit: the shoulder is a little above
             var way = rings[end - 1].C - rings[Math.Max(0, end - 6)].C; if (way.Length() > 1e-6f && way.Y > 0) shoulder.Y += 0.06f * h * way.Y / way.Length();
             for (int k = 0; k < end; k++) foreach (int i in rings[k].All) arm.TryAdd(i, (d[i], side));
             // the bend, where the arm is furthest from a straight line; a straight arm bends half way
             float wristAt = 0; for (int k = 1; k < end && Vector3.Distance(rings[k].C, wrist) > c; k++) wristAt += Vector3.Distance(rings[k].C, rings[k - 1].C);
-            var elbow = Along((wristAt / reach + 1) / 2);
+            var elbow = hand > 0 ? rings.Take(end).Select(r => r.C).MinBy(p => Vector3.Distance(p, (wrist + shoulder) / 2)) : Along((wristAt / reach + 1) / 2);
             arms.Add((side, shoulder, elbow, wrist, rings[0].C));
         }
         // one long and one short arm (pointing at the viewer, a cannon): mirrored shoulders at least
@@ -168,6 +209,9 @@ public static class AutoRig
             hip.Y = joint; ankle.Y = floor + foot + c;
             float ahead = sole.Max(p => p.Z) - ankle.Z, behind = ankle.Z - sole.Min(p => p.Z); if (!robe) front += ahead - behind;
             var knee = robe ? (hip + ankle) / 2 : Mid((hip.Y + ankle.Y) / 2 - c, (hip.Y + ankle.Y) / 2 + c); if (float.IsNaN(knee.X)) knee = (hip + ankle) / 2; knee.Y = (hip.Y + ankle.Y) / 2;
+            // a foot as high as the ankle was looked for: the middle of the foot, far ahead of the leg; the ankle is under the knee
+            float lean = ankle.Z - knee.Z, sit = (sole.Max(p => p.Z) + sole.Min(p => p.Z)) / 2 - knee.Z;
+            if (!robe && MathF.Abs(lean) > 0.5f * (knee.Y - ankle.Y) && sit * MathF.Sign(lean) > 0.6f * MathF.Abs(lean)) { ankle.Z = knee.Z; ahead = sole.Max(p => p.Z) - ankle.Z; }
             feet.Add((side, hip, knee, ankle, new(ankle.X, floor + 0.3f * foot, ahead)));
         }
         // the toes point forwards; legs lost under a belly say nothing, and nearly every file faces +Z

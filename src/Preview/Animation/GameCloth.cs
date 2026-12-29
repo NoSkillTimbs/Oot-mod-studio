@@ -11,13 +11,24 @@ namespace OotModStudio.Preview.Animation;
 /// capsule/sphere collidables on the body bones (particle radius + shape radius; each particle against the collidables
 /// its collision mask names). It reproduces what the game's own data asks for, closely enough to measure how a garment
 /// moves (flare, flip-up, legs through it, whip speed) and to compare a tuned copy against the original; it is not the
-/// Havok solver itself (transitions, volumes, compressible links, planes and wind are left out, and helper bones the
+/// Havok solver itself (transitions, volumes, compressible links and wind are left out, and helper bones the
 /// character's HelperBoneParam turns only move when the caller has turned them).
 public sealed class GameCloth
 {
     public sealed record Link(int A, int B, float Rest, float Stiffness);
     public sealed record Local(int Particle, float MaxDistance, float Stiffness, int MaxOffset, int StiffnessOffset);
     public sealed record Collider(string Name, string Bone, Matrix4x4 Offset, Vector3 Start, Vector3 End, float Radius, int Index, int RadiusOffset = -1);
+
+    /// A flat shape: the particles that know it stay on the side <paramref name="Normal"/> points to, however far behind it
+    /// they are asked to be. The strap of Link's belt has one on the front left panel of his skirt.
+    /// <param name="Index">its place among the mesh's shapes: the bit of the collision mask</param>
+    public sealed record Plane(string Name, string Bone, Matrix4x4 Offset, Vector3 Normal, float D, int Index)
+    {
+        /// Its normal and a point on it, its bone being at <paramref name="bone"/>.
+        public (Vector3 Normal, Vector3 On) At(Matrix4x4 bone) { var w = Offset * bone; return (Vector3.Normalize(Vector3.TransformNormal(Normal, w)), Vector3.Transform(Normal * -D, w)); }
+        /// How far a point is on the side it keeps (below 0: behind it).
+        public float Beyond(Vector3 p, Matrix4x4 bone) { var (n, on) = At(bone); return Vector3.Dot(p - on, n); }
+    }
 
     /// Two particles across a fold, free between two distances: nearer than <paramref name="Min"/> they are pushed apart
     /// (the cloth can't fold shut), further than <paramref name="Max"/> pulled together. Both stiffnesses are stored like a
@@ -55,6 +66,7 @@ public sealed class GameCloth
         public List<BendLink> BendLinks { get; } = [];
         public List<Fold> Folds { get; } = [];
         public required List<Collider> Colliders { get; init; }
+        public List<Plane> Planes { get; init; } = [];
         /// Bones the cloth writes (the simulated triangles drive them): in the reference skin they are replaced by
         /// their nearest bone the cloth doesn't write.
         public HashSet<string> Driven { get; init; } = new(StringComparer.Ordinal);
@@ -96,13 +108,14 @@ public sealed class GameCloth
     public GameCloth(ClothFile cf)
     {
         var t = cf.Tag;
-        var colShape = new Dictionary<int, (Vector3 S, Vector3 E, float R, int RO)>();
+        var colShape = new Dictionary<int, (Vector3 S, Vector3 E, float R, int RO)>(); var flat = new Dictionary<int, Vector4>();
         foreach (var c in cf.Collidables)
         {
             var co = cf.ItemObj(c.Item);
             int sh = t.SlotItem(co.Offset + cf.Fld(co, "shape").Offset);
             if (sh <= 0) continue;
             var so = cf.ItemObj(sh);
+            if (c.Shape == "hclPlaneShape") { flat[c.Item] = cf.V4(so.Offset + cf.Fld(so, "planeEquation").Offset); continue; }
             Vector3 V(string f) { var v = cf.V4(so.Offset + cf.Fld(so, f).Offset); return new(v.X, v.Y, v.Z); }
             float R(string f) => cf.F32(so.Offset + cf.Fld(so, f).Offset);
             if (c.Shape == "hclCapsuleShape") colShape[c.Item] = (V("start"), V("end"), R("radius"), so.Offset + cf.Fld(so, "radius").Offset);
@@ -134,7 +147,7 @@ public sealed class GameCloth
             int dampOff = info.Offset + cf.Fld(info, "globalDampingPerSecond").Offset;
             var g = cf.V4(info.Offset + cf.Fld(info, "gravity").Offset);
             // collidables: per instance, attached to a cloth-skeleton bone with an offset
-            var cols = new List<Collider>();
+            var cols = new List<Collider>(); var planes = new List<Plane>();
             var (pic, npic, _) = cf.Arr(so, "perInstanceCollidables");
             var map = cf.Sub(so, "collidableTransformMap");
             var (ti, nti, _) = cf.Arr(map, "transformIndices");
@@ -142,10 +155,12 @@ public sealed class GameCloth
             for (int k = 0; k < Math.Min(npic, nti); k++)
             {
                 int ci = t.SlotItem(cf.Elem(pic, k).Offset);
-                if (!colShape.TryGetValue(ci, out var shp)) continue;
+                bool isFlat = flat.TryGetValue(ci, out var eq);
+                if (!colShape.TryGetValue(ci, out var shp) && !isFlat) continue;
                 int bi = (int)BinaryPrimitives.ReadUInt32LittleEndian(t.Data.AsSpan(cf.Elem(ti, k).Offset));
                 string bone = bi < m.Skeleton.Bones.Count ? m.Skeleton.Bones[bi].Name : "";
                 string name = cf.Collidables.FirstOrDefault(c => c.Item == ci)?.Name ?? $"#{ci}";
+                if (isFlat) { planes.Add(new Plane(name, bone, cf.Matrix(cf.Elem(of, k).Offset), new(eq.X, eq.Y, eq.Z), eq.W, k)); continue; }
                 cols.Add(new Collider(name, bone, cf.Matrix(cf.Elem(of, k).Offset), shp.S, shp.E, shp.R, k, shp.RO));
             }
             var tris = new List<int>();
@@ -185,6 +200,17 @@ public sealed class GameCloth
                         byParticle[v] ??= ws[v];
                     }
                 }
+                else
+                {
+                    // else the file says it itself: each local range names the vertex its particle is held to
+                    var s2m = skin.SkinToModel(cf);
+                    foreach (var (p, v) in Held(cf, so))
+                    {
+                        if (p >= npos || onParticle.TryGetValue(v, out int on) && on == p || !skin.Vertices.TryGetValue(v, out var vx)) continue;
+                        skinRest ??= new Vector3?[npos];
+                        skinRest[p] = Vector3.Transform(ClothSkin.Unpack(vx.Packed), s2m); byParticle[p] = ws[v];
+                    }
+                }
                 if (byParticle.All(x => x != null)) simSkin = byParticle;
             }
             var bind = new Dictionary<string, Matrix4x4>(StringComparer.Ordinal);
@@ -196,7 +222,7 @@ public sealed class GameCloth
                 Triangles = tris.ToArray(), Drag = drag, SurfaceDensity = sd, SurfaceDensityOffset = sdOff,
                 Driven = m.Skeleton.Bones.Where(b => b.Driven).Select(b => b.Name).ToHashSet(StringComparer.Ordinal),
                 Name = m.Name, Rest = rest, Fixed = fixedP, Radius = radius, RadiusOffsets = radOffs, Masks = masks, InvMass = inv, InvMassOffsets = invOffs,
-                Links = [], Stretch = [], Locals = [], Colliders = cols, Damping = cf.F32(dampOff), DampingOffset = dampOff,
+                Links = [], Stretch = [], Locals = [], Colliders = cols, Planes = planes, Damping = cf.F32(dampOff), DampingOffset = dampOff,
                 Gravity = new Vector3(g.X, g.Y, g.Z) is { } gv && gv.LengthSquared() > 0 ? gv : new Vector3(0, -9.81f, 0),
             };
             var (cs, ncs, _) = cf.Arr(so, "staticConstraintSets");
@@ -291,6 +317,21 @@ public sealed class GameCloth
         }
     }
 
+    /// Which vertex of its skin each particle is held to, by the file's local ranges.
+    static IEnumerable<(int Particle, int Vertex)> Held(ClothFile cf, ClothFile.Obj sim)
+    {
+        var t = cf.Tag; var (sets, n, _) = cf.Arr(sim, "staticConstraintSets");
+        for (int i = 0; i < n; i++)
+        {
+            var set = cf.ItemObj(t.SlotItem(cf.Elem(sets, i).Offset));
+            foreach (var list in new[] { "localConstraints", "localStiffnessConstraints" })
+            {
+                if (!cf.Has(set, list) || cf.Arr(set, list) is not (var item, > 0 and var count, var type) || t.Field(type, "referenceVertex") is not { } to || t.Field(type, "particleIndex") is not { } of) continue;
+                for (int k = 0; k < count; k++) { int at = cf.Elem(item, k).Offset; yield return (BinaryPrimitives.ReadUInt16LittleEndian(t.Data.AsSpan(at + of.Offset)), BinaryPrimitives.ReadUInt16LittleEndian(t.Data.AsSpan(at + to.Offset))); }
+            }
+        }
+    }
+
     /// How far a fold stands out at rest, from the curvature the file keeps for it. In every fold of the game's files that is
     /// 2 sin(angle / 2) over the sum of the two triangles' heights above the shared edge (the usual discrete curvature: edge
     /// length x bend over area), with the sign against the normal; times both heights it is the length of the weighted sum.
@@ -321,7 +362,8 @@ public sealed class GameCloth
     {
         readonly Mesh _m;
         readonly (int Bone, float W, Vector3 Local)[][] _skin;
-        readonly int[] _colBone;
+        readonly int[] _colBone, _planeBone;
+        readonly (Vector3 Normal, Vector3 On)[] _planes;
         readonly bool[] _leftOut;
         public Vector3[] P { get; }
         Vector3[] _prev;
@@ -383,6 +425,7 @@ public sealed class GameCloth
             }
             _colBone = mesh.Colliders.Select(c => model.Bone(c.Bone)).ToArray();
             ColliderWorld = new Matrix4x4[mesh.Colliders.Count];
+            _planeBone = mesh.Planes.Select(c => model.Bone(c.Bone)).ToArray(); _planes = new (Vector3, Vector3)[_planeBone.Length];
             _leftOut = new bool[mesh.Colliders.Count];
         }
 
@@ -401,9 +444,10 @@ public sealed class GameCloth
                 Ref[i] = r;
             }
             for (int c = 0; c < _colBone.Length; c++) ColliderWorld[c] = _colBone[c] >= 0 ? _m.Colliders[c].Offset * world[_colBone[c]] : Matrix4x4.Identity;
+            for (int c = 0; c < _planeBone.Length; c++) if (_planeBone[c] >= 0) _planes[c] = _m.Planes[c].At(world[_planeBone[c]]);
             if (!_primed) { for (int i = 0; i < n; i++) P[i] = _prev[i] = Ref[i]; _primed = true; }
             // globalDampingPerSecond: the share of velocity lost per second (the game's files: 0.001, next to none)
-            float keep = MathF.Pow(1 - Math.Clamp(_m.Damping, 0, 0.999f), dt);
+            float keep = MathF.Pow(1 - Math.Clamp(_m.Damping, 0, 0.999999f), dt);
             var g = _m.Gravity * dt * dt;
             // air: each particle's surface normal from its triangles
             var nrm = new Vector3[n];
@@ -465,6 +509,10 @@ public sealed class GameCloth
         /// The file's bend links and folds, where <see cref="FileOrder"/> comes to them (false: left out, as before that was read).
         public bool Bends { get; init; } = true;
 
+        /// The file's flat shapes (false: left out, as before plan 025, which showed a tail behind its body that the plane on
+        /// Link's skirt held in front of it in the game).
+        public bool Planes { get; init; }
+
         void LocalRange()
         {
             int n = P.Length;
@@ -492,6 +540,12 @@ public sealed class GameCloth
                     var d = P[i] - q; float dl = d.Length(), r = col.Radius + _m.Radius[i];
                     if (dl >= r) continue;
                     P[i] = q + (dl > 1e-7f ? d / dl : Vector3.UnitY) * r;
+                }
+                for (int c = 0; Planes && c < _planes.Length; c++)
+                {
+                    if (_planeBone[c] < 0 || _m.Planes[c].Index < 32 && (_m.Masks[i] & (1u << _m.Planes[c].Index)) == 0) continue;
+                    float off = Vector3.Dot(P[i] - _planes[c].On, _planes[c].Normal) - _m.Radius[i];
+                    if (off < 0) P[i] -= _planes[c].Normal * off;
                 }
             }
         }

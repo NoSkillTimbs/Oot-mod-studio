@@ -1736,10 +1736,39 @@ public sealed partial class SchedulePanel : UserControl
     {
         if (_current is not { } s) return;
         string who = s.Character;
-        var form = new AnimImportForm(_studio, _modRoot, _log, Facts(who)?.ModelPath);
+        string? model = Facts(who)?.ModelPath;
+        var form = new AnimImportForm(_studio, _modRoot, _log, model);
+        // characters share models: the node is for the one shown
+        form.Keep = moves => KeepImported([.. moves.Select(m => m.Actors.Contains(who) ? m with { Actors = [who] } : m)]);
         // afterwards the storage drawer opens: the Imported list there turns what was imported into a node to drop
         form.FormClosed += (_, _) => { if (!IsDisposed) { _anims.Invalidate(who); SetStorage(true); } _ = Facts(who); };
         form.Show(FindForm());
+    }
+
+    /// Puts imported animations into storage as nodes ready to drop (an import from any tab ends here); how many were made.
+    internal async Task<int> KeepImported(IReadOnlyList<ImportedMove> moves)
+    {
+        KeepOnUiThread();
+        int made = 0;
+        try
+        {
+            var all = _session.Loaded ? _session.All : await Task.Run(() => ScheduleReader.ReadAll(_studio));
+            foreach (var m in moves)
+            {
+                IReadOnlySet<string> Taken(string who) => (Facts(who)?.Bindings ?? []).Where(b => !b.ModRoot.Equals(m.Mod.Root, StringComparison.OrdinalIgnoreCase)).Select(b => b.Binding.Sequence)
+                    .Concat(_session.Pending.PlannedSequences(who)).ToHashSet(StringComparer.Ordinal);
+                var taken = m.Actors.Where(a => all.Any(s => s.Character == a)).Take(1).ToDictionary(a => a, Taken);
+                var node = await WorkingModWrite.InSessionAsync(_studio, m.Mod, "keeping the imported animation in storage", _ => Task.Run(() => ImportNodes.Make(_studio, m, all, a => taken[a])));
+                if (node == null || IsDisposed) continue;
+                made++;
+                // imported again: the node made the first time is it
+                if (!_store.Nodes.Any(n => n.Character == node.Character && n.Animation == node.Animation && n.Label == node.Label)) _bin.Add(node);
+                _anims.Invalidate(node.Character);
+                _ = RefreshFacts(node.Character);
+            }
+        }
+        catch (Exception e) { _log("The imported animation couldn't be put into the Schedules tab's storage: " + e.Message); }
+        return made;
     }
 
     void KeepSelected()

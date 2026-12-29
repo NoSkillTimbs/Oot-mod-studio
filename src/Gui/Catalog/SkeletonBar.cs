@@ -54,6 +54,9 @@ public sealed class SkeletonBar : AsideBox
     public string Shown => "Skeleton: " + _what.Text;
     public bool CanSave => _save.Enabled && !Importing;
     bool Importing => _vp.JointEditHost != null;
+    /// The window saves the edits with everything else: the box has no Save of its own.
+    public bool SavedWithWindow { get => _withWindow; init { _withWindow = value; _save.Visible = !value; Lay(); } }
+    bool _withWindow;
 
     public SkeletonBar(ModelViewport vp, JointSaveHost host)
     {
@@ -106,7 +109,7 @@ public sealed class SkeletonBar : AsideBox
         Sync();
     }
 
-    void OnSave(object? s, EventArgs e) { if (CanSave) SaveMenu(); else if (!Importing) _host.Say("No joint has been edited yet: drag one in the preview first."); }
+    void OnSave(object? s, EventArgs e) { if (_withWindow) return; if (CanSave) SaveMenu(); else if (!Importing) _host.Say("No joint has been edited yet: drag one in the preview first."); }
     void OnState(object? s, EventArgs e) => Sync();
 
     void Set(Action a) { if (_quiet) return; a(); _vp.Focus(); }
@@ -120,7 +123,7 @@ public sealed class SkeletonBar : AsideBox
         {
             Visible = _vp.ShowSkeleton;   // (set even when it reads the same: a control under a hidden parent always reads false)
             bool import = Importing;
-            foreach (var c in new Control[] { _frames, _capFrames, _redo, _poses, _save }) c.Visible = !import;
+            foreach (var c in new Control[] { _frames, _capFrames, _redo, _poses, _save }) c.Visible = !import && !(c == _save && _withWindow);
             ListJoints(); ShowValues();
             if (_handles.Checked != _vp.ShowHandles) _handles.Checked = _vp.ShowHandles;
             Pick(_tool, (int)_vp.Tool); Pick(_axis, _vp.AxisLock + 1);
@@ -193,7 +196,7 @@ public sealed class SkeletonBar : AsideBox
     int P(float px96) => Metrics.Px(this, px96);
 
     /// Hidden in the import window (its edits apply to every frame, there are no poses and nothing is saved from here).
-    bool Gone(Control c) => Importing && (c == _frames || c == _capFrames || c == _redo || c == _poses || c == _save);
+    bool Gone(Control c) => c == _save && _withWindow || Importing && (c == _frames || c == _capFrames || c == _redo || c == _poses || c == _save);
 
     int _across = 3;   // how many columns stand side by side
 

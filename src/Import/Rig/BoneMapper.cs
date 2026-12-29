@@ -622,6 +622,10 @@ public static class BoneMapper
                     int headK = -1;
                     for (int k = 1; k < up.Count; k++) if (sk.Children[up[k]].Count(c => sk.Live[c]) >= 2 || sk.Children[up[k]].Count >= 3) { headK = k; break; }
                     if (headK < 0) headK = up.Count >= 2 ? 1 : 0;
+                    // a bone without skin that stands over all it carries only marks the crown (Kingdom Hearts hangs the hair
+                    // on one): the head is what carries skin under it
+                    if (!sk.Weighted[up[headK]] && sk.Descendants(up[headK]).All(c => sk.Pos(c).Y < sk.Pos(up[headK]).Y))
+                        for (int k = headK - 1; k > 0; k--) if (sk.Weighted[up[k]]) { headK = k; break; }
                     for (int k = 0; k < headK; k++) r.Slots[up[k]] = new Slot(Part.Neck, 0, 0, '\0');
                     r.Slots[up[headK]] = new Slot(Part.Head, 0, 0, '\0');
                 }
@@ -692,6 +696,9 @@ public static class BoneMapper
             float hipY = sk.Pos(ch[0]).Y, minY = ch.Min(b => sk.Pos(b).Y);
             for (int k = 1; k < ch.Count; k++) if (sk.Pos(ch[k]).Y < minY + 0.12f * (hipY - minY)) { footK = k; break; }
             footK = Math.Clamp(footK, 2, ch.Count - 1);
+            // a cartoon foot is so big that its ankle sits high: a bone that runs more ahead than down is the foot already, and
+            // the low one after it the toes (round shoes were turned toes down as the end of his shins)
+            while (footK > 2 && Ahead(sk, ch[footK - 1], ch[footK])) footK--;
             var legSeg = ch.Take(footK).ToList();
             var ll = legSeg.Select((b, k) => (k, len: Vector3.Distance(sk.Pos(b), sk.Pos(ch[k + 1])))).ToList();
             var t2 = ll.OrderByDescending(x => x.len).Take(2).Select(x => x.k).OrderBy(k => k).ToList();
@@ -706,6 +713,9 @@ public static class BoneMapper
             slots[ch[footK]] = new Slot(Part.Foot, side, 0, '\0');
             for (int k = footK + 1; k < ch.Count; k++) if (!sk.IsEnd(ch[k])) slots[ch[k]] = new Slot(Part.Toe, side, 0, '\0', Twist: k > footK + 1);
         }
+
+        /// True when the way from one leg bone to the next goes more forward or sideways than down.
+        static bool Ahead(SrcSkel sk, int from, int to) { var d = sk.Pos(to) - sk.Pos(from); return new Vector2(d.X, d.Z).Length() > MathF.Abs(d.Y); }
 
         static void AssignFingers(SrcSkel sk, int hand, List<int> roots, int side, Vector3 fwd, Slot?[] slots)
         {

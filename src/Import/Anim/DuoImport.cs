@@ -1,8 +1,12 @@
 using System.Numerics;
+using OotModStudio.Catalog;
 using OotModStudio.Import.Rig;
+using OotModStudio.Import.Swap;
+using OotModStudio.Import.Write;
 using OotModStudio.Mods;
 using OotModStudio.Preview;
 using OotModStudio.Preview.Animation;
+using OotModStudio.Preview.Render;
 using OotModStudio.Schedule;
 
 namespace OotModStudio.Import.Anim;
@@ -165,28 +169,80 @@ public static class DuoImport
     }
 
     /// The couple's clip for a side of the plan, built for a preview or to be written.
-    public static AnimImportResult Build(Studio studio, Plan plan, DuoMoment moment, bool partner, string? modRoot, CancellationToken cancel = default)
+    /// <param name="model">for a preview: the model it is shown on (a romfs path or a file); null: the couple's</param>
+    public static AnimImportResult Build(Studio studio, Plan plan, DuoMoment moment, bool partner, string? modRoot, CancellationToken cancel = default, string? model = null)
     {
         string who = partner ? Partner : Lead, clip = partner ? moment.Partner : moment.Lead;
         var anims = ScheduleAnimations.For(studio, who);
         var at = anims.Clip(clip) ?? throw new InvalidOperationException($"The game has no {clip}.");
-        return AnimImporter.Build(studio, plan.Ask(partner, anims.ModelPath ?? throw new InvalidOperationException($"{who} has no model."), at.Archive, clip, at.Loop), modRoot, null, cancel);
+        return AnimImporter.Build(studio, plan.Ask(partner, model ?? anims.ModelPath ?? throw new InvalidOperationException($"{who} has no model."), at.Archive, clip, at.Loop), modRoot, null, cancel);
     }
 
-    /// Writes the plan for each of the moments into a mod: both clips of a moment, one after the other.
-    public static List<string> Write(Studio studio, Plan plan, IReadOnlyList<DuoMoment> moments, ModTarget mod, IProgress<(double, string)>? progress = null)
+    /// Writes the plan for each of the moments into a mod, one write per character.
+    /// <param name="edits">joints moved or turned by hand on each of the two, and the model they were edited on; they go into the clips</param>
+    public static List<string> Write(Studio studio, Plan plan, IReadOnlyList<DuoMoment> moments, ModTarget mod, IProgress<(double, string)>? progress = null, Func<bool, (JointOffsets Edits, PreviewModel On)?>? edits = null)
     {
-        var files = new List<string>();
         int done = 0;
-        foreach (var m in moments)
-            foreach (bool partner in new[] { false, true })
+        var made = new AnimImportResult[2, moments.Count];
+        Parallel.For(0, 2 * moments.Count, new ParallelOptions { MaxDegreeOfParallelism = 3 }, i =>
+        {
+            made[i % 2, i / 2] = Build(studio, plan, moments[i / 2], i % 2 == 1, mod.Root);
+            progress?.Report((Interlocked.Increment(ref done) / (2.0 * moments.Count + 1), moments[i / 2].Name));
+        });
+        var files = new List<string>();
+        foreach (int side in new[] { 0, 1 })
+        {
+            var clips = Enumerable.Range(0, moments.Count).Select(k => made[side, k]).ToList();
+            var first = clips[0];
+            if (edits?.Invoke(side == 1) is { Edits.IsEmpty: false } by)
             {
-                progress?.Report((done++ / (2.0 * moments.Count), m.Name));
-                var r = Build(studio, plan, m, partner, mod.Root);
-                if (AnimImporter.Write(studio, r, r.AskedSet ?? r.Set!, mod) is { } file && !files.Contains(file)) files.Add(file);
+                // a swapped character's clips are kept for the couple's own skeleton: it takes the turns, its joints stay
+                var kept = by.Edits.For(by.On, first.Target, moves: first.Target.Name == by.On.Name);
+                kept.UseClip(EditsClip, first.Loaded.Loop ? plan.Frames : 0);
+                var unbound = PlayedSets.Unbound(Fska.ReadAll(new BfresImage(first.BuiltFrom)));
+                foreach (var r in clips) JointClipBake.Bake(r.Clip, r.Loaded, first.Target, kept, unbound, onlyItsTracks: false);
             }
+            // all were built on the same copy of the set: put into it together
+            first.ArchivePlain = AnimArchiveWriter.Patch(first.BuiltFrom, [.. clips.Select(r => new AnimArchiveWriter.Edit(r.Replaced, r.Clip))]);
+            first.Archive = AnimationArchive.Load(first.ArchivePlain, Path.GetFileName(first.Set!));
+            files.Add(AnimImporter.Write(studio, first, first.AskedSet ?? first.Set!, mod));
+            foreach (var r in clips.Skip(1)) AnimImporter.RecordReplaced(mod.Root, first.Set!, r.Replaced, r.Plays, r.Clip.Name);
+        }
         return files;
     }
+
+    /// What a side of the plan put into the mod, for the storage of the Schedules tab.
+    public static ImportedMove Move(Studio studio, Plan plan, DuoMoment moment, bool partner, ModTarget mod)
+    {
+        string who = partner ? Partner : Lead, clip = partner ? moment.Partner : moment.Lead;
+        return new([who], clip, ScheduleAnimations.For(studio, who, mod.Root).Clip(clip)!.Value.Archive, (partner ? plan.Partner : plan.Lead).Clip ?? clip, mod);
+    }
+
+    /// What one-frame joint edits made in the duo window call their clip.
+    public const string EditsClip = "duo";
+
+    /// Puts another game character's model on the man or the woman (<see cref="ModelSwap"/>): everyone with that model of
+    /// the couple's, so both ages of it change together. Throws, in the user's words, when it can't.
+    public static void Dress(Studio studio, bool partner, CatalogEntry who, string model, ModTarget mod, IProgress<(double, string)>? progress = null)
+    {
+        string own = ScheduleAnimations.For(studio, partner ? Partner : Lead).ModelPath!;
+        var q = ModelSwap.Resolve(ActorIndex.For(studio), who.Id, model, partner ? Partner : Lead, own);
+        if (!q.CanSwap) throw new InvalidOperationException(q.WhyNot ?? "This model can’t be used here.");
+        var before = SwapRestore.Begin(mod);   // for "Restore the game's model"
+        var written = new List<ModWrite>();
+        void Note(ModWrite w) { if (w.Mod.Root == mod.Root) lock (written) written.Add(w); }
+        ModWrites.Changed += Note;
+        List<ModelSwap.Done> done;
+        try { done = ModelSwap.Run(studio, q.SourceActor!, q.Targets, mod, null, progress); }
+        finally { ModWrites.Changed -= Note; }
+        SwapRestore.Record(mod, before, [.. done.Select(d => d.Plan)], written, who.DisplayName, out _);
+        var problems = done.SelectMany(d => d.Problems).ToList();
+        if (problems.Count > 0) throw new InvalidOperationException(string.Join("; ", problems.Take(3)));
+    }
+
+    /// The model the man or the woman shows in a mod (a file there, or the game's own).
+    public static string ShownIn(Studio studio, bool partner, string? modRoot) =>
+        ShownModel.PathOf(studio, ScheduleAnimations.For(studio, partner ? Partner : Lead).ModelPath!, modRoot);
 
     /// The couple's model as the preview and the retarget see it.
     public static PreviewModel Model(Studio studio, bool partner) =>

@@ -1,4 +1,5 @@
 using System.Numerics;
+using OotModStudio.Import.Check;
 using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Rig;
@@ -165,6 +166,10 @@ public static class RigFitter
         float maxSnap = 0; string? maxSnapBone = null;
         Vector3? headPivot = null;   // the N64 head limb's pivot (the base of the neck), where it lands
         var limbAxes = new Dictionary<int, (Vector3 A, Vector3 B, float K)>();   // N64 limbs stretched along their length (source bone -> its axis in game space)
+        // a hand whose bones lie back to front in it is turned like the other one, and its fingers stay as they are
+        var restAt = bind.Select(b => b.Translation).ToArray();
+        var handBones = new[] { "L", "R" }.Where(_ => opt.Repose && !opt.KeepSourceSize).ToDictionary(s => s, s => HandBones.Mirrored(src, s2t, target, tpos, G, restAt, s));
+        foreach (var (s, _) in handBones.Where(h => h.Value != null)) fit.Warnings.Add($"the bones of the {(s == "L" ? "left" : "right")} hand lie in it back to front; it was turned like the {(s == "L" ? "right" : "left")} hand, and its fingers don't move on their own");
         foreach (int i in Enumerable.Range(0, nb).OrderBy(x => depth[x]))
         {
             int parent = src.Bones[i].Parent;
@@ -201,9 +206,10 @@ public static class RigFitter
                                || entry.Slot.Part is Part.Clavicle && opt.SnapJoints))
             {
                 var (tc, sc) = ChainChild(entry.ChainChild, i, target, s2t, children, depth);
-                if (tc >= 0 && sc >= 0)
+                var mirrored = entry.Slot.Part is Part.Hand or Part.Finger ? handBones.GetValueOrDefault(entry.Slot.Side == 1 ? "L" : "R") : null;
+                if (tc >= 0 && sc >= 0 && (mirrored == null || entry.Slot.Part == Part.Hand))
                 {
-                    var restDir = bind[sc].Translation - restHead;
+                    var restDir = mirrored?.Along ?? bind[sc].Translation - restHead;
                     var dirS = Vector3.Transform(restDir, qp);
                     var dirT = tpos[tc] - tpos[j];
                     if (dirS.LengthSquared() > 1e-12f && dirT.LengthSquared() > 1e-12f)
@@ -217,7 +223,7 @@ public static class RigFitter
                             var (tl, sl) = ChainChild([$"Finger_E_1_{sd}", $"Wrist_Finger_E_{sd}", $"Finger_D_1_{sd}", $"Wrist_Finger_D_{sd}"], i, target, s2t, children, depth);
                             if (ti >= 0 && si >= 0 && tl >= 0 && sl >= 0)
                             {
-                                var latS = Vector3.Transform(Vector3.Transform(bind[si].Translation - bind[sl].Translation, qp), R);
+                                var latS = Vector3.Transform(Vector3.Transform(mirrored?.Across ?? bind[si].Translation - bind[sl].Translation, qp), R);
                                 var latT = tpos[ti] - tpos[tl];
                                 var axis = Vector3.Normalize(dirT);
                                 latS -= axis * Vector3.Dot(latS, axis); latT -= axis * Vector3.Dot(latT, axis);
@@ -272,17 +278,24 @@ public static class RigFitter
                 dqR[i] = Quaternion.Normalize(Q[i]); dqT[i] = newHead - Vector3.Transform(restHead, dqR[i]); stH[i] = restHead; stM[i] = sm;
             }
         }
+        // bones back to front don't say which finger is which either: curled by them the fist came apart, so it stays one piece
+        foreach (var (s, h) in handBones)
+            if (h != null) s2t = [.. s2t.Select(t => t >= 0 && target.Bones[t].Name is var n && n.StartsWith("Finger_", StringComparison.Ordinal) && n.EndsWith("_" + s, StringComparison.Ordinal) ? target.Bone("Wrist_" + s) : t)];
         if (stretched.Count > 0) fit.Notes.Add("limb lengths differ, stretched to the game's: " + string.Join(", ", stretched.Take(10).Select(x => $"{x.Bone} x{x.K:0.00}")) + (stretched.Count > 10 ? $" (+{stretched.Count - 10} more)" : ""));
         var big = rotated.Where(r => r.Deg >= 10).OrderByDescending(r => r.Deg).ToList();
         if (big.Count > 0) fit.Notes.Add("re-posed to the game's bind pose: " + string.Join(", ", big.Take(12).Select(r => $"{r.Bone} {r.Deg:0} deg")) + (big.Count > 12 ? $" (+{big.Count - 12} more)" : ""));
         var wild = rotated.Where(r => r.Deg > 120 && !r.Bone.StartsWith("Finger") && !r.Bone.StartsWith("Wrist_Finger")).ToList();
         if (wild.Count > 0) fit.Warnings.Add("large corrections (check the mapping): " + string.Join(", ", wild.Select(r => $"{r.Bone} {r.Deg:0} deg")));
+        if (FitTurns.Shins(rotated) is { } shins) fit.Warnings.Add(shins);
+        if (FreeHands.Words(src, s2t, target) is { } free) fit.Warnings.Add(free);
         // face bones (FaceBoneMap): keeping proportions, each mapped game face bone goes to its source bone, moved with
         // the head, so the rest face is the import's own and an expression turns its lids and lips about its own points.
         // A game pivot sitting on a mapped face bone (the eyelid pivots on Eyeball_Root, a Ph_ helper on its brow) goes
         // with it: the lids then close about the import's eye centre, not the target's
-        var lidRows = opt.KeepSourceSize || opt.SnapJoints ? null : FaceBoneMap.Lids(src, s2t, target);
-        var face = opt.KeepSourceSize || opt.SnapJoints || IsGameModel(src) ? null : FaceShape.Of(src, s2t, target, lidRows);
+        // (a file with the game's own eye bones, an exported character, says all of that itself: its eyes keep their bones)
+        bool eyesTold = FaceBoneMap.HasGameEyes(src, s2t, target);
+        var lidRows = opt.KeepSourceSize || opt.SnapJoints || eyesTold ? null : FaceBoneMap.Lids(src, s2t, target);
+        var face = opt.KeepSourceSize || opt.SnapJoints || eyesTold || IsGameModel(src) ? null : FaceShape.Of(src, s2t, target, lidRows);
         if (face != null) fit.Notes.Add(face.Summary);
         if (!opt.KeepSourceSize && !opt.SnapJoints)
         {
@@ -332,7 +345,7 @@ public static class RigFitter
             toTarget[i] = faceTo[i] >= 0 ? faceTo[i] : a >= 0 ? s2t[a] : rootTarget;
         }
         var segs = BodySegments(target);
-        int autoWeighted = 0;
+        int autoWeighted = 0; float tall = src.Meshes.SelectMany(x => x.Positions).Select(p => p.Y).DefaultIfEmpty().Max() - src.Meshes.SelectMany(x => x.Positions).Select(p => p.Y).DefaultIfEmpty().Min();
         var Grot = G; Grot.Translation = Vector3.Zero;
         foreach (var m in src.Meshes)
         {
@@ -341,6 +354,7 @@ public static class RigFitter
             var tan = m.Tangents != null ? new Vector4[n] : null;
             var bi = new int[n * MeshData.MaxInfluences]; var bw = new float[n * MeshData.MaxInfluences];
             var acc = new Dictionary<int, float>();
+            var loose = Boneless(m) ? LooseSkin.Of(m, [.. m.Positions.Select(p => NearestSegment(segs, tpos, Vector3.Transform(p, G), rootTarget))], tall) : null;
             for (int v = 0; v < n; v++)
             {
                 var p = Vector3.Transform(m.Positions[v], G);
@@ -408,7 +422,7 @@ public static class RigFitter
                 {
                     // no weights (static mesh / no armature): bind rigidly to the nearest game body bone
                     op = p; on = nn; ot = tt;
-                    acc[NearestSegment(segs, tpos, p, rootTarget)] = 1;
+                    if (loose != null) foreach (var (b, w) in loose[v]) acc[b] = w; else acc[NearestSegment(segs, tpos, p, rootTarget)] = 1;
                     autoWeighted++;
                 }
                 pos[v] = op;
@@ -491,7 +505,7 @@ public static class RigFitter
             int blended = BlendRigidSeams(fit.Meshes, target);
             if (blended > 0) fit.Notes.Add($"smoothed the joints of an N64 model: {blended:N0} vertices near the triangles that bridge two limbs share their weight with the other limb, so the skin bends instead of tearing");
         }
-        if (autoWeighted > 0) fit.Warnings.Add($"{autoWeighted:N0} vertices had no skin weights; bound rigidly to the nearest game body bone");
+        if (autoWeighted > 0) fit.Warnings.Add($"{autoWeighted:N0} vertices had no skin weights; bound to the nearest game body bones, piece by piece");
         int maxUsed = fit.Meshes.Count == 0 ? 0 : fit.Meshes.Max(MaxInfluencesUsed);
         fit.Notes.Add($"{fit.Meshes.Count} meshes, up to {maxUsed} influences per vertex (limit {K}), {fit.Meshes.SelectMany(x => x.BoneIndices.Where((b, k) => x.Weights[k] > 0)).Distinct().Count()} game bones used");
         return fit;
@@ -539,7 +553,7 @@ public static class RigFitter
     internal static string? SizeTo(SizeRule rule, FittedModel fit, PreviewModel target, bool anyScale = false, Func<string, bool>? leftOut = null)
     {
         if (fit.Meshes.Count == 0 || target.Meshes.Count == 0) return null;
-        float floor = target.Bounds().Min.Y, want = 0, have = 0; bool giant = anyScale;
+        float floor = target.Bounds().Min.Y, want = 0, have = 0; bool giant = anyScale;   // giant: any scale is right
         if (rule is SizeRule.HipHeight or SizeRule.OotRelative && TooTall(fit, target, floor, rule == SizeRule.HipHeight)) { rule = SizeRule.StandingHeight; giant = true; }
         if (rule == SizeRule.OotRelative) return null;
         if (rule == SizeRule.ExactHeight)
@@ -548,8 +562,8 @@ public static class RigFitter
             // head that can't be measured (no skin on the head joint, or the joint near its top) goes by the neck
             if (target.Bone("Head") is not (>= 0 and var th) || !fit.Joints.TryGetValue("Head", out var at) || OnItsJoints(fit, target)
                 || HeadCrown.Of(target, target.Bones[th].BindWorld.Translation.Y) is not { } its || HeadCrown.Of(fit, target, at.Y, leftOut) is not { } mine || mine - at.Y < 0.05f * (mine - floor))
-                return SizeTo(SizeRule.GameHeight, fit, target, anyScale);
-            want = its - floor; have = mine - floor;
+                return SizeTo(SizeRule.GameHeight, fit, target, anyScale) is { } byNeck ? byNeck + (OnItsJoints(fit, target) ? "" : "; the top of its head couldn't be measured") : null;
+            want = its - floor; have = mine - floor; giant |= Upright(fit, target, floor, mine);
         }
         else if (rule == SizeRule.GameHeight)
         {
@@ -661,6 +675,18 @@ public static class RigFitter
         float s = t.Count > 0 && m.Count > 0 && m.Average() - floor > 0.01f ? (t.Average() - floor) / (m.Average() - floor) : 1;
         if (!byHips || s is < 0.5f or > 2) s = 1;   // the scale it would keep
         return s * (BodyTop(fit) - floor) > over * (top - floor);
+    }
+
+    /// Whether the crown found is a standing body's own: soles on the floor, hips, neck and crown one over the other, nothing
+    /// much of the body over it. Then the bones are mapped well and any scale to the character's height is right: a fit is as
+    /// far off as its limbs were short (Tails, whose stub legs were stretched to the character's, stood at twice its height).
+    static bool Upright(FittedModel fit, PreviewModel target, float floor, float crown)
+    {
+        float tall = crown - floor, low = fit.Meshes.SelectMany(m => m.Positions).Min(p => p.Y);
+        float? At(string joint) => fit.Joints.TryGetValue(joint, out var p) ? (p.Y - floor) / tall : null;
+        return MathF.Abs(low - floor) < 0.05f * tall && BodyTop(fit) - floor < 1.25f * tall
+            && At("Leg_1_L") is { } left && At("Leg_1_R") is { } right && MathF.Abs(left - right) < 0.05f && left > 0.08f
+            && At("Neck") is { } neck && neck > left && At("Head") is { } head && head >= neck && head < 0.95f;
     }
 
     /// How high the body reaches: the middle of what reaches highest, not a horn or a flag pole.
@@ -870,6 +896,8 @@ public static class RigFitter
         }
         return l;
     }
+
+    static bool Boneless(MeshData m) => !m.Weights.Any(w => w > 0);
 
     static int NearestSegment(List<(int Bone, int Child)> segs, Vector3[] tpos, Vector3 p, int fallback)
     {

@@ -1,4 +1,3 @@
-using System.Drawing.Imaging;
 using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -389,7 +388,7 @@ public static class GltfExporter
     {
         using var bmp = Png.ToBitmap(d);
         using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
+        bmp.Save(ms, Png.Encoder, null);
         return ms.ToArray();
     }
 

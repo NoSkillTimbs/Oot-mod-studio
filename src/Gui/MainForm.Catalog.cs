@@ -246,6 +246,7 @@ public sealed partial class MainForm
         var playback = new List<Control> { Heading("Animate"), v.Player.AnimateSwitches, v.Player.BallForm };
         if (characters)
         {
+            playback.Add(new DuoPartner(v.Player, FindDuoPartner).Switch);
             playback.Insert(0, Row(new Label { Text = "Play on", AutoSize = true, Padding = new Padding(0, 6, 4, 0) }, v.PlayOn));
             playback.Insert(1, v.Player.Note);
             playback.Insert(2, v.Player.HairNote);

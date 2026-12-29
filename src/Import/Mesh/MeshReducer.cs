@@ -31,6 +31,9 @@ public sealed class ReduceOptions
     public BorderMode Borders { get; set; } = BorderMode.Auto;
     /// ReduceModel / BuildModelLods: how the target is split between meshes.
     public Distribution Distribution { get; set; } = Distribution.Balanced;
+    /// ReduceModel / BuildModelLods: the triangles every mesh keeps at least (or all it has), at every level and even when
+    /// the shares above can't be held. A small part beside a body that hardly reduces was collapsed to nothing.
+    public int LeastPerMesh { get; set; } = 8;
     /// Balanced: the fraction of its proportional share no mesh goes below.
     public float BalancedFloor { get; set; } = 0.75f;
     /// Auto mode: the border-vertex fraction from which a connected part counts as card-like.
@@ -44,6 +47,15 @@ public sealed class ReduceOptions
     public float SeamWeight { get; set; } = 4f;
     /// Stop early when the next collapse would move the surface by more than this fraction of the bounding-box diagonal.
     public float MaxError { get; set; } = float.MaxValue;
+    /// The size MaxError is a share of, 0 = the bounding-box diagonal of what is reduced. A figure's hair, body and face
+    /// details are reduced apart: each is given the whole figure's, so that one ceiling means the same distance for all.
+    public float FigureSize { get; set; }
+    /// ReduceModel / BuildModelLods: the shares above hold to the end. Off, they are dropped when nothing over its share can go
+    /// any more, and the target is met whatever it costs: parts that can't be thinned (seams, strands) then made the one that
+    /// can pay for all of them, and an arm, the legs and the face collapsed a few metres away. On, the level stops there.
+    public bool KeepShares { get; set; }
+    /// BuildModelLods, distant levels only: how much more an error counts at a vertex (1 = as it is), e.g. on a face.
+    public Func<MeshData, int, float>? Importance { get; set; }
     /// Weld tolerance as a fraction of the bounding-box diagonal (identical vertices are merged before reducing).
     public float WeldEpsilon { get; set; } = 1e-6f;
     /// How much small separate parts (eyes, lashes, teeth, jewellery) are protected. Collapse errors are scaled by
@@ -111,19 +123,23 @@ public static class MeshReducer
         IProgress<double>? Part(double from, double to) => p == null ? null : new SyncProgressD(x => p.Report(from + (to - from) * x));
         var all = Concat(meshes.ToList(), out var firsts);
         var group0 = GroupOf(meshes, firsts);
-        var (lod0, src0) = ReduceTracked(all, group0, lod0Triangles, o, Part(0, n == 1 ? 1 : 0.7), out _);
+        var (lod0, src0) = ReduceTracked(all, group0, lod0Triangles, o.With(b => b.Importance = null), Part(0, n == 1 ? 1 : 0.7), out _);
         var g0 = src0.Select(s => group0[s]).ToArray();
         // levels in combined space: mesh, group per vertex, index of the same vertex in combined LOD0
         var levels = new List<(MeshData Mesh, int[] Group, int[] ToLod0)> { (lod0, g0, Enumerable.Range(0, lod0.VertexCount).ToArray()) };
         // Distant LODs: open borders may be simplified along themselves too (a neckline a few pixels tall doesn't need
-        // every vertex), otherwise long locked borders stop the chain well above the vanilla LOD sizes.
-        var far = o.Borders == BorderMode.Auto ? o.With(b => b.Borders = BorderMode.Simplify) : o;
+        // every vertex), otherwise long locked borders stop the chain well above the vanilla LOD sizes. Every part keeps
+        // its share and the surface moves no further than a ceiling: a level that can't be had for that has more triangles.
+        var far = o.With(b => { if (o.Borders == BorderMode.Auto) b.Borders = BorderMode.Simplify; b.KeepShares = true; });
+        // what each mesh has at level 0: the shares are of that, or a mesh would lose a quarter more at every level
+        var whole = new int[meshes.Count];
+        for (int t = 0; t < lod0.TriangleCount; t++) whole[g0[lod0.Indices[t * 3]]]++;
         for (int i = 1; i < n; i++)
         {
             var prev = levels[^1];
             int target = Math.Max(4, (int)(lod0.TriangleCount * ratios[i]));
             if (target >= prev.Mesh.TriangleCount) { levels.Add(prev); continue; }
-            var (lod, src) = ReduceTracked(prev.Mesh, prev.Group, target, far, Part(0.7 + 0.3 * (i - 1) / (n - 1), 0.7 + 0.3 * i / (n - 1)), out _);
+            var (lod, src) = ReduceTracked(prev.Mesh, prev.Group, target, far.With(b => b.MaxError = Math.Min(o.MaxError, Budget.SurfaceCeiling(i, ratios[i]))), Part(0.7 + 0.3 * (i - 1) / (n - 1), 0.7 + 0.3 * i / (n - 1)), out _, far.KeepShares ? whole : null);
             levels.Add((lod, src.Select(s => prev.Group[s]).ToArray(), src.Select(s => prev.ToLod0[s]).ToArray()));
         }
         // per mesh: LOD0 piece (with its combined -> local map), then each level's piece
@@ -246,7 +262,8 @@ public static class MeshReducer
     // ------------------------------------------------------------------------------------------------ core
 
     /// Reduces and returns, per output vertex, the index of the input vertex it is (output vertices are always input vertices).
-    internal static (MeshData Mesh, int[] SourceVertex) ReduceTracked(MeshData input, int[]? group, int targetTriangles, ReduceOptions o, IProgress<double>? progress, out ReduceStats stats)
+    /// <paramref name="whole"/>: the triangles per mesh the shares are measured on, null = those of the input.
+    internal static (MeshData Mesh, int[] SourceVertex) ReduceTracked(MeshData input, int[]? group, int targetTriangles, ReduceOptions o, IProgress<double>? progress, out ReduceStats stats, int[]? whole = null)
     {
         var sw = Stopwatch.StartNew();
         var m = Weld(input, group, o.WeldEpsilon, out int[] weldSource);
@@ -260,7 +277,7 @@ public static class MeshReducer
 
         var (min, max) = Bounds(P);
         float diag = Math.Max(1e-12f, Vector3.Distance(min, max));
-        double maxErr = o.MaxError >= float.MaxValue / 2 ? double.MaxValue : (double)o.MaxError * o.MaxError * diag * diag;
+        double maxErr = o.MaxError >= float.MaxValue / 2 ? double.MaxValue : (double)o.MaxError * o.MaxError * (o.FigureSize > 0 ? o.FigureSize * o.FigureSize : diag * diag);
 
         // ---- topology: position reps (split on opposite normals so double-sided sheets stay separate), wedge rings, kinds
         int[] remap = PositionRemap(m, diag * Math.Max(o.WeldEpsilon, 1e-7f));
@@ -315,6 +332,8 @@ public static class MeshReducer
                 gmul[v] = MathF.Min(50f, MathF.Pow(diag / Math.Max(Vector3.Distance(gmin[g], gmax[g]), diag * 1e-4f), o.SmallPartBias));
             }
         }
+        float[]? counts = null;
+        if (o.Importance is { } importance) { counts = new float[nv]; for (int v = 0; v < nv; v++) counts[v] = importance(m, v); }
         bool skinned = m.Weights.Length == nv * MeshData.MaxInfluences && m.BoneIndices.Length == nv * MeshData.MaxInfluences;
         var collapse = new int[nv];
         for (int v = 0; v < nv; v++) collapse[v] = v;
@@ -327,7 +346,7 @@ public static class MeshReducer
         var candV = new List<int>(); var candT = new List<int>(); var candE = new List<float>();
 
         // ReduceModel: per-mesh floors (Proportional: the full share, Balanced: half of it). A mesh at its floor is left
-        // alone; when nothing else can be collapsed (floors reached, or locked) the floors are dropped.
+        // alone; when nothing else can be collapsed (floors reached, or locked) the floors are dropped, unless KeepShares.
         int[]? gW = null; int[] quota = [], trisNow = [], removedG = [];
         bool quotas = group != null && o.Distribution != Distribution.ErrorDriven;
         double share = o.Distribution == Distribution.Proportional ? 1.0 : o.BalancedFloor;
@@ -337,9 +356,16 @@ public static class MeshReducer
             for (int v = 0; v < nv; v++) gW[v] = group![weldSource[v]];
             int ng = gW.Length == 0 ? 0 : gW.Max() + 1;
             quota = new int[ng]; trisNow = new int[ng]; removedG = new int[ng];
-            for (int t = 0; t < triCount; t++) quota[gW[ib[t * 3]]]++;
-            for (int g = 0; g < ng; g++) quota[g] = Math.Max(1, (int)Math.Round(share * quota[g] * targetTriangles / Math.Max(1, startTris)));
+            if (whole != null) Array.Copy(whole, quota, ng); else for (int t = 0; t < triCount; t++) quota[gW[ib[t * 3]]]++;
+            int of = whole?.Sum() ?? startTris;
+            for (int g = 0; g < ng; g++) quota[g] = Math.Max(1, (int)Math.Round(share * quota[g] * targetTriangles / Math.Max(1, of)));
         }
+
+        // the least every mesh keeps, floors or not: counted exactly, triangle by triangle, since a seam between two meshes
+        // takes from both
+        var left = new int[group == null || nv == 0 ? 0 : weldSource.Max(s => group[s]) + 1];
+        for (int t = 0; t < triCount && left.Length > 0; t++) left[group![weldSource[ib[t * 3]]]]++;
+        var taken = new int[left.Length];
 
         // the per-pass error ceiling (1.5x the error of the candidate at the goal, like meshoptimizer) is widened when
         // a pass makes little progress (cheap candidates rejected by the flip/sliver tests block the ceiling)
@@ -384,7 +410,7 @@ public static class MeshReducer
                 }
             });
             for (int ci = 0; ci < nChunks; ci++) { candV.AddRange(chunkV[ci]); candT.AddRange(chunkT[ci]); candE.AddRange(chunkE[ci]); }
-            if (candV.Count == 0) { if (quotas) { quotas = false; continue; } break; }
+            if (candV.Count == 0) { if (quotas && !o.KeepShares) { quotas = false; continue; } break; }
             var order = Enumerable.Range(0, candV.Count).ToArray();
             var keys = candE.ToArray();
             Array.Sort(keys, order);
@@ -406,6 +432,7 @@ public static class MeshReducer
                 if (locked[rv] || locked[rt]) continue;
                 if (quotas && removedG[gW![v]] >= trisNow[gW[v]] - quota[gW[v]]) continue;
                 if (Flips(v, t)) continue;
+                if (left.Length > 0 && !Spare(v, t)) continue;
                 if (quotas) removedG[gW![v]] += kind[rv] == Border ? 1 : 2;
                 collapse[v] = t;
                 if (kind[rv] == Seam) collapse[wedge[v]] = wedge[t];
@@ -427,7 +454,7 @@ public static class MeshReducer
                 worst = Math.Max(worst, err);
             }
             if (applied == 0 && goalScale < 1e6f && errorGoal < float.MaxValue) { goalScale *= 8; continue; }
-            if (applied == 0) { if (quotas) { quotas = false; continue; } break; }
+            if (applied == 0) { if (quotas && !o.KeepShares) { quotas = false; continue; } break; }
             goalScale = applied * 50 < triGoal ? goalScale * 4 : 1.5f;
 
             // ---- apply: remap indices, drop triangles that became degenerate
@@ -479,7 +506,27 @@ public static class MeshReducer
                 if (d > 0) e += o.SkinWeight * d * 0.5 * Vector3.DistanceSquared(P[v], P[t]);
             }
             if (gmul != null) e *= gmul[v];
+            if (counts != null) e *= counts[v] * counts[v];
             return Math.Max(e, 0);
+        }
+
+        // takes the collapse's triangles off their meshes, unless one of them would go below the least it keeps
+        bool Spare(int v, int t)
+        {
+            Array.Clear(taken);
+            for (int w = v; ; )
+            {
+                for (int a = adjOffset[w]; a < adjOffset[w + 1]; a++)
+                {
+                    int tri = adjTris[a] * 3;
+                    if (remap[ib[tri]] == remap[t] || remap[ib[tri + 1]] == remap[t] || remap[ib[tri + 2]] == remap[t]) taken[group![weldSource[ib[tri]]]]++;
+                }
+                w = wedge[w];
+                if (w == v) break;
+            }
+            for (int g = 0; g < left.Length; g++) if (taken[g] > 0 && left[g] - taken[g] < o.LeastPerMesh) return false;
+            for (int g = 0; g < left.Length; g++) left[g] -= taken[g];
+            return true;
         }
 
         bool Flips(int v, int t)
@@ -899,6 +946,14 @@ public static class MeshReducer
         return r;
         T[] Cat<T>(Func<MeshData, T[]> f) => parts.SelectMany(f).ToArray();
         static T[] Fill<T>(int n, T v) { var a = new T[n]; Array.Fill(a, v); return a; }
+    }
+
+    /// The bounding-box diagonal of all meshes together (ReduceOptions.FigureSize).
+    public static float Diagonal(IEnumerable<MeshData> meshes)
+    {
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var m in meshes.Where(m => m.VertexCount > 0)) { var (a, b) = Bounds(m.Positions); min = Vector3.Min(min, a); max = Vector3.Max(max, b); }
+        return min.X > max.X ? 0 : Vector3.Distance(min, max);
     }
 
     static (Vector3, Vector3) Bounds(Vector3[] p)

@@ -40,15 +40,34 @@ public static class ImportEquipment
 
     public static EquipmentFit.Result AutoFit(Studio studio, ModTarget target, SwappedPlayer import, CancellationToken cancel)
     {
-        var model = PreviewModelLoader.Load(AsBuilt(studio, target.Root, import));
+        // the back starts from Link's place again, as at the build: what the build moved and turned is taken out and given back below
+        var built = EquipmentOffsets.LoadSizes(target.Root, import.Fmdb).Back;
+        var plain = AsBuilt(studio, target.Root, import);
+        if (built is { } b0) plain = PlayerModel.MoveBones(plain, None0, null, None0, new Dictionary<string, EquipmentOffsets.Point> { ["Pod_A"] = b0 }, holdDrawn: true);
+        var model = PreviewModelLoader.Load(plain);
         var gear = EquipmentFit.Load(import.Player, p => ModdedRomfs.Read(studio, p, target.Root)?.Plain, p => ModdedRomfs.ReadGame(studio, p)?.Plain)
                    ?? throw new InvalidOperationException("The game's equipment or Link's model isn't in the game dump.");
         // the hand grips stay at Link's place, as an import's build leaves them (PlayerFinish)
-        var fit = EquipmentFit.Fit(model, gear, null, Fitted(gear), cancel, import: true);
+        var fit = EquipmentFit.Fit(model, gear, null, Fitted(gear), cancel, import: true, loose: Loose(studio, target.Root, import.Player, model));
+        if (built is { } at)
+        {
+            var move = fit.Offsets.GetValueOrDefault("Pod_A") - at.Offset; var turn = fit.Turns.GetValueOrDefault("Pod_A") - at.Turn;   // both only about X
+            fit.Offsets.Remove("Pod_A"); fit.Turns.Remove("Pod_A");
+            if (move.Length() >= 0.0005f) fit.Offsets["Pod_A"] = move;
+            if (MathF.Abs(turn.X) >= 0.05f) fit.Turns["Pod_A"] = turn;
+        }
         // the masks find their own place (MaskSeat); the face point's position only adds to it
         fit.Offsets.Remove(EquipmentFit.FaceBone); fit.Turns.Remove(EquipmentFit.FaceBone);
         return fit;
     }
+
+    static readonly Dictionary<string, Vector3> None0 = new(StringComparer.Ordinal);
+
+    /// The bones of a saved import that swing, as its build knew them: its own hair's and tail's.
+    static List<string>? Loose(Studio studio, string modRoot, string player, PreviewModel model) =>
+        BuildRecords.ForMod(modRoot).GetValueOrDefault(ResourcePaths.Model(player, player))?.Build is { MadeFrom: null } && ModdedRomfs.Override(modRoot, ResourcePaths.Cloth(player)) != null
+        && ModdedRomfs.ReadGame(studio, ResourcePaths.Model(player, player))?.Plain is { } his && ModdedRomfs.ReadGame(studio, ResourcePaths.Cloth(player))?.Plain is { } cloth
+            ? [.. HairStrands.BonesOf(PreviewModelLoader.Load(his), model, cloth).Union(SkirtCloth.BonesOf(ModdedRomfs.Read(studio, ResourcePaths.Cloth(player), modRoot)?.Plain))] : null;
 
     /// Writes the model (and its tunic copies) with the points and the animation sets fitted to it, and keeps the points.
     public static SwapResult Apply(Studio studio, ModTarget target, SwappedPlayer import, IReadOnlyDictionary<string, EquipmentOffsets.Point> points)
@@ -76,7 +95,7 @@ public static class ImportEquipment
             && ModdedRomfs.ReadGame(studio, key)?.Plain is { } his && ModdedRomfs.ReadGame(studio, ResourcePaths.Cloth(import.Player))?.Plain is { } cloth)
         {
             var player = PreviewModelLoader.Load(his);
-            strands = HairStrands.BonesOf(player, PreviewModelLoader.Load(made[0].Plain), cloth); still = HairStrands.StillOf(player, strands);
+            strands = [.. HairStrands.BonesOf(player, PreviewModelLoader.Load(made[0].Plain), cloth).Union(SkirtCloth.BonesOf(ModdedRomfs.Read(studio, ResourcePaths.Cloth(import.Player), target.Root)?.Plain))]; still = HairStrands.StillOf(player, strands);
         }
         var plan = ModelSwap.PlanImport(studio, import.Player, target.Root, made[0].Plain, null, new ModelSwap.ImportSwapOptions { CutsceneFilter = a => ModdedRomfs.Override(target.Root, a) != null, Strands = strands });
         plan.Plan.Ocarina = points.GetValueOrDefault(OcarinaHold.Point);
@@ -118,7 +137,7 @@ public static class ImportEquipment
         }
         catch { ModWrites.UndoAll(changed); throw; }
         foreach (var n in report.NotMoved) res.Warnings.Add($"equipment offset for {n}");
-        foreach (var b in EquipmentOffsets.Turns(points).Keys.Where(b => !EquipmentOffsets.TurnHeld.Contains(b)))
+        foreach (var b in EquipmentOffsets.Turns(points).Keys.Where(b => b != "Pod_A" && !EquipmentOffsets.TurnHeld.Contains(b)))   // the back's turn is baked into the import's own sets
             res.Warnings.Add($"equipment: the turn of {EquipmentOffsets.PlainName(b)} shows here, but the game's animations turn it back");
         // a point that couldn't be moved isn't kept as moved: the next save would take the move back out
         var left = report.NotMoved.Select(n => n.Split(':')[0]).ToHashSet(StringComparer.Ordinal);

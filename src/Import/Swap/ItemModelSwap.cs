@@ -367,7 +367,7 @@ public static class ItemModelSwap
     }
 
     /// A member as read (every node type, read only) with its $parent chain merged in.
-    static Dictionary<string, object?>? PlainMerged(IReadOnlyDictionary<string, byte[]> files, string member, int depth = 0)
+    internal static Dictionary<string, object?>? PlainMerged(IReadOnlyDictionary<string, byte[]> files, string member, int depth = 0)
     {
         if (!files.TryGetValue(Normalize(member), out var b) || !Containers.GameByml.IsByml(b) || Byml.AsDict(Containers.GameByml.ParsePlain(b)) is not { } d) return null;
         if (depth < 16 && d.GetValueOrDefault("$parent") is string { Length: > 0 } p && PlainMerged(files, p, depth + 1) is { } pd) d = Byml.Merge(pd, d);

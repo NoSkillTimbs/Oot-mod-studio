@@ -40,7 +40,7 @@ public sealed partial class ImportScreen
     /// were fine. Under the animation checks' line, above their findings.
     List<Control> FileChecks()
     {
-        var all = _session.Plan?.Checks ?? []; var r = new List<Control>(); if (all.Count == 0) return r;
+        var all = _session.Plan?.Checks ?? []; List<Control> r = [.. SizeNotice(), .. HangingNotice(), .. HairNotice(), .. SkirtNotice()]; if (all.Count == 0) return r;
         Label Line(string text, string? tag, int top) => new() { Text = text, AutoSize = true, MaximumSize = new Size(Px(320), 0), UseMnemonic = false, Tag = tag, Margin = new Padding(3, Px(top), 3, 0) };
         foreach (var c in all.Where(c => c.State != ImportCheck.State.Fine && c.Text != null).OrderByDescending(c => c.State))
             r.Add(Line((c.State == ImportCheck.State.Fixed ? "Fixed: " : "Look at this: ") + c.Text, c.State == ImportCheck.State.Fixed ? null : "warn", 6));

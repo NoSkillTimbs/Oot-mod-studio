@@ -12,11 +12,12 @@ namespace OotModStudio.Import.Rig;
 ///    body part it touches, and the thing rides there;
 ///  * the same, parked on the floor or away from the body: left out;
 ///  * on no useful bone and not touching the body: left out;
-///  * held in a hand, when the game puts its own things there (Link, an enemy): left out.
+///  * held in a hand, when the game puts its own things there (Link, an enemy), or as long as a blade or a pole is: left out.
 /// What is left out keeps its line in the Parts list with the reason (<see cref="SourceModel.LooseParts"/>); a tick brings it back.
 public static class PropParts
 {
     public const string SecondHands = "a second pair of hands beside the arms, for one move of its own game";
+    public const string EyeShell = "the clear skin of an eye: black in this file, it would hide the painted eye under it";
     public const string Marks = "a layer of marks (dirt, damage) whose texture isn't in the download";
     public const string Shine = "a layer of shine over the same surface (black and white), which the game draws itself";
     public const string Shut = "eyelids made shut, covering the eyes";
@@ -26,6 +27,9 @@ public static class PropParts
     public const string Parked = "not attached to the body", Floating = "floats beside the body", Held = "held in the hand", Card = "a flat card (a shadow or an effect), not part of the body", Variant = "another expression or pose of a part that is there";
     static readonly Regex Expression = new(@"_VIS|(eye|mouth|face|lip|brow)s?_?\d|blink|normal|nomal|neutral|damage|kusen|talk|ouch|smile|angry|anger|laugh|wink|closed?|lip_?sync|ripsink|expression|nigiri|fist|(^|_)(gu|pa|fun)(_|$)", RegexOptions.IgnoreCase);
     static readonly Regex Plain = new(@"normal|nomal|neutral|default|FaceN(_|$)|(^|_)pa(_|$)|open|idle|wait", RegexOptions.IgnoreCase);
+
+    /// How long (in heights of the body) a thing in the hand is that nobody carries about.
+    const float Long = 0.6f;
 
     /// Shown for a moment only: a blink, a blow, a special move.
     static readonly Regex Passing = new(@"blink|close|ouch|damage|attack|capture|furafura|steppose|sorori|pattern|bodybig|wink|^stone_|^inhale_", RegexOptions.IgnoreCase);
@@ -138,7 +142,7 @@ public static class PropParts
         foreach (var m in src.Meshes) foreach (var p in m.Positions) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
         // these cut parts out of the meshes: before anything below counts a mesh's triangles
         Variants(src, notes, hi.Y - lo.Y);
-        OtherForm(src, s2t); Shines(src); ShutLids(src);
+        OtherForm(src, s2t); OtherHair(src); Shines(src); ShutLids(src);
         Cards(src);
         Banners(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Waist"; }, Body, hi.Y - lo.Y);
         var body = new List<(Vector3 P, int Bone)>();   // the body's own corners, with the bone they follow
@@ -227,7 +231,9 @@ public static class PropParts
                 case 3:
                     // small, and in the air away from the body: what hung on something held (a charm on a sword's chain)
                     if (handsTaken && size < 0.15f && body.Count > 0 && MathF.Sqrt(body.Min(p => pts.Min(q => Vector3.DistanceSquared(p.P, q)))) > 0.08f * height) { drop.AddRange(g.Select(x => (x.Key.Mesh, x.Value, Held))); break; }
-                    if (!handsTaken || size < 0.15f || g.All(x => src.ObjectOf(src.Meshes[x.Key.Mesh].Name) is var o && Worn.IsMatch(o) && !Weapon.IsMatch(o)) || Worn.IsMatch(src.Bones[g.Key.Bone].Name) && !g.All(x => Weapon.IsMatch(src.ObjectOf(src.Meshes[x.Key.Mesh].Name)))) break;
+                    // a townsperson keeps what it carries (a basket, a cup), but no blade or pole: made for its own game's fighting
+                    // stance, it would stick to the hand through every gesture (a gunblade, a winged sword)
+                    if (!handsTaken && size < Long || size < 0.15f || g.All(x => src.ObjectOf(src.Meshes[x.Key.Mesh].Name) is var o && Worn.IsMatch(o) && !Weapon.IsMatch(o)) || Worn.IsMatch(src.Bones[g.Key.Bone].Name) && !g.All(x => Weapon.IsMatch(src.ObjectOf(src.Meshes[x.Key.Mesh].Name)))) break;
                     foreach (var x in g) { var off = OffHand(src, x.Key.Mesh, x.Value, 0.16f * height); if (off.Count > 0) drop.Add((x.Key.Mesh, off, Held)); }
                     break;
             }
@@ -243,24 +249,52 @@ public static class PropParts
     /// casts its shadow with. Drawn, it hides the model.
     static void Doubles(SourceModel src)
     {
+        bool Marked(string part) => src.Meshes.Where(m => src.ObjectOf(m.Name) == part).All(m => Layer(src, m, "decals?"));
         var parts = src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key) && !src.HiddenInFile.Contains(o.Key))
             .Select(o => (Name: o.Key, Tris: o.Sum(m => m.TriangleCount), Pts: o.SelectMany(m => m.Positions).ToList())).Where(o => o.Pts.Count > 0)
             .Select(o => (o.Name, o.Tris, o.Pts, Lo: o.Pts.Aggregate(Vector3.Min), Hi: o.Pts.Aggregate(Vector3.Max))).OrderByDescending(o => o.Tris).ToList();
         if (parts.Count < 2) return;
         var big = parts[0]; var d = big.Hi - big.Lo; float near = 0.03f * d.Length(); if (!(near > 0)) return;
         (int, int, int) At(Vector3 p) => ((int)MathF.Floor(p.X / near), (int)MathF.Floor(p.Y / near), (int)MathF.Floor(p.Z / near));
-        HashSet<(int, int, int)>? cells = null; bool Blank(string part) => src.Meshes.Where(m => src.ObjectOf(m.Name) == part).All(Unpainted) && src.Meshes.Any(m => src.ObjectOf(m.Name) == big.Name && !Unpainted(m));
+        HashSet<(int, int, int)>? cells = null; int all = parts.Sum(o => o.Tris); bool Blank(string part) => src.Meshes.Where(m => src.ObjectOf(m.Name) == part).All(Unpainted) && src.Meshes.Any(m => src.ObjectOf(m.Name) == big.Name && !Unpainted(m));
         foreach (var o in parts.Skip(1))
         {
-            if (o.Tris > big.Tris / 4 || o.Tris < 100) continue;
+            if (o.Tris > big.Tris / 4 || o.Tris < 100 || Marked(o.Name) || !Copy(o)) continue;
+            // a layer of marks lies all over the body too: beside a fuller copy of it, that one is the shadow's shape
+            var fuller = parts.Skip(1).FirstOrDefault(x => x.Tris > big.Tris / 4 && x.Tris <= (all - x.Tris) / 4 && x.Tris >= 10 * o.Tris && Copy(x));
+            src.LooseParts[fuller.Name ?? o.Name] = Double;
+        }
+        bool Copy((string Name, int Tris, List<Vector3> Pts, Vector3 Lo, Vector3 Hi) o)
+        {
             var off = Vector3.Abs(o.Lo - big.Lo) + Vector3.Abs(o.Hi - big.Hi);
             // the top may be lower: the shape leaves tall hair out; much lower only when it follows all below it
             float short_ = MathF.Abs(o.Hi.Y - big.Hi.Y) / d.Y;
-            if (off.X > 0.1f * d.X || MathF.Abs(o.Lo.Y - big.Lo.Y) > 0.05f * d.Y || short_ > 0.35f || off.Z > (Blank(o.Name) ? 0.7f : 0.4f) * d.Z) continue;
-            if (short_ > 0.15f && Along([.. big.Pts.Where(p => p.Y < o.Hi.Y)], o.Pts, near) < (Blank(o.Name) ? 0.6f : 0.85f)) continue;
+            if (off.X > 0.1f * d.X || MathF.Abs(o.Lo.Y - big.Lo.Y) > 0.05f * d.Y || short_ > 0.35f || off.Z > (Blank(o.Name) ? 0.7f : 0.4f) * d.Z) return false;
+            if (short_ > 0.15f && Along([.. big.Pts.Where(p => p.Y < o.Hi.Y)], o.Pts, near) < (Blank(o.Name) ? 0.6f : 0.85f)) return false;
             cells ??= big.Pts.Select(At).ToHashSet();
             int on = o.Pts.Count(p => { var (x, y, z) = At(p); for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) if (cells.Contains((x + a, y + b, z + c))) return true; return false; });
-            if (on > (Blank(o.Name) ? 0.85f : 0.95f) * o.Pts.Count) src.LooseParts[o.Name] = Double;
+            return on > (Blank(o.Name) ? 0.85f : 0.95f) * o.Pts.Count;
+        }
+    }
+
+    /// Its material says what the layer is ("MI_MAIN_Shadow"): the word whole.
+    static bool Layer(SourceModel src, MeshData m, string word) => m.Material >= 0 && m.Material < src.Materials.Count && Regex.IsMatch(src.Materials[m.Material].Name, $"(?<![a-z]){word}(?![a-z])", RegexOptions.IgnoreCase);
+
+    /// Layers left out by their name: the shape for the shadow, when it has a finer part's size and lies along it all over (the
+    /// shade over an eye or under the hair doesn't), and the box that stands for the outline (drawn lines, a face's, stay).
+    static void Named(SourceModel src)
+    {
+        static Vector3 Size(MeshData m) => m.Positions.Aggregate(Vector3.Max) - m.Positions.Aggregate(Vector3.Min);
+        var parts = src.Meshes.Where(m => m.TriangleCount > 0 && !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && !src.HiddenInFile.Contains(src.ObjectOf(m.Name))).ToList();
+        foreach (var m in parts)
+        {
+            bool shade = Layer(src, m, "shadow"); if (!shade && !(m.TriangleCount <= 12 && Layer(src, m, "outline") && src.TriangleCount > 2000)) continue;
+            if (shade && !parts.Any(x =>
+            {
+                if (x.TriangleCount <= m.TriangleCount || Layer(src, x, "shadow")) return false; Vector3 a = Size(m), b = Size(x);
+                return a.X > 0.4f * b.X && a.Y > 0.7f * b.Y && a.Z > 0.7f * b.Z && Along([.. m.Positions], [.. x.Positions], 0.05f * b.Length()) > 0.85f;
+            })) continue;
+            src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = shade ? Double : Spare;
         }
     }
 
@@ -269,7 +303,7 @@ public static class PropParts
     static void DoublesInside(SourceModel src)
     {
         var seen = src.Meshes.Where(m => !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && !src.HiddenInFile.Contains(src.ObjectOf(m.Name)) && m.TriangleCount > 0).ToList();
-        foreach (var m in seen.Where(m => m.TriangleCount >= 100 && src.Meshes.Count(x => src.ObjectOf(x.Name) == src.ObjectOf(m.Name)) > 1).ToList())
+        foreach (var m in seen.Where(m => m.TriangleCount >= 100 && !Layer(src, m, "decals?") && src.Meshes.Count(x => src.ObjectOf(x.Name) == src.ObjectOf(m.Name)) > 1).ToList())
         {
             // of the corners the triangles use: a mesh may keep the whole part's
             static List<Vector3> Used(MeshData x) => [.. x.Indices.Distinct().Select(i => x.Positions[i])];
@@ -456,7 +490,17 @@ public static class PropParts
         }
     }
 
-    /// What hangs on bones the game's effects move (FX_Tube_L1_), and the pieces some models keep for
+    static IEnumerable<Vector3> Corners(MeshData m) => m.Indices.Select(v => m.Positions[v]);
+
+    /// A plain box about the very origin, where a maker's marker stands: between the feet, whatever it is weighted to
+    /// (one held on to the root by 39 % and to both feet by the rest, and stretched between them).
+    static bool Marker(List<Vector3> at)
+    {
+        if (at.Count == 0) return false;
+        Vector3 a = at.Aggregate(Vector3.Min), b = at.Aggregate(Vector3.Max); return ((a + b) / 2).Length() < 0.1f * (b - a).Length() && at.Distinct().Count() == 8;
+    }
+
+    /// What hangs on bones the game's effects move (FX_Tube_L1_), and the pieces Dragon Ball FighterZ's models keep for
     /// their makers (GDU_BAKE_foot3_B, inside the hips; a small box on the root, between the feet).
     static void Effects(SourceModel src)
     {
@@ -469,15 +513,13 @@ public static class PropParts
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key) && o.Sum(m => m.TriangleCount) <= 12 && total > 2000))
         {
             float on = 0, all = 0; foreach (var m in o) for (int k = 0; k < m.Weights.Length && k < m.VertexCount * K; k++) { all += m.Weights[k]; if (Top(m.BoneIndices[k])) on += m.Weights[k]; }
-            if (all > 0 && on >= 0.4f * all) src.LooseParts[o.Key] = Spare;
+            if (all > 0 && on >= 0.4f * all || Marker([.. o.SelectMany(Corners)])) src.LooseParts[o.Key] = Spare;
         }
         // the same box inside the body's own part, by its material (a closed box all on the root, or right at the origin)
         foreach (var m in src.Meshes.Where(m => m.TriangleCount <= 12 && total > 2000 && !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && src.Meshes.Any(x => x != m && src.ObjectOf(x.Name) == src.ObjectOf(m.Name))).ToList())
         {
             float on = 0, all = 0; foreach (var v in m.Indices.Distinct()) for (int k = 0; k < K && v * K + k < m.Weights.Length; k++) { all += m.Weights[v * K + k]; if (Top(m.BoneIndices[v * K + k])) on += m.Weights[v * K + k]; }
-            var at = m.Indices.Select(v => m.Positions[v]).ToList(); Vector3 a = at.Aggregate(Vector3.Min), b = at.Aggregate(Vector3.Max);
-            bool marker = total > 0 && ((a + b) / 2).Length() < 0.1f * (b - a).Length() && at.Distinct().Count() == 8;
-            if (all > 0 && on >= 0.4f * all || marker) src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Spare;
+            if (all > 0 && on >= 0.4f * all || Marker([.. Corners(m)])) src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Spare;
         }
         // "FX_Tube", and a star between the feet (c_st1) and a shadow over the eyes (_10_kage1)
         var fx = src.Bones.Select(b => Regex.IsMatch(b.Name, "^((FX|EFF|VFX)_|c_st\\d+$)", RegexOptions.IgnoreCase)).ToArray();
@@ -488,13 +530,14 @@ public static class PropParts
     /// A card of a few triangles bigger than all the rest: a shadow or a glow.
     static void Cards(SourceModel src)
     {
-        Doubles(src); DoublesInside(src);
+        Named(src); Doubles(src); DoublesInside(src);
         Effects(src); LeaveOut(src, BoneMapper.SecondHands(src, [.. src.Bones.Select(b => NameClassifier.Classify(b.Name))]), SecondHands);
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)))
             if (o.All(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet)) src.LooseParts[o.Key] = Marks;
             // the layer goes by the body's name, only its material is its own
             else foreach (var m in o.Where(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet).ToList())
                 src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Marks;
+        foreach (var (i, tris) in EyeShells.Of(src)) if (!src.LooseParts.ContainsKey(src.ObjectOf(src.Meshes[i].Name))) src.LooseParts[OwnPart(src, i, tris)] = EyeShell;
         static Vector3 Span(IEnumerable<MeshData> l) { Vector3 a = new(float.MaxValue), b = new(float.MinValue); foreach (var m in l) foreach (var p in m.Positions) { a = Vector3.Min(a, p); b = Vector3.Max(b, p); } return b - a; }
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key)).ToList())
             if (o.Sum(m => m.TriangleCount) <= 4 && src.Meshes.Any(m => m.TriangleCount > 4) && Span(o).Length() > Span(src.Meshes.Where(m => src.ObjectOf(m.Name) != o.Key)).Length())
@@ -505,6 +548,7 @@ public static class PropParts
     public static List<string> OneExpression(SourceModel src)
     {
         src.LooseParts.Clear(); var notes = new List<string>();
+        if (src.AutoRigged || src.Bones.Count == 0) Wielded(src);   // found before: with a rod in its hand the figure isn't read as one
         float lo = float.MaxValue, hi = float.MinValue; foreach (var m in src.Meshes) foreach (var p in m.Positions) { lo = MathF.Min(lo, p.Y); hi = MathF.Max(hi, p.Y); }
         if (hi > lo) Variants(src, notes, hi - lo);
         Cards(src);
@@ -602,6 +646,16 @@ public static class PropParts
         var states = parts.Where(p => !src.LooseParts.ContainsKey(p.Name) && (p.Name.Contains("_VIS", StringComparison.Ordinal) || State.IsMatch(p.Name)) && Passing.IsMatch(p.Name)).ToList();
         if (states.Count < parts.Count(p => !src.LooseParts.ContainsKey(p.Name)))
             foreach (var p in states) src.LooseParts[p.Name] = Variant;
+    }
+
+    static readonly Regex Changed = new(@"^(.*hair.*?)_?(evil|dark|awak\w*|rage|burst|berserk)$", RegexOptions.IgnoreCase);
+
+    /// Two heads of hair on one head: "HairEvil" is for a special move, where the plain "Hair" is there as well.
+    static void OtherHair(SourceModel src)
+    {
+        string Of(MeshData m) => Regex.Replace(src.Materials[m.Material].Name, @" \(\d+\)$", "");
+        var plain = src.Meshes.Where(m => !src.HiddenInFile.Contains(src.ObjectOf(m.Name))).Select(Of).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in src.Meshes.Where(m => Changed.Match(Of(m)) is { Success: true } c && plain.Contains(c.Groups[1].Value)).ToList()) src.LooseParts.TryAdd(src.ObjectOf(m.Name), Variant);
     }
 
     /// Makes the triangles of a mesh a part of their own (the whole mesh when they are all of it); returns the part's name.

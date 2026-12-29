@@ -117,12 +117,16 @@ public partial class ModelViewport
 
     float PickRadius => 9f * DeviceDpi / 96f;
 
+    /// Tells two characters with one model apart, each with edits of its own (set before the model).
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string EditsFor { get; set; } = "";
+
     /// Another model is shown: its own unsaved edits come back (the import's preview always starts from the built joints).
     void ForgetJointEdits()
     {
         if (JointEditHost == null && _editsOf.Length > 0)
             if (JointEdits.IsEmpty) _unsaved.Remove(_editsOf); else _unsaved[_editsOf] = JointEdits;
-        _editsOf = _model == null ? "" : $"{_model.Name}|{_model.Bones.Count}";
+        _editsOf = _model == null ? "" : $"{EditsFor}{_model.Name}|{_model.Bones.Count}";
         JointEdits = JointEditHost == null && _unsaved.TryGetValue(_editsOf, out var kept) ? kept : new JointOffsets { Blend = JointEdits.Blend };
         JointEdits.UseClip("", 0);
         _taken = []; _selected.Clear(); _lasso.Clear(); _jd = JointDrag.None; LetGoOfRing();

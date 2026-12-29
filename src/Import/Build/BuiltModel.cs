@@ -38,8 +38,21 @@ public sealed class BuiltModel
     byte[]? _clothBytes;
     PreviewModel? _madeFrom;
 
-    /// The model's own hair on the player's simulated strands; null when it has none (or a made-from character's cloth comes).
+    /// The model's own hair on simulated strands, the character's or the player's; null when it has none (or a made-from character's cloth comes).
     public Physics.HairStrands? Hair { get; private init; }
+    /// Whether that hair keeps the file's shape, and what was done about it; null without moving hair.
+    public HairSag? HairSag { get; private init; }
+    /// The model's own skirt or dress on the player's skirt cloth; null when it has none that can move.
+    public Physics.SkirtCloth? Skirt { get; private init; }
+    /// What the import screen says of the model's skirt; null when it has none.
+    public Physics.SkirtCloth.News? SkirtNews { get; private init; }
+    /// The same as it was measured, also when it then had to stay still.
+    internal Physics.SkirtCloth? SkirtTried { get; private init; }
+    /// Parts of the model itself move: its hair, a tail, its skirt.
+    public bool OwnMoves => Hair != null || Skirt != null;
+    /// The bones that carry them, and those the player's clips must leave alone for them.
+    public IReadOnlyList<string> OwnBones => [.. (Hair?.Bones ?? []).Concat(Skirt?.Binds.Keys ?? []).Distinct()];
+    public IReadOnlyCollection<string>? OwnStill => Skirt == null ? Hair?.Still : [.. (Hair?.Still ?? []).Concat(Skirt.Still).Distinct().Order(StringComparer.Ordinal)];
 
     /// The built model for a prepared plan. Cheap enough to redo on every change in the import screen (about a second).
     /// <param name="physics">bring the made-from character's cloth physics when she has a cloth file</param>
@@ -51,8 +64,11 @@ public sealed class BuiltModel
 
     public const string N64GameWeightsNote = "\"Use the game's skin weights\" isn't used with an N64 model: its limbs keep their shape and bend only across their joints, its trunk follows the game's trunk bones, and its head and hands stay rigid so the face and fists keep their shape.";
 
-    public static BuiltModel Make(Studio studio, ImportPlan plan, bool physics = true, bool gameWeights = false)
+    public static BuiltModel Make(Studio studio, ImportPlan plan, bool physics = true, bool gameWeights = false) => Make(studio, plan, physics, gameWeights, last: false);
+
+    static BuiltModel Make(Studio studio, ImportPlan plan, bool physics, bool gameWeights, bool last)
     {
+        bool askedWeights = gameWeights;
         var joints = SwapCheck.BuildJoints(plan);
         var notes = new List<string>(); var warnings = new List<string>();
         // an own-shape import: the knee and hip volume helpers go with the joints they serve (JointHelperSeat)
@@ -131,30 +147,81 @@ public sealed class BuiltModel
             notes.Add($"weights: {moved:N0} vertices re-weighted at the {plan.HandJoints.Count} joint(s) moved by hand ({string.Join(", ", plan.HandJoints.Keys)})");
         }
 
-        // 4b3. hair of its own: on the strands the player's cloth file simulates
-        Physics.HairStrands? hair = null;
-        if (physics && cloth == null && Physics.HairStrands.On && plan.WritesAsSwap)
+        // 4b3. hair of its own: on the strands the character's cloth file simulates, or on the player's
+        Physics.HairStrands? hair = null; HairSag? sag = null;
+        if (physics && cloth == null && Physics.HairStrands.On && plan.ClipsBaked)
         {
-            var (still, unweighed) = (merge, parts);
+            var (still, unweighed) = (merge, parts); var (stay, hold) = (new List<string>(), new List<string>());
             try
             {
-                var planned = Physics.HairStrands.Plan(studio, plan, merge, out bool tooCoarse);
+                var planned = Physics.HairStrands.Plan(studio, plan, merge, out bool tooCoarse, out bool noCloth);
+                // locks that don't keep the file's shape stay stiff; the others then share out the strands anew, so look again
+                for (; planned != null; planned = Physics.HairStrands.Plan(studio, plan, merge, out _, out noCloth, stay, hold))
+                {
+                    var placed = (planned.Grown ?? merge).Placed(planned.Binds); planned.Weigh(parts, plan.Source, placed, out _); var body = placed.ToPreview(plan.TargetName);
+                    var lost = HairSag.Lost(HairSag.Measure(body, planned.Write(placed), planned));
+                    if (lost.Count == 0) { sag = HairSag.Of(HairSag.Measure(body, planned.Write(placed, held: false), planned), stay); break; }
+                    // hair left to hang over the equipment is held first, before it is given up
+                    foreach (var s in lost) (s.Held ? stay : hold).Add(s.Name);
+                }
+                if (planned == null && stay.Count > 0) (sag, noCloth) = (new(0, 0, stay), false);
+                notes.AddRange(new[] { sag?.HeldText, sag?.StiffText }.OfType<string>());
                 if (tooCoarse) notes.Add("hair stays still: this model has too little detail to move well");
+                const string noHelp = "hair stays still: this character has no cloth that can move it";
+                if (noCloth) notes.Add(noHelp);
                 if (planned is { } found)
                 {
-                    hair = found; merge = merge.Placed(hair.Binds);
+                    hair = found; merge = (hair.Grown ?? merge).Placed(hair.Binds);
                     parts = hair.Weigh(parts, plan.Source, merge, out int swinging);
                     // the cloth file is written when the mod is saved: try it now, while the bones and weights can still be put back
-                    hair.Write(merge);
-                    notes.Add($"physics: {(tooCoarse ? "the tail moves" : $"{hair.Strands.Count(s => !s.Tail)} strand(s) of hair{(hair.Strands.Any(s => s.Tail) ? " and the tail" : "")} move")} ({string.Join(", ", hair.Strands.Select(s => s.Name))}; {swinging:N0} vertices)" + (hair.Stiff.Count > 0 ? $"; {hair.Stiff.Count} more stay stiff" : ""));
+                    var lent = hair.Write(merge);
+                    if (hair.Grown != null && LentPacks(studio, plan, merge, lent, out _) == null) { (merge, parts) = (still, unweighed); (hair, sag) = (null, null); notes.Add(noHelp); }
+                    else notes.Add($"physics: {(tooCoarse ? "the tail moves" : $"{hair.Strands.Count(s => !s.Tail)} strand(s) of hair{(hair.Strands.Any(s => s.Tail) ? " and the tail" : "")} move")} ({string.Join(", ", hair.Strands.Select(s => s.Name))}; {swinging:N0} vertices)" + (hair.Stiff.Count > 0 ? $"; {hair.Stiff.Count} more stay stiff" : ""));
                 }
             }
             catch (Exception e)
             {
                 warnings.Add($"The model's own hair couldn't be made to move ({e.Message}); it is built stiff.");
-                (merge, parts) = (still, unweighed); hair = null;
+                (merge, parts) = (still, unweighed); (hair, sag) = (null, null);
             }
         }
+
+        // 4b3a. a skirt or dress on bones of its own: on the player's skirt, when no tail has it
+        Physics.SkirtCloth? skirt = null, skirtTried = null; Physics.SkirtCloth.News? news = null;
+        if (physics && cloth == null && Physics.HairStrands.On && plan.ClipsBaked)
+        {
+            var (still, unweighed) = (merge, parts);
+            try
+            {
+                if (Physics.SkirtCloth.Plan(studio, plan, merge, hair, out var why) is { } found)
+                {
+                    merge = merge.Placed(found.Binds); parts = found.Weigh(parts, plan.Source, merge, out _); skirtTried = found;
+                    why = found.Fit(studio, plan.TargetName, merge.ToPreview(plan.TargetName), merge, parts, hair?.Write(merge), [.. (hair?.Still ?? []).Concat(found.Still).Distinct()]);
+                    if (why == null) skirt = found; else (merge, parts) = (still, unweighed);
+                }
+                if (skirt is { } moves)
+                    notes.Add($"physics: the skirt moves ({moves.Garment.Name}, {moves.Garment.Columns} columns of bones)");
+                else if (why != null) notes.Add($"the skirt stays still: {why}");
+                if (skirt != null || why != null) news = new(skirt != null, why == Physics.SkirtCloth.Chosen, why == Physics.SkirtCloth.Tail, why);
+            }
+            catch (Exception e)
+            {
+                warnings.Add($"The model's own skirt couldn't be made to move ({e.Message}); it is built stiff.");
+                (merge, parts) = (still, unweighed); skirt = null; news = new(false, false, false, e.Message);
+            }
+        }
+
+        // 4b4. the game draws some materials on single bones only (Mt_Band, young Link's hat band): a part that bends as built isn't
+        // drawn with one. A tail hung on the hips until 4b3 gave it its bones, so those parts choose their material again
+        if (plan.Bend != null && !last)
+        {
+            var bend = Enumerable.Range(0, Math.Min(parts.Count, plan.Materials.PartMaterial.Length)).Where(i => plan.Included(plan.Fitted.Meshes[i]) && !Materials.MaterialResolver.StandsOnItsOwn(parts[i], plan.Materials.For(i).Name, plan.TargetMaterials)
+                && (plan.Bending.Contains(parts[i].Name) || plan.TargetMaterials.FirstOrDefault(t => t.Name == plan.Materials.For(i).Borrowed)?.OneBoneOnly == true)).Select(i => parts[i].Name).ToHashSet(StringComparer.Ordinal);
+            if (!bend.SetEquals(plan.Bending)) { plan.Bend(bend); return Make(studio, plan, physics, askedWeights, last: true); }
+        }
+
+        foreach (var i in Enumerable.Range(0, plan.Materials.PartMaterial.Length).Where(i => plan.Bending.Contains(plan.Fitted.Meshes[i].Name)))
+            notes.Add($"material {plan.Materials.For(i).Name}: borrows {plan.Materials.For(i).Borrowed} instead, as it bends");
 
         // 4c. each part's weight count as it will be written: the game draws a material only with the weight counts its
         // own models use (BfresBuilder.SkinCountFor), so a vertex with more keeps its strongest ones, here as in the file
@@ -181,7 +248,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            _clothBytes = cloth, _madeFrom = her, Hair = hair,
+            _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;
@@ -197,6 +264,7 @@ public sealed class BuiltModel
     /// Her cloth file rewritten for the built skeleton and its place in the mod; null without cloth physics.
     public (byte[] Bphcl, string RomfsPath, List<string> Warnings, int Renamed)? WriteCloth()
     {
+        if (Skirt != null) return (Skirt.Write(Merge, Hair?.Write(Merge)), Skirt.RomfsPath, [], 0);
         if (Hair != null) return (Hair.Write(Merge), Hair.RomfsPath, [], 0);
         if (_clothBytes == null || _madeFrom == null) return null;
         var r = ClothTransplant.Rewrite(_clothBytes, Merge, _madeFrom);
@@ -207,11 +275,22 @@ public sealed class BuiltModel
     /// null without cloth physics or when a pack can't be found (<paramref name="why"/> says which).
     public ClothPack.Result? WriteClothPack(Studio studio, out string? why)
     {
-        why = null;
+        why = null; LentToOthers = [];
+        if (Hair is { Grown: not null })
+        {
+            var packs = LentPacks(studio, Plan, Merge, Hair.Write(Merge), out why);
+            LentToOthers = packs?.Skip(1).ToList() ?? []; return packs?[0];
+        }
         if (_clothBytes == null || Plan.MadeFrom == null) return null;
         var meshes = new ClothFile(_clothBytes).Meshes.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
         return ClothPack.Rewrite(studio, Plan.RomfsPath, Plan.MadeFrom, Merge, meshes, out why);
     }
+
+    /// The packs of the other actors who wear the same cloth, when the character is lent the player's (<see cref="WriteClothPack"/>).
+    public IReadOnlyList<ClothPack.Result> LentToOthers { get; private set; } = [];
+
+    static List<ClothPack.Result>? LentPacks(Studio studio, ImportPlan plan, SkeletonMerge merge, byte[] cloth, out string? why) =>
+        ClothPack.RewriteAll(studio, plan.RomfsPath, HairStrands.Lender, merge, new ClothFile(cloth).Meshes.Select(m => m.Name).ToHashSet(StringComparer.Ordinal), out why);
 
     // ------------------------------------------------------------------ steps
 

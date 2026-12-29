@@ -14,12 +14,15 @@ static class MarkLayers
     /// Wrinkles the game of origin draws only with its own expressions.
     static readonly Regex Wrinkle = new("frown|siwa|miken|shock", RegexOptions.IgnoreCase);
 
+    /// The file says it is the layer the sheet belongs to ("MI_MAIN_DECAL", not the damage's).
+    static bool Named(SourceMaterial m) => Regex.IsMatch(m.Name, "(?<![a-z])decals?(?![a-z])", RegexOptions.IgnoreCase) && !Regex.IsMatch(m.Name, "damage|dmg", RegexOptions.IgnoreCase);
+
     /// <param name="stoodIn">the materials whose texture isn't their own: the body's sheet was taken for them</param>
     public static void Apply(SourceModel src, string? sheet, ISet<int> stoodIn)
     {
         if (src.Meshes.Count < 2 || stoodIn.Count == 0) return;
         int most = src.Meshes.Max(m => m.TriangleCount);
-        var layers = src.Meshes.Where(m => stoodIn.Contains(m.Material) && m.TriangleCount > 0 && m.TriangleCount < most / 4).Select(m => (Mesh: m, Of: Islands(m))).Where(x => x.Of.Count >= 6 && x.Of.Max(i => i.Count) <= 400).ToList();
+        var layers = src.Meshes.Where(m => stoodIn.Contains(m.Material) && m.TriangleCount > 0 && m.TriangleCount < most / 4).Select(m => (Mesh: m, Of: Islands(m))).Where(x => Named(src.Materials[x.Mesh.Material]) || x.Of.Count >= 6 && x.Of.Max(i => i.Count) <= 400).ToList();
         if (layers.Count == 0) return;
         var img = sheet == null ? null : ImageFiles.Load(sheet, out _);
         (MeshData Mesh, List<List<int>> Of)? drawn = null;
@@ -35,12 +38,12 @@ static class MarkLayers
                 foreach (var ((a, b), c) in edge) if (c == 1) for (int i = 0; i < 8; i++) { all++; if (Off(img, Vector2.Lerp(a, b, (i + .5f) / 8), plain) > 0.12f) hit++; }
                 return all == 0 ? 0 : hit / (float)all;
             }
-            var best = layers.Where(l => l.Mesh.Uv0.Length == l.Mesh.VertexCount).Select(l => (l, Part: Marks(l.Mesh), Cut: l.Of.Average(i => Cuts(l.Mesh, i)))).Where(x => x.Part > 0.05f && x.Cut < 0.12f).OrderByDescending(x => x.Part * (1 - x.Cut)).FirstOrDefault();
+            var best = layers.Where(l => l.Mesh.Uv0.Length == l.Mesh.VertexCount).Select(l => (l, Part: Marks(l.Mesh), Cut: l.Of.Average(i => Cuts(l.Mesh, i)), Own: Named(src.Materials[l.Mesh.Material]))).Where(x => x.Part > 0 && x.Own || x.Part > 0.05f && x.Cut < 0.12f).OrderByDescending(x => x.Own).ThenByDescending(x => x.Part * (1 - x.Cut)).FirstOrDefault();
             if (best.Part > 0)
             {
                 drawn = best.l; var m = best.l.Mesh; var from = src.Materials[m.Material];
                 src.Materials.Add(new SourceMaterial { Name = from.Name + "_marks", EmbeddedAlbedo = Cut(img, plain), FileTransparency = Preview.Transparency.CutOut, FileCutoff = 0.5f }); m.Material = src.Materials.Count - 1;
-                var off = new HashSet<int>(best.l.Of.Where(i => OnWrinkles(src, m, i) || Cuts(m, i) > 0.3f).SelectMany(i => i));
+                var off = new HashSet<int>(best.l.Of.Where(i => OnWrinkles(src, m, i) || !best.Own && Cuts(m, i) > 0.3f).SelectMany(i => i));
                 if (off.Count > 0 && off.Count < m.TriangleCount) m.Indices = [.. Enumerable.Range(0, m.TriangleCount).Where(t => !off.Contains(t)).SelectMany(t => new[] { m.Indices[3 * t], m.Indices[3 * t + 1], m.Indices[3 * t + 2] })];
             }
         }

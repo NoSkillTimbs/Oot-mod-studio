@@ -11,8 +11,7 @@ namespace OotModStudio.Import.Swap;
 ///
 /// A copy is fitted to the wearer's head first: the bones by name, and every length (rest positions, links, ranges,
 /// radii, collision shapes, bone offsets) by the one scale the hair itself is put on with, so each strand is the same
-/// strand at his size and moves the same way. Havok files refer to objects by number, so a simulation is copied with
-/// everything it reaches, its types matched by name.
+/// strand at his size and moves the same way. The copy itself is <see cref="ClothAdd"/>'s.
 internal static class LinkCapCloth
 {
     /// A collidable copied from the opening keeps its name with this after it: the wearer has some of those names.
@@ -27,42 +26,8 @@ internal static class LinkCapCloth
     public static Merged PutHairIn(byte[] wearerBphcl, byte[] openingBphcl, PreviewModel wearer, PreviewModel opening, SkeletonMerge merge, LinkCapModel.Head head)
     {
         var src = new ClothFile(Fit(openingBphcl, wearer, opening, merge, head));
-        var dst = new ClothFile(wearerBphcl);
-        var copy = new Copier(src.Tag, dst.Tag);
-        var added = new List<string>(); var replaced = new List<string>();
-        var newData = new List<int>(); var newSkeletons = new List<int>();
-        var container = dst.ItemObj(dst.Container);
-        foreach (var m in src.Meshes.Where(m => IsHair(m.Name)))
-        {
-            if (m.Skeleton == null) throw new InvalidDataException($"{m.Name} has no bones.");
-            int data = copy.Item(m.Item), skeleton = copy.Item(m.Skeleton.Item);
-            if (dst.Meshes.FindIndex(x => x.Name == m.Name) is int at and >= 0 && dst.Meshes[at].Skeleton is { } old)
-            {
-                SetElement(dst, container, "clothDatas", dst.Meshes[at].Item, data);
-                SetElement(dst, Animations(dst), "skeletons", old.Item, skeleton);
-                replaced.Add(m.Name);
-            }
-            else { newData.Add(data); newSkeletons.Add(skeleton); added.Add(m.Name); }
-        }
-        // the collidables the copies reach, listed in the container like the wearer's own
-        var cols = new List<(string From, string Name, int Item)>();
-        foreach (var c in src.Collidables)
-            if (copy.Done.TryGetValue(c.Item, out int item))
-            {
-                string name = c.Name + CollidableSuffix;
-                int slot = dst.Tag.Items[item].Offset + dst.Fld(dst.ItemObj(item), "name").Offset;
-                dst.Tag.SetSlotItem(slot, dst.Tag.AddString(name, dst.Tag.SlotItem(slot)));
-                cols.Add((c.Name, name, item));
-            }
-        Append(dst, container, "clothDatas", newData);
-        Append(dst, container, "collidables", cols.Select(c => c.Item).ToList());
-        Append(dst, Animations(dst), "skeletons", newSkeletons);
-
-        var tail = new LinkCapTail(dst.Phive.Tail);
-        var srcTail = new LinkCapTail(src.Phive.Tail);
-        foreach (var n in added) tail.Add(true, srcTail.Meshes.Objects.First(o => LinkCapTail.Name(o) == n), n);
-        foreach (var c in cols) tail.Add(false, srcTail.Collidables.Objects.First(o => LinkCapTail.Name(o) == c.From), c.Name);
-        return new Merged(WithTail(dst.Write(), tail.Write()), added, replaced, cols.Select(c => c.Name).ToList());
+        var put = ClothAdd.Put(wearerBphcl, src, src.Meshes.Where(m => IsHair(m.Name)).Select(m => (m.Name, m.Name)).ToList(), CollidableSuffix, replace: true);
+        return new Merged(put.Bphcl, put.Added, put.Replaced, put.Collidables.Select(c => c.Name).ToList());
     }
 
     // ------------------------------------------------------------------ fitting
@@ -229,85 +194,6 @@ internal static class LinkCapCloth
                 case "hclSphereShape": V("sphere", 4); break;
                 default: throw new InvalidDataException($"A {t.TypeName(so.Type)} can't be scaled.");
             }
-        }
-    }
-
-    // ------------------------------------------------------------------ putting it in
-
-    static ClothFile.Obj Animations(ClothFile c)
-    {
-        var (nv, n, _) = c.Arr(c.ItemObj(1), "namedVariants");
-        for (int i = 0; i < n; i++)
-        {
-            var e = c.Elem(nv, i);
-            if (c.Str(e, "className") == "hkaAnimationContainer") return c.ItemObj(c.Tag.SlotItem(e.Offset + c.Fld(e, "variant").Offset));
-        }
-        throw new InvalidDataException("The cloth file has no skeletons.");
-    }
-
-    static void SetElement(ClothFile c, ClothFile.Obj owner, string array, int from, int to)
-    {
-        var (item, n, _) = c.Arr(owner, array);
-        for (int i = 0; i < n; i++)
-            if (c.Tag.SlotItem(c.Elem(item, i).Offset) == from) { c.Tag.SetSlotItem(c.Elem(item, i).Offset, to); return; }
-        throw new InvalidDataException($"The cloth file's {array} don't list one of its own simulations.");
-    }
-
-    static void Append(ClothFile c, ClothFile.Obj owner, string array, IReadOnlyList<int> items)
-    {
-        if (items.Count == 0) return;
-        var t = c.Tag;
-        var (item, n, _) = c.Arr(owner, array);
-        int old = n * 8;
-        int pointer = t.PatchesIn(t.Items[item].Offset, 8).Single().Type;
-        var bytes = new byte[old + items.Count * 8];
-        t.Data.AsSpan(t.Items[item].Offset, old).CopyTo(bytes);
-        for (int i = 0; i < items.Count; i++) BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(old + i * 8), (ulong)items[i]);
-        t.ReplaceItem(item, bytes, n + items.Count);
-        for (int i = 0; i < items.Count; i++) t.AddPatch(pointer, t.Items[item].Offset + old + i * 8);
-        // the array's own length, where the file stores one
-        var f = c.Fld(owner, array);
-        int size = owner.Offset + f.Offset + 8;
-        if (BinaryPrimitives.ReadInt32LittleEndian(t.Data.AsSpan(size)) == n && n > 0) BinaryPrimitives.WriteInt32LittleEndian(t.Data.AsSpan(size), n + items.Count);
-    }
-
-    static byte[] WithTail(byte[] phive, byte[] tail)
-    {
-        int at = BinaryPrimitives.ReadInt32LittleEndian(phive.AsSpan(0x10));
-        var res = new byte[at + tail.Length];
-        phive.AsSpan(0, at).CopyTo(res);
-        tail.CopyTo(res, at);
-        BinaryPrimitives.WriteInt32LittleEndian(res.AsSpan(0x14), res.Length);
-        BinaryPrimitives.WriteInt32LittleEndian(res.AsSpan(0x1C), tail.Length);
-        return res;
-    }
-
-    /// Copies objects from one Havok file to another, with everything they point at; each once.
-    sealed class Copier(HavokTagFile from, HavokTagFile to)
-    {
-        readonly Dictionary<string, int> _types = Enumerable.Range(1, to.Types.Count - 1).Where(i => to.Types[i] != null).GroupBy(to.TypeName).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        public readonly Dictionary<int, int> Done = [];
-
-        int Type(int type)
-        {
-            if (!_types.TryGetValue(from.TypeName(type), out int t) || to.SizeOf(t) != from.SizeOf(type)) throw new InvalidDataException($"Link's cloth file has no {from.TypeName(type)} like the opening's.");
-            return t;
-        }
-
-        public int Item(int item)
-        {
-            if (item <= 0) return 0;
-            if (Done.TryGetValue(item, out int had)) return had;
-            var it = from.Items[item];
-            int size = from.ItemSize(item);
-            int n = Done[item] = to.AddItem(Type(it.Type), it.Flags, from.Data.AsSpan(it.Offset, size), it.Count);
-            int at = to.Items[n].Offset;
-            foreach (var (type, rel) in from.PatchesIn(it.Offset, size))
-            {
-                to.SetSlotItem(at + rel, Item(from.SlotItem(it.Offset + rel)));
-                to.AddPatch(Type(type), at + rel);
-            }
-            return n;
         }
     }
 }

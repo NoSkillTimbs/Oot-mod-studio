@@ -40,6 +40,10 @@ public sealed record ImportSettings
     public Rig.SizeRule? Size { get; init; }
     /// The user set the size's switch themselves: only then a new import of the same file starts with it (<see cref="SizeAgain"/>).
     public bool SizeChosen { get; init; }
+    /// Bands and tails that stand straight out (<see cref="Rig.HangingParts"/>): true hung down, false as in the file; null: hung where that is sure.
+    public bool? Hang { get; init; }
+    /// The model's own skirt or dress stays stiff, though it could move (<see cref="Physics.SkirtCloth"/>).
+    public bool SkirtStill { get; init; }
     /// The made-from character's cloth physics comes along.
     public bool Physics { get; init; } = true;
     /// Link's voice is replaced with the made-from character's.
@@ -74,14 +78,14 @@ public sealed record ImportSettings
     /// can leave the preview or the checks behind.
     public static Redo Needed(ImportSettings a, ImportSettings b) =>
         a.Target != b.Target || a.MadeFrom != b.MadeFrom || a.KeepColours != b.KeepColours || a.PlayAsColours != b.PlayAsColours
-        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) || !Same(a.PartFixes, b.PartFixes) ? Redo.Fit
+        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || a.Hang != b.Hang || a.SkirtStill != b.SkirtStill || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) || !Same(a.PartFixes, b.PartFixes) ? Redo.Fit
         : a.GameWeights != b.GameWeights || a.Physics != b.Physics || !Same(a.Parts, b.Parts) || !Same(a.Corrections, b.Corrections) || !Same(a.HandOffsets, b.HandOffsets) || !Same(a.HandTurns, b.HandTurns) ? Redo.Skeleton
         : Redo.Nothing;
 
     /// Puts the choices that change a fitted plan on it: the parts left out, the corrections and the joints moved by hand.
     public void ApplyTo(ImportPlan plan)
     {
-        ApplyParts(plan);
+        ApplyParts(plan); plan.SkirtStill = SkirtStill;
         foreach (var (bone, pos) in Corrections) plan.JointOverrides[bone] = pos;
         ImportSession.PlaceHandJoints(plan, HandOffsets, HandTurns);
     }
@@ -128,6 +132,7 @@ public sealed record ImportSettings
         PartFixes = PartFixes.Count > 0 ? new(PartFixes) : null,
         Tunics = Tunics.Count > 0 ? new(Tunics) : null,
         Size = plan.Size is { } sz ? Rig.ImportFit.Word(sz) : null, SizeChosen = SizeChosen ? true : null,
+        SkirtStill = SkirtStill ? true : Physics && OotModStudio.Import.Physics.HairStrands.On ? false : null, Hang = Hang, Hung = plan.Hanging is { Hung: true } ? true : null,
     };
 
     /// These settings, remembered from the file's last save, with the size to start from. A model already in the mod keeps
@@ -135,15 +140,18 @@ public sealed record ImportSettings
     /// height" was saved without anybody having asked for it, so an unmarked size says nothing).
     /// <param name="inMod">the mod's record of this file on this character, if it has one</param>
     public ImportSettings SizeAgain(BuildSettings? inMod) =>
-        inMod != null ? this with { Size = Rig.ImportFit.Parse(inMod.Size) ?? Rig.SizeRule.RealHeight, SizeChosen = inMod.SizeChosen == true }
+        inMod != null ? this with { Hang = HangAgain(inMod), Size = Rig.ImportFit.Parse(inMod.Size) ?? Rig.SizeRule.RealHeight, SizeChosen = inMod.SizeChosen == true }
         : SizeChosen && Size != null ? this : this with { Size = Rig.ImportFit.NewImport, SizeChosen = false };
+
+    /// A model already in a mod stands there as it does until the user chooses again, also from before there was a choice.
+    internal static bool? HangAgain(BuildSettings inMod) => inMod.Hang ?? inMod.Hung ?? false;
 
     /// The settings a record was made with, for <paramref name="target"/>.
     public static ImportSettings FromRecord(string target, BuildSettings s) => new()
     {
         Target = target, MadeFrom = s.Nothing ? null : s.MadeFrom, Triangles = s.Triangles, Quality = s.Quality, KeepHead = s.KeepHead,
         GameWeights = s.WeightsFollowFile == true ? null : s.GameWeights,
-        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size), SizeChosen = s.SizeChosen == true,
+        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size), SizeChosen = s.SizeChosen == true, Hang = s.Hang, SkirtStill = s.SkirtStill == true,
         Physics = s.Physics ?? true, Voice = s.Voice ?? true,
         FlatDetail = s.FlatDetail ?? [],
         // the window's own ticks; a record without them: what was left out, and what wasn't

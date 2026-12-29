@@ -270,15 +270,16 @@ public static class ModelImporter
         // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
-        bool madeUpTints = ext == ".gltf" && UmodelTints(file);
+        bool madeUpTints = ext == ".gltf" && UmodelTints(file); var opaque = madeUpTints ? [] : gltfAlpha.Where(x => x.Value.Mode == null).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
         // materials with files of their own say their pictures: no one sheet stands in for a link that leads nowhere
         bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
         // the converter left the links out: the files beside the model may still have them (MaterialLinks)
+        var tiles = new List<MaterialLinks.Tile>();
         var realNames = ownFiles ? [] : MaterialLinks.PieceNames(model.File, scene.Meshes.Where(x => x.HasTextureCoords(0)).GroupBy(x => x.MaterialIndex)
-            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile);
+            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile, tiles, scene.MaterialCount);
         ownFiles |= realNames.Values.Any(n => texIndex.MaterialFile(n) != null);
         var numbered = ownFiles ? null : texIndex.Numbered();
-        foreach (var (m, at) in scene.Materials.Select((m, i) => (m, i)))
+        foreach (var (m, at) in scene.Materials.Select((m, i) => (m, i)).Concat(tiles.Where(t => t.K > 0).Select(t => (m: scene.Materials[t.Material], i: t.Named))))
         {
             string name = m.Name is null or "" or "DefaultMaterial" ? $"material{model.Materials.Count}" : m.Name, own = realNames.GetValueOrDefault(at, name);
             if (own != name) name = model.Materials.Count(x => x.Name == own || x.Name.StartsWith(own + " (", StringComparison.Ordinal)) is > 0 and var same ? $"{own} ({same + 1})" : own;
@@ -286,7 +287,7 @@ public static class ModelImporter
             var linked = numbered != null && System.Text.RegularExpressions.Regex.Match(sm.Name, @"_(\d+)$") is { Success: true } no && int.TryParse(no.Groups[1].Value, out int row) && row < numbered.Count ? numbered[row] : default;
             if (m.HasColorDiffuse && !madeUpTints) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
             // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
-            if (gltfAlpha.TryGetValue(m.Name ?? sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; }
+            if (gltfAlpha.TryGetValue(m.Name ?? sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; sm.SilentlyOpaque = opaque.Contains(m.Name ?? sm.Name); }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
             string? alb = TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse);
             // a converter links every material to one sample picture that was never there: read as a material that links none
@@ -320,7 +321,7 @@ public static class ModelImporter
             }
             // no colour texture linked (an FBX whose texture isn't wired to the material's colour, or an export without
             // one): an image the file names, else one named like the material or the model, else the folder's only image
-            if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(own) is { } guess)
+            if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(own, sm.BaseColor.W < 0.25f) is { } guess)
             {
                 sm.AlbedoFile = guess.Path;
                 model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
@@ -427,12 +428,14 @@ public static class ModelImporter
             Rescale(model, fix);
             height *= fix;
         }
+        model.UnitsKnown = unitKnown && fix == 1;
         if (model.Bones.Count == 0) model.Warnings.Add("no armature: the model has no bones or skin weights");
         else AddUnweightedWarnings(model);
         if (File.Exists(Path.ChangeExtension(file, ".tmd2")) && JointLists.Read(Path.ChangeExtension(file, ".tmd2"), model.Bones.Select(b => b.Name)) is { } lists && JointLists.Apply(model, lists) is > 0 and var strayed)
             model.Warnings.Add($"{strayed} part(s) were bound to the wrong joints in the file; put right with the game's own joint lists beside it");
         progress?.Report((1, "Done"));
         // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
+        MaterialLinks.Untile(model, tiles);
         if (texIndex.AnyStoodIn) MarkLayers.Apply(model, texIndex.MarkSheet(), stoodIn);
         model.Checks.AddRange(Check.ImportCheck.Source(model));
         model.Checks.Add(Check.ImportCheck.Placed(torn));
@@ -441,10 +444,10 @@ public static class ModelImporter
         return model;
     }
 
-    /// alphaMode / alphaCutoff of each glTF material that writes them (absent = the file doesn't say), by name.
-    static Dictionary<string, (Preview.Transparency Mode, float? Cutoff)> GltfAlphaModes(string file)
+    /// alphaMode / alphaCutoff of each glTF material, by name; no mode where the file writes none.
+    static Dictionary<string, (Preview.Transparency? Mode, float? Cutoff)> GltfAlphaModes(string file)
     {
-        var r = new Dictionary<string, (Preview.Transparency, float?)>(StringComparer.Ordinal);
+        var r = new Dictionary<string, (Preview.Transparency?, float?)>(StringComparer.Ordinal);
         try
         {
             // a .glb: only its JSON chunk is read (the binary chunk can be hundreds of MB)
@@ -469,7 +472,7 @@ public static class ModelImporter
             {
                 string name = m.TryGetProperty("name", out var n) ? n.GetString() ?? $"material{i}" : $"material{i}";
                 i++;
-                if (!m.TryGetProperty("alphaMode", out var am)) continue;
+                if (!m.TryGetProperty("alphaMode", out var am)) { r.TryAdd(name, (null, null)); continue; }
                 var mode = am.GetString() switch { "MASK" => Preview.Transparency.CutOut, "BLEND" => Preview.Transparency.SeeThrough, _ => Preview.Transparency.Solid };
                 float? cut = m.TryGetProperty("alphaCutoff", out var ac) ? ac.GetSingle() : mode == Preview.Transparency.CutOut ? 0.5f : null;
                 r[name] = (mode, cut);
@@ -996,12 +999,13 @@ public static class ModelImporter
 
         /// A colour texture for a material the file links none to: an image the file itself names (FBX, DAE and OBJ/MTL
         /// keep the names as text), one named like the material or the model, or the only image next to the model.
-        public (string Path, string Why)? Guess(string material)
+        /// <param name="clear">the file says it is nearly unseen (the cornea over an eye): the iris isn't its picture</param>
+        public (string Path, string Why)? Guess(string material, bool clear = false)
         {
             var idx = Index();
             if (MaterialFile(material) is { } written) return (written, "named in the material's own file");
             if (Sheet(material, ColourWords) is { } sheet) return (sheet, "named like the material");
-            if (EyePicture(material) is { } iris) return (iris, "the only picture of an eye");
+            if (!clear && EyePicture(material) is { } iris) return (iris, "the only picture of an eye");
             string? One(string stem) => idx.TryGetValue(stem.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
             foreach (var named in NamedInFile())
                 if (One(Path.GetFileNameWithoutExtension(named)) is { } f) return (f, "named in the file");
@@ -1042,6 +1046,7 @@ public static class ModelImporter
                 foreach (var d in new[] { dir }.Concat(dir.EnumerateDirectories()).Concat(dir.Parent is { Parent: not null } up ? up.EnumerateDirectories() : []).Where(d => d == dir || PictureFolder(d.Name)))
                 {
                     if (names.Select(n => Path.Combine(d.FullName, n + ".mat")).FirstOrDefault(File.Exists) is not { } f) continue;
+                    if (new FileInfo(f).Length > 1 << 20) return null;
                     if (File.ReadLines(f).Take(40).FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal))?[kind.Length..].Trim().ToLowerInvariant() is not { Length: > 0 } name) return null;
                     var blend = colours ? System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_c") : name;
                     foreach (var n in new[] { blend, name }) if (Index().TryGetValue(n, out var l) && l.Count > 0) return l.OrderBy(x => x.Length).First();
@@ -1071,7 +1076,11 @@ public static class ModelImporter
             var m = Words(material); if (Not(m) || !m.Any(x => x is "eye" or "eyes" or "eyeball" or "iris" or "pupil")) return null;
             var all = Index().Select(e => (Words: Words(e.Key), File: e.Value.OrderBy(f => f.Length).First())).Where(e => !Not(e.Words)).ToList();
             foreach (var kind in new string[][] { ["iris"], ["eye", "eyes", "eyeball"] })
-                if (all.Where(e => e.Words.Any(kind.Contains)).ToList() is [var one]) return one.File;
+            {
+                // of several, the one that says it holds the colours (beside its shine and its shade)
+                var of = all.Where(e => e.Words.Any(kind.Contains)).ToList(); if (of.Count > 1) of = [.. of.Where(e => ColourWords.Contains(e.Words[^1]))];
+                if (of is [var one]) return one.File;
+            }
             return null;
         }
 
@@ -1101,15 +1110,19 @@ public static class ModelImporter
             var images = Index().Select(e => (e.Key, e.Value.OrderBy(f => f.Length).First())).ToList();
             // a second costume's materials keep the first one's names ("M_ch0004_00_toko_body" in ch0004_00_toko_01.fbx, whose
             // sheet is ch0004_00_toko_01_co): the file's own name completes them
-            return Best(images, material, kind) ?? Best(images, material + "_" + Path.GetFileNameWithoutExtension(modelFile), kind);
+            // (from a folder beside the model's, what is named like the model alone is no material's: a belt would take the body's sheet)
+            string own = _dir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, full = material + "_" + Path.GetFileNameWithoutExtension(modelFile);
+            return Best(images, material, kind) ?? Best(images.Where(i => i.Item2.StartsWith(own, StringComparison.OrdinalIgnoreCase)), full, kind) ?? Best(images, full, kind, material);
         }
 
-        static string? Best(IEnumerable<(string Name, string File)> images, string material, string[] kind)
+        /// <param name="like">at least one of the image's words must be one of this name's, too</param>
+        static string? Best(IEnumerable<(string Name, string File)> images, string material, string[] kind, string? like = null)
         {
             static List<string> Words(string s) => s.ToLowerInvariant().Split(['_', '-', ' ', '.'], StringSplitOptions.RemoveEmptyEntries).ToList();
-            var want = Words(material);
+            var want = Words(material); var own = like == null ? null : Words(like);
             return images.Select(e => (Words: Words(e.Name), e.File))
-                .Where(e => e.Words.Count > 1 && kind.Contains(e.Words[^1]) && e.Words.SkipLast(1).All(want.Contains) && e.Words.SkipLast(1).Any(w => w.Any(char.IsLetter) && w.Length > 2))
+                .Where(e => e.Words.Count > 1 && kind.Contains(e.Words[^1]) && e.Words.SkipLast(1).All(want.Contains) && e.Words.SkipLast(1).Any(w => w.Any(char.IsLetter) && w.Length > 2)
+                    && (own == null || e.Words.SkipLast(1).Any(own.Contains)))
                 .OrderByDescending(e => e.Words.Count).Select(e => e.File).FirstOrDefault();
         }
 

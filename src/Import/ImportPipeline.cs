@@ -69,6 +69,12 @@ public sealed class ImportPlan
     public bool OwnShape { get; init; }
     /// What the own-shape fit's one uniform scale matched (<see cref="SizeRule"/>); null for any other fit.
     public SizeRule? Size { get; init; }
+    /// How an imported file's size and build compare with the character's (<see cref="Check.SizeFit"/>); null where the size isn't the user's choice.
+    public Check.SizeFit.Reading? SizeReading { get; init; }
+    /// Bands and tails of the file that stand straight out (<see cref="Rig.HangingParts"/>), and whether they were hung; null: none.
+    public HangingParts.Found? Hanging { get; init; }
+    /// The user keeps the model's skirt or dress stiff, as in the file (<see cref="ImportSettings.SkirtStill"/>).
+    public bool SkirtStill { get; set; }
     /// A 3D file made into an item (Item.ItemImport): its placement and weighting, kept in the build record so a rebuild
     /// and the dialog repeat them; null for a character import.
     public Item.ItemPlacement? Item { get; init; }
@@ -81,6 +87,10 @@ public sealed class ImportPlan
     public bool ClipsBaked => OwnShape && !RigFitter.IsGameModel(Source);   // the build ships its clips baked onto its own bones
     /// Re-runs the resolver (e.g. after a detail-map switch) without re-fitting.
     internal Func<IReadOnlyDictionary<string, bool>?, Materials.MaterialPlan>? Reresolve { get; init; }
+    /// The parts whose material was chosen again because they bend as built (<see cref="Bend"/>).
+    internal IReadOnlySet<string> Bending { get; set; } = new HashSet<string>();
+    /// Decides the materials again with these parts bending, and gives them the shading data of the material they borrow then.
+    internal Action<IReadOnlySet<string>>? Bend { get; set; }
     public int SourceTriangles => Fitted.Meshes.Where(Included).Sum(m => m.TriangleCount);
     public IReadOnlyList<(string Name, int Triangles, string Note)> Tiers => Mesh.Budget.Tiers(Budget, SourceTriangles);
 }
@@ -191,7 +201,7 @@ public static class ImportPipeline
                                      bool keepProportions = false, RigFitter.Options? fitOptions = null, ImportPlan? like = null)
     {
         if (source != null) source.BoneChoice = s.Bones;
-        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null);
+        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null, hang: s.Hang);
         s.ApplyTo(plan);
         return plan;
     }
@@ -213,7 +223,7 @@ public static class ImportPipeline
     public static ImportPlan Prepare(Studio studio, SourceModel? loaded, string sourceFile, string romfsPath, IProgress<(double, string)>? progress = null,
                                      string? madeFrom = null, bool keepFileColors = false, IReadOnlyDictionary<string, bool>? flatDetail = null, bool keepProportions = false, bool playAsColours = false, RigFitter.Options? fitOptions = null, float? n64Proportions = null,
                                      SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null, ImportPlan? like = null,
-                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null)
+                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null, bool? hang = null)
     {
         // rigidFit: an item (Item.ItemImport) - the meshes placed and weighted rigidly on the item's own skeleton; no
         // character mapper, no rig fitter, no face step. The colours, materials and shading data go as for a character.
@@ -253,7 +263,7 @@ public static class ImportPipeline
         RigFitter.Options? opt = null;
         List<string> moved = [];
         // the shape first: what the model is and where its joints must be; the bones are matched to that
-        ShapeReview? shape = null;
+        ShapeReview? shape = null; HangingParts.Found? hanging = null;
         if (rigidFit == null && !RigFitter.IsGameModel(src)) ShapeReview.DropHeapedSkeleton(src);
         if (rigidFit == null && src.Bones.Count == 0 && !src.FromN64) PropParts.Wielded(src);
         if (rigidFit == null && !RigFitter.IsGameModel(src) && !src.FromN64)
@@ -299,6 +309,9 @@ public static class ImportPipeline
         if (!RigFitter.IsGameModel(src) && !src.FromN64)
             using (ImportTimer.Time("fit/props"))
                 props = PropParts.Settle(src, map, target, Swap.ModelSwap.IsPlayer(targetName) || targetName.StartsWith("Enemy_", StringComparison.Ordinal));
+        // a band or a tail its own game hangs is hung before anything is measured or fitted
+        if (!ball && !RigFitter.IsGameModel(src) && !src.FromN64)
+            using (ImportTimer.Time("fit/hanging parts")) (src, hanging) = HangingParts.Settle(src, map, target, hang);
         progress?.Report((0.70, "fitting to the game skeleton"));
         // a game character's model keeps its own size and joints (a swap); an imported file keeps its own shape when
         // asked or by default (an N64 model onto the player: the game's joints move to it, nothing stretched to fit Link,
@@ -312,6 +325,7 @@ public static class ImportPipeline
                            : n64Proportions is { } np0 ? new RigFitter.Options { MatchN64Proportions = np0 } : DefaultFit(src, targetName, size));
         using (ImportTimer.Time("fit/rig fit"))
             fit = RigFitter.Fit(src, map, target, targetName, opt, ball ? null : shape);
+        if (hanging is { Hung: true }) HangingPose.LetGo(src, fit, target, hanging.Down);
         if (opt is { SnapJoints: false, KeepSourceSize: false } && Check.ShapeKept.Of(src, fit).Warning is { } changed) fit.Warnings.Add(changed);
         if (like != null && RigFitter.SizeLike(fit, src, like, target) is { } sameSize) fit.Notes.Add(sameSize);   // an outfit of that model: a hat or a hood is no other height
         fit.Warnings.AddRange(props);
@@ -369,8 +383,10 @@ public static class ImportPipeline
         var gameTex = GameModelSource.GameTextures(studio);
         tShapes.Dispose();
         var imageCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Materials.RgbaImage?>(StringComparer.Ordinal);
+        IReadOnlySet<string> bending = new HashSet<string>(); IReadOnlyDictionary<string, bool>? flatNow = null;
         Materials.MaterialPlan Resolve(IReadOnlyDictionary<string, bool>? flat) => Materials.MaterialResolver.Resolve(new Materials.ResolveInput
         {
+            Bending = bending,
             Materials = fit.Materials, Parts = fit.Meshes, Target = targetMats, MadeFrom = madeMats, MadeFromName = madeFrom == null ? null : System.IO.Path.GetFileName(madeFrom).Split('.')[0],
             SameCharacter = same,
             GameImage = n => imageCache.GetOrAdd(n, k => gameTex.Get(k) is { } d ? new Materials.RgbaImage(d.Width, d.Height, d.Rgba) : null),
@@ -381,7 +397,7 @@ public static class ImportPipeline
             PartFixes = partFixes,
         });
         Materials.MaterialPlan materials;
-        using (ImportTimer.Time("fit/material resolve")) materials = Resolve(flatDetail);
+        using (ImportTimer.Time("fit/material resolve")) materials = Resolve(flatNow = flatDetail);
         fit.Warnings.AddRange(materials.Warnings);
 
         // A part that is the made-from character's game part re-meshed (high-poly export) and still uses her own
@@ -401,10 +417,16 @@ public static class ImportPipeline
         int filledParts = 0;
         // parts borrowing the same material search the same game parts: one search for each
         var nearByMaterial = new Dictionary<string, AttributeFill.NearestVertex>(StringComparer.Ordinal);
+        // a part on a one-bone material as it came, in case it bends as built and borrows another one
+        var unfilled = new Dictionary<string, MeshData>(StringComparer.Ordinal);
         for (int pi = 0; pi < fit.Meshes.Count; pi++)
         {
-            var m = fit.Meshes[pi];
-            var resolved = materials.For(pi);
+            if (targetMats.FirstOrDefault(t => t.Name == materials.For(pi).Borrowed)?.OneBoneOnly == true)
+                (unfilled[fit.Meshes[pi].Name] = new MeshData { Name = fit.Meshes[pi].Name, Positions = fit.Meshes[pi].Positions }).CopyOptionalFrom(fit.Meshes[pi]);
+            Fill(fit.Meshes[pi], materials.For(pi));
+        }
+        void Fill(MeshData m, Materials.ResolvedMaterial resolved)
+        {
             string tmat = resolved.Borrowed;
             // a file's own picture under a material that reads it through the second UVs; a game model keeps its own sets
             bool second = !RigFitter.IsGameModel(src) && resolved.BaseFrom != Materials.BaseColourSource.Game && targetMats.FirstOrDefault(t => t.Name == tmat)?.PictureOnSecondUvs == true;
@@ -415,7 +437,7 @@ public static class ImportPipeline
                 if (!nearByMaterial.TryGetValue(key, out var nv)) nearByMaterial[key] = nv = new AttributeFill.NearestVertex(list);
                 return nv;
             }, second);
-            if (r == null) continue;
+            if (r == null) return;
             filledParts++;
             if (r.Far > r.Filled * 0.05)
                 fit.Warnings.Add($"{m.Name}: {r.Far:N0} of {r.Filled:N0} vertices are more than {AttributeFill.FarDistance * 100:F0} cm from any game part using {tmat} (up to {r.MaxDistance * 100:F0} cm); their shading masks are a rough match.");
@@ -425,6 +447,8 @@ public static class ImportPipeline
         progress?.Report((0.90, "reading the game's limits"));
         var stats = VanillaScan.Scan(ResLoader.Load(plain), romfsPath, countBones: false);
         var budget = Mesh.Budget.For(stats);
+        // the one size the user chooses between: as tall as the character, or the file's own
+        var sizeReading = ownShape && !src.FromN64 && !RigFitter.IsGameModel(src) && opt!.Size is SizeRule.ExactHeight or SizeRule.RealHeight ? Check.SizeFit.Of(src, fit, target) : null;
         var plan = new ImportPlan
         {
             SourceFile = sourceFile, RomfsPath = romfsPath, TargetName = targetName, Source = src, Target = target, TemplatePlain = plain,
@@ -432,8 +456,18 @@ public static class ImportPipeline
             MadeFrom = madeFrom, TargetMaterials = targetMats, Materials = materials, KeepFileColours = keepFileColors, PlayAsColours = playAsColours,
             // the reshape's strength only when the fit snapped an N64 model and reshaped it (a rebuild then asks for it again)
             N64Proportions = opt is { SnapJoints: true, MatchN64Proportions: > 0 } && src.FromN64 && (fitOptions != null || n64Proportions is > 0) ? opt.MatchN64Proportions : opt is { SnapJoints: true } && n64Proportions is { } given ? given : null,
-            OwnShape = ownShape, Size = ownShape ? opt!.Size ?? SizeRule.OotRelative : null, FitReport = report,
-            Reresolve = Resolve, Item = item, Shape = shape,
+            OwnShape = ownShape, Size = ownShape ? opt!.Size ?? SizeRule.OotRelative : null, SizeReading = sizeReading, Hanging = hanging, FitReport = report,
+            Reresolve = f => Resolve(flatNow = f), Item = item, Shape = shape,
+        };
+        plan.Bend = parts =>
+        {
+            plan.Bending = bending = parts; plan.Materials = Resolve(flatNow);
+            for (int i = 0; i < fit.Meshes.Count; i++)
+                if (unfilled.TryGetValue(fit.Meshes[i].Name, out var was) && was.VertexCount == fit.Meshes[i].VertexCount)
+                {
+                    fit.Meshes[i].Uv1 = null; fit.Meshes[i].Colors = null; fit.Meshes[i].CopyOptionalFrom(was);
+                    Fill(fit.Meshes[i], plan.Materials.For(i));
+                }
         };
         foreach (var h in src.HiddenInFile.Concat(src.LooseParts.Keys))   // hidden in Blender, or a prop: left out unless ticked
             if (src.Meshes.Any(m => src.ObjectOf(m.Name) == h)) plan.LeftOut.Add(h);
@@ -534,7 +568,7 @@ public static class ImportPipeline
     static ImportSettings Chosen(ImportPlan plan, int triangles, bool keepHead, bool gameWeights, bool physics) => new()
     {
         Target = plan.RomfsPath, MadeFrom = plan.MadeFrom, Triangles = triangles, KeepHead = keepHead, GameWeights = gameWeights, Physics = physics,
-        KeepColours = plan.KeepFileColours, PlayAsColours = plan.PlayAsColours, N64Proportions = plan.N64Proportions, Size = plan.Size,
+        KeepColours = plan.KeepFileColours, PlayAsColours = plan.PlayAsColours, N64Proportions = plan.N64Proportions, Size = plan.Size, Hang = plan.Hanging?.Asked,
         Bones = new Dictionary<string, string>(plan.Source.BoneChoice), Corrections = UserCorrections(plan), HandOffsets = new Dictionary<string, System.Numerics.Vector3>(plan.HandOffsets), HandTurns = new Dictionary<string, System.Numerics.Quaternion>(plan.HandTurns),
     };
 
@@ -583,7 +617,7 @@ public static class ImportPipeline
         {
             if (asPlayerSwap != null)
             {
-                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => finished!.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Concat(built.Hair?.Still ?? []).Distinct().Order(StringComparer.Ordinal).ToList();
+                var leaveOut = Swap.EquipmentOffsets.TurnHeld.Where(b => finished!.Turns.ContainsKey(b) || turnedByHand.Contains(b)).Concat(built.OwnStill ?? []).Distinct().Order(StringComparer.Ordinal).ToList();
                 // the cutscene re-fit (+30 s for Link's 96 archives) is skipped when everything it is made from is what
                 // the previous build of this model had and its files are still there as written (CutsceneKey)
                 cutArchives = Swap.ModelSwap.ImportCutscenes(studio, asPlayerSwap);
@@ -608,6 +642,11 @@ public static class ImportPipeline
                 physicsNotes.AddRange(done.BodyNotes());
                 physicsNotes.AddRange(done.Notes);
                 physicsWarnings.AddRange(done.Warnings);
+                if (done.Sizes is { } sized && asPlayerSwap != null) beside.Add(() =>
+                {
+                    try { Swap.EquipmentOffsets.SaveSizes(modelRoot, asPlayerSwap.Fmdb, sized); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { physicsWarnings.Add($"equipment size: the sizes couldn't be kept in the mod ({e.Message}); the Size sliders show 100 %"); }
+                });
                 // B6: the hair's own ranges are kept beside the mod, as every other path keeps them; the cloth is made again
                 // from the made-from character by every build, so it counts as a plan's own copy (a rebuild starts afresh)
                 if (done.Kept is { } kept && clothRel != null && f.FinishCloth) beside.Add(() =>
@@ -625,7 +664,10 @@ public static class ImportPipeline
             using (ImportTimer.Time("build/character: animation sets + cutscenes"))
             {
                 var npc = Swap.NpcAnimBake.Make(studio, modelRel, modelPlain, swapOptions.Cutscenes, Sub(progress, 0.72, 0.84),
-                                                packOf: p => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? InMod(p) ?? InGame(p), turns: plan.HandTurns);
+                                                packOf: PackSoFar, turns: plan.HandTurns, still: built.OwnStill);
+                // a pack an earlier build of this mod left names that build's cloth
+                byte[]? PackSoFar(string p) => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? finishedOthers.FirstOrDefault(o => o.Rel.Equals(p, StringComparison.OrdinalIgnoreCase)).Plain
+                    ?? (InMod(p) is { } left ? clothPack == null && InGame(p) is { } game ? OotModStudio.Import.Physics.ClothPack.WithGameCloth(left, game, plan.TargetName) : left : InGame(p));
                 swapFiles.AddRange(npc.Files);
                 foreach (var (p, b) in npc.Packs)
                     if (p.Equals(packRel, StringComparison.OrdinalIgnoreCase)) packPlain = b; else swapFiles.Add((p, b));
@@ -676,7 +718,7 @@ public static class ImportPipeline
         {
             // her cloth file under the target's name (raw .bphcl, as the game ships them); the previous copy is backed up
             output.ClothFile = Add(cloth.RomfsPath, Task.FromResult(clothBytes ?? cloth.Bphcl));   // raw, as its name says (never compressed)
-            if (built.Hair == null) physicsNotes.Add($"physics: her cloth file installed as {cloth.RomfsPath}{(cloth.Renamed > 0 ? $" ({cloth.Renamed} of her bones renamed ..._MF where {plan.TargetName} uses the name)" : "")}");
+            if (!built.OwnMoves) physicsNotes.Add($"physics: her cloth file installed as {cloth.RomfsPath}{(cloth.Renamed > 0 ? $" ({cloth.Renamed} of her bones renamed ..._MF where {plan.TargetName} uses the name)" : "")}");
             physicsWarnings.AddRange(cloth.Warnings);
             if (skelReport.Smooth > 281) physicsWarnings.Add($"physics: the model uses {skelReport.Smooth} skinning matrices, more than any game model checked (about 281); if the game shows it broken, build with the physics transplant off.");
             // the actor pack names the cloth meshes the game simulates: without hers listed, her hair stays solid
@@ -685,7 +727,7 @@ public static class ImportPipeline
                 physicsNotes.AddRange(clothPack.Notes);
                 physicsWarnings.AddRange(clothPack.Warnings);
             }
-            else if (built.Hair == null) physicsWarnings.Add($"physics: {plan.TargetName}'s actor pack still lists his own cloth meshes ({noPack}); her hair and cloth may not move in game.");
+            else if (!built.OwnMoves) physicsWarnings.Add($"physics: {plan.TargetName}'s actor pack still lists his own cloth meshes ({noPack}); her hair and cloth may not move in game.");
         }
         // the player's pack once, as every step left it (the cloth list, the hair's shapes, the tunics' G_Body)
         if (packPlain != null)
@@ -770,7 +812,7 @@ public static class ImportPipeline
         // checks showed (the import screen passes its own; the CLI and Mods-tab Rebuild make it here)
         progress?.Report((0.01, "building the skeleton and skin weights"));
         using (ImportTimer.Time("build/built model")) built ??= OotModStudio.Import.Build.BuiltModel.Make(studio, plan, physics, gameWeights);
-        if (built.Hair != null) swapOptions = swapOptions with { Strands = [.. built.Hair.Bones] };
+        if (built.OwnMoves) swapOptions = swapOptions with { Strands = [.. built.OwnBones] };
         var physicsNotes = new List<string>(built.Notes);
         var physicsWarnings = new List<string>(built.Warnings);
         var nameNotes = new List<string>();
@@ -792,7 +834,7 @@ public static class ImportPipeline
         // moving hair of its own: the equipment feature decides how it meets the stowed pieces, unless it is switched off
         if (built.Hair != null) built.Hair.GearToFeature = (policy ?? Swap.FitPolicy.From(studio.Config)).HairOverEquipment;
         var movingHair = built.Hair is { GearToFeature: true } moving ? moving.HairMeshes.ToHashSet(StringComparer.Ordinal) : null;
-        bool finishCloth = built.Hair == null || movingHair != null;
+        bool finishCloth = !built.OwnMoves || movingHair != null;
         var clothMade = built.WriteCloth();
         string? clothRel = clothMade?.RomfsPath;
         string noPack = "";
@@ -841,7 +883,8 @@ public static class ImportPipeline
             var adjust = Fit.ImportAdjust.For(modelRoot, plan.RomfsPath, out var adjustProblem);
             if (adjustProblem != null) physicsWarnings.Add($"clip fixes: {Fit.ImportAdjust.FileName} couldn't be read ({adjustProblem}); the automatic fixes are made as for a new import");
             adjustMade = adjust; adjustWhy = adjustProblem;
-            var done = FinishPlayer(plan, req, modelRel, modelPlain, finishCloth ? clothRel : null, finishCloth ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits, movingHair);
+            var done = FinishPlayer(plan, req, modelRel, modelPlain, finishCloth ? clothRel : null, finishCloth ? clothBytes : null, packPlain ?? InMod(packRel) ?? InGame(packRel), p => InMod(p) ?? InGame(p), InGame, policy ?? Swap.FitPolicy.From(studio.Config), extra, adjust, outfits, movingHair,
+                asSwap ? Swap.EquipmentOffsets.LoadSizes(modelRoot, Swap.ModelSwap.ImportFmdb(plan.TargetName)) : null, built.OwnMoves ? [.. built.OwnBones] : null);
             finished = done;
             clipsChecked = done.Clips;
             modelPlain = done.Final(modelRel) ?? modelPlain;
@@ -862,6 +905,7 @@ public static class ImportPipeline
 
         else if (!RigFitter.IsGameModel(plan.Source))
         {
+            foreach (var other in built.LentToOthers) finishedOthers.Add((other.PackRomfsPath, other.PlainPack));
             // another character: its eyes are kept off the game's eye-look control too
             if (Swap.NpcAnimBake.EyesOffLookControl(modelPlain) is { } eyesOff)
             { modelPlain = eyesOff; physicsNotes.Add("eyes: the model's eyeball bones (Eyeball_Q/W) and the eyelid helpers its own lids hang under (Ph_Eyelid_*_Q/W) renamed, so the game's eye-look control and lid helpers don't turn its own eyes and lids"); }
@@ -938,6 +982,14 @@ public static class ImportPipeline
         return (p, OotModStudio.Import.Build.BuiltModel.Make(studio, p, chosen.Physics, chosen.GameWeights ?? LooksLikeGameEdit(p)));
     }
 
+    /// Takes out the parts with nothing to draw (every triangle a line or a point): the game's file can't hold an empty
+    /// part, and one of them made the whole import fail.
+    internal static void LeaveOutEmpty(List<MeshData> meshes, List<string> notes)
+    {
+        foreach (var m in meshes.Where(m => m.TriangleCount == 0)) notes.Add($"{m.Name}: left out, it has no surface to draw");
+        meshes.RemoveAll(m => m.TriangleCount == 0);
+    }
+
     /// A built model as the game file's writer takes it: its parts reduced to <paramref name="triangles"/> with their LODs,
     /// the game's own parts that stay, and every texture under a name (of its own with <paramref name="textureLabel"/>:
     /// a tunic's outfit, written beside the model). Materials added for kept game parts are the plan's after
@@ -959,6 +1011,7 @@ public static class ImportPipeline
         var tPrep = ImportTimer.Time("build/clean + split");
         var meshes = parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m) && !FileHeadPart(x.m, x.i)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial[x.i]))
                                        .SelectMany(m => MeshReducer.Split(MeshReducer.Clean(m))).ToList();
+        LeaveOutEmpty(meshes, nameNotes);
         tPrep.Dispose();
         int target = Math.Min(triangles, meshes.Sum(m => m.TriangleCount));
         // distant levels reduced only as far as the target's own (a low-poly model keeps its triangles: Budget.LodRatios)
@@ -979,10 +1032,15 @@ public static class ImportPipeline
         int hairTarget = hair.Count == 0 ? 0 : Math.Clamp((int)((long)rest * hairSrc / Math.Max(1, hairSrc + bodySrc)), 1, Math.Max(1, rest - 1));
         int bodyTarget = Math.Max(1, rest - hairTarget);
         var tReduce = ImportTimer.Time("build/reduce + LODs");
+        // the distant levels may move the surface by a share of the whole figure's size, and an error on the head (the face:
+        // nose, mouth, eyes) counts more there than one on the clothes, also when the figure is one mesh; hair is left out
+        var plain = new ReduceOptions { FigureSize = MeshReducer.Diagonal(meshes) };
+        var onHead = built.Skeleton.Bones.Select((_, b) => headBone >= 0 && Under(built.Skeleton, b, headBone)).ToArray();
+        var faceFirst = plain.With(x => x.Importance = (m, v) => HeadShare(m, v, onHead) > 0.5f ? HeadCounts : 1);
         // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
-        var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios)) : null;
-        var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios)) : null;
-        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, null, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
+        var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios, plain)) : null;
+        var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios, faceFirst)) : null;
+        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, faceFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
         tReduce.Dispose();
@@ -1109,7 +1167,8 @@ public static class ImportPipeline
     /// and the inventory player's pack in <paramref name="extra"/> (so the tunic step's G_Body lands on it).
     static Swap.PlayerFinish.Outcome FinishPlayer(ImportPlan plan, BuildRequest req, string modelPath, byte[] modelBytes, string? clothPath, byte[]? clothBytes, byte[]? pack,
                                                   Func<string, byte[]?> current, Func<string, byte[]?> game, Swap.FitPolicy policy, IReadOnlyDictionary<string, byte[]>? extra = null, Fit.ImportAdjust.Record? adjust = null,
-                                                  IReadOnlyDictionary<string, Swap.ImportTunics.Outfit>? outfits = null, IReadOnlySet<string>? hairMeshes = null)
+                                                  IReadOnlyDictionary<string, Swap.ImportTunics.Outfit>? outfits = null, IReadOnlySet<string>? hairMeshes = null,
+                                                  Swap.EquipmentOffsets.SizeSet? sizes = null, IReadOnlyCollection<string>? loose = null)
     {
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [modelPath] = modelBytes };
         if (clothPath != null && clothBytes != null) files[clothPath] = clothBytes;
@@ -1157,7 +1216,7 @@ public static class ImportPipeline
             Files = files,
             Hair = clothPath == null ? null : new Swap.PlayerFinish.HairCloth(clothPath, Swap.PlayerFinish.ClothOrigin.PlanCopy, Meshes: hairMeshes),
             Pack = pack,
-            Placement = new Swap.PlayerFinish.Placement { FitEquipment = true },
+            Placement = new Swap.PlayerFinish.Placement { FitEquipment = true, Sizes = sizes, Loose = loose },
             Tunics = tunics, Current = current, Game = game, Policy = policy, Adjust = adjust,
         });
     }
@@ -1171,6 +1230,24 @@ public static class ImportPipeline
     /// Hair (a mesh or material named Hair: Mt_Hair, Mt_HairLong, Mt_Hairs) - not part of "the head" the game keeps.
     internal static bool IsHair(string name, string? material) =>
         name.Contains("Hair", StringComparison.OrdinalIgnoreCase) || (material?.Contains("Hair", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    /// How many times an error on the head counts at the distant levels: at 1 a face of a few hundred triangles caved in at the far ones.
+    const float HeadCounts = 2;
+
+    /// Bone <paramref name="b"/> is <paramref name="ancestor"/> or hangs from it.
+    static bool Under(PreviewModel m, int b, int ancestor)
+    {
+        for (; b >= 0 && b < m.Bones.Count; b = m.Bones[b].Parent) if (b == ancestor) return true;
+        return false;
+    }
+
+    /// How much of a vertex's skin weight lies on the marked bones.
+    static float HeadShare(MeshData m, int v, bool[] marked)
+    {
+        const int K = MeshData.MaxInfluences; float on = 0;
+        for (int i = v * K; i < (v + 1) * K && i < m.Weights.Length && i < m.BoneIndices.Length; i++) if (m.BoneIndices[i] is var b && b >= 0 && b < marked.Length && marked[b]) on += m.Weights[i];
+        return on;
+    }
 
     static bool MostlyUnder(PreviewModel m, MeshData mesh, int ancestor)
     {

@@ -69,10 +69,12 @@ public sealed partial class MainForm
         if (changed && _schedules is { IsDisposed: false } p) p.DialoguePage.TextChangedOutside(null, null);
     }
 
+    Task<int> KeepInStorage(IReadOnlyList<OotModStudio.Schedule.ImportedMove> moves) => _schedules is { IsDisposed: false } p ? p.KeepImported(moves) : Task.FromResult(0);
+
     /// Opens the animation import window, for a character's model (romfs path) when one is given.
     void OpenAnimationImport(string? targetModel = null, string? file = null)
     {
-        var f = new AnimImportForm(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), targetModel, file, catalog: _catalog);
+        var f = new AnimImportForm(_studio, () => string.IsNullOrWhiteSpace(_cfg.ModRoot) ? null : _cfg.ModRoot, s => UI(() => Log(s)), targetModel, file, catalog: _catalog) { Keep = KeepInStorage };
         f.Show(this);
     }
 

@@ -54,6 +54,10 @@ public static class PlayerFinish
         public Vector3 BackTurn { get; init; }
         public bool FitEquipment { get; init; }
         public IReadOnlyDictionary<string, EquipmentOffsets.Point>? Kept { get; init; }
+        /// The sizes the mod keeps for an import under its own name: the pieces on its back are sized to its build. Null: no sizing.
+        public EquipmentOffsets.SizeSet? Sizes { get; init; }
+        /// An import's bones that swing (its moving hair, its tail): the pieces needn't clear them.
+        public IReadOnlyCollection<string>? Loose { get; init; }
     }
 
     public sealed class Inputs
@@ -127,6 +131,8 @@ public static class PlayerFinish
         public HairOverEquipment.Kept? Kept { get; internal set; }
         /// The equipment fit an import got (step 1), or null.
         public EquipmentFit.Result? Equipment { get; internal set; }
+        /// The sizes the import's pieces are drawn at and where its back's attach point was put, to keep beside the mod (null: not sized here).
+        public EquipmentOffsets.SizeSet? Sizes { get; internal set; }
         /// The moves and turns step 1 gave the model's attach bones (an import), to keep or show.
         public Dictionary<string, Vector3> Moves { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, Vector3> Turns { get; } = new(StringComparer.Ordinal);
@@ -201,7 +207,9 @@ public static class PlayerFinish
         // 4) long hair over the equipment, from the cloth as it is now (B13) and the fitted model; 5) the pack's list
         if (i.Policy.HairOverEquipment && i.Hair is { } h && o.Final(h.Path) is { } cloth)
         {
-            var step = HairOverEquipment.Step(i.Player, cloth, h.Path, o.Final(ch.Model)!, o.Final(i.PackPath), i.Current, i.Game, h.Own, i.HairSettings, i.Placement.BackTurn, o, h.Meshes);
+            // an import's sized pieces are this build's own files, not yet in the mod
+            Func<string, byte[]?> now = o.Sizes == null ? i.Current : p => o.Final(p) ?? i.Current(p);
+            var step = HairOverEquipment.Step(i.Player, cloth, h.Path, o.Final(ch.Model)!, o.Final(i.PackPath), now, i.Game, h.Own, i.HairSettings, i.Placement.BackTurn, o, h.Meshes);
             if (step is var (hairFit, newPack))
             {
                 o.HairFit = hairFit; o.HairStart = cloth;
@@ -235,8 +243,19 @@ public static class PlayerFinish
         var kept = i.Placement.Kept ?? new Dictionary<string, EquipmentOffsets.Point>(StringComparer.Ordinal);
         try
         {
-            var gear = EquipmentFit.Load(i.Player, i.Current, i.Game) ?? throw new FileNotFoundException("the game's equipment or Link's model");
             var pm = Preview.PreviewModelLoader.Load(model);
+            if (i.Placement.Sizes is { Mode: GearSize.Mode.Repoint } sizes && ModelSwap.IsPlayer(i.Player) && i.Game(ResourcePaths.Model(i.Player, i.Player)) is { } linkBytes)
+            {
+                // the pieces it carries at its own build's size, so everything below fits and lays hair over what is drawn
+                float s = EquipmentFit.SizeFor(pm, Preview.PreviewModelLoader.Load(linkBytes));
+                var auto = GearSize.CarriedBy(i.Player).ToDictionary(a => a, _ => s, StringComparer.Ordinal);
+                var made = GearSize.Files(i.Character.Model, sizes.Over(auto), p => o.Final(p) ?? i.Current(p), i.Game, o.Notes, out var drawn);
+                foreach (var (p, b) in made) o.Set(p, b);
+                o.Sizes = new EquipmentOffsets.SizeSet(sizes.Pieces.Where(p => !auto.ContainsKey(p.Key)).Concat(drawn).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal), sizes.Mode)
+                    { Auto = GearSize.IsOne(s) && sizes.Auto.Count == 0 ? sizes.Auto : auto };
+                if (!GearSize.IsOne(s)) o.Notes.Add($"equipment size: the {(i.Player == "Player_Child" ? "Kokiri Sword, its sheath and the Deku Shield" : "swords, sheaths and shields")} drawn at {GearSize.Percent(s)}, for shoulders and a back of this size (their hit shapes and reach stay the game's){(i.Player == "Player_Child" ? "; the Hylian Shield keeps its one size for both Links" : "")}");
+            }
+            var gear = EquipmentFit.Load(i.Player, o.Sizes == null ? i.Current : p => o.Final(p) ?? i.Current(p), i.Game) ?? throw new FileNotFoundException("the game's equipment or Link's model");
             // the hand grips (Weapon_L/R) keep Link's own place under the import's wrist: in game the sword sat off the
             // hand whenever the fit moved them (one import: 8 cm by the forearm rule on a wide coat sleeve; another: 3 cm by
             // the palm rule), and at Link's offset it sat in the hand (two variants). A point the mod keeps is still kept.
@@ -247,7 +266,7 @@ public static class PlayerFinish
             foreach (var (bone, r) in EquipmentOffsets.Turns(kept)) o.Turns[bone] = r;
             if (open.Count > 0)
             {
-                var fit = EquipmentFit.Fit(pm, gear, null, open, i.Cancel, import: true);
+                var fit = EquipmentFit.Fit(pm, gear, null, open, i.Cancel, import: true, loose: i.Placement.Loose);
                 o.Equipment = fit;
                 foreach (var (bone, d) in fit.Offsets)
                     if (EquipmentFit.Skinned(pm, bone)) o.Notes.Add($"equipment fit: {bone} left as it is: it has skinned vertices, so moving it would move the mesh");
@@ -259,6 +278,7 @@ public static class PlayerFinish
                     ? "equipment fit: the equipment sits on the new model as on Link (nothing moved)"
                     : $"equipment fit: deepest into the body {fit.WorstBeforeCm:0.0} cm past Link's own before the fit, {Math.Max(0, fit.WorstAfterCm):0.0} cm after");
             }
+            if (o.Sizes is { } sized && (o.Moves.ContainsKey("Pod_A") || o.Turns.ContainsKey("Pod_A") || i.Placement.Sizes!.Back != null)) o.Sizes = sized with { Back = EquipmentOffsets.Point.Auto(o.Moves.GetValueOrDefault("Pod_A"), o.Turns.GetValueOrDefault("Pod_A")) };
             if (o.Moves.Count == 0 && o.Turns.Count == 0) return;
             var report = new PlayerModel.Report();
             o.Set(i.Character.Model, PlayerModel.MoveBones(model, o.Moves, report, o.Turns));

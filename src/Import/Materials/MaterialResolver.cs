@@ -28,6 +28,9 @@ public sealed class ResolveInput
     public IReadOnlyDictionary<string, bool>? FlatDetail { get; init; }
     /// The user's choices for single parts (material, transparency, cut-off).
     public IReadOnlyDictionary<string, Mesh.PartFix>? PartFixes { get; init; }
+    /// Parts that bend once they are built, though the fit left them on one bone: a tail's joints get their bones back only
+    /// when its movement is set up.
+    public IReadOnlySet<string>? Bending { get; init; }
     /// Image file reader (tests can replace it).
     public Func<string, (RgbaImage? Image, string? Error)> LoadFile { get; init; } = f => (ImageFiles.Load(f, out var e), e);
 }
@@ -41,7 +44,8 @@ public sealed class ResolveInput
 ///                  base colour texture (tinted likewise) → the file's colour as a solid image → grey + warning.
 ///                  Never the target's texture.
 ///   transparency — the file's own setting (glTF alphaMode/alphaCutoff, FBX opacity; a game source's render state)
-///                  → the made-from material → a guess (cut-out when the image has transparent texels).
+///                  → the made-from material → opaque for a glTF that names none (its format's rule) → a guess (cut-out
+///                  when the image has transparent texels and that doesn't hide most of a skin).
 ///   borrowed     — a target material with the same transparency: same name, else the same role (skin, hair,
 ///                  cloth, eye, …), else a generic one; never a constant-colour shader.
 ///   detail maps  — each slot of the borrowed material: the made-from matching material's texture (same name, else
@@ -177,24 +181,26 @@ public static class MaterialResolver
             }
         }
         else if (made != null) { tr = made.Transparency; cutoff = made.Cutoff; trFrom = $"made-from {made.Name}"; }
-        else { tr = baseImg.HasTransparency() ? Transparency.CutOut : Transparency.Solid; trFrom = tr == Transparency.CutOut ? "guess: the image has transparent pixels" : "guess: the image is opaque"; }
+        else (tr, trFrom) = Guess(input, sm, baseImg, partNames, warnings);
 
         if (fix?.Transparency is { } chosen) { tr = chosen; trFrom = "your choice"; }
         if (fix?.Cutoff is { } at) { cutoff = at; trFrom = "your choice"; }
 
         // ---- borrowed material
         var meshes = input.Parts.Where(p => partNames.Contains(p.Name)).ToList();
-        bool onOneBone = meshes.Count > 0 && meshes.All(HangsOnOneBone);
-        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone);
+        bool onOneBone = meshes.Count > 0 && meshes.All(m => HangsOnOneBone(m) && input.Bending?.Contains(m.Name) != true);
+        // two eyeballs on two eye bones: the game's own one-bone material of this name is right for them, no other one is
+        bool ownStands = meshes.Count > 0 && meshes.All(m => StandsOnItsOwn(m, sm.Name, input.Target) && input.Bending?.Contains(m.Name) != true);
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands);
         bool picked = false;
         if (fix?.Material is { } wanted && input.Target.FirstOrDefault(t => t.Name == wanted) is { } choice)
         {
-            if (Unsafe(choice, onOneBone, sm.Name, made?.Name, partNames) is { } no) warnings.Add($"{string.Join(", ", partNames.Take(3))}: {wanted} can't be used here ({no}); it borrows {borrowed.Name}.");
+            if (Unsafe(choice, onOneBone || ownStands && SameName(choice.Name, sm.Name), sm.Name, made?.Name, partNames) is { } no) warnings.Add($"{string.Join(", ", partNames.Take(3))}: {wanted} can't be used here ({no}); it borrows {borrowed.Name}.");
             else { borrowed = choice; why = "your choice"; picked = true; }
         }
 
         // ---- same-character edit (Q4 / Q11): keep the game material unless something actually changed
-        if (input.SameCharacter && made != null && (onOneBone || !made.OneBoneOnly))
+        if (input.SameCharacter && made != null && (onOneBone || !made.OneBoneOnly || ownStands && SameName(made.Name, sm.Name)))
         {
             var game = input.Target.FirstOrDefault(t => t.Name == made.Name) ?? made;
             var gameImg = game.Albedo is { } ga ? input.GameImage(ga) : null;
@@ -241,11 +247,18 @@ public static class MaterialResolver
         }
 
         // ---- swap / import made from another character, or from scratch (Q3)
+        // the game's iris alone, on a model nobody says the origin of: the white around it is the game's as well
+        bool irisAlone = made == null && fileImage != null && IsGameIris(fileImage, borrowed, input); if (irisAlone && tint == null) baseGame = borrowed.Albedo;
         var r = new ResolvedMaterial
         {
             Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
             Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy,
         };
+        if (irisAlone)
+        {
+            foreach (var (s, t) in borrowed.Slots) r.Slots.Add(new SlotPlan { Sampler = s, Source = s == borrowed.AlbedoSampler ? SlotSource.BaseColour : SlotSource.Keep, GameTexture = t });
+            WriteCutoff(r, borrowed); return r;
+        }
         foreach (var (s, t) in borrowed.Slots)
         {
             // a second colour slot (the eye's sclera) takes the made-from's own when it has one, else the base colour
@@ -271,6 +284,68 @@ public static class MaterialResolver
         WriteCutoff(r, borrowed);
         CarryGlow(r, sm, borrowed, input, partNames, warnings);
         return r;
+    }
+
+    /// The picture is the one the borrowed eyeball lays on its white (<see cref="Preview.EyeLayers.Eyeball"/>).
+    static bool IsGameIris(RgbaImage file, GameMaterial borrowed, ResolveInput input) =>
+        Preview.EyeLayers.Eyeball(borrowed.Name, borrowed.Texture) is { } eye && eye.Iris == borrowed.Albedo && input.GameHas(eye.White) && input.GameHas(eye.Mask)
+        && input.GameImage(eye.Iris) is { } iris && ColourMath.Difference(file, iris) < SameImageThreshold;
+
+    /// The transparency of a material whose file says nothing. A picture's alpha isn't always a hole: games keep how the skin
+    /// shines or scatters in it, and cut by that a face was gone.
+    static (Transparency, string) Guess(ResolveInput input, SourceMaterial sm, RgbaImage img, List<string> partNames, List<string> warnings)
+    {
+        if (!img.HasTransparency()) return (Transparency.Solid, "guess: the image is opaque");
+        var role = RoleFor(sm.Name, null, partNames);
+        // Japanese for brow and lash; they lie on a part named face
+        if (role == Role.Face && (sm.Name.Contains("mayu", StringComparison.OrdinalIgnoreCase) || sm.Name.Contains("matsuge", StringComparison.OrdinalIgnoreCase))) role = Role.Eyebrow;
+        // (hair and lashes are holes whatever the file forgot to say)
+        if (sm.SilentlyOpaque && role is not (Role.Hair or Role.Eyelash or Role.Eyebrow)) return (Transparency.Solid, "the file: glTF is opaque unless it says otherwise");
+        if (role is Role.Skin or Role.Face && Hidden(img, input.Parts.Where(p => partNames.Contains(p.Name))) > 0.5f)
+        {
+            warnings.Add($"{string.Join(", ", partNames.Take(3))}{(partNames.Count > 3 ? "…" : "")}: cut out by its picture, most of the skin would be gone; it is solid.");
+            return (Transparency.Solid, "guess: as a cut-out most of this skin would be gone");
+        }
+        // whole pieces (a shirt) with nothing in them at all: nobody models those to cut them away. Lace, a torn hem or a card has something to see
+        if (role is not (Role.Hair or Role.Eyelash or Role.Eyebrow) && Hidden(img, input.Parts.Where(p => partNames.Contains(p.Name)).SelectMany(PiecesOf), whole: true) > 0.1f)
+        {
+            warnings.Add($"{string.Join(", ", partNames.Take(3))}{(partNames.Count > 3 ? "…" : "")}: cut out by its picture, whole pieces of it would be gone; it is solid.");
+            return (Transparency.Solid, "guess: as a cut-out whole pieces of this part would be gone");
+        }
+        return (Transparency.CutOut, "guess: the image has transparent pixels");
+    }
+
+    /// The share of the parts' surface a cut-out by this picture hides.
+    /// <param name="whole">only the parts nothing at all is left of</param>
+    static float Hidden(RgbaImage img, IEnumerable<MeshData> parts, bool whole = false)
+    {
+        double gone = 0, all = 0;
+        foreach (var m in parts.Where(m => m.Uv0.Length == m.VertexCount))
+        {
+            double lost = 0, had = all;
+            for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+            {
+                uint a = m.Indices[t], b = m.Indices[t + 1], c = m.Indices[t + 2]; float area = Vector3.Cross(m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]).Length();
+                foreach (var (u, v) in new[] { (1 / 3f, 1 / 3f), (0.7f, 0.15f), (0.15f, 0.7f), (0.15f, 0.15f) })
+                {
+                    var uv = m.Uv0[a] * (1 - u - v) + m.Uv0[b] * u + m.Uv0[c] * v; all += area;
+                    int x = Math.Clamp((int)((uv.X - MathF.Floor(uv.X)) * img.W), 0, img.W - 1), y = Math.Clamp((int)((uv.Y - MathF.Floor(uv.Y)) * img.H), 0, img.H - 1);
+                    if (img.Rgba[(y * img.W + x) * 4 + 3] < 128) lost += area;
+                }
+            }
+            if (!whole || lost > 0.98 * (all - had)) gone += lost;
+        }
+        return all > 0 ? (float)(gone / all) : 0;
+    }
+
+    /// A part's separate pieces: what no triangle joins (corners at one place are one).
+    static IEnumerable<MeshData> PiecesOf(MeshData m)
+    {
+        var at = new Dictionary<Vector3, int>(); var id = m.Positions.Select(p => at.TryGetValue(p, out int i) ? i : at[p] = at.Count).ToArray(); var up = Enumerable.Range(0, at.Count).ToArray();
+        int Root(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }
+        for (int t = 0; t + 2 < m.Indices.Length; t += 3) { up[Root(id[m.Indices[t + 1]])] = Root(id[m.Indices[t]]); up[Root(id[m.Indices[t + 2]])] = Root(id[m.Indices[t]]); }
+        return Enumerable.Range(0, m.Indices.Length / 3).GroupBy(t => Root(id[m.Indices[t * 3]])).Select(g =>
+            new MeshData { Name = m.Name, Material = m.Material, Positions = m.Positions, Normals = m.Normals, Uv0 = m.Uv0, Indices = [.. g.SelectMany(t => new[] { m.Indices[t * 3], m.Indices[t * 3 + 1], m.Indices[t * 3 + 2] })] });
     }
 
     /// The file's own normal map goes where the material would get a flat one: folds, seams and stubble the mesh doesn't have.
@@ -433,7 +508,7 @@ public static class MaterialResolver
     }
 
     /// The same, for a fitted part.
-    public static string? Unsafe(GameMaterial t, MeshData part, string material, string? madeFrom) => Unsafe(t, HangsOnOneBone(part), material, madeFrom, [part.Name]);
+    public static string? Unsafe(GameMaterial t, MeshData part, string material, string? madeFrom) => Unsafe(t, HangsOnOneBone(part) || SameName(t.Name, material) && StandsOnItsOwn(part, material, [t]), material, madeFrom, [part.Name]);
 
     // ------------------------------------------------------------------ roles and matching
 
@@ -497,6 +572,91 @@ public static class MaterialResolver
         return bone >= 0;
     }
 
+    static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// The part can be drawn with the game's one-bone material of its own name: it hangs on one bone, or it is separate stiff
+    /// pieces as the game's own eyes are.
+    internal static bool StandsOnItsOwn(MeshData m, string material, IEnumerable<GameMaterial> target) =>
+        HangsOnOneBone(m) || target.Any(t => t.OneBoneOnly && SameName(t.Name, material) && StiffPieces(m, RoleOf(t.Name) is Role.Eye or Role.EyeOuter or Role.EyeShadow));
+
+    /// Corners of two bones this close (1 mm) meet: a seam splits a surface into corners that share only their place.
+    const float Meets = 0.001f;
+
+    /// The share of its corners an eye may have astray: the game's own eye has 2-3 of
+    /// its 201 on the other eye's bone, and brought back from Blender it was refused and its iris drawn white.
+    const float Astray = 0.02f;
+
+    /// Every corner goes with one bone, and nowhere do two bones meet: two eyeballs, not two halves of a band.
+    /// <param name="eye">drawn with one of the game's one-bone eye materials: a few corners may be astray. Never otherwise (a
+    /// headband), as a stray corner there stretches in game</param>
+    internal static bool StiffPieces(MeshData m, bool eye = false)
+    {
+        const int K = MeshData.MaxInfluences;
+        int n = m.Positions.Length;
+        if (n == 0 || m.Weights.Length < n * K || m.BoneIndices.Length < n * K) return false;
+        if (eye && Strays(m) <= Astray * n) return true;
+        var bone = new int[n];
+        for (int v = 0; v < n; v++)
+        {
+            bone[v] = -1;
+            for (int i = v * K; i < v * K + K; i++)
+            {
+                if (m.Weights[i] <= 0.004f) continue;
+                if (m.Weights[i] < 0.996f || bone[v] >= 0) return false;
+                bone[v] = m.BoneIndices[i];
+            }
+            if (bone[v] < 0) return false;
+        }
+        for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+            if (bone[m.Indices[t]] != bone[m.Indices[t + 1]] || bone[m.Indices[t]] != bone[m.Indices[t + 2]]) return false;
+        // each triangle is on one bone, so two bones meet only where corners of both lie on each other
+        var cells = new Dictionary<(int, int, int), List<int>>();
+        (int X, int Y, int Z) Cell(Vector3 p) => ((int)MathF.Floor(p.X / Meets), (int)MathF.Floor(p.Y / Meets), (int)MathF.Floor(p.Z / Meets));
+        for (int v = 0; v < n; v++)
+        {
+            var c = Cell(m.Positions[v]);
+            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)
+                if (cells.TryGetValue((c.X + x, c.Y + y, c.Z + z), out var near))
+                    foreach (int o in near) if (bone[o] != bone[v] && Vector3.DistanceSquared(m.Positions[o], m.Positions[v]) <= Meets * Meets) return false;
+            if (!cells.TryGetValue(c, out var here)) cells[c] = here = [];
+            here.Add(v);
+        }
+        return true;
+    }
+
+    /// The corners that don't hang wholly on their piece's main bone. A piece is what triangles join along an edge (corners at
+    /// the very same place are one): two pieces that only touch at a point stay two, each with its own bone. Only the very same place:
+    /// the game's two outer eyes come within a millimetre of each other in the middle of the face.
+    static int Strays(MeshData m)
+    {
+        const int K = MeshData.MaxInfluences;
+        var bone = Enumerable.Range(0, m.Positions.Length).Select(v =>
+        {
+            var on = Enumerable.Range(v * K, K).Where(i => m.Weights[i] > 0.004f).ToList();
+            return on.Count == 1 && m.Weights[on[0]] >= 0.996f ? m.BoneIndices[on[0]] : -1;
+        }).ToArray();
+        var at = new Dictionary<Vector3, int>(); var id = m.Positions.Select(p => at.TryGetValue(p, out int i) ? i : at[p] = at.Count).ToArray();
+        int n = m.Indices.Length / 3; var up = Enumerable.Range(0, n).ToArray(); var edges = new Dictionary<(int, int), int>();
+        int Root(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }
+        for (int t = 0; t < n; t++)
+            for (int i = 0; i < 3; i++)
+            {
+                int a = id[m.Indices[t * 3 + i]], b = id[m.Indices[t * 3 + (i + 1) % 3]];
+                if (a == b) continue;
+                var edge = (Math.Min(a, b), Math.Max(a, b));
+                if (edges.TryGetValue(edge, out int other)) up[Root(t)] = Root(other); else edges[edge] = t;
+            }
+        // a corner two pieces share by index is astray only if it is astray in both
+        var stray = new bool[bone.Length]; foreach (uint v in m.Indices) stray[v] = true;
+        foreach (var piece in Enumerable.Range(0, n).GroupBy(Root))
+        {
+            var corners = piece.SelectMany(t => new[] { (int)m.Indices[t * 3], (int)m.Indices[t * 3 + 1], (int)m.Indices[t * 3 + 2] }).Distinct().ToList();
+            int main = corners.Where(v => bone[v] >= 0).GroupBy(v => bone[v]).OrderByDescending(g => g.Count()).Select(g => g.Key).DefaultIfEmpty(-1).First();
+            foreach (int v in corners) if (bone[v] >= 0 && bone[v] == main) stray[v] = false;
+        }
+        return stray.Count(s => s);
+    }
+
     /// The target material a part borrows its shader and render settings from. Transparency must match (a cut-out part
     /// needs a cut-out material); then the same name, the made-from material's name, the same role, else a generic
     /// material (cloth before skin). Materials whose shader takes the colour from a constant are never picked, since
@@ -504,12 +664,13 @@ public static class MaterialResolver
     /// <param name="colour">the part's base colour (linear mean), when known: a skin role that comes only from the part's
     /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
     /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too when the name asks for them</param>
-    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false)
+    /// <param name="ownStands">the one-bone material of the part's own name is fine too (<see cref="StandsOnItsOwn"/>)</param>
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
         // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
         // glowed flat orange in game
-        if (!onOneBone && target.Where(t => !t.OneBoneOnly).ToList() is { Count: > 0 } bends) target = bends;
+        if (!onOneBone && target.Where(t => !t.OneBoneOnly || ownStands && SameName(t.Name, name)).ToList() is { Count: > 0 } bends) target = bends;
         // the very same material (a game model's own Mt_Eye_Outer onto another character) is right even without a base colour slot
         foreach (var n in new[] { name, madeFrom })
             if (n != null && target.FirstOrDefault(t => t.Transparency == want && string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)) is { } same0)

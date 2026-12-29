@@ -92,6 +92,7 @@ public sealed partial class ImportScreen
         _madeFrom.Select(s.MadeFrom);
         _keepHead.Checked = s.KeepHead; _keepColors.Checked = s.KeepColours; _playAsColours.Checked = s.PlayAsColours;
         _n64Proportions.Checked = s.N64Proportions is > 0; _realHeight.Checked = s.Size == SizeRule.RealHeight; _voice.Checked = s.Voice;
+        MarkSize();
         _gameWeights.Checked = _session.GameWeights;
         ShowTargetNote(); ShowGameWeightsHelp(); ShowOutfits();
         if (_session.Plan is { } plan) { FillParts(plan); ShowQuality(plan); }

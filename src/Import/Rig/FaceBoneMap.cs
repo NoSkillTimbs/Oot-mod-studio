@@ -351,6 +351,17 @@ public static class FaceBoneMap
         return r;
     }
 
+    /// True for a file with the target's own eye rig (a character exported to Blender and brought back): both sides'
+    /// eyeball, upper and lower lid by the game's names, each on the game bone of that name, with skin on them. Read again
+    /// by its shape (<see cref="FaceShape"/>), its eyeballs were given to the lids and a blink squashed them.
+    public static bool HasGameEyes(SourceModel src, int[] s2t, PreviewModel target)
+    {
+        string[] names = ["Eyeball_L", "Eyelid_Up_Mid_L", "Eyelid_Down_Mid_L", "Eyeball_R", "Eyelid_Up_Mid_R", "Eyelid_Down_Mid_R"];
+        var at = names.Select(n => src.Bones.FindIndex(b => b.Name == n)).ToList();
+        if (at.Where((i, k) => i < 0 || target.Bone(names[k]) is var t && (t < 0 || s2t[i] != t)).Any()) return false;
+        var skinned = Weighted(src); return at.Any(i => skinned[i]);
+    }
+
     /// How an eye's rows of lid bones close on the game's one upper and one lower lid.
     public sealed class LidRows
     {

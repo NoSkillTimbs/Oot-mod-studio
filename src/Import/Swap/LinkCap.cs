@@ -202,77 +202,14 @@ public static class LinkCap
     /// Gives an actor's pack its own physics settings with the opening's hair; null when it simulates no cloth.
     static (byte[] Plain, Entry Entry)? EditPack(byte[] plain, string actor, Dictionary<string, byte[]> openingPack, Func<string, (string Name, LinkCapCloth.Merged Cloth)> clothFor)
     {
-        var files = GameSarc.Read(plain);
-        var template = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);
-        string actorKey = ResourcePaths.ActorParamMember(actor);
-        if (ActorPacks.Doc(files, actorKey) is not { } doc || Component(files, actor, "PhysicsRef") is not { } phys || ActorPacks.Doc(files, phys) is not { } physDoc) return null;
-        if (ActorPacks.Merged(files, phys)?.GetValueOrDefault("ControllerSetPath") is not string setRef || ActorPacks.Doc(files, ResourcePaths.Member(setRef)) is not { } setDoc) return null;
-        var full = ActorPacks.Merged(files, ResourcePaths.Member(setRef))!;
-        if (full.GetValueOrDefault("ClothList") is not List<object?> { Count: > 0 } list || list[0] is not Dictionary<string, object?> first || first.GetValueOrDefault("Path") is not string source || ResourcePaths.ClothName(source) is not { } sourceName) return null;
-
-        string name = actor + Tag;
-        var entry = new Entry { Kind = "pack", Actor = actor };
-        void Put(string member, Dictionary<string, object?> d) { ActorPacks.Put(files, member, d, template); if (!template.ContainsKey(member)) entry.Members.Add(member); }
-        var (clothName, cloth) = clothFor(sourceName);
         var from = ActorPacks.Merged(openingPack, ResourcePaths.Member((string)ActorPacks.Merged(openingPack, Component(openingPack, OpeningActor, "PhysicsRef")!)!["ControllerSetPath"]!))!;
-        static List<Dictionary<string, object?>> Rows(Dictionary<string, object?> d, string key) => d.GetValueOrDefault(key) is List<object?> l ? l.OfType<Dictionary<string, object?>>().ToList() : [];
-        var hair = cloth.Added.Concat(cloth.Replaced).ToHashSet(StringComparer.Ordinal);
-
-        // ---- which file, and how each simulation reacts
-        var set = ActorPacks.Clone(setDoc);
-        var lists = ActorPacks.Clone(full["ClothList"]) as List<object?>;
-        ((Dictionary<string, object?>)lists![0]!)["Path"] = ResourcePaths.ClothRef(clothName);
-        set["ClothList"] = lists;
-        foreach (var key in new[] { "ClothReaction", "ClothAdvandecOption" })
+        var param = ActorPacks.Merged(openingPack, ResourcePaths.Member((string)ClothPack.ListOf(from, "Cloth")[0]["FilePath"]!))!;
+        var own = ClothPack.WithOwnCloth(plain, actor, Tag, source =>
         {
-            if (full.GetValueOrDefault(key) is not List<object?> own) continue;
-            var rows = (List<object?>)ActorPacks.Clone(own)!;
-            rows.RemoveAll(r => r is Dictionary<string, object?> d && d.GetValueOrDefault("Name") is string n && hair.Contains(n));
-            foreach (var r in Rows(from, key).Where(r => r.GetValueOrDefault("Name") is string n && hair.Contains(n)))
-            {
-                rows.Add(ActorPacks.Clone(r));
-                // the reaction's own file, where this pack hasn't got it (the same file the opening's has)
-                if (r.GetValueOrDefault("FilePath") is string { Length: > 0 } f && ResourcePaths.Member(f) is var m && !files.ContainsKey(m) && openingPack.TryGetValue(m, out var bytes)) { files[m] = bytes; entry.Members.Add(m); }
-            }
-            set[key] = rows;
-        }
-
-        // ---- the cloth's list of simulations and collision shapes
-        if (full.GetValueOrDefault("Cloth") is List<object?> cps)
-        {
-            var copy = (List<object?>)ActorPacks.Clone(cps)!;
-            var openingParam = ActorPacks.Merged(openingPack, ResourcePaths.Member((string)Rows(from, "Cloth")[0]["FilePath"]!))!;
-            foreach (var row in copy.OfType<Dictionary<string, object?>>())
-            {
-                if (row.GetValueOrDefault("FilePath") is not string f || ActorPacks.Merged(files, ResourcePaths.Member(f)) is not { } param || param.GetValueOrDefault("HktPath") as string != ResourcePaths.ClothRef(sourceName, ".hkt")) continue;
-                var p = ActorPacks.Clone(param);
-                p.Remove("$parent");
-                p["HktPath"] = ResourcePaths.ClothRef(clothName, ".hkt");
-                var meshes = (List<object?>)p["MeshList"]!;
-                meshes.RemoveAll(r => r is Dictionary<string, object?> d && d.GetValueOrDefault("Name") is string n && hair.Contains(n));
-                meshes.AddRange(Rows(openingParam, "MeshList").Where(r => r.GetValueOrDefault("Name") is string n && hair.Contains(n)).Select(r => (object?)ActorPacks.Clone(r)));
-                var cols = p.GetValueOrDefault("CollidableList") as List<object?> ?? [];
-                cols.AddRange(cloth.Collidables.Select(c => (object?)new Dictionary<string, object?>(StringComparer.Ordinal) { ["ForReplace"] = false, ["Name"] = c }));
-                p["CollidableList"] = cols;
-                string member = ResourcePaths.ClothParamMember(name);
-                Put(member, p);
-                row["FilePath"] = ResourcePaths.WorkRef(member);
-            }
-            set["Cloth"] = copy;
-        }
-        string cs = $"Phive/ControllerSetParam/{name}.phive__ControllerSetParam.bgyml", ph = $"Component/Physics/{name}.engine__component__PhysicsParam.bgyml";
-        Put(cs, set);
-        var physics = ActorPacks.Clone(physDoc);
-        physics["ControllerSetPath"] = ResourcePaths.WorkRef(cs);
-        Put(ph, physics);
-
-        // ---- the actor's own settings name them
-        var actorDoc = ActorPacks.Clone(doc);
-        if (actorDoc.GetValueOrDefault("Components") is not Dictionary<string, object?> comps) actorDoc["Components"] = comps = new Dictionary<string, object?>(StringComparer.Ordinal);
-        entry.PhysicsRef = comps.GetValueOrDefault("PhysicsRef") as string;
-        comps["PhysicsRef"] = ResourcePaths.PackRef(ph);
-        Put(actorKey, actorDoc);
-        return (ActorPacks.WriteSarc(plain, files), entry);
+            var (name, cloth) = clothFor(source);
+            return (name, ClothPack.Rows.Of(openingPack, from, param, cloth.Added.Concat(cloth.Replaced).Select(m => (m, m)).ToList(), cloth.Collidables));
+        });
+        return own == null ? null : (own.Plain, new Entry { Kind = "pack", Actor = actor, Members = own.Members, PhysicsRef = own.PhysicsRef });
     }
 
     /// Puts the game's cap back on in the session's mod: only what <see cref="Off"/> wrote goes.
