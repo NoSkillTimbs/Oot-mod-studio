@@ -85,7 +85,7 @@ public sealed partial class SchedulePanel
 
     // ------------------------------------------------------------------ building
 
-    /// The sheet under the toolbar: the "Day | Lines" switch, and the two views.
+    /// The sheet under the toolbar: the "Day | Lines | Mapping" switch, and the views.
     Panel BuildSheet()
     {
         // ---- the step (or nothing) view
@@ -157,7 +157,7 @@ public sealed partial class SchedulePanel
         talkPage.Controls.Add(tagsPage);
         talkPage.Resize += (_, _) => PlaceTags();
         _dialogue.Layout += (_, _) => { if (_tagsOver) CoverList(); };
-        _main[0] = _dayBox; _main[1] = talkPage;
+        _main[0] = _dayBox; _main[1] = talkPage; _main[MapView] = BuildMapView();
         var box = new TabBox { Dock = DockStyle.Fill };
         foreach (var p in _main) box.Controls.Add(p);
 
@@ -167,9 +167,10 @@ public sealed partial class SchedulePanel
         var switchBox = new Panel { Dock = DockStyle.Left, Width = _tabs.Width + 14 };
         _tabs.Location = new Point(0, 5);
         switchBox.Controls.Add(_tabs);
+        _tabs.SizeChanged += (_, _) => switchBox.Width = _tabs.Width + 14;   // another language's words
         viewRow.Controls.Add(_viewNote);
         viewRow.Controls.Add(switchBox);
-        _tips.SetToolTip(_tabs, "Day: the inspector and the line editor above the timeline. Lines: every line the character says, in sections (Esc comes back to the day).");
+        _tips.SetToolTip(_tabs, "Day: the steps above the timeline. Lines: everything the character says. Mapping: where the character goes, on the map. Esc comes back to the day.");
         ViewNote(false);
         var lower = new Panel { Dock = DockStyle.Fill };
         lower.Controls.Add(box);
@@ -206,7 +207,9 @@ public sealed partial class SchedulePanel
         if (tags.Bounds != at) tags.Bounds = at;
     }
 
-    void ViewNote(bool lines) => _viewNote.Text = lines
+    void ViewNote(bool lines) => _viewNote.Text = _tabs.Selected == MapView
+        ? "Numbers show the order of the day. The game finds its own way between them. Wheel: zoom. Drag: move the map."
+        : lines
         ? "Every line, in sections. The line editor is on the right; Esc comes back to the day."
         : "Pick a step on the timeline to see what is said then. Double-click a spot on it to add a step there.";
 
@@ -439,6 +442,7 @@ public sealed partial class SchedulePanel
     /// The place and row views follow the session (an edit, an undo, a move).
     void FillInspectorViews()
     {
+        FillMap();
         if (_placePage == null) return;
         if (_inspectorView == InspectorView.Place) FillPlaceView();
         else if (_inspectorView == InspectorView.Row) FillRowView();
@@ -451,7 +455,7 @@ public sealed partial class SchedulePanel
     {
         if (_searching) return false;
         if (_drawerOpen) { CloseDrawer(); return true; }
-        if (_tabs.Selected == 1) { ShowPage(0); return true; }
+        if (_tabs.Selected != 0) { ShowPage(0); return true; }
         if (_inspectorView != InspectorView.Step) { ShowInspector(InspectorView.Step); return true; }
         if (_timeline.Selected != null) { _timeline.Select(null); return true; }
         return false;
@@ -472,6 +476,7 @@ public sealed partial class SchedulePanel
     void AfterNode()
     {
         if (_placePage == null) return;
+        FillMap();
         bool has = _timeline.Selected != null && _timeline.SelectedSchedule != null;
         _drawerKeep.Enabled = has;
         // a step: its two buttons, and what "Change animation…" opened; nothing selected: the import and the place

@@ -117,8 +117,19 @@ public sealed partial class MainForm
         readonly Button _fix = new() { Text = "Try this fix", AutoSize = true };
         readonly Button _show = new() { Text = "Show picture", AutoSize = true };
         readonly Button _ignore = new() { Text = "Ignore", AutoSize = true };
+        readonly Button _guide = new() { Text = "✦ Guide", AutoSize = true, Margin = new Padding(12, 0, 0, 0) };
         ModelViewport? _viewport;
         string? _model;
+
+        internal enum Part { Switch, Pictures, Found, Keep }
+        /// Where the guide points.
+        internal Guide.GuideSpot? Spot(Part p) => p switch
+        {
+            Part.Switch => Guide.GuideSpot.Of(_switch),
+            Part.Pictures => Guide.GuideSpot.Of(_live.Parent),
+            Part.Found => Guide.GuideSpot.Around(_found, _fix, _show, _ignore),
+            _ => Guide.GuideSpot.Around(_keep, _kept, _look, _delete),
+        };
         GameFrame? _drawn;
 
         /// Tells the session whether the live picture can be seen: pictures are taken only then. Asked twice a second too,
@@ -146,6 +157,8 @@ public sealed partial class MainForm
             top.Controls.Add(_switch);
             top.Controls.Add(new Label { Text = "Inspection mode", AutoSize = true, Margin = new Padding(6, 6, 0, 0) });
             top.Controls.Add(_says);
+            _guide.Click += (_, _) => main.StartLesson(main.InspectionLesson(fromTheWindow: true));
+            top.Controls.Add(_guide);
 
             var pictures = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10, 4, 10, 4) };
             pictures.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));

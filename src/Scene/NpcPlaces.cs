@@ -90,6 +90,9 @@ public static class NpcPlaces
         public string Where => Banc.Plain(Scene);
         public IEnumerable<Linked> Anchors => Links.Where(l => Banc.IsAnchor(l.Actor));
         public string Key => $"{Scene}#{Hash}";
+        /// As a schedule's place: its anchors with their positions, by name.
+        public Schedule.Placement AsSchedulePlace() => new(Scene, X, Y, Z, MoveRadius, [.. Links.Where(l => l.Actor.StartsWith("Anchor", StringComparison.Ordinal))
+            .Select(l => new Schedule.Anchor(l.Actor, l.X, l.Y, l.Z, l.RotY)).OrderBy(a => a.Name, StringComparer.Ordinal)]);
         /// The placement by value, for an edit (<see cref="PlacementKey"/>).
         public PlacementKey Id => new(Scene, Hash, Actor);
         /// "Malon Child's spot at Market (child)".

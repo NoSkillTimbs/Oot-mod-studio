@@ -20,9 +20,10 @@ public sealed class ViewSwitch : Control
         _items.AddRange(items);
         Fit();
         Theme.Changed += Invalidate;
+        Loc.Changed += Refit;   // the words are drawn translated: as wide as they are now
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= Invalidate; base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Invalidate; Loc.Changed -= Refit; } base.Dispose(disposing); }
 
     public IReadOnlyList<string> Items => _items;
 
@@ -47,6 +48,10 @@ public sealed class ViewSwitch : Control
         Fit();
         Invalidate();
     }
+
+    void Refit() { Fit(); Invalidate(); }
+    /// Every choice is inside the pill (tests).
+    internal bool Fits { get { Measure(); return _rects.Length == 0 || _rects[^1].Right <= Width - 1; } }
 
     int Pad => Font.Height;
 

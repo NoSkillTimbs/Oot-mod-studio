@@ -1331,7 +1331,7 @@ public sealed partial class MainForm
         var left = new SidePanel("Mod Library", 344, DockStyle.Left);
         var right = _modDetailsSide = new SidePanel("Details", 376, DockStyle.Right) { Visible = false };
 
-        // ---- toolbar: [Add mod ▾] [Find a mod] [⋯]
+        // ---- toolbar: [Add mod ▾] [Find a mod], and under them [↻ All] [Turn off all] [⋯]
         var toolbar = ModsToolbar(out var add, out var find, out var more);
         _addModButton = add;
         add.Click += (_, _) => AddModMenu().PopupAt(add, new Point(0, add.Height));
@@ -1360,8 +1360,9 @@ public sealed partial class MainForm
         list.RenameRequested += RenameMod;
         list.MenuRequested += (m, c, p) => { ShowModDetails(m); Popup(ModMenuNew(m), c, p); };
         list.RebuildRequested += async m => await Reimport([m]);
-        toolbar.ColumnCount = 4; toolbar.ColumnStyles.Insert(2, new ColumnStyle(SizeType.AutoSize)); toolbar.SetColumn(more, 3);
-        toolbar.Controls.Add(_reimportAll = ReimportAllButton(add), 2, 0);
+        var under = (TableLayoutPanel)more.Parent!;
+        under.Controls.Add(_reimportAll = ReimportAllButton(add), 0, 0);
+        under.Controls.Add(_turnOffAll = TurnOffAllButton(add), 1, 0);
         list.ClashClicked += m => _loadFold?.ShowClashOf(m);
         list.AddModRequested += c => AddModMenu().PopupAt(c, new Point(0, c.Height));
         list.GoToCharactersRequested += () => ShowTab("Characters");
@@ -1432,8 +1433,9 @@ public sealed partial class MainForm
             if (s == spacedFor) return;
             spacedFor = s;
             add.Margin = new Padding(0, 0, s, 0);
-            find.Margin = new Padding(0, 0, s, 0);
-            more.Margin = Padding.Empty;
+            find.Margin = more.Margin = Padding.Empty;
+            _reimportAll!.Margin = _turnOffAll!.Margin = new Padding(0, 0, s, 0);
+            under.Margin = new Padding(0, s, 0, 0);
             toolbar.Padding = new Padding(0, s / 4, 0, s);
             list.Padding = new Padding(0, 0, s / 4, 0);
             if (_newModRow != null) _newModRow.Padding = new Padding(0, 0, 0, s);
@@ -1458,7 +1460,8 @@ public sealed partial class MainForm
         return page;
     }
 
-    /// The library's toolbar row, [Add mod ▾] [Find a mod] [⋯], without its actions (BuildModsTabNew wires them).
+    /// The library's toolbar, [Add mod ▾] [Find a mod] over a row that ends in [⋯], without its actions (BuildModsTabNew
+    /// wires them and puts the two buttons for all mods before the ⋯).
     /// Both buttons are 1.75 lines high, sized from their font only (on a font or DPI change, and whenever something
     /// else resizes them, such as AutoScale's pass at 144 dpi, which used to leave Add mod twice the Find box's
     /// height); the Find box sits in the middle of the row.
@@ -1478,12 +1481,19 @@ public sealed partial class MainForm
         Fit();
         find = new TextBox { PlaceholderText = "Find a mod", Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = "Find a mod" };
         more = Theme.MoreButton("More library actions");
-        var toolbar = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        var toolbar = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        toolbar.Controls.Add(add, 0, 0); toolbar.Controls.Add(find, 1, 0); toolbar.Controls.Add(more, 2, 0);
+        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var under = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        under.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        under.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        under.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        under.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        under.Controls.Add(more, 2, 0);
+        toolbar.Controls.Add(add, 0, 0); toolbar.Controls.Add(find, 1, 0);
+        toolbar.Controls.Add(under, 0, 1); toolbar.SetColumnSpan(under, 2);
         return toolbar;
     }
 

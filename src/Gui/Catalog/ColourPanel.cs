@@ -129,6 +129,9 @@ public sealed class ColourPanel : Panel
         PerformLayout();
     }
 
+    /// The sliders that show (the guide points at them).
+    internal Guide.GuideSpot? SlidersSpot => Guide.GuideSpot.Around([.. Rows.Where(r => r.Slider.Visible).SelectMany(r => r.All)]);
+
     /// What the save writes, what a part can't do, why something is left out.
     public string NoteText { get => _note.Text; set { if (_note.Text == value) return; _note.Text = value; PerformLayout(); } }
 

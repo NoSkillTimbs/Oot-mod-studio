@@ -114,6 +114,28 @@ public sealed partial class MainForm
         return true;
     }
 
+    Button? _turnOffAll;
+
+    /// The library toolbar's Turn off all, beside ↻ All.
+    Button TurnOffAllButton(Button like)
+    {
+        var b = AllModsButton("Turn off all", "Turn off every mod", like);
+        Ui.Tip(b, "Turns every mod off. Nothing is deleted, and Undo turns the same ones back on.");
+        b.Click += (_, _) => TurnOffAll();
+        return b;
+    }
+
+    /// Every mod off, with one install after the countdown and one Undo for the ones that were on.
+    internal void TurnOffAll()
+    {
+        var on = _studio.Library.Mods.Where(m => m.Enabled).ToList();
+        if (on.Count == 0) { Toast(Tone.Info, "All mods are off already."); return; }
+        foreach (var m in on) SwitchModNow(m, false, offerUndo: false, deploy: false);
+        Countdown.Poke();
+        Toast(Tone.Info, $"{on.Count} mod{(on.Count == 1 ? "" : "s")} turned off · installs in {Countdown.SecondsLeft} s",
+              new ToastAction("Undo", () => { foreach (var m in on) UndoSwitch(m.Name, true); }));
+    }
+
     void UndoSwitch(string name, bool on)
     {
         if (_studio.Library.Mods.FirstOrDefault(x => x.Name == name) is not { } m || m.Enabled == on) return;

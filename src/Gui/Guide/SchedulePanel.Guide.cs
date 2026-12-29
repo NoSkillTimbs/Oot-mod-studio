@@ -15,6 +15,12 @@ public sealed partial class SchedulePanel
     internal GuideSpot? GuideSwap => GuideSpot.Of(_swap);
     internal GuideSpot? GuideUndo => GuideSpot.Of(_undo);
     internal GuideSpot? GuideSave => GuideSpot.Of(_write);
+    internal GuideSpot? GuideTimeline => GuideSpot.Of(_timeline);
+    internal GuideSpot? GuideCards => GuideSpot.Of(_cards);
+    internal GuideSpot? GuideEditor => GuideSpot.Of(_editorHost);
+    internal GuideSpot? GuideStorage => GuideSpot.Of(_storageBtn);
+    /// The two buttons that change the picked step.
+    internal GuideSpot? GuideStep => GuideSpot.Around(_changeAnim, _changePlace);
     internal string GuidePage => SubPages[_tabs.Selected];
 
     /// The longest piece of the shown character's day on the timeline.

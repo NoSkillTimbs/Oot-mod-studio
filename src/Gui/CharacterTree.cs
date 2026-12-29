@@ -182,10 +182,10 @@ public class FoldingTree : ListBox
     /// such lines.
     public Func<string, string?>? SectionOf { get; set; }
 
-    /// A heading whose entries stay in the order they were given, each a row of its own ("Recently edited"). It starts open;
-    /// its entries may be listed under their own heading too.
-    public string? KeptOrder { get => _kept; set { if (value == _kept) return; _kept = value; if (value != null && !_shut.Contains("G:" + value)) _open.Add("G:" + value); } }
-    string? _kept;
+    /// The headings whose entries stay in the order they were given, each a row of its own ("Recently edited"). They start
+    /// open; their entries may be listed under their own heading too.
+    public IReadOnlyList<string> KeptOrder { get => _kept; set { if (value.SequenceEqual(_kept)) return; _kept = [.. value]; foreach (var h in _kept) if (!_shut.Contains("G:" + h)) _open.Add("G:" + h); } }
+    string[] _kept = [];
     /// The row last picked, by its key: an entry listed twice stays picked where the user clicked it.
     string? _pickedKey;
 
@@ -242,7 +242,7 @@ public class FoldingTree : ListBox
             || e.Search.Contains(f, StringComparison.OrdinalIgnoreCase) || e.Group.Contains(f, StringComparison.OrdinalIgnoreCase);
         _tree = _all.Where(Match).GroupBy(e => e.Group)
             .OrderBy(g => _groupOrder?.Invoke(g.Key) ?? 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (g.Key, g.Key == _kept ? g.Select(e => (e.Name, new List<TreeEntry> { e })).ToList() : g.GroupBy(e => e.Name)
+            .Select(g => (g.Key, _kept.Contains(g.Key) ? g.Select(e => (e.Name, new List<TreeEntry> { e })).ToList() : g.GroupBy(e => e.Name)
                 .OrderBy(n => !IsLink(n.Key)).ThenBy(n => Catalog.LinkModels.IsDarkLink(n.Key)).ThenBy(n => n.Key.EndsWith("townsfolk", StringComparison.Ordinal)).ThenBy(n => n.Key, NaturalOrder.Instance)
                 .Select(n => (n.Key, n.OrderBy(e => e.Order ?? "0|" + e.Variant, NaturalOrder.Instance).ToList())).ToList()))
             .ToList();
@@ -264,7 +264,7 @@ public class FoldingTree : ListBox
         bool searching = _filter.Length > 0 || OpenAll;
         var rows = new List<Row>();
         string? section = null; bool so = true;
-        int plain = _tree.Count(t => t.Group != _kept);
+        int plain = _tree.Count(t => !_kept.Contains(t.Group));
         foreach (var (group, names) in _tree)
         {
             if (SectionOf?.Invoke(group) is { } sec && sec != section)
@@ -276,7 +276,7 @@ public class FoldingTree : ListBox
             }
             if (!so && SectionOf?.Invoke(group) == section) continue;
             string gk = "G:" + group;
-            bool go = searching || _open.Contains(gk) || group != _kept && plain == 1 && !_shut.Contains(gk);
+            bool go = searching || _open.Contains(gk) || !_kept.Contains(group) && plain == 1 && !_shut.Contains(gk);
             rows.Add(new Row { Kind = Kind.Heading, Text = group, Key = gk, Right = names.Sum(n => n.Variants.Count).ToString(), Open = go });
             if (!go) continue;
             foreach (var (name, variants) in names)

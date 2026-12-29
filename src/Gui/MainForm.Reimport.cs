@@ -12,14 +12,21 @@ public sealed partial class MainForm
     Button? _reimportAll;
     bool _reimporting, _reimportStop;
 
-    /// The library toolbar's ↻ All, as high as <paramref name="like"/>.
+    /// The library toolbar's ↻ All.
     Button ReimportAllButton(Button like)
     {
-        var b = new Button { Text = "↻ All", AutoSize = false, Margin = new Padding(0, 0, 6, 0), Padding = Padding.Empty, AccessibleName = "Reimport the models of every mod" };
-        void Fit() { var size = new Size(TextRenderer.MeasureText(b.Text, b.Font).Width + 2 * Metrics.S(b), like.Height); if (b.Size != size) b.Size = size; }
-        b.FontChanged += (_, _) => Fit(); b.TextChanged += (_, _) => Fit(); b.Resize += (_, _) => Fit(); like.SizeChanged += (_, _) => Fit(); Fit();
+        var b = AllModsButton("↻ All", "Reimport the models of every mod", like);
         Ui.Tip(b, "Finds the files your models were made from and reimports them all with this version of the app. You see the list first.");
         b.Click += async (_, _) => { if (_reimporting) { _reimportStop = true; Say("Reimporting stops after the model it is on."); } else await Reimport(_studio.Library.Mods); };
+        return b;
+    }
+
+    /// A button of the toolbar's second row: as wide as its half of the row, as high as <paramref name="like"/>.
+    static Button AllModsButton(string text, string name, Button like)
+    {
+        var b = new Button { Text = text, AutoSize = false, Anchor = AnchorStyles.Left | AnchorStyles.Right, Padding = Padding.Empty, AccessibleName = name };
+        void Fit() { if (b.Height != like.Height) b.Height = like.Height; }
+        b.Resize += (_, _) => Fit(); like.SizeChanged += (_, _) => Fit(); Fit();
         return b;
     }
 

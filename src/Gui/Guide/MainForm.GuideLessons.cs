@@ -3,6 +3,7 @@ using OotModStudio.Gui.Audio;
 using OotModStudio.Gui.Guide;
 using OotModStudio.Gui.Schedule;
 using OotModStudio.Gui.Shell2;
+using OotModStudio.Import.Swap;
 using OotModStudio.Sound.Audio;
 
 namespace OotModStudio.Gui;
@@ -13,16 +14,16 @@ public sealed partial class MainForm
 {
     internal const string GuideLink = "Player_Adult", GuideDampe = "Npc_Hylia_MU_Dampe", GuideRuto = "Npc_Zora_ZU_Ruto_Adult",
                           GuideSword = "Weapon_Sword_Master", GuideShovel = "Npc_Equipment_011",
-                          GuideMido = "Npc_Kokiri_Mido_Child", GuideMalon = "Npc_Hylia_Malon_Adult", GuideMidoLine = "Talk_03";
+                          GuideMido = "Npc_Kokiri_Mido_Child", GuideMalon = "Npc_Hylia_Malon_Adult", GuideMidoLine = "Talk_03", GuideMalonModel = "Npc_Hylia_WN_Malon_Adult";
 
     internal IReadOnlyList<GuideLesson> LessonsFor(string tab) => tab switch
     {
-        "Mods" => [ModsLesson()],
-        "Models" => [DampeLesson(), RutoLesson(), ItemsLesson()],
+        "Mods" => [ModsLesson(), InspectionLesson(fromTheWindow: false)],
+        "Models" => [DampeLesson(), RutoLesson(), ItemsLesson(), ColourLesson()],
         "Characters" => [DampeLesson(), RutoLesson()],   // the old tab names (a lesson asked for by them)
         "Items" => [ItemsLesson()],
         "Audio" => [AudioLesson()],
-        "Schedules" => [MidoLesson(), DayLesson(), TradeLesson(), AnimLesson()],
+        "Schedules" => [TourLesson(), MidoLesson(), DayLesson(), TradeLesson(), AnimLesson()],
         _ => [],
     };
 
@@ -133,6 +134,61 @@ public sealed partial class MainForm
         TurnOnStep(_items),
     ])
     { Missing = CatalogMissing, Begin = () => NewGuideMod("Shovel") };
+
+    GuideLesson ColourLesson()
+    {
+        ColourPanel? Panel() => _charsView is { } v ? Colour(v).Panel : null;
+        GuideSpot? On(Func<ColourPanel, GuideSpot?> what) => Panel() is { Visible: true } p ? what(p) : null;
+        ModelColours.Choice? before = null;
+        // the section is under the equipment: scrolled into sight once its colours have been read
+        void Open()
+        {
+            Find(_chars, GuideMalonModel, select: true);
+            ShowCharactersSub("Equipment");
+            if (Panel() is { } p) for (Control? c = p.Parent; c != null; c = c.Parent) if (c is ScrollableControl { AutoScroll: true } page) { page.ScrollControlIntoView(p); break; }
+        }
+        const string saves = "**Save** writes the colours into **{mod}**, switched off. If one of your mods already changes Malon, they go into that one. What you don’t save is put back now.";
+        return new("Models", "Change a character’s colours", "Eyes, hair, skin and clothes", "It shows how to recolour adult Malon with the sliders.",
+        [
+            new("Pick adult Malon", "Click **Adult Malon**. You can colour any of the game’s own characters.", () => RowOf(_chars, GuideMalonModel))
+                { Enter = () => Find(_chars, GuideMalonModel, select: false), Done = () => _chars.Selected?.Id == GuideMalonModel },
+            new("Open Equipment", "Click **Equipment**. The colours are at the bottom of it.", () => GuideSpot.Of(_chars.RightTabs))
+                { Enter = () => Find(_chars, GuideMalonModel, select: true), Done = () => _chars.RightTabs?.Selected == 2 },
+            new("Choose what to colour", "Pick a part here: eyes, hair, skin or a piece of clothing. The list has only what this character has. It takes a few seconds to appear.", () => On(p => GuideSpot.Of(p.Pick))) { Enter = Open, Width = 430 },
+            new("Move a slider", "**Hue** changes the colour, **Saturation** how strong it is, **Brightness** how light. Skin has a slider of its own, with these under **More**. The preview follows, and you can type a number too.", () => On(p => p.SlidersSpot))
+                { Enter = () => { Open(); before = Panel()?.Choice.Copy(); }, Done = () => before != null && Panel() is { } p && !p.Choice.Same(before), Width = 460 },
+            new("Take it back", "**Undo** takes back the last change. **Reset part** gives this part the game’s own colour again, and the button beside it does so for all parts.", () => On(p => GuideSpot.Around(p.ResetPart, p.ResetAll, p.Undo))) { Enter = Open, Width = 440 },
+            new("Save it", saves, () => On(p => GuideSpot.Of(p.SaveButton))) { Enter = Open, Width = 440 },
+        ])
+        {
+            Missing = CatalogMissing, Begin = () => NewGuideMod("Colours"),
+            End = () => { if (_charsView is { } v && Colour(v) is { Panel.Visible: true } c) c.Panel.Restore(c.Saved); },
+        };
+    }
+
+    // ------------------------------------------------------------------ inspection mode
+
+    /// The Gameplay window, while it is open.
+    Form? GuideGameplay => _gameplayView is { IsDisposed: false } v ? v : null;
+
+    /// <paramref name="fromTheWindow"/>: started in the Gameplay window, so it is open already.
+    GuideLesson InspectionLesson(bool fromTheWindow)
+    {
+        const string again = "Click **Inspection** at the top to open the window again.";
+        GuideStep In(string title, string body, GameplayView.Part part) => new(title, body, () => _gameplayView?.Spot(part)) { Window = () => GuideGameplay, Where = again, Width = 450 };
+        List<GuideStep> steps =
+        [
+            In("Turn it on", "Click this switch. While it’s on, the app looks at the picture of your game and compares it with your mods. It never changes anything in the game.", GameplayView.Part.Switch) with
+                { Done = () => _inspection.On },
+            In("Play your game", "Start the game from its emulator and play as usual. On the left is the live picture. On the right is the same model in the preview, moving along when the app can follow it.", GameplayView.Part.Pictures),
+            In("What looks wrong", "What the app finds is listed here, such as a stretched part. Pick one to read about it. **Try this fix** opens the import with a correction, **Show picture** opens the picture it was seen in, **Ignore** hides it.", GameplayView.Part.Found),
+            In("Keep a picture", "Press **Keep this picture** to save what’s on screen. It’s listed under the model it shows, so you can compare it after a change.", GameplayView.Part.Keep),
+            In("Turn it off", "Turn it off here when you’re done. The sign at the top of the app always says whether it’s on.", GameplayView.Part.Switch),
+        ];
+        if (!fromTheWindow)
+            steps.Insert(0, new("Open the Gameplay window", "Click **Inspection**. It opens a window that watches your game while you play.", () => GuideSpot.Of(_inspectPill)) { Done = () => _gameplayView is { IsDisposed: false }, Width = 420 });
+        return new("Mods", "Check your mods while you play", "Inspection mode", "It shows how the app watches your game for models that look wrong.", steps);
+    }
 
     // ------------------------------------------------------------------ Blender and the import window
 
@@ -261,6 +317,24 @@ public sealed partial class MainForm
     GuideStep FindInSchedules(string who, string name) =>
         new($"Find {who}", $"This list has everyone with a place in the game. I opened **{who}** for you.", () => _schedules?.GuideList) { Enter = () => ShowSchedule(name, 0) };
 
+    GuideLesson TourLesson() => new("Schedules", "See what’s on this tab", "Timeline, conversations and lines", "It shows where everything is on this tab.",
+    [
+        FindInSchedules("adult Malon", GuideMalon),
+        new("The timeline", "Each row is a day, and each piece on it is a step: where she is and what she does then. Some rows are for a later part of the story. Click a piece.", () => _schedules?.GuideTimeline)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.TimelineControl.SelectedKey != null, Width = 440 },
+        new("What she says then", "Each card is a conversation, its lines in the order they are spoken. What she says the first time comes first, and mask talk has a part of its own. A flag with a **1** means a line plays only once in the whole game.", () => _schedules?.GuideCards)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Width = 460 },
+        new("Change a line", "Click a line on a card and it opens here. Type over it: the box shows how it looks in the game.", () => _schedules?.GuideEditor) { Enter = () => ShowSchedule(GuideMalon, 0), Width = 430 },
+        new("Every line at once", "**Lines** lists everything she says, sorted into everyday talk, quest steps, masks and more. Click it.", () => _schedules?.GuideTabs)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.GuidePage == "Lines" },
+        new("Where she goes", "**Mapping** draws her day on the game’s own map. The numbers are the order she goes in, and the gold one is where she is now. Click it.", () => _schedules?.GuideTabs)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.GuidePage == "Mapping", Width = 440 },
+        new("Storage", "Moves a step to another time or row, or keeps a copy of it for later. **New Location** puts the character somewhere else in the game.", () => _schedules?.GuideStorage)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Width = 430 },
+        SaveStep(),
+    ])
+    { Missing = SchedulesMissing, Begin = () => NewGuideMod("Schedules") };
+
     GuideLesson MidoLesson()
     {
         bool pick = false;
@@ -298,8 +372,12 @@ public sealed partial class MainForm
             { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count > 0 },
         new("Undo", "Press **Undo** and the piece goes back.", () => _schedules?.GuideUndo)
             { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count == 0 },
-        new("Change what she does", "Click the piece. Above the timeline, you can pick another animation for that time.", () => _schedules?.GuidePiece)
+        new("Add a step", "Double-click the timeline where the step should start, or click its **+**. Choose what plays and until when, then press **Add step**.", () => _schedules?.GuidePiece)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.Session.Pending.Count > 0, Width = 430 },
+        new("Pick a step", "Click a piece to see what it does.", () => _schedules?.GuidePiece)
             { Enter = () => ShowSchedule(GuideMalon, 0), Done = () => _schedules?.TimelineControl.SelectedKey != null },
+        new("Change what she does", "**Change animation…** picks something else to play in this step, or imports one. **Change place…** shows where she stands and moves her.", () => _schedules?.GuideStep)
+            { Enter = () => ShowSchedule(GuideMalon, 0), Width = 430 },
         SaveStep(),
     ])
     { Missing = SchedulesMissing, Begin = () => NewGuideMod("Malon’s day") };

@@ -16,6 +16,7 @@ public sealed partial class MainForm
     int _changes;              // writes and folder changes seen (any thread)
     int _schedulesSeen;        // the changes Schedules had when it was last in view
     int _marksVersion = -1;    // the load order the Models list's marks were made from
+    int _listVersion = -1;     // the one the list was last filled from (it can fill before the tab is first seen)
 
     /// Tests and measurements: how many times something in view was read again.
     internal int Freshened;
@@ -76,7 +77,7 @@ public sealed partial class MainForm
         if (IsDisposed) return;
         if (_marksVersion != version)
         {
-            bool first = _marksVersion < 0;
+            bool first = _marksVersion < 0 && _listVersion == version;
             _marksVersion = version;
             if (!first)
             {

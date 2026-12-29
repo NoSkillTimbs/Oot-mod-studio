@@ -271,9 +271,7 @@ public sealed class PlacementSnapshot
         {
             var list = GameOf(c);
             if (list.Count == 0) continue;
-            res[c] = list.Select(p => new Schedule.Placement(p.Scene, p.X, p.Y, p.Z, p.MoveRadius,
-                p.Links.Where(l => l.Actor.StartsWith("Anchor", StringComparison.Ordinal)).Select(l => new Schedule.Anchor(l.Actor, l.X, l.Y, l.Z, l.RotY)).OrderBy(a => a.Name, StringComparer.Ordinal).ToList()))
-                .OrderBy(p => p.Scene, StringComparer.Ordinal).ToList();
+            res[c] = list.Select(p => p.AsSchedulePlace()).OrderBy(p => p.Scene, StringComparer.Ordinal).ToList();
         }
         return res;
     }

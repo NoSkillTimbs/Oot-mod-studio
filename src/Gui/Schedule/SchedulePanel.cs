@@ -114,12 +114,12 @@ public sealed partial class SchedulePanel : UserControl
     /// The one sheet's "Day | Lines" switch (day sheet option A, owner's answer P14): Day (the inspector and the line
     /// editor above the timeline), Lines (the Lines page as built). The Places page is gone: its cards are the
     /// inspector's Place and Row views, "Pick a new place" is the Move drawer's New Location side (P15).
-    readonly ViewSwitch _tabs = new("Day", "Lines");
+    readonly ViewSwitch _tabs = new("Day", "Lines", "Mapping");
     // no third tab level (UI decision 5): the schedule as text is a view of the Day tab, the tags a panel beside the dialogue
     readonly Button _asText = new() { Text = "As text", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
     readonly Panel _dayBox = new() { Dock = DockStyle.Fill };
     readonly Splitter _tagsSplit = new() { Dock = DockStyle.Right, Width = 6, Visible = false };
-    readonly Panel[] _main = new Panel[2];
+    readonly Panel[] _main = new Panel[3];
     /// The five pages, by their old numbers (0 node, 1 dialogue, 2 text view, 3 tags, 4 places): a page is shown when
     /// its tab (and for the talk pages, its switch) is chosen.
     readonly Panel[] _pages = new Panel[5];
@@ -388,6 +388,7 @@ public sealed partial class SchedulePanel : UserControl
         {
             for (int k = 0; k < _main.Length; k++) _main[k].Visible = k == i;
             LinesShown(i == 1);
+            if (i == MapView) FillMap(); else LeaveMap();
             PageShown();
             NavPartsChanged?.Invoke();
         };
@@ -696,6 +697,7 @@ public sealed partial class SchedulePanel : UserControl
         if (page == 2) { CloseDrawer(); SetAsText(true); _tabs.Selected = 0; }
         else if (page is 1 or 3) { if (page == 3) SetTags(true); _tabs.Selected = 1; }
         else if (page == 4) { _tabs.Selected = 0; OpenDrawer(MoveSide.Place); }
+        else if (page == 5) { CloseDrawer(); _tabs.Selected = MapView; }
         else { CloseDrawer(); SetAsText(false); _tabs.Selected = 0; }
         // once: the tab's change already showed the page when the tab changed (twice started the Places page's
         // background check of the scenes twice when the first had finished: E9)
@@ -719,8 +721,8 @@ public sealed partial class SchedulePanel : UserControl
     public IReadOnlyList<string> NavParts =>
         _searching ? [$"Search “{_searchTerm}”", SubPages[1]]
         : _current == null ? [] : [WhoText(_current), SubPages[_tabs.Selected]];
-    /// The sheet's two views, by name (the "Day | Lines" switch).
-    public static IReadOnlyList<string> SubPages { get; } = ["Day", "Lines"];
+    /// The sheet's views, by name (the "Day | Lines | Mapping" switch).
+    public static IReadOnlyList<string> SubPages { get; } = ["Day", "Lines", "Mapping"];
     /// The character or the page changed (<see cref="NavParts"/>).
     public event Action? NavPartsChanged;
     /// Shows a view by its name ("Day", "Lines"); old names from history and Ctrl+K: "Talk" is Lines, "Places" is the
@@ -728,7 +730,7 @@ public sealed partial class SchedulePanel : UserControl
     /// breadcrumb or back step to a page).
     public bool ShowSubPage(string page)
     {
-        int go = page switch { "Day" => 0, "Lines" or "Talk" => 1, "Places" => 4, _ => -1 };
+        int go = page switch { "Day" => 0, "Lines" or "Talk" => 1, "Places" => 4, "Mapping" => 5, _ => -1 };
         if (go < 0) return false;
         if (_searching) BackToCharacters();
         ShowPage(go);
@@ -1361,6 +1363,7 @@ public sealed partial class SchedulePanel : UserControl
     void PlayheadMoved()
     {
         if (_timeline.Selected == null) _nodeTitle.Text = PlayheadText();
+        FillMap();
         UpdateButtons();
     }
 

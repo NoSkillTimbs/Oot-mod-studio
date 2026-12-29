@@ -76,7 +76,7 @@ public sealed partial class MainForm
         BuildViewSides(items, m.ItemRight);
         items.Frame.Visible = false;
 
-        // ---- left: chips, search, modded switch, the list, Parts
+        // ---- left: search, chips, modded switch, the list, Parts
         m.Chips.Height = m.Chips.PreferredHeight;
         m.Chips.Selected = ModelChips.Parse(_cfg.ModelsChip);
         var saveSoon = Ui.Debounce(this, 2000, _cfg.Save);
@@ -104,10 +104,10 @@ public sealed partial class MainForm
             if (!m.ShowMods.Checked || m.Shown is not { Selected: not null, Viewport: not null } v || IsDisposed) return;
             await ReloadShown(v);
         };
-        var searchRow = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 4, 0, 3) };
+        var searchRow = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 0, 0, 7) };
         searchRow.Controls.Add(m.Search);
         var ltop = new Panel { Dock = DockStyle.Top, AutoSize = true };
-        Stack(ltop, m.Chips, searchRow, m.ShowMods, new Panel { Height = 2 });
+        Stack(ltop, searchRow, m.Chips, new Panel { Height = 4 }, m.ShowMods, new Panel { Height = 2 });
         left.Body.Controls.Add(m.List);
         left.Body.Controls.Add(ltop);
         left.Body.AutoScroll = false;
@@ -256,14 +256,17 @@ public sealed partial class MainForm
         if (_charsView != null) _charsView.Shown = shown.Where(e => !ModelChips.IsItemSide(e)).ToList();
         if (_itemsView != null) _itemsView.Shown = shown.Where(e => ModelChips.IsItemSide(e)).ToList();
         bool mods = m.ShowMods.Checked;
-        var winners = mods ? Winners.Snapshot() : null;
-        var replaced = winners != null ? ReplacedModels(winners) : [];
+        var winners = Winners.Snapshot();
+        _listVersion = winners.Version;
+        var replaced = ReplacedModels(winners);
+        var modded = new List<(ModelChip Kind, TreeEntry Row)>();
         var sections = new Dictionary<string, ModelChip>(StringComparer.Ordinal);
         var entries = new List<TreeEntry>(shown.Count);
         foreach (var e in shown)
         {
             var kind = ModelChips.ChipOf(e);
-            string? mod = winners != null ? e.ModelPaths.Select(p => (replaced.GetValueOrDefault(p) ?? winners.Winner(p)?.Mod)?.Name).FirstOrDefault(n => n != null) : null;
+            string? changedBy = e.ModelPaths.Select(p => (replaced.GetValueOrDefault(p) ?? winners.Winner(p)?.Mod)?.Name).FirstOrDefault(n => n != null), mod = mods ? changedBy : null;
+            if (changedBy != null) modded.Add((kind, new TreeEntry(ModdedHeading, e.DisplayName, "", e, "", Gold: true, Tip: $"{e.Id}\nChanged by {changedBy}")));
             var (name, variant) = CharacterNames.FromDisplay(e.DisplayName);
             if (name.Length == 0) name = e.DisplayName;
             string heading = ModelsHeading(e, kind);
@@ -279,16 +282,16 @@ public sealed partial class MainForm
             string tip = e.Id + (mod != null ? $"\nShown as {mod} changes it" : "") + (kind <= ModelChip.Enemies ? $"\n{CatalogRules.KindLabel(e, true, false)}" : "");
             entries.Add(new TreeEntry(heading, name, variant, e, right, Gold: mod != null, Tip: tip, Search: e.Id + " " + e.DisplayName));
         }
-        // what was worked on last, on top (a search shows only what it found)
-        var recent = search.Length > 0 ? [] : RecentRows(shown);
-        entries.InsertRange(0, recent);
-        m.List.KeptOrder = RecentHeading;
+        // on top: what the mods that are on change (characters first), then what was worked on last. A search shows only what
+        // it found
+        if (search.Length == 0) entries.InsertRange(0, [.. modded.OrderBy(x => ModelChips.Rank(x.Kind)).ThenBy(x => x.Row.Name, CharacterTree.NaturalOrder.Instance).Select(x => x.Row), .. RecentRows(shown)]);
+        m.List.KeptOrder = [ModdedHeading, RecentHeading];
         m.List.OpenAll = search.Length > 0;   // what a search found shows opened
         m.List.SectionOf = chip == ModelChip.All ? h => sections.TryGetValue(h, out var k) ? ModelChips.Label(k) : null : null;
         m.Filling = true;
         try
         {
-            m.List.SetEntries(entries, h => h == RecentHeading ? -1 : (sections.TryGetValue(h, out var k) ? ModelChips.Rank(k) * 1000 : 0) + HeadingOrder(h));
+            m.List.SetEntries(entries, h => h == ModdedHeading ? -2 : h == RecentHeading ? -1 : (sections.TryGetValue(h, out var k) ? ModelChips.Rank(k) * 1000 : 0) + HeadingOrder(h));
             var sel = m.Shown?.Selected;
             m.List.SelectedTag = sel != null && shown.Contains(sel) ? sel : null;
         }
@@ -305,7 +308,7 @@ public sealed partial class MainForm
         return _replacedModels.Of;
     }
 
-    internal const string RecentHeading = "Recently edited";
+    internal const string ModdedHeading = "Currently modded", RecentHeading = "Recently edited";
     const int RecentShown = 8;
 
     /// The models among <paramref name="shown"/> edited last in the user's own mods, newest first, with when and where.
