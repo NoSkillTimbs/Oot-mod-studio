@@ -56,6 +56,13 @@ public sealed class ReduceOptions
     public bool KeepShares { get; set; }
     /// BuildModelLods, distant levels only: how much more an error counts at a vertex (1 = as it is), e.g. on a face.
     public Func<MeshData, int, float>? Importance { get; set; }
+    /// BuildModelLods, level 0 only: the triangles of the head, by index. They keep <see cref="HeadTriangles"/> (or all they
+    /// have) and the target is met by the others: reduced with the clothes, a face lost its mouth, nose and chin. They are
+    /// told apart by triangle and nothing is cut, so a figure of one mesh stays closed at the neck.
+    public Func<MeshData, int, bool>? Head { get; set; }
+    public int HeadTriangles { get; set; }
+    /// Triangles that stay as they are: no collapse touches one.
+    internal Func<MeshData, int, bool>? Kept { get; set; }
     /// Weld tolerance as a fraction of the bounding-box diagonal (identical vertices are merged before reducing).
     public float WeldEpsilon { get; set; } = 1e-6f;
     /// How much small separate parts (eyes, lashes, teeth, jewellery) are protected. Collapse errors are scaled by
@@ -123,7 +130,21 @@ public static class MeshReducer
         IProgress<double>? Part(double from, double to) => p == null ? null : new SyncProgressD(x => p.Report(from + (to - from) * x));
         var all = Concat(meshes.ToList(), out var firsts);
         var group0 = GroupOf(meshes, firsts);
-        var (lod0, src0) = ReduceTracked(all, group0, lod0Triangles, o.With(b => b.Importance = null), Part(0, n == 1 ? 1 : 0.7), out _);
+        var near = o.With(b => b.Importance = null);
+        var (start, startGroup, startSrc) = (all, group0, (int[]?)null);
+        if (o.Head is { } head && o.HeadTriangles > 0 && lod0Triangles < all.TriangleCount)
+        {
+            // a head over its own number comes down to it first, with the rest untouched; then the rest, with the head untouched
+            int on = 0; for (int t = 0; t < all.TriangleCount; t++) if (head(all, t)) on++;
+            if (on > o.HeadTriangles)
+            {
+                (start, startSrc) = ReduceTracked(all, group0, all.TriangleCount - on + o.HeadTriangles, near.With(b => b.Kept = (m, t) => !head(m, t)), null, out _);
+                startGroup = startSrc.Select(s => group0[s]).ToArray();
+            }
+            near = near.With(b => b.Kept = head);
+        }
+        var (lod0, src0) = ReduceTracked(start, startGroup, lod0Triangles, near, Part(0, n == 1 ? 1 : 0.7), out _);
+        if (startSrc != null) src0 = src0.Select(s => startSrc[s]).ToArray();
         var g0 = src0.Select(s => group0[s]).ToArray();
         // levels in combined space: mesh, group per vertex, index of the same vertex in combined LOD0
         var levels = new List<(MeshData Mesh, int[] Group, int[] ToLod0)> { (lod0, g0, Enumerable.Range(0, lod0.VertexCount).ToArray()) };
@@ -345,6 +366,15 @@ public static class MeshReducer
         var adjTris = new int[ib.Length];
         var candV = new List<int>(); var candT = new List<int>(); var candE = new List<float>();
 
+        // the triangles that stay: their corners don't move, nor anything else at the same place (the other side of a seam)
+        bool[]? still = null, keptTri = null;
+        if (o.Kept is { } kept)
+        {
+            still = new bool[nv]; keptTri = new bool[triCount];
+            for (int t = 0; t < triCount; t++)
+                if (keptTri[t] = kept(m, t)) still[remap[ib[t * 3]]] = still[remap[ib[t * 3 + 1]]] = still[remap[ib[t * 3 + 2]]] = true;
+        }
+
         // ReduceModel: per-mesh floors (Proportional: the full share, Balanced: half of it). A mesh at its floor is left
         // alone; when nothing else can be collapsed (floors reached, or locked) the floors are dropped, unless KeepShares.
         int[]? gW = null; int[] quota = [], trisNow = [], removedG = [];
@@ -358,7 +388,11 @@ public static class MeshReducer
             quota = new int[ng]; trisNow = new int[ng]; removedG = new int[ng];
             if (whole != null) Array.Copy(whole, quota, ng); else for (int t = 0; t < triCount; t++) quota[gW[ib[t * 3]]]++;
             int of = whole?.Sum() ?? startTris;
-            for (int g = 0; g < ng; g++) quota[g] = Math.Max(1, (int)Math.Round(share * quota[g] * targetTriangles / Math.Max(1, of)));
+            // triangles that stay are nobody's to give: the shares are of the others, and of what the target leaves for them
+            var fix = new int[ng];
+            if (keptTri != null) for (int t = 0; t < triCount; t++) if (keptTri[t]) fix[gW[ib[t * 3]]]++;
+            int fixAll = fix.Sum();
+            for (int g = 0; g < ng; g++) quota[g] = Math.Max(1, fix[g] + (int)Math.Round(share * (quota[g] - fix[g]) * Math.Max(0, targetTriangles - fixAll) / Math.Max(1, of - fixAll)));
         }
 
         // the least every mesh keeps, floors or not: counted exactly, triangle by triangle, since a seam between two meshes
@@ -401,8 +435,8 @@ public static class MeshReducer
                     // each interior edge appears twice (once per side): take it from the side where r0 < r1; border edges have no twin
                     if (r0 > r1 && !(k0 == Border && k1 == Border)) continue;
                     if (quotas && trisNow[gW![i0]] <= quota[gW[i0]]) continue;
-                    bool c01 = CanCollapse(i0, i1, k0, k1, remap, wedge, adjOffset, adjTris, ib);
-                    bool c10 = CanCollapse(i1, i0, k1, k0, remap, wedge, adjOffset, adjTris, ib);
+                    bool c01 = !(still != null && still[r0]) && CanCollapse(i0, i1, k0, k1, remap, wedge, adjOffset, adjTris, ib);
+                    bool c10 = !(still != null && still[r1]) && CanCollapse(i1, i0, k1, k0, remap, wedge, adjOffset, adjTris, ib);
                     if (!c01 && !c10) continue;
                     double e01 = c01 ? Cost(i0, i1) : double.MaxValue, e10 = c10 ? Cost(i1, i0) : double.MaxValue;
                     if (e01 <= e10) { cV.Add(i0); cT.Add(i1); cE.Add((float)e01); }

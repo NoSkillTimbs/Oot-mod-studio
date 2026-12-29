@@ -44,6 +44,8 @@ public sealed record ImportSettings
     public bool? Hang { get; init; }
     /// The model's own skirt or dress stays stiff, though it could move (<see cref="Physics.SkirtCloth"/>).
     public bool SkirtStill { get; init; }
+    /// The ink lines, folds and roughness beside the file's colours are used (<see cref="Materials.FileShading"/>).
+    public bool FileShading { get; init; } = true;
     /// The made-from character's cloth physics comes along.
     public bool Physics { get; init; } = true;
     /// Link's voice is replaced with the made-from character's.
@@ -78,7 +80,7 @@ public sealed record ImportSettings
     /// can leave the preview or the checks behind.
     public static Redo Needed(ImportSettings a, ImportSettings b) =>
         a.Target != b.Target || a.MadeFrom != b.MadeFrom || a.KeepColours != b.KeepColours || a.PlayAsColours != b.PlayAsColours
-        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || a.Hang != b.Hang || a.SkirtStill != b.SkirtStill || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) || !Same(a.PartFixes, b.PartFixes) ? Redo.Fit
+        || a.N64Proportions != b.N64Proportions || a.Size != b.Size || a.Hang != b.Hang || a.SkirtStill != b.SkirtStill || a.FileShading != b.FileShading || !Same(a.Bones, b.Bones) || !Same(a.FlatDetail, b.FlatDetail) || !Same(a.PartFixes, b.PartFixes) ? Redo.Fit
         : a.GameWeights != b.GameWeights || a.Physics != b.Physics || !Same(a.Parts, b.Parts) || !Same(a.Corrections, b.Corrections) || !Same(a.HandOffsets, b.HandOffsets) || !Same(a.HandTurns, b.HandTurns) ? Redo.Skeleton
         : Redo.Nothing;
 
@@ -132,6 +134,7 @@ public sealed record ImportSettings
         PartFixes = PartFixes.Count > 0 ? new(PartFixes) : null,
         Tunics = Tunics.Count > 0 ? new(Tunics) : null,
         Size = plan.Size is { } sz ? Rig.ImportFit.Word(sz) : null, SizeChosen = SizeChosen ? true : null,
+        FileShading = FileShading ? null : false,
         SkirtStill = SkirtStill ? true : Physics && OotModStudio.Import.Physics.HairStrands.On ? false : null, Hang = Hang, Hung = plan.Hanging is { Hung: true } ? true : null,
     };
 
@@ -151,7 +154,7 @@ public sealed record ImportSettings
     {
         Target = target, MadeFrom = s.Nothing ? null : s.MadeFrom, Triangles = s.Triangles, Quality = s.Quality, KeepHead = s.KeepHead,
         GameWeights = s.WeightsFollowFile == true ? null : s.GameWeights,
-        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size), SizeChosen = s.SizeChosen == true, Hang = s.Hang, SkirtStill = s.SkirtStill == true,
+        KeepColours = s.KeepColours, PlayAsColours = s.PlayAsColours ?? false, N64Proportions = s.N64Proportions, Size = Rig.ImportFit.Parse(s.Size), SizeChosen = s.SizeChosen == true, Hang = s.Hang, SkirtStill = s.SkirtStill == true, FileShading = s.FileShading ?? true,
         Physics = s.Physics ?? true, Voice = s.Voice ?? true,
         FlatDetail = s.FlatDetail ?? [],
         // the window's own ticks; a record without them: what was left out, and what wasn't

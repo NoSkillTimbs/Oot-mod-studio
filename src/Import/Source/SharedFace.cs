@@ -14,6 +14,9 @@ static partial class SharedFace
     [GeneratedRegex(@"mouth|tongue|gum", RegexOptions.IgnoreCase)] private static partial Regex Mouth();
     [GeneratedRegex(@"(^|_)eyes?(ball)?(_?\d*)$", RegexOptions.IgnoreCase)] private static partial Regex Eye();
 
+    /// A see-through layer over the eye: without a picture it is left out, so none is looked for.
+    public static bool LeftOut(string name) => Layer().IsMatch(name);
+
     /// A look for a material that names no picture there is; one that isn't of the face stays as it is.
     public static void Fill(SourceMaterial m, string name)
     {

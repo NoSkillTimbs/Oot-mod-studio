@@ -12,18 +12,21 @@ namespace OotModStudio.Import.Rig;
 ///    body part it touches, and the thing rides there;
 ///  * the same, parked on the floor or away from the body: left out;
 ///  * on no useful bone and not touching the body: left out;
+///  * thin pieces that stand beside the head, which its own game slides in for some camera angles: left out;
 ///  * held in a hand, when the game puts its own things there (Link, an enemy), or as long as a blade or a pole is: left out.
 /// What is left out keeps its line in the Parts list with the reason (<see cref="SourceModel.LooseParts"/>); a tick brings it back.
 public static class PropParts
 {
     public const string SecondHands = "a second pair of hands beside the arms, for one move of its own game";
     public const string EyeShell = "the clear skin of an eye: black in this file, it would hide the painted eye under it";
+    public const string EyeCover = "a piece of skin over the eyes, which its own game shows in some expressions only";
     public const string Marks = "a layer of marks (dirt, damage) whose texture isn't in the download";
     public const string Shine = "a layer of shine over the same surface (black and white), which the game draws itself";
     public const string Shut = "eyelids made shut, covering the eyes";
     public const string Double = "a crude copy of the whole body (for its shadow), not a part to see";
     public const string Effect = "an effect (a glow, sparks), not part of the body";
     public const string Spare = "a spare piece the model was made with, not meant to be seen";
+    public const string Slid = "spare pieces the original game slides in";
     public const string Parked = "not attached to the body", Floating = "floats beside the body", Held = "held in the hand", Card = "a flat card (a shadow or an effect), not part of the body", Variant = "another expression or pose of a part that is there";
     static readonly Regex Expression = new(@"_VIS|(eye|mouth|face|lip|brow)s?_?\d|blink|normal|nomal|neutral|damage|kusen|talk|ouch|smile|angry|anger|laugh|wink|closed?|lip_?sync|ripsink|expression|nigiri|fist|(^|_)(gu|pa|fun)(_|$)", RegexOptions.IgnoreCase);
     static readonly Regex Plain = new(@"normal|nomal|neutral|default|FaceN(_|$)|(^|_)pa(_|$)|open|idle|wait", RegexOptions.IgnoreCase);
@@ -144,6 +147,7 @@ public static class PropParts
         Variants(src, notes, hi.Y - lo.Y);
         OtherForm(src, s2t); OtherHair(src); Shines(src); ShutLids(src);
         Cards(src);
+        if (knows) SlidIn(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Head"; }, hi.Y - lo.Y);
         Banners(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Waist"; }, Body, hi.Y - lo.Y);
         var body = new List<(Vector3 P, int Bone)>();   // the body's own corners, with the bone they follow
 
@@ -245,6 +249,81 @@ public static class PropParts
         return Said(src, notes);
     }
 
+    /// "Hair_Add_bigL1_", "add_hair_base": "add" as a word of its own ("hair_FaddA1_" is a lock worn on the forehead).
+    static readonly Regex Added = new("(?<![A-Za-z])(?i:add|spare)(?![a-z])");
+
+    /// Strands and dashes that stand in the air beside the head, which Guilty Gear Strive moves onto it for some camera angles.
+    /// They are pieces of the head's own mesh, and the shoulders or a hat may touch them, so they aren't found as floating.
+    /// Two ways to know them, and what fits neither stays:
+    ///  * hung on a joint named "add" or "spare", and clear of all else on the head; the same strand made a size bigger goes
+    ///    along though a hat cuts through it. An added lock that is worn touches the head;
+    ///  * without such a name: thin, clear of the whole model, further out than anything the head wears, and with its mirror
+    ///    image on the other side. Ear-rings hang close, tails and ribbons touch or are the widest thing there, a halo is one.
+    static void SlidIn(SourceModel src, Func<int, bool> head, float tall)
+    {
+        const int K = MeshData.MaxInfluences; if (!(tall > 0)) return;
+        float near = 0.008f * tall, far = 0.02f * tall, step = 0.005f * tall;
+        bool[] onHead = [.. src.Bones.Select((_, b) => head(b))]; if (!onHead.Contains(true)) return;
+        string? Stem(int b) { for (int c = 0; b >= 0 && onHead[b] && c++ < 64; b = src.Bones[b].Parent) if (Added.Match(src.Bones[b].Name) is { Success: true } a) return src.Bones[b].Name[..(a.Index + a.Length)]; return null; }
+        string?[] stem = [.. src.Bones.Select((_, b) => Stem(b))];
+        var all = new List<(int Mesh, List<int> Tris, string? Stem, Vector3 Lo, Vector3 Hi, List<Vector3> At)>(); var rest = new List<Vector3>();
+        for (int i = 0; i < src.Meshes.Count; i++)
+        {
+            var m = src.Meshes[i]; if (src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) || src.HiddenInFile.Contains(src.ObjectOf(m.Name))) continue;
+            bool skinned = m.Weights.Length >= m.VertexCount * K;
+            foreach (var p in Islands(m))
+            {
+                float sum = 0, on = 0; var by = new Dictionary<string, float>();
+                if (skinned) foreach (int t in p) for (int c = 0; c < 3; c++) for (int k = 0; k < K; k++)
+                {
+                    long v = m.Indices[t * 3 + c] * (long)K + k; float w = m.Weights[v]; int b = m.BoneIndices[v]; if (w <= 0 || b < 0 || b >= onHead.Length) continue;
+                    sum += w; if (onHead[b]) on += w; if (stem[b] is { } s) by[s] = by.GetValueOrDefault(s) + w;
+                }
+                var at = p.SelectMany(t => Over(m, t)).ToList();
+                if (!(sum > 0) || on < 0.9f * sum) { rest.AddRange(at); continue; }
+                all.Add((i, p, by.Where(x => x.Value > 0.9f * sum).Select(x => x.Key).FirstOrDefault(), at.Aggregate(Vector3.Min), at.Aggregate(Vector3.Max), at));
+            }
+        }
+        // points all over a triangle: a hat's are big
+        IEnumerable<Vector3> Over(MeshData m, int t)
+        {
+            Vector3 a = m.Positions[m.Indices[t * 3]], b = m.Positions[m.Indices[t * 3 + 1]] - a, c = m.Positions[m.Indices[t * 3 + 2]] - a;
+            int n = Math.Clamp((int)MathF.Ceiling(MathF.Max(b.Length(), MathF.Max(c.Length(), (b - c).Length())) / step), 1, 40);
+            for (int u = 0; u <= n; u++) for (int v = 0; u + v <= n; v++) yield return a + b * ((float)u / n) + c * ((float)v / n);
+        }
+        bool Clear(int i, IEnumerable<Vector3> of, float gap)
+        {
+            Vector3 g = new(gap), lo = all[i].Lo - g, hi = all[i].Hi + g; var by = of.Where(q => q.X >= lo.X && q.Y >= lo.Y && q.Z >= lo.Z && q.X <= hi.X && q.Y <= hi.Y && q.Z <= hi.Z).ToList();
+            return by.Count == 0 || !all[i].At.Any(p => by.Any(q => Vector3.DistanceSquared(p, q) < gap * gap));
+        }
+        var ids = Enumerable.Range(0, all.Count).ToList(); var named = ids.Where(i => all[i].Stem != null).ToList(); var worn = ids.Except(named).ToList(); if (worn.Count == 0) return;
+        var wornAt = worn.SelectMany(i => all[i].At).ToList(); var off = named.Where(i => Clear(i, wornAt, near)).ToHashSet();
+        foreach (int i in named.Where(i => !off.Contains(i)).ToList())
+            if (off.Any(o => all[o].Stem == all[i].Stem && all[o].Tris.Count == all[i].Tris.Count && MathF.Abs(all[o].Lo.Y + all[o].Hi.Y - all[i].Lo.Y - all[i].Hi.Y) < far)) off.Add(i);
+
+        float mid = src.Bones.Select((b, i) => (b, i)).First(x => onHead[x.i]).b.BindWorld.Translation.X;
+        bool Thin(int i) { var d = all[i].Hi - all[i].Lo; float[] s = [d.X, d.Y, d.Z]; Array.Sort(s); return s[2] < 0.2f * tall && s[1] < 0.25f * s[2]; }
+        bool Twins(int i, int o) => i != o && Math.Abs(all[i].Tris.Count - all[o].Tris.Count) <= 0.1f * all[i].Tris.Count && Vector3.Distance(all[i].Lo, new(2 * mid - all[o].Hi.X, all[o].Lo.Y, all[o].Lo.Z)) < near && Vector3.Distance(all[i].Hi, new(2 * mid - all[o].Lo.X, all[o].Hi.Y, all[o].Hi.Z)) < near;
+        var thin = worn.Where(Thin).ToList(); var maybe = thin.Where(i => thin.Any(o => Twins(i, o))).ToHashSet();
+        for (bool more = maybe.Count > 0; more && maybe.Count > 0;)
+        {
+            var kept = ids.Where(i => !maybe.Contains(i) && !off.Contains(i)).SelectMany(i => all[i].At).ToList(); if (kept.Count == 0) { maybe.Clear(); break; }
+            float wide = kept.Max(p => MathF.Abs(p.X - mid)); var on = maybe.Where(i => MathF.Max(all[i].Lo.X - mid, mid - all[i].Hi.X) < wide || !Clear(i, kept, far) || !Clear(i, rest, far)).ToList();
+            on.AddRange(maybe.Except(on).Where(i => !maybe.Except(on).Any(o => Twins(i, o))).ToList()); maybe.ExceptWith(on); more = on.Count > 0;
+        }
+        off.UnionWith(maybe); if (off.Count == 0) return;
+        // one line in the Parts list, whatever meshes they were in
+        var cut = off.GroupBy(i => all[i].Mesh).OrderBy(g => g.Key).Select(g => (Mesh: g.Key, Tris: g.SelectMany(i => all[i].Tris).ToHashSet())).ToList(); string? part = null;
+        foreach (var o in cut.GroupBy(c => src.ObjectOf(src.Meshes[c.Mesh].Name)).ToList())
+            if (o.Sum(c => c.Tris.Count) == src.Meshes.Where(m => src.ObjectOf(m.Name) == o.Key).Sum(m => m.TriangleCount)) { part ??= o.Key; foreach (var (mesh, _) in o) src.PartObject[src.Meshes[mesh].Name] = part; }
+            else foreach (var (mesh, tris) in o)
+            {
+                string own = OwnPart(src, mesh, tris); part ??= own;
+                foreach (var m in src.Meshes.Where(m => src.ObjectOf(m.Name) == own).ToList()) src.PartObject[m.Name] = part;
+            }
+        src.LooseParts[part!] = Slid;
+    }
+
     /// A part with the whole body's outline and under a quarter of its triangles, lying on it all over: the shape a game
     /// casts its shadow with. Drawn, it hides the model.
     static void Doubles(SourceModel src)
@@ -333,7 +412,7 @@ public static class PropParts
     }
 
     /// A mesh's triangles, piece by piece: those that share a corner's place.
-    static List<List<int>> Islands(MeshData m)
+    internal static List<List<int>> Islands(MeshData m)
     {
         var id = new Dictionary<Vector3, int>(); int Id(uint v) => id.TryGetValue(m.Positions[v], out int i) ? i : id[m.Positions[v]] = id.Count;
         var ids = m.Indices.Select(Id).ToArray(); var up = Enumerable.Range(0, id.Count).ToArray(); int Root(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }
@@ -538,6 +617,7 @@ public static class PropParts
             else foreach (var m in o.Where(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet).ToList())
                 src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Marks;
         foreach (var (i, tris) in EyeShells.Of(src)) if (!src.LooseParts.ContainsKey(src.ObjectOf(src.Meshes[i].Name))) src.LooseParts[OwnPart(src, i, tris)] = EyeShell;
+        foreach (var (i, tris) in EyeCovers.Of(src)) src.LooseParts[OwnPart(src, i, tris)] = EyeCover;
         static Vector3 Span(IEnumerable<MeshData> l) { Vector3 a = new(float.MaxValue), b = new(float.MinValue); foreach (var m in l) foreach (var p in m.Positions) { a = Vector3.Min(a, p); b = Vector3.Max(b, p); } return b - a; }
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)).Where(o => !src.LooseParts.ContainsKey(o.Key)).ToList())
             if (o.Sum(m => m.TriangleCount) <= 4 && src.Meshes.Any(m => m.TriangleCount > 4) && Span(o).Length() > Span(src.Meshes.Where(m => src.ObjectOf(m.Name) != o.Key)).Length())

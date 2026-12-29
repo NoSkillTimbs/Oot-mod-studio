@@ -118,7 +118,7 @@ public static class ModInspector
         // code-patch-only mods: an exefs/ folder with no romfs/ next to it
         foreach (var ex in Directory.EnumerateDirectories(root, "exefs", SearchOption.AllDirectories))
         {
-            if (usedExefs.Contains(Path.GetFullPath(ex))) continue;
+            if (usedExefs.Contains(Path.GetFullPath(ex)) || Kept(ex, root)) continue;
             var v = new ModVariant { Name = OptionName(ex, root), RomfsDir = "" };
             AddExefs(v, ex);
             if (v.ExefsFiles.Count > 0) pkg.Variants.Add(v);
@@ -264,13 +264,14 @@ public static class ModInspector
     }
 
     /// The files in a .7z / .rar (7-Zip's listing): name ('/' separated) and size. Null when 7-Zip isn't installed.
-    public static List<(string Name, long Size)>? List7z(string archive)
+    /// <param name="limit">7-Zip is stopped after this long, and the answer is null; null: as long as it takes</param>
+    public static List<(string Name, long Size)>? List7z(string archive, TimeSpan? limit = null)
     {
         var exe = SevenZip();
         if (exe == null) return null;
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "l", "-slt", "-ba", "-p" + NoPassword, archive }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
+        using var p = Process.Start(psi)!; using var stop = Stop(p, limit);
         string text = p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
         p.WaitForExit();
         if (p.ExitCode != 0) return null;
@@ -288,6 +289,39 @@ public static class ModInspector
         return list;
     }
 
+    /// Ends a program that takes longer than its time.
+    static System.Threading.Timer? Stop(Process p, TimeSpan? limit) => limit is not { } t ? null
+        : new(_ => { try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }, null, t > TimeSpan.Zero ? t : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+
+    /// What an archive holds by its list alone: nothing is unpacked for it (a .tar.gz only names its .tar).
+    internal static List<(string Name, long Size)>? ListOnly(string archive, TimeSpan limit)
+    {
+        using (var f = File.OpenRead(archive)) if (f.ReadByte() != 'P' || f.ReadByte() != 'K') return List7z(archive, limit);
+        using var z = Containers.ZipNames.Open(archive);
+        return [.. z.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => (e.FullName.Replace('\\', '/'), e.Length))];
+    }
+
+    /// Unpacks just the files of these names (as <see cref="ListOnly"/> gives them) into <paramref name="dest"/>, without their
+    /// folders: no name in the archive can lead out of it.
+    internal static void ExtractSome(string archive, IReadOnlyList<string> names, string dest, TimeSpan limit)
+    {
+        bool zip; using (var f = File.OpenRead(archive)) zip = f.ReadByte() == 'P' && f.ReadByte() == 'K';
+        if (zip)
+            try
+            {
+                using var z = Containers.ZipNames.Open(archive);
+                foreach (var e in z.Entries.Where(e => names.Contains(e.FullName.Replace('\\', '/'))))
+                    if (Path.GetFileName(e.FullName) is { Length: > 0 } leaf && leaf.IndexOfAny(Path.GetInvalidFileNameChars()) < 0) System.IO.Compression.ZipFileExtensions.ExtractToFile(e, Path.Combine(dest, leaf), true);
+                return;
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException && SevenZip() != null) { }
+        var psi = new ProcessStartInfo(SevenZip() ?? throw new InvalidOperationException("7-Zip isn't installed")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "e", "-o" + dest, "-y", "-bso0", "-bsp0", "-spd", "-p" + NoPassword, "--", archive }.Concat(names.Select(n => n.Replace('/', '\\')))) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!; using var stop = Stop(p, limit);
+        string err = p.StandardError.ReadToEnd(); p.StandardOutput.ReadToEnd(); p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"7-Zip couldn't extract from {Path.GetFileName(archive)}: {err.Trim()}");
+    }
+
     /// Given to 7-Zip so it says an archive is locked instead of waiting for someone to type.
     const string NoPassword = "-none-";
 
@@ -303,6 +337,10 @@ public static class ModInspector
         if (p.ExitCode != 0) throw new InvalidOperationException($"7-Zip couldn't extract {Path.GetFileName(archive)}: {err.Trim()}");
     }
 
+    /// Inside what the studio keeps beside a mod of its own (earlier copies of its files, what a swap replaced): never a mod to import.
+    static bool Kept(string dir, string root) =>
+        Path.GetRelativePath(root, dir).Split(Path.DirectorySeparatorChar).Any(p => p.Equals(Backups.FolderName, StringComparison.OrdinalIgnoreCase) || p.Equals(OotModStudio.Import.Swap.SwapRestore.StoreFolder, StringComparison.OrdinalIgnoreCase));
+
     /// Every romfs root in the package, named by the folder that holds it. Recognises romfs/ folders at any depth
     /// (Atmosphere contents/&lt;tid&gt;/romfs, Eden/yuzu load/&lt;tid&gt;/&lt;mod&gt;/romfs, Ryujinx mods/contents/&lt;tid&gt;/&lt;mod&gt;/romfs)
     /// and folders that hold game folders directly (Model/, Pack/ …).
@@ -311,6 +349,7 @@ public static class ModInspector
         var found = new List<(string, string)>();
         void Walk(string d, int depth)
         {
+            if (Kept(d, root)) return;
             if (Path.GetFileName(d).Equals("romfs", StringComparison.OrdinalIgnoreCase)) { found.Add((OptionName(d, root), d)); return; }
             var subs = Directory.GetDirectories(d);
             if (subs.Any(s => GameFolders.Contains(Path.GetFileName(s), StringComparer.OrdinalIgnoreCase)) && !subs.Any(s => Path.GetFileName(s).Equals("romfs", StringComparison.OrdinalIgnoreCase)))

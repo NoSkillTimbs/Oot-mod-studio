@@ -70,6 +70,11 @@ public static class TextureNaming
             foreach (var s in r.Slots.Where(s => s.Source == SlotSource.Normal && r.Normal != null))
                 s.TextureName = Name("nrm:" + r.Normal!.Hash, Own(r, s), "_Nrm", n => new TextureWrite(n, r.Normal, null, null, false, Alpha: Preview.Transparency.Solid));
 
+        // 1d) its folds and roughness
+        foreach (var r in written)
+            foreach (var s in r.Slots.Where(s => s.Source == SlotSource.Shading && s.Picture != null))
+                s.TextureName = Name("shd:" + s.Picture!.Hash, Own(r, s), Suffix(s.Sampler, Own(r, s)), n => new TextureWrite(n, s.Picture, null, null, false, Alpha: Preview.Transparency.Solid));
+
         // 2) neutral maps, then the made-from maps, most important first
         foreach (var r in written)
             foreach (var s in r.Slots.Where(s => s.Source == SlotSource.Neutral && s.Neutral != NeutralMap.Average))

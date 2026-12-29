@@ -27,6 +27,13 @@ public sealed partial class ImportScreen
             Note.Text = NoteFor(romfs);
         }
         public static string NoteFor(string? romfs) => romfs == null ? "Only what is in the file is used." : "Its textures, colour settings, transparency and voice are used.";
+        const string OwnPictures = "Its cloth and voice are used; the model keeps its own pictures.", SomePictures = "Its pictures are used only on the parts made from it.";
+        /// What the fit took of the character's pictures (<see cref="Import.Materials.MaterialPlan.OwnPictures"/>).
+        public void ShowUse(bool? own)
+        {
+            if (Romfs != null && own != false) Note.Text = own == true ? OwnPictures : SomePictures;
+            else if (Note.Text is OwnPictures or SomePictures) Note.Text = NoteFor(Romfs);
+        }
         public event Action? Changed;
         public void RaiseChanged() => Changed?.Invoke();
     }
@@ -90,6 +97,7 @@ public sealed partial class ImportScreen
     void ShowMaterials(ImportPlan plan)
     {
         var panel = _materials;
+        _madeFrom.ShowUse(plan.Materials.OwnPictures);
         panel.SuspendLayout();
         foreach (Control c in panel.Controls.Cast<Control>().ToList()) c.Dispose();
         panel.Controls.Clear();

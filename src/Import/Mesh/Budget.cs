@@ -56,8 +56,59 @@ public sealed record BudgetIssue(BudgetSeverity Severity, string Message)
     public override string ToString() => $"[{Severity}] {Message}";
 }
 
+/// A figure's triangles by what they are for: small face details (<paramref name="HeadDetails"/> of them on the head), the
+/// head without its hair, hair, and the rest.
+public sealed record FigureParts(int Details, int HeadDetails, int Head, int Hair, int Rest)
+{
+    public int Total => Details + Head + Hair + Rest;
+}
+
 public static class Budget
 {
+    /// The triangles a head keeps, eyes and lashes counted in. The game's own face has about 4,500 with eyes, lashes and teeth
+    /// on top; a face reduced like the clothes breaks up into patches, and it is what one looks at.
+    public const int HeadTriangles = 12_000;
+    /// The share of its triangles hair keeps where the total has room: strands thinned further come apart.
+    public const float HairShare = 0.6f;
+
+    static double HeadDue(FigureParts p) => Math.Min(p.Head, HeadTriangles - Math.Min(p.HeadDetails, HeadTriangles / 2));
+
+    /// The rest's due at an even share: also the quarter of the head's triangles that went to it while both were reduced together
+    /// (ReduceOptions.BalancedFloor), or clothes would come out coarser for the head's sake.
+    static double RestDue(FigureParts p, double even) => Math.Min(p.Rest, (p.Rest + 0.25 * p.Head) * even);
+
+    /// The share of its triangles a part has when a figure of <paramref name="p"/> is reduced evenly to <paramref name="total"/>.
+    static double Even(FigureParts p, int total) => Math.Clamp((total - p.Details) / (double)Math.Max(1, p.Total - p.Details), 0, 1);
+
+    /// The game-like total: the clothes and body get what the replaced character's count gives them, and what the head and the
+    /// hair keep beyond that comes on top, up to twice the count (the "High" preset).
+    public static int GameLike(ModelBudget b, FigureParts p)
+    {
+        int even = Math.Min(p.Total, b.RecommendedTriangles);
+        if (even >= p.Total) return p.Total;
+        double r = Even(p, even), total = p.Details + Math.Max(p.Head * r, HeadDue(p)) + p.Hair * Math.Max(r, HairShare) + RestDue(p, r);
+        return Math.Min(p.Total, Math.Clamp((int)Math.Ceiling(total), even, Math.Max(even, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * 2))));
+    }
+
+    /// How a total is given out (the details keep all theirs): the head first, up to half of a small total; then the rest keeps
+    /// what it has in a game-like model, and hair gets its share as far as there is room. What a larger total has beyond the
+    /// game-like one goes to all three alike, by what each still lacks.
+    public static (int Head, int Hair, int Others) Share(ModelBudget b, FigureParts p, int total)
+    {
+        if (total >= p.Total) return (p.Head, p.Hair, p.Rest);
+        int game = GameLike(b, p);
+        if (total > game)
+        {
+            var s = Share(b, p, game); double more = (total - game) / (double)(p.Total - game);
+            int h = s.Head + (int)((p.Head - s.Head) * more), w = s.Hair + (int)((p.Hair - s.Hair) * more);
+            return (h, w, Math.Clamp(total - p.Details - h - w, 0, p.Rest));
+        }
+        double free = Math.Max(1, total - p.Details), like = Even(p, Math.Min(total, b.RecommendedTriangles)), rest = RestDue(p, like);
+        double head = Math.Max(p.Head * like, Math.Min(HeadDue(p), Math.Max(free / 2, free - p.Hair * like - rest)));
+        double left = Math.Max(0, free - head);
+        double hair = Math.Max(Math.Min(p.Hair * like, left * p.Hair / Math.Max(1, p.Hair + p.Rest)), Math.Min(p.Hair * HairShare, left - rest));
+        return ((int)head, (int)hair, Math.Max(0, (int)(free - (int)head - (int)hair)));
+    }
 
     public static ModelBudget For(ModelStats target)
     {
@@ -126,16 +177,17 @@ public static class Budget
     }
 
     /// Slider presets. Each is capped by the source (nothing is ever subdivided).
-    public static IReadOnlyList<(string Name, int Triangles, string Note)> Tiers(ModelBudget b, int sourceTriangles)
+    /// With <paramref name="figure"/> the first one has the head's and hair's own detail in it (<see cref="GameLike"/>).
+    public static IReadOnlyList<(string Name, int Triangles, string Note)> Tiers(ModelBudget b, int sourceTriangles, FigureParts? figure = null)
     {
         int src = Math.Max(1, sourceTriangles);
-        int game = Math.Min(src, b.RecommendedTriangles);
+        int even = Math.Min(src, b.RecommendedTriangles), game = figure == null ? even : Math.Clamp(GameLike(b, figure), even, src);
         int high = Math.Min(src, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * 2));
         int ultra = Math.Min(src, b.HardMaxTriangles);
         string Pct(int t) => src > t ? $"{100.0 * t / src:F0}% of the source" : "the full source";
         return
         [
-            ("Game-like", game, $"About the vanilla {b.TargetModel} ({b.VanillaTriangles:N0} triangles); {Pct(game)}. Safest for performance and memory."),
+            ("Game-like", game, $"About the vanilla {b.TargetModel} ({b.VanillaTriangles:N0} triangles){(game > even ? $", with {game - even:N0} more for the head and hair" : "")}; {Pct(game)}. Safest for performance and memory."),
             ("High", high, $"2x vanilla; {Pct(high)}. Fine for one character on screen."),
             ("Ultra", ultra, $"Up to {b.HardMaxTriangles:N0}, the size of the game's largest character (Ganon, {VanillaLimits.LargestCharacterTriangles:N0}); {Pct(ultra)}. " +
                              "Expect slowdowns where many characters are loaded."),

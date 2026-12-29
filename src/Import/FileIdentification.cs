@@ -290,17 +290,25 @@ public static class FileIdentification
         // a pack of one hat: the hat, not the fireball beside it
         bool hat = Item.Headwear.Named(full); bool Hat((string Name, long Size) m) => hat && Item.Headwear.Named(m.Name);
         var pick = models.OrderByDescending(Hat).ThenBy(m => Extra(m.Name)).ThenBy(m => Source.ModelPieces.Rank(m.Name)).ThenByDescending(Dressed).ThenByDescending(m => m.Size).ThenBy(m => m.Name.Length).First();
+        // outfits by number ("pl026_cos00_00" to "cos05_00"): the normal one, not the one with the biggest wings
+        bool plain = false;
+        if (Outfit(pick.Name) is { } o && models.Where(m => m.Size >= 0.15 * most && Ext(m.Name).Equals(Ext(pick.Name), StringComparison.OrdinalIgnoreCase) && !Extra(m.Name) && Source.ModelPieces.Rank(m.Name) == 0
+                && Outfit(m.Name) is { } x && x.Who.Equals(o.Who, StringComparison.OrdinalIgnoreCase)).OrderBy(m => Outfit(m.Name)!.Value.Number).ThenBy(m => m.Name.Length).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 1 } row)
+        { plain = row[0].Name != pick.Name; pick = row[0]; }
         // one folder per outfit, the same file name in each: the first outfit, not whichever file is the biggest
         if (pick.Name.IndexOf('/') is > 0 and var cut)
             pick = models.Where(m => m.Name.IndexOf('/') is > 0 and var c && m.Name.AsSpan(c).SequenceEqual(pick.Name.AsSpan(cut)) && m.Size > 0.5 * pick.Size).MinBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
         string inner = inFolder ? System.IO.Path.Combine(full, pick.Name.Replace('/', System.IO.Path.DirectorySeparatorChar)) : pick.Name;
         string where = inFolder ? "folder" : "archive";
         string why = $"the {where} has no romfs/ or exefs/ and holds the model {System.IO.Path.GetFileName(pick.Name)}"
-                     + (models.Count > 1 ? $" (the largest of {models.Count})" : "");
+                     + (models.Count > 1 ? plain ? $" (the first outfit of {models.Count} models)" : $" (the largest of {models.Count})" : "");
         // a folder's animation-only file goes to the animation import too
         if (inFolder && AnimationOnly(inner) is { } anim) return new(full, FileKind.SourceAnimation, why + "; " + anim, [], inner);
         return new(full, FileKind.SourceModel, why, inFolder ? CompanionFiles(inner).Select(c => c.Source).ToList() : [], inner);
     }
+
+    /// Whose outfit a file is and which one, by "cos" and a number in its name ("pl026_cos04_00": pl026_cos, 4).
+    internal static (string Who, int Number)? Outfit(string n) => Regex.Match(System.IO.Path.GetFileNameWithoutExtension(n), @"^(?<who>(.*[_\- .])?cos(tume)?)_?(?<n>\d{2})(_\d+)*$", RegexOptions.IgnoreCase) is { Success: true } m ? (m.Groups["who"].Value, int.Parse(m.Groups["n"].Value)) : null;
 
     /// A weapon, an effect, a missile: a model that goes with a character, by its name or folder.
     internal static bool IsExtra(string n) => System.Text.RegularExpressions.Regex.IsMatch(n, @"(^|[/_\-. ])(eff(ect)?s?\d*|synchro|particles?|weapons?|wpn|wep\d*|shot|missile|fireball|punch)([/_\-. ]|$)|/(Eff|Wpn)[A-Z]|_eff\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -419,7 +427,7 @@ public static class FileIdentification
             foreach (var p in pieces) { Add(p); foreach (var r in References(p)) Add(System.IO.Path.Combine(dir, r)); }
             foreach (var p in Source.ModelPieces.NamesBeside(model)) Add(p);
             // a file the importer can't read, whose twin in another format it reads instead
-            if (Source.ModelImporter.TooOld(model) && Source.ModelImporter.CopyOf(model) is { } twin) { Add(twin); foreach (var r in References(twin)) Add(System.IO.Path.Combine(dir, r)); }
+            if (Source.ModelImporter.CopyOf(model) is { } twin && (Source.ModelImporter.TooOld(model) || Source.ModelImporter.Damaged(model))) { Add(twin); foreach (var r in References(twin)) Add(System.IO.Path.Combine(dir, r)); }
             // a rip that keeps its pictures beside the model's folder (Mesh\x.fbx, Material\Color01\x_base.dds), and the files that
             // say which part wears which: the importer finds them there, and in the same place under the copy
             bool pictures = list.Any(f => IsImageFile(f.Item1));

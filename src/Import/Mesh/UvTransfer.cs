@@ -67,7 +67,7 @@ public static class UvTransfer
     }
 
     /// Game triangles bucketed in a 1 cm grid.
-    sealed class TriangleGrid
+    internal sealed class TriangleGrid
     {
         const float Cell = 0.01f;
         readonly List<(Vector3 A, Vector3 B, Vector3 C, Vector2 Ua, Vector2 Ub, Vector2 Uc)> _tris = [];

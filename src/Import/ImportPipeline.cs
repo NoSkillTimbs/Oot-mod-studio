@@ -92,7 +92,7 @@ public sealed class ImportPlan
     /// Decides the materials again with these parts bending, and gives them the shading data of the material they borrow then.
     internal Action<IReadOnlySet<string>>? Bend { get; set; }
     public int SourceTriangles => Fitted.Meshes.Where(Included).Sum(m => m.TriangleCount);
-    public IReadOnlyList<(string Name, int Triangles, string Note)> Tiers => Mesh.Budget.Tiers(Budget, SourceTriangles);
+    public IReadOnlyList<(string Name, int Triangles, string Note)> Tiers => Mesh.Budget.Tiers(Budget, SourceTriangles, ImportPipeline.Figure(this));
 }
 
 public sealed class ImportOutput
@@ -201,7 +201,7 @@ public static class ImportPipeline
                                      bool keepProportions = false, RigFitter.Options? fitOptions = null, ImportPlan? like = null)
     {
         if (source != null) source.BoneChoice = s.Bones;
-        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null, hang: s.Hang);
+        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null, hang: s.Hang, fileShading: s.FileShading);
         s.ApplyTo(plan);
         return plan;
     }
@@ -223,7 +223,7 @@ public static class ImportPipeline
     public static ImportPlan Prepare(Studio studio, SourceModel? loaded, string sourceFile, string romfsPath, IProgress<(double, string)>? progress = null,
                                      string? madeFrom = null, bool keepFileColors = false, IReadOnlyDictionary<string, bool>? flatDetail = null, bool keepProportions = false, bool playAsColours = false, RigFitter.Options? fitOptions = null, float? n64Proportions = null,
                                      SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null, ImportPlan? like = null,
-                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null, bool? hang = null)
+                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null, bool? hang = null, bool fileShading = true)
     {
         // rigidFit: an item (Item.ItemImport) - the meshes placed and weighted rigidly on the item's own skeleton; no
         // character mapper, no rig fitter, no face step. The colours, materials and shading data go as for a character.
@@ -248,11 +248,11 @@ public static class ImportPipeline
         if (picked != null) src.BoneChoice = picked;
         progress?.Report((0.6, "reading the made-from character's materials"));
         bool same = madeFrom != null && string.Equals(madeFrom, romfsPath, StringComparison.OrdinalIgnoreCase);
-        List<Materials.GameMaterial>? madeMats = null;
+        List<Materials.GameMaterial>? madeMats = null; var madePlain = same ? plain : null;
         if (madeFrom != null)
         {
             if (same) madeMats = targetMats;
-            else if (studio.Vanilla?.Read(madeFrom) is { } mraw) madeMats = Materials.GameMaterial.Read(studio.Game.Decompress(mraw, madeFrom));
+            else if (studio.Vanilla?.Read(madeFrom) is { } mraw) madeMats = Materials.GameMaterial.Read(madePlain = studio.Game.Decompress(mraw, madeFrom));
             else throw new FileNotFoundException($"The made-from character {madeFrom} isn't in the game dump.");
         }
         Materials.TextureOwners owners;
@@ -384,17 +384,24 @@ public static class ImportPipeline
         tShapes.Dispose();
         var imageCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Materials.RgbaImage?>(StringComparer.Ordinal);
         IReadOnlySet<string> bending = new HashSet<string>(); IReadOnlyDictionary<string, bool>? flatNow = null;
+        // is it made from her, or does it only borrow from her? (a swap is her)
+        IReadOnlySet<string> ownLayout = new HashSet<string>();
+        if (madePlain != null && !(RigFitter.IsGameModel(src) && string.Equals(src.File, madeFrom, StringComparison.OrdinalIgnoreCase)))
+            using (ImportTimer.Time("fit/made-from layout"))
+                ownLayout = Materials.MadeFromLayout.Differs(src, fit, madeMats!, (same ? tplShapes : BfresBuilder.ReadShapes(madePlain)).Where(t => t.Mesh.Lods.Count > 0).Select(t => (t.Material, t.Mesh.Mesh)).ToList());
+        // read now, once: the parts take the game's second UVs below. An edit of the same character keeps the game's maps
+        var shading = fileShading && (!same || ownLayout.Count > 0) ? Materials.FileShading.Read(fit.Materials, fit.Meshes) : null;
         Materials.MaterialPlan Resolve(IReadOnlyDictionary<string, bool>? flat) => Materials.MaterialResolver.Resolve(new Materials.ResolveInput
         {
             Bending = bending,
             Materials = fit.Materials, Parts = fit.Meshes, Target = targetMats, MadeFrom = madeMats, MadeFromName = madeFrom == null ? null : System.IO.Path.GetFileName(madeFrom).Split('.')[0],
-            SameCharacter = same,
+            SameCharacter = same, OwnLayout = ownLayout,
             GameImage = n => imageCache.GetOrAdd(n, k => gameTex.Get(k) is { } d ? new Materials.RgbaImage(d.Width, d.Height, d.Rgba) : null),
             GameHas = n => studio.Vanilla?.Exists("Tex/" + n + ".bntx.zs") == true,
             IsCommon = t => owners.IsCommon(t, targetName),
             GameParts = same ? tplShapes.Where(t => t.Mesh.Lods.Count > 0).Select(t => (t.Material, t.Mesh.Mesh)).ToList() : [],
             FlatDetail = flat,
-            PartFixes = partFixes,
+            PartFixes = partFixes, Shading = shading,
         });
         Materials.MaterialPlan materials;
         using (ImportTimer.Time("fit/material resolve")) materials = Resolve(flatNow = flatDetail);
@@ -761,6 +768,7 @@ public static class ImportPipeline
         settings.CutsceneKey = cutHash != null ? cutKey : null; settings.CutsceneHash = cutHash;
         // what the fit did, where the import screen and the command line print a build's notes
         output.Notes.AddRange(plan.Fitted.Notes.Where(n => n.StartsWith("size:", StringComparison.Ordinal) || n.StartsWith("fit report", StringComparison.Ordinal) || n.StartsWith("N64 model reshaped", StringComparison.Ordinal)));
+        output.Notes.AddRange(plan.Materials.Notes);
         if (plan.LeftOut.Count > 0) output.Notes.Add($"left out: {string.Join(", ", plan.LeftOut.OrderBy(x => x, StringComparer.Ordinal))}");
         cancel.ThrowIfCancellationRequested();
         progress = told;
@@ -1016,34 +1024,28 @@ public static class ImportPipeline
         int target = Math.Min(triangles, meshes.Sum(m => m.TriangleCount));
         // distant levels reduced only as far as the target's own (a low-poly model keeps its triangles: Budget.LodRatios)
         var ratios = Mesh.Budget.LodRatios(plan.VanillaStats, target);
-        // small face details (lashes, brows, eyes, teeth) keep every triangle in LOD0: they are thin alpha cards,
-        // and reducing them thins lashes and brows out; the rest of the model is reduced to the remaining budget
-        var details = meshes.Where(m => IsFaceDetail(m, plan.Materials)).ToList();
-        int detailTris = details.Sum(m => m.TriangleCount);
-        if (details.Count == 0 || detailTris >= target / 2) { details.Clear(); detailTris = 0; }
-        // hair gets its own detail levels too: reduced with the body, a body that hardly reduces (a dense imported body)
-        // made every distant level take the whole shortfall from the hair, which folded into a few sheets and vanished
-        // a few metres away (Malon's hair kept 6% at LOD1). Its share of the budget is its share of the triangles.
-        var hair = meshes.Where(m => !details.Contains(m) && IsHair(m.Name, plan.Materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed)).ToList();
-        var body = meshes.Where(m => !details.Contains(m) && !hair.Contains(m)).ToList();
-        if (body.Count == 0) { body = hair; hair = []; }
-        int rest = Math.Max(1, target - detailTris);
-        int hairSrc = hair.Sum(m => m.TriangleCount), bodySrc = body.Sum(m => m.TriangleCount);
-        int hairTarget = hair.Count == 0 ? 0 : Math.Clamp((int)((long)rest * hairSrc / Math.Max(1, hairSrc + bodySrc)), 1, Math.Max(1, rest - 1));
+        var onHead = OnHead(built.Skeleton);
+        var (body, hair, details, figure) = Grouped(meshes, plan.Materials, onHead, target);
+        int detailTris = figure.Details, rest = Math.Max(1, target - detailTris);
+        var due = Mesh.Budget.Share(plan.Budget, figure, target);
+        int hairTarget = hair.Count == 0 ? 0 : Math.Clamp(due.Hair, 1, Math.Max(1, rest - 1));
         int bodyTarget = Math.Max(1, rest - hairTarget);
         var tReduce = ImportTimer.Time("build/reduce + LODs");
         // the distant levels may move the surface by a share of the whole figure's size, and an error on the head (the face:
         // nose, mouth, eyes) counts more there than one on the clothes, also when the figure is one mesh; hair is left out
         var plain = new ReduceOptions { FigureSize = MeshReducer.Diagonal(meshes) };
-        var onHead = built.Skeleton.Bones.Select((_, b) => headBone >= 0 && Under(built.Skeleton, b, headBone)).ToArray();
         var faceFirst = plain.With(x => x.Importance = (m, v) => HeadShare(m, v, onHead) > 0.5f ? HeadCounts : 1);
         // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
         var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios, plain)) : null;
         var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios, faceFirst)) : null;
-        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, faceFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
+        var bodyFirst = faceFirst.With(x => { x.Head = (m, t) => HeadTriangle(m, t, onHead); x.HeadTriangles = due.Head; });
+        var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, bodyFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
         tReduce.Dispose();
+        int At(IEnumerable<LodMesh> of, int k) => of.Sum(l => l.Lods.Count == 0 ? 0 : l.Lods[Math.Min(k, l.Lods.Count - 1)].Length / 3);
+        int headNow = lods.Take(body.Count).Sum(l => Enumerable.Range(0, l.Lods.Count == 0 ? 0 : l.Lods[0].Length / 3).Count(t => HeadTriangle(l.Mesh, t, onHead)));
+        nameNotes.Add($"triangles by level: {string.Join(" / ", Enumerable.Range(0, ratios.Length).Select(k => At(lods, k).ToString("N0")))}; at full detail the head has {headNow:N0} of its {figure.Head:N0}, hair {At(lods.Skip(body.Count).Take(hair.Count), 0):N0} of {figure.Hair:N0}, face details {detailTris:N0}, the rest {At(lods.Take(body.Count), 0) - headNow:N0} of {figure.Rest:N0}");
 
         // 2) which game parts go: everything, or everything but the head (face, eyes, teeth) when asked to keep it
         var tTpl = ImportTimer.Time("build/skeleton template + shapes");
@@ -1248,6 +1250,36 @@ public static class ImportPipeline
         for (int i = v * K; i < (v + 1) * K && i < m.Weights.Length && i < m.BoneIndices.Length; i++) if (m.BoneIndices[i] is var b && b >= 0 && b < marked.Length && marked[b]) on += m.Weights[i];
         return on;
     }
+
+    /// The bones of the head: Head and all that hangs from it.
+    static bool[] OnHead(PreviewModel m) { int head = m.Bone("Head"); return m.Bones.Select((_, b) => head >= 0 && Under(m, b, head)).ToArray(); }
+
+    /// At least half of a triangle's skin weight lies on the head.
+    static bool HeadTriangle(MeshData m, int t, bool[] onHead) =>
+        HeadShare(m, (int)m.Indices[t * 3], onHead) + HeadShare(m, (int)m.Indices[t * 3 + 1], onHead) + HeadShare(m, (int)m.Indices[t * 3 + 2], onHead) >= 1.5f;
+
+    /// A model's parts by how they are reduced to <paramref name="target"/> triangles, and what each group has.
+    /// Small face details (lashes, brows, eyes, teeth) keep every triangle in LOD0: they are thin alpha cards, and reducing
+    /// them thins lashes and brows out; the rest of the model is reduced to the remaining budget.
+    /// Hair gets its own detail levels too: reduced with the body, a body that hardly reduces (a dense imported body) made
+    /// every distant level take the whole shortfall from the hair, which folded into a few sheets and vanished a few metres
+    /// away (Malon's hair kept 6% at LOD1).
+    static (List<MeshData> Body, List<MeshData> Hair, List<MeshData> Details, FigureParts Figure) Grouped(IReadOnlyList<MeshData> meshes, Materials.MaterialPlan materials, bool[] onHead, int target)
+    {
+        var details = meshes.Where(m => IsFaceDetail(m, materials)).ToList();
+        if (details.Sum(m => m.TriangleCount) >= target / 2) details.Clear();
+        var hair = meshes.Where(m => !details.Contains(m) && IsHair(m.Name, materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed)).ToList();
+        var body = meshes.Where(m => !details.Contains(m) && !hair.Contains(m)).ToList();
+        if (body.Count == 0) { body = hair; hair = []; }
+        int Head(List<MeshData> of) => of.Sum(m => Enumerable.Range(0, m.TriangleCount).Count(t => HeadTriangle(m, t, onHead)));
+        int head = Head(body);
+        return (body, hair, details, new(details.Sum(m => m.TriangleCount), Head(details), head, hair.Sum(m => m.TriangleCount), body.Sum(m => m.TriangleCount) - head));
+    }
+
+    /// What a plan's triangles are for, read before the build: the presets' numbers come from it.
+    internal static FigureParts Figure(ImportPlan plan) =>
+        Grouped([.. plan.Fitted.Meshes.Select((m, i) => (m, i)).Where(x => plan.Included(x.m)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial.ElementAtOrDefault(x.i)))],
+                plan.Materials, OnHead(plan.Target), plan.Budget.RecommendedTriangles).Figure;
 
     static bool MostlyUnder(PreviewModel m, MeshData mesh, int ancestor)
     {

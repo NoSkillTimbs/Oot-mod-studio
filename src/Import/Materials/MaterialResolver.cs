@@ -14,6 +14,9 @@ public sealed class ResolveInput
     /// The made-from character's materials; null = "Nothing (made from scratch)".
     public IReadOnlyList<GameMaterial>? MadeFrom { get; init; }
     public string? MadeFromName { get; init; }
+    /// The parts laid out differently from the made-from character's (<see cref="MadeFromLayout"/>): her pictures would land
+    /// in the wrong places on them.
+    public IReadOnlySet<string> OwnLayout { get; init; } = new HashSet<string>();
     /// Made-from character == target character (an edit of Malon onto Malon).
     public bool SameCharacter { get; init; }
     /// Decoded game texture by name, or null when the game doesn't have it.
@@ -31,6 +34,8 @@ public sealed class ResolveInput
     /// Parts that bend once they are built, though the fit left them on one bone: a tail's joints get their bones back only
     /// when its movement is set up.
     public IReadOnlySet<string>? Bending { get; init; }
+    /// The file's shading pictures per material (<see cref="FileShading.Read"/>); null: none, or the user doesn't want them.
+    public IReadOnlyList<FileShading?>? Shading { get; init; }
     /// Image file reader (tests can replace it).
     public Func<string, (RgbaImage? Image, string? Error)> LoadFile { get; init; } = f => (ImageFiles.Load(f, out var e), e);
 }
@@ -54,6 +59,9 @@ public sealed class ResolveInput
 ///   parameters   — colour parameters (ns_param_color*) from the made-from material.
 ///   shading      — hair and skin shaders' colour LUT and transmission/scatter colours the made-from material doesn't
 ///                  give: from the game material whose base colour is nearest the part's (ShadingMatch), not Link's.
+///   own layout   — a part that isn't laid out as the made-from character's (another model that borrows from her): all of
+///                  the above as with "Nothing". Her pictures, their transforms, cut-off and colours fit her UVs only. A
+///                  part with no picture or colour of its own gets the mean of hers.
 ///   same character — each matching game material stays untouched unless the file's image differs or the part was
 ///                  re-UV'd (then flat detail maps, switchable).
 public static class MaterialResolver
@@ -82,14 +90,14 @@ public static class MaterialResolver
         var normals = NormalDirection.ForGame([.. input.Materials.Select(m => m.EmbeddedNormal is { } n ? new RgbaImage(n.W, n.H, n.Rgba) : m.NormalFile != null ? input.LoadFile(m.NormalFile).Image is { } f ? Write.ColourPipeline.FitGame(f, Write.TextureUse.Normal, Write.AlphaUse.Data, Write.ColourPipeline.MaxNormalTexels) : null : null)]);
 
         // ---- per part: its material, and (same character) its detail-map switch
-        var keyOf = new (int Mat, bool Flat, Mesh.PartFix? Fix)[input.Parts.Count];
+        var keyOf = new (int Mat, bool Flat, Mesh.PartFix? Fix, bool Own)[input.Parts.Count];
         var switches = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
         for (int p = 0; p < input.Parts.Count; p++)
         {
             var part = input.Parts[p];
             int mi = Math.Clamp(part.Material, 0, Math.Max(0, input.Materials.Count - 1));
-            bool flat = false;
-            if (input.SameCharacter && input.MadeFrom != null && input.Materials.Count > 0)
+            bool flat = false, own = OwnLayout(input, part, mi, fileImages);
+            if (!own && input.SameCharacter && input.MadeFrom != null && input.Materials.Count > 0)
             {
                 var (m, _) = MatchMadeFrom(input.Materials[mi].Name, [part.Name], input.MadeFrom, null);
                 bool reUv = m == null || IsReUvd(part, input.GameParts.Where(g => g.Material == m.Name).Select(g => g.Mesh).ToList());
@@ -98,20 +106,20 @@ public static class MaterialResolver
             }
             // parts with different choices are different materials (the surface is the mesh's, not the material's)
             var fix = input.PartFixes?.GetValueOrDefault(part.Name) is { } f && f with { Surface = Mesh.SurfaceMode.AsFile } is { IsAutomatic: false } look ? look : null;
-            keyOf[p] = (mi, flat, fix);
+            keyOf[p] = (mi, flat, fix, own);
         }
 
         var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName };
         foreach (var kv in switches) plan.DetailSwitches[kv.Key] = kv.Value;
         foreach (var t in input.Target) plan.Games[t.Name] = t;
-        var index = new Dictionary<(int, bool, Mesh.PartFix?), int>();
+        var index = new Dictionary<(int, bool, Mesh.PartFix?, bool), int>();
         if (input.Materials.Count == 0) return plan;
         for (int p = 0; p < input.Parts.Count; p++)
         {
             if (!index.TryGetValue(keyOf[p], out int at))
             {
                 var parts = Enumerable.Range(0, input.Parts.Count).Where(q => keyOf[q] == keyOf[p]).Select(q => input.Parts[q].Name).ToList();
-                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, keyOf[p].Fix, parts, fileImages[keyOf[p].Mat], warnings);
+                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, keyOf[p].Fix, keyOf[p].Own, parts, fileImages[keyOf[p].Mat], warnings);
                 // what the viewer will show of the borrowed shader: its base colour slot, or the constant it uses
                 var bm = input.Target.First(t => t.Name == r.Borrowed);
                 r.ShowsBaseColour = bm.AlbedoSampler != null && bm.ConstantAlbedo == null;
@@ -119,6 +127,8 @@ public static class MaterialResolver
                     r.ConstantColour = bm.AlbedoParam != null && r.Params.TryGetValue(bm.AlbedoParam, out var pv) && pv.Length >= 12
                         ? new Vector3(BitConverter.ToSingle(pv, 0), BitConverter.ToSingle(pv, 4), BitConverter.ToSingle(pv, 8)) : bc;
                 CarryNormal(r, normals[keyOf[p].Mat]);
+                // (an edit of the same character keeps the game's maps)
+                if ((!input.SameCharacter || keyOf[p].Own) && input.Shading?[keyOf[p].Mat] is { } shading) CarryShading(r, shading, bm, plan.Notes);
                 r.Parts.AddRange(parts);
                 at = plan.Materials.Count;
                 plan.Materials.Add(r);
@@ -128,13 +138,32 @@ public static class MaterialResolver
         }
         // materials no part uses still resolve (nothing reads them, but the list stays complete for the UI)
         plan.Warnings.AddRange(warnings.Distinct());
+        var apart = plan.Materials.Where(r => r.OwnLayout).ToList(); string who = input.MadeFromName ?? "the made-from character";
+        if (apart.Count > 0) plan.Notes.Add($"borrowing from {who}: its cloth and voice; its pictures not on {(plan.OwnPictures == true ? "any part, the model has its own" : string.Join(", ", apart.SelectMany(r => r.Parts)) + ", laid out in their own way")}");
+        if (apart.Where(r => r.BaseFrom == BaseColourSource.MadeFromColour).SelectMany(r => r.Parts).ToList() is { Count: > 0 } bare)
+            plan.Notes.Add($"no picture of their own, so the mean colour of {who}'s: {string.Join(", ", bare)}");
         return plan;
     }
 
-    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, Mesh.PartFix? fix, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
+    /// The part goes its own way: not laid out as hers, and not painted with her picture either. An edit of the same
+    /// character with her material's own name stays one: it has its switch for the detail maps.
+    static bool OwnLayout(ResolveInput input, MeshData part, int mi, RgbaImage?[] images)
+    {
+        if (input.MadeFrom == null || input.Materials.Count == 0 || !input.OwnLayout.Contains(part.Name)) return false;
+        var sm = input.Materials[mi]; var (made, how) = MatchMadeFrom(sm.Name, [part.Name], input.MadeFrom, sm.FileTransparency);
+        if (made == null) return false;   // nothing of hers is used anyway
+        if (input.SameCharacter && (how == "same name" || input.FlatDetail?.ContainsKey(part.Name) == true)) return false;
+        if (ExportedEyes.Unchanged(sm, images[mi], made, input.GameImage, out _)) return false;
+        return images[mi] is not { } own || made.Albedo is not { } a || made.ConstantAlbedo != null || input.GameImage(a) is not { } hers || ColourMath.Difference(own, hers) >= SameImageThreshold;
+    }
+
+    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, Mesh.PartFix? fix, bool ownLayout, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
     {
         var sm = input.Materials[mi];
         var (made, matchedBy) = input.MadeFrom != null ? MatchMadeFrom(sm.Name, partNames, input.MadeFrom, sm.FileTransparency) : (null, "");
+        // laid out its own way: nothing of hers but a colour for a part that has none. Its name says the kind of surface as well
+        // as hers does, and by hers a tunic on a part named "Body" would count as skin
+        var lent = ownLayout ? made : null; if (ownLayout) (made, matchedBy) = (null, "");
         // eyes as this app exported them, not painted on since: the game's own (ExportedEyes)
         if (made != null && ExportedEyes.Unchanged(sm, fileImage, made, input.GameImage, out var own)) { fileImage = own; sm = ExportedEyes.AsGame(sm); }
         Vector4? tint = ColourMath.IsUnset(sm.BaseColor) ? null : sm.BaseColor;
@@ -155,6 +184,7 @@ public static class MaterialResolver
         else if (madeImg != null) { baseImg = tint is { } t ? ColourMath.Tint(madeImg, t) : madeImg; baseGame = tint == null ? made!.Albedo : null; from = BaseColourSource.MadeFrom; note = tintNote; }
         else if (made != null && made.Albedo != null && made.ParamColor0 is { } pc)   // referenced but never shipped (Young Link's hair)
         { baseImg = ColourMath.Solid(pc); from = BaseColourSource.MadeFromColour; }
+        else if (tint == null && MeanOf(lent, input) is { } mean) { baseImg = ColourMath.Solid(mean); from = BaseColourSource.MadeFromColour; }
         else if (tint is { } t2) { baseImg = ColourMath.Solid(t2); from = BaseColourSource.FileColour; }
         // Blender's untouched 0.8 grey with nothing else to go by: that light grey is the part's colour (COL-TINT)
         else if (ColourMath.IsDefaultGrey(sm.BaseColor)) { baseImg = ColourMath.Solid(sm.BaseColor); from = BaseColourSource.FileColour; note = "Blender's default grey"; }
@@ -252,7 +282,7 @@ public static class MaterialResolver
         var r = new ResolvedMaterial
         {
             Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
-            Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy,
+            Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy, OwnLayout = ownLayout,
         };
         if (irisAlone)
         {
@@ -285,6 +315,10 @@ public static class MaterialResolver
         CarryGlow(r, sm, borrowed, input, partNames, warnings);
         return r;
     }
+
+    /// The colour of a game material as a whole (linear), or null.
+    static Vector3? MeanOf(GameMaterial? m, ResolveInput input) =>
+        m?.ConstantAlbedo ?? (m?.Albedo is not { } a ? null : input.GameImage(a) is { } img ? ShadingMatch.MeanLinear(img) : m.ParamColor0);
 
     /// The picture is the one the borrowed eyeball lays on its white (<see cref="Preview.EyeLayers.Eyeball"/>).
     static bool IsGameIris(RgbaImage file, GameMaterial borrowed, ResolveInput input) =>
@@ -354,6 +388,29 @@ public static class MaterialResolver
         if (normal == null || r.UseGameMaterial || r.BaseFrom != BaseColourSource.FileImage) return;
         int slot = r.Slots.FindIndex(s => s.Sampler == "_n0" && s.Source == SlotSource.Neutral && s.Neutral == NeutralMap.FlatNormal); if (slot < 0) return;
         r.Normal = normal; r.Slots[slot] = new SlotPlan { Sampler = "_n0", Source = SlotSource.Normal };
+    }
+
+    /// The file's ink lines go into its colours, its folds and roughness where the material would get a flat map. Decided
+    /// after everything else: a line must not change which game material the colours pick. Eyes keep their look, and hair
+    /// its shine.
+    static void CarryShading(ResolvedMaterial r, FileShading file, GameMaterial borrowed, List<string> notes)
+    {
+        if (r.UseGameMaterial || r.BaseFrom != BaseColourSource.FileImage || r.BaseColourGameTexture != null || Preview.EyeLayers.IsEyeName(borrowed.Name)) return;
+        var used = new List<string>(); void Put(int slot, RgbaImage picture) => r.Slots[slot] = new SlotPlan { Sampler = r.Slots[slot].Sampler, Source = SlotSource.Shading, Picture = picture };
+        foreach (var (lines, name) in file.Lines) { r.BaseColour = FileShading.Into(r.BaseColour, lines, FileShading.LineStrength); used.Add($"lines from {name}"); }
+        if (file.Folds is { } folds)
+        {
+            int slot = r.Slots.FindIndex(s => s.Sampler.StartsWith("_ao", StringComparison.Ordinal) && s.Source == SlotSource.Neutral && s.Neutral == NeutralMap.White);
+            if (slot >= 0) Put(slot, folds.Picture); else r.BaseColour = FileShading.Into(r.BaseColour, folds.Picture, FileShading.FoldStrength);
+            used.Add($"folds from {folds.File}{(slot < 0 ? " (in its colours)" : "")}");
+        }
+        if (file.Rough is { } rough && !borrowed.IsHairShader && r.Slots.FindIndex(s => s.Sampler == "_rgh0" && s.Source == SlotSource.Neutral && s.Flat != null) is >= 0 and var at)
+        {
+            Put(at, FileShading.Level(rough.Picture, rough.Mean, r.Slots[at].Flat!.Value.R)); used.Add($"roughness from {rough.File}");
+        }
+        r.ShadingPictures = used.Count > 0 ? string.Join(", ", used) : null;
+        var said = new[] { r.ShadingPictures, file.Unused.Count > 0 ? "not used: " + string.Join(", ", file.Unused) : null }.OfType<string>().ToList();
+        if (said.Count > 0) notes.Add($"shading of {r.Name}: {string.Join("; ", said)}");
     }
 
     /// IMP-EMISSIVE: a file material that glows (an emissive colour or image) puts its glow into the borrowed game

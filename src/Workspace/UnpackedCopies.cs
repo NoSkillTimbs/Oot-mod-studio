@@ -124,6 +124,19 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
         }
     }
 
+    /// The archive a file in one of these folders was unpacked from, by the folder's note; null when it lies elsewhere.
+    public string? ArchiveOf(string file)
+    {
+        string full = Path.GetFullPath(file); if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        string name = full[(_root.Length + 1)..].Split(Path.DirectorySeparatorChar)[0]; if (!CopyName().IsMatch(name)) return null;
+        try
+        {
+            using var s = new StreamReader(new FileStream(NoteOf(Path.Combine(_root, name)), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
+            return s.ReadToEnd().Trim() is { Length: > 0 } a && Path.IsPathRooted(a) ? a : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// Lets go of everything, as the end of the process does.
     public void Dispose() { lock (_held) { foreach (var s in _held.Values) s.Dispose(); _held.Clear(); } }
 

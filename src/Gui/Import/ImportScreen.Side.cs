@@ -35,12 +35,12 @@ public sealed partial class ImportScreen
         _remembered.Visible = _otherWho.Visible = false;
         _checkStep.Controls.AddRange([_otherWho, _fileProblems, _boneRows]);
         _advanced.Controls.AddRange([NewHeading(MadeFromWords), _madeFrom.Pick, _madeFrom.Note, NewHeading("Exact detail"), _slider, _triLabel,
-            NewHeading("Weights and colours"), _gameWeights, _gameWeightsHelp, _keepColors, _watch, _rebuildOnSave]);
+            NewHeading("Weights and colours"), _gameWeights, _gameWeightsHelp, _keepColors, _fileShading, _watch, _rebuildOnSave]);
         _details.Controls.AddRange([_fileNote, NewHeading("Materials"), _materials, NewHeading("Bones"), _rigText, NewHeading("Notes about the file"), _issuesText]);
         Side.Controls.AddRange([Headline, _remembered, _checkStep, NewRule(), NewHeading("Quality"), _tierPick, _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice,
             _outfits, _parts, _moreOptions, _whatItDid]);
         // everything in the column shows the card behind it (Theme.Apply keeps a see-through one so)
-        foreach (Control c in new Control[] { _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, _gameWeights, _keepColors, _watch, _rebuildOnSave }) c.BackColor = Color.Transparent;
+        foreach (Control c in new Control[] { _realHeight, _keepHead, _playAsColours, _n64Proportions, _voice, _gameWeights, _keepColors, _fileShading, _watch, _rebuildOnSave }) c.BackColor = Color.Transparent;
         _playAsColours.Visible = _n64Proportions.Visible = n64;
         _realHeight.Visible = !n64;
         BuildOutfits();
@@ -90,7 +90,7 @@ public sealed partial class ImportScreen
         var s = _session.Settings;
         _targetPick.Selected = _catalog.Entries.FirstOrDefault(e => e.ModelPaths.Contains(s.Target, StringComparer.OrdinalIgnoreCase) && _targetPick.Has(e)) ?? _targetPick.Selected;
         _madeFrom.Select(s.MadeFrom);
-        _keepHead.Checked = s.KeepHead; _keepColors.Checked = s.KeepColours; _playAsColours.Checked = s.PlayAsColours;
+        _keepHead.Checked = s.KeepHead; _keepColors.Checked = s.KeepColours; _fileShading.Checked = s.FileShading; _playAsColours.Checked = s.PlayAsColours;
         _n64Proportions.Checked = s.N64Proportions is > 0; _realHeight.Checked = s.Size == SizeRule.RealHeight; _voice.Checked = s.Voice;
         MarkSize();
         _gameWeights.Checked = _session.GameWeights;
@@ -104,6 +104,7 @@ public sealed partial class ImportScreen
         void On(ToggleField t, Func<ImportSettings, bool, ImportSettings> set) => t.CheckedChanged += async (_, _) => await Choose(s => set(s, t.Checked));   // clicks only
         On(_keepHead, (s, on) => s with { KeepHead = on });
         On(_keepColors, (s, on) => s with { KeepColours = on });
+        On(_fileShading, (s, on) => s with { FileShading = on });
         On(_playAsColours, (s, on) => s with { PlayAsColours = on });
         On(_n64Proportions, (s, on) => s with { N64Proportions = on ? RigFitter.Options.DefaultN64Proportions : null });
         On(_realHeight, (s, on) => s with { Size = on ? SizeRule.RealHeight : SizeRule.ExactHeight, SizeChosen = true });

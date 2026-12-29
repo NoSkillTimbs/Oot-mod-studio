@@ -17,6 +17,7 @@ public static class ModelImporter
     /// <param name="playAsColours">an N64 play-as model: its tunic parts in the mod's own colours (<see cref="N64.PlayAsMod.OptionWords"/>)</param>
     public static SourceModel Load(string file, IProgress<(double frac, string step)>? progress = null, bool playAsColours = false)
     {
+        NeighbourPictures.Begin();
         try
         {
             var read = Read(file, progress, playAsColours);
@@ -27,7 +28,7 @@ public static class ModelImporter
         {
             SourceModel m;
             try { m = Read(copy, progress, playAsColours); } catch (InvalidDataException) { throw e; }
-            m.Warnings.Insert(0, $"{Path.GetFileName(file)} can't be read ({(e.Message.Contains("old format", StringComparison.Ordinal) ? "a format from before 2011" : "damaged or an unknown version")}); {Path.GetFileName(copy)} beside it, the same model, is used instead");
+            m.Warnings.Insert(0, $"{Path.GetFileName(file)} can't be read ({(e.Message.Contains("old format", StringComparison.Ordinal) ? "a format from before 2011" : "damaged or an unknown version")}); {Path.GetFileName(copy)} beside it, {(copy == SameOutfit(file) ? "the same outfit" : "the same model")}, is used instead");
             return m;
         }
     }
@@ -41,10 +42,15 @@ public static class ModelImporter
             return Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(file))!)
                 .Where(f => order.Contains(Path.GetExtension(f).ToLowerInvariant()) && !f.Equals(Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)
                             && Path.GetFileNameWithoutExtension(f) is var s && (s.StartsWith(stem, StringComparison.OrdinalIgnoreCase) || stem.StartsWith(s, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(f => Array.IndexOf(order, Path.GetExtension(f).ToLowerInvariant())).FirstOrDefault();
+                .OrderBy(f => Array.IndexOf(order, Path.GetExtension(f).ToLowerInvariant())).FirstOrDefault() ?? SameOutfit(file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// The outfit in other colours, beside a file of it that is damaged ("cos00_01" for "cos00_00").
+    static string? SameOutfit(string file) => FileIdentification.Outfit(file) is not { } o ? null
+        : Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(file))!, "*" + Path.GetExtension(file)).Where(f => !f.Equals(Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)
+            && FileIdentification.Outfit(f) is { } x && x.Number == o.Number && x.Who.Equals(o.Who, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
 
     static SourceModel Read(string file, IProgress<(double frac, string step)>? progress, bool playAsColours)
     {
@@ -271,12 +277,16 @@ public static class ModelImporter
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
         bool madeUpTints = ext == ".gltf" && UmodelTints(file); var opaque = madeUpTints ? [] : gltfAlpha.Where(x => x.Value.Mode == null).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        // a picture a material's own file names that isn't in this download may be in another beside it
+        void Next(IEnumerable<string> names) => texIndex.FromBeside(names, model.File);
+        Next(scene.Materials.Where(m => m.Name is { Length: > 0 } && ((TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse)) is not { } link || Emb(link) == null && !texIndex.Exists(link))).Select(m => m.Name));
         // materials with files of their own say their pictures: no one sheet stands in for a link that leads nowhere
         bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
         // the converter left the links out: the files beside the model may still have them (MaterialLinks)
         var tiles = new List<MaterialLinks.Tile>();
         var realNames = ownFiles ? [] : MaterialLinks.PieceNames(model.File, scene.Meshes.Where(x => x.HasTextureCoords(0)).GroupBy(x => x.MaterialIndex)
             .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile, tiles, scene.MaterialCount);
+        if (realNames.Count > 0) Next(realNames.Values);
         ownFiles |= realNames.Values.Any(n => texIndex.MaterialFile(n) != null);
         var numbered = ownFiles ? null : texIndex.Numbered();
         foreach (var (m, at) in scene.Materials.Select((m, i) => (m, i)).Concat(tiles.Where(t => t.K > 0).Select(t => (m: scene.Materials[t.Material], i: t.Named))))
@@ -324,7 +334,9 @@ public static class ModelImporter
             if (alb == null && sm.EmbeddedAlbedo == null && sm.AlbedoFile == null && texIndex.Guess(own, sm.BaseColor.W < 0.25f) is { } guess)
             {
                 sm.AlbedoFile = guess.Path;
-                model.Warnings.Add($"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
+                model.Warnings.Add((NeighbourPictures.From(guess.Path) ?? texIndex.Neighbour(guess.Path)) is { } neighbour
+                    ? $"{sm.Name}: its picture {Path.GetFileNameWithoutExtension(guess.Path)} comes from {neighbour}"
+                    : $"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
                 if (nrm == null) sm.NormalFile ??= texIndex.MaterialNormal(own) ?? texIndex.GuessNormal(own);
             }
             // its normal map, where the file links none: named in the material's own file, or like its colours
@@ -345,7 +357,11 @@ public static class ModelImporter
                 var (mu, mv) = Mirrors(m); if (daeMirrors.TryGetValue(sm.Name, out var dm)) (mu, mv) = dm;
                 if (mu || mv) mirrored[model.Materials.Count] = (mu, mv);
             }
-            if (ownFiles && sm.AlbedoFile == null && sm.EmbeddedAlbedo == null) SharedFace.Fill(sm, own);
+            bool bare = sm.AlbedoFile == null && sm.EmbeddedAlbedo == null;
+            if (ownFiles && bare) SharedFace.Fill(sm, own);
+            if (bare && !sm.NoSheet && texIndex.NotBeside(own) is { } lost)
+                model.Warnings.Add($"{sm.Name}: its picture {lost.Name} " + (lost.Late ? "wasn't found beside this download in the time given. Put it in the model's folder, or pick a picture in the Materials list."
+                    : "isn't in this download or beside it. Put the download that has it in the same folder, or pick a picture in the Materials list."));
             model.Materials.Add(sm);
         }
         if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
@@ -984,6 +1000,37 @@ public static class ModelImporter
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// A binary FBX whose parts don't fit into each other (a stretch of it lost in a download): it can't be read. Only the parts'
+    /// heads are looked at.
+    internal static bool Damaged(string file)
+    {
+        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            using var r = new BinaryReader(File.OpenRead(file)); long all = r.BaseStream.Length; int seen = 0;
+            if (all < 27 || System.Text.Encoding.ASCII.GetString(r.ReadBytes(18)) != "Kaydara FBX Binary") return false;
+            r.BaseStream.Position = 23; bool wide = r.ReadInt32() >= 7500; int head = wide ? 25 : 13;
+            long Number() => wide ? r.ReadInt64() : r.ReadUInt32();
+            bool Bad(long at, long end, int depth)
+            {
+                while (at < end)
+                {
+                    if (at + head > end || depth > 64) return true;
+                    if (++seen > 200_000) return false;
+                    r.BaseStream.Position = at; long next = Number(); Number(); long values = Number(); int name = r.ReadByte();
+                    // an empty head ends a list; at the top, the file's own end follows it
+                    if (next == 0) return depth > 0 && at + head != end;
+                    long inside = at + head + name + values; if (next > end || next <= at || values < 0 || inside > next) return true;
+                    if (inside < next && Bad(inside, next, depth + 1)) return true;
+                    at = next;
+                }
+                return false;
+            }
+            return Bad(27, all, 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// The files outside its own folder that a model with pictures of its own may still be read with: the material files in
     /// the folders beside it, and the sheets that stand in for a link that leads nowhere.
     internal static IEnumerable<string> TakenFromBeside(string model) => new TextureFinder(model, []).Beside();
@@ -1028,6 +1075,60 @@ public static class ModelImporter
         /// eye takes another material's picture. A layer blended in ("_Br", "_Bb") stands for the colours of the same name.
         public string? MaterialFile(string material) => Said(material, "Diffuse=");
 
+        /// Looks in the downloads beside the model's own (<see cref="NeighbourPictures"/>) for the pictures these materials' files
+        /// name and this download lacks; the model is then read as if they had been in it.
+        public void FromBeside(IEnumerable<string> materials, string model)
+        {
+            var wants = materials.Distinct(StringComparer.Ordinal).Where(m => !_lost.ContainsKey(m) && !SharedFace.LeftOut(m) && MaterialFile(m) == null).Select(m => (Is: m, Names: Wanted(m))).Where(x => x.Names.Length > 0)
+                .Select(x => new NeighbourPictures.Want(x.Is, x.Names)).ToList();
+            if (wants.Count == 0) return;
+            var got = NeighbourPictures.Find(model, wants, out bool late); string? own = Index().Values.SelectMany(l => l).FirstOrDefault(f => NeighbourPictures.From(f) == null);
+            foreach (var w in wants)
+                if (got.TryGetValue(w.Material, out var g)) { string kept = NeighbourPictures.Keep(modelFile, g.File, g.Of, own); _loose[Path.GetFullPath(kept)] = g.Of; }
+                else _lost[w.Material] = (w.Names[^1], late);
+            _byName = null;   // the new ones are looked up like the others
+        }
+        readonly Dictionary<string, (string Name, bool Late)> _lost = new(StringComparer.Ordinal);
+        readonly Dictionary<string, string> _loose = new(StringComparer.OrdinalIgnoreCase);
+        /// The picture a material's file names that wasn't found anywhere.
+        public (string Name, bool Late)? NotBeside(string material) => _lost.TryGetValue(material, out var l) ? l : null;
+        /// The download beside this one a picture came from.
+        public string? Neighbour(string picture) => _loose.GetValueOrDefault(Path.GetFullPath(picture));
+
+        /// The colours a material's file names, the best first.
+        string[] Wanted(string material)
+        {
+            try { return Written(material) is { } lines ? Colours(material, lines) : []; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
+        }
+
+        static string? Line(string[] lines, string kind) => lines.FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal))?[kind.Length..].Trim() is { Length: > 0 } name ? name : null;
+
+        /// An eye drawn by a shader names a grey eye all characters share ("Common_Eye"); its own iris is among the other pictures.
+        static string[] Colours(string material, string[] lines)
+        {
+            // (the engine's own plain colours, "808080FF_sRGB", are in no download)
+            if (Line(lines, "Diffuse=") is not { } name || System.Text.RegularExpressions.Regex.IsMatch(name, "^[0-9A-FX]{8}(_|$)")) return [];
+            if (name.StartsWith("common_", StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(material, @"(^|_)eyes?(_|\d|\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return [.. lines.Where(l => l.StartsWith("Other[", StringComparison.Ordinal) && l.IndexOf('=') > 0).Select(l => l[(l.IndexOf('=') + 1)..].Trim()).Where(n => n.EndsWith("_Eye_C", StringComparison.OrdinalIgnoreCase)).Take(1)];
+            var blend = System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_C", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return blend == name ? [name] : [blend, name];
+        }
+
+        /// The lines of the file that says what a material wears; null when there is none.
+        string[]? Written(string material)
+        {
+            var dir = new DirectoryInfo(_dir);
+            foreach (var d in new[] { dir }.Concat(dir.EnumerateDirectories()).Concat(dir.Parent is { Parent: not null } up ? up.EnumerateDirectories() : []).Where(d => d == dir || PictureFolder(d.Name)))
+                if (Called(material).Select(n => Path.Combine(d.FullName, n + ".mat")).FirstOrDefault(File.Exists) is { } f)
+                    return new FileInfo(f).Length > 1 << 20 ? null : [.. File.ReadLines(f).Take(40)];
+            return null;
+        }
+
+        /// "body.001" is the same material as "body", copied by the program that wrote the model; "0005 body" is "body" with
+        /// the number a converter put before it.
+        static List<string> Called(string material) => [.. new[] { material, System.Text.RegularExpressions.Regex.Replace(material, @"\.\d{3}$", ""), System.Text.RegularExpressions.Regex.Replace(material, @"^\d{4}[ _]", "") }.Distinct()];
+
         /// The normal map that material file names.
         public string? MaterialNormal(string material) => Said(material, "Normal=");
 
@@ -1036,22 +1137,12 @@ public static class ModelImporter
             bool colours = kind == "Diffuse=";
             try
             {
-                // "body.001" is the same material as "body", copied by the program that wrote the model; "0005 body" is "body" with
-                // the number a converter put before it
-                var names = new[] { material, System.Text.RegularExpressions.Regex.Replace(material, @"\.\d{3}$", ""), System.Text.RegularExpressions.Regex.Replace(material, @"^\d{4}[ _]", "") }.Distinct().ToList();
-                if (colours) foreach (var n in names)
+                if (colours) foreach (var n in Called(material))
                     if (Path.Combine(_dir, n + ".material") is var said && File.Exists(said) && MaterialLinks.Colour(said, Index().Keys) is { } worn)
                         return Index()[worn].OrderBy(x => x.Length).First();
-                var dir = new DirectoryInfo(_dir);
-                foreach (var d in new[] { dir }.Concat(dir.EnumerateDirectories()).Concat(dir.Parent is { Parent: not null } up ? up.EnumerateDirectories() : []).Where(d => d == dir || PictureFolder(d.Name)))
-                {
-                    if (names.Select(n => Path.Combine(d.FullName, n + ".mat")).FirstOrDefault(File.Exists) is not { } f) continue;
-                    if (new FileInfo(f).Length > 1 << 20) return null;
-                    if (File.ReadLines(f).Take(40).FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal))?[kind.Length..].Trim().ToLowerInvariant() is not { Length: > 0 } name) return null;
-                    var blend = colours ? System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_c") : name;
-                    foreach (var n in new[] { blend, name }) if (Index().TryGetValue(n, out var l) && l.Count > 0) return l.OrderBy(x => x.Length).First();
-                    return null;
-                }
+                if (Written(material) is not { } lines || Line(lines, kind) is not { } name) return null;
+                foreach (var n in colours ? [System.Text.RegularExpressions.Regex.Replace(name.ToLowerInvariant(), "_b[rb]$", "_c"), name, .. Colours(material, lines)] : new[] { name })
+                    if (Index().TryGetValue(n.ToLowerInvariant(), out var l) && l.Count > 0) return l.OrderBy(x => x.Length).First();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
             return null;
@@ -1283,6 +1374,9 @@ public static class ModelImporter
             // none there: in the picture folder beside the model's own ("Model\X.gltf" and "Texture\X_C.dds")
             try { if (_byName.Count == 0 && new DirectoryInfo(_dir).Parent is { Parent: not null } up) foreach (var d in up.EnumerateDirectories().Where(d => PictureFolder(d.Name))) Scan(d.FullName, 1); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // those of a neighbour that stay where they were unpacked
+            foreach (var f in _loose.Keys)
+                if (Path.GetFileNameWithoutExtension(f).ToLowerInvariant() is var k && (_byName.TryGetValue(k, out var l) ? l : _byName[k] = []) is var at && !at.Contains(f, StringComparer.OrdinalIgnoreCase)) at.Add(f);
             return _byName;
         }
     }

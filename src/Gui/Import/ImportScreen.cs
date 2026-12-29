@@ -65,6 +65,7 @@ public sealed partial class ImportScreen : ImportWindow
     readonly ToggleField _keepHead = new("Keep the game's head", false);
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
+    readonly ToggleField _fileShading = new("Use the file's shading pictures", true);
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
     // off by default: an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
@@ -156,6 +157,7 @@ public sealed partial class ImportScreen : ImportWindow
         Explain(_realHeight, "On: a tall character stands taller than Link and a short one shorter. Off: it is exactly as tall as the character it replaces, to the top of the head. Ears, horns and hats stand out above.");
         Explain(_playAsColours, "Off: the outfit is green, red and blue for the three tunics, as in the game. On: the colours the Nintendo 64 mod chose for each tunic, where it sets one.");
         Explain(_n64Proportions, Import.Rig.RigFitter.Options.N64ProportionsHelp);
+        Explain(_fileShading, "Ink lines, folds and roughness from pictures beside the model's colours, where it has some.");
         Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
         // what only means something for a Nintendo 64 model shows for one (.zobj, ModLoader64 .pak, Ship of Harkinian
         // .o2r/.otr); those always use hip height (their units aren't a real size)
@@ -386,7 +388,8 @@ public sealed partial class ImportScreen : ImportWindow
         // parts the file left without skin weights first: the fit can only guess bones for them; then what reading the
         // file changed (shape keys applied, invisible stand-in pieces left out, skin weights folded, …)
         issues.AddRange(plan.Source.Warnings.Where(w => w.StartsWith("No skin weights:", StringComparison.Ordinal)).Select(w => "⚠ " + w));
-        issues.AddRange(plan.Source.Warnings.Where(w => !w.StartsWith("No skin weights:", StringComparison.Ordinal)).Distinct().Take(8));
+        // (first those that ask for something: a picture that is nowhere)
+        issues.AddRange(plan.Source.Warnings.Where(w => !w.StartsWith("No skin weights:", StringComparison.Ordinal)).Distinct().OrderBy(w => w.EndsWith("in the Materials list.", StringComparison.Ordinal) ? 0 : 1).Take(8));
         issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct().Take(12));
         if (plan.Face is { } face) issues.AddRange(face.Lines().Select(l => l.Trim()));
         _issuesText.Text = issues.Count == 0 ? "No problems found." : string.Join("\r\n", issues);
