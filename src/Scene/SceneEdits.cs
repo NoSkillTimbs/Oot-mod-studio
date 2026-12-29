@@ -192,6 +192,14 @@ public static class SceneEdits
             r.Done.Add($"Added {string.Join(", ", added)} at {where} " + (template != null ? $"on the spot of its {Banc.NameOf(template)}" : "on the placement itself") + ", so every table of the schedule has its place.");
     }
 
+    /// Puts an instance somewhere else, and turns it (radians about the up axis) when <paramref name="turn"/> is given.
+    public static void PutAt(Dictionary<string, object?> doc, ulong hash, float x, float y, float z, float? turn = null)
+    {
+        var a = Need(doc, hash);
+        a["Translate"] = new List<object?> { x, y, z };
+        if (turn is { } t) a["Rotate"] = new List<object?> { 0f, t, 0f };
+    }
+
     static void SetId(Dictionary<string, object?> a, ulong id, string? actor)
     {
         if (actor != null) a["Gyaml"] = actor;

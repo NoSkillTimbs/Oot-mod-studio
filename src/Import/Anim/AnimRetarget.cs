@@ -4,8 +4,15 @@ using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Anim;
 
+/// The space two characters of one animation share. Each of them alone is moved from its own rest pose, which loses
+/// where the other stands; here both are placed from one origin, turned and scaled alike: a point of the source is
+/// World · (point − Origin) · Scale + Shift in the game (heights stay each character's own, so both stand on the floor).
+public sealed record DuoSpace(Quaternion World, Vector3 Origin, float Scale, Vector3 Shift);
+
 public sealed class RetargetOptions
 {
+    /// Set for one of two characters animated together.
+    public DuoSpace? Duo { get; set; }
     /// Remove horizontal travel (keep the clip on the spot); vertical motion (jumps, crouches) stays.
     public bool InPlace { get; set; }
     /// Overrides the root-motion scale (default: target pelvis height / source pelvis height).
@@ -116,6 +123,7 @@ public static class AnimRetarget
         if (pelvis >= 0 && srcPelvis >= 0) driven[pelvis] = true;
 
         int nf = clip.FrameCount + 1;
+        var W = o.Duo?.World ?? R;
         var rot = new Quaternion[nf][]; var tr = new Vector3[nf][];
         var pelvisRest = srcPelvis >= 0 ? sk.Joints[srcPelvis].RestWorld.Translation : Vector3.Zero;
         for (int f = 0; f < nf; f++)
@@ -134,7 +142,7 @@ public static class AnimRetarget
                 if (s >= 0)
                 {
                     var delta = Rot(sw[s]) * Quaternion.Inverse(srcRest[s]);
-                    var world = Quaternion.Normalize(R * delta * Rinv * restFix[b] * tgtRest[b]);
+                    var world = Quaternion.Normalize(W * delta * Rinv * restFix[b] * tgtRest[b]);
                     local = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);
                 }
                 r[b] = local;
@@ -145,6 +153,11 @@ public static class AnimRetarget
                     var d = Vector3.Transform(sw[srcPelvis].Translation - pelvisRest, R) * ratio;
                     if (o.InPlace) { d.X = 0; d.Z = 0; }
                     var wantWorld = bone.BindWorld.Translation + d;
+                    if (o.Duo is { } duo)
+                    {
+                        var at = Vector3.Transform(sw[srcPelvis].Translation - duo.Origin, W) * duo.Scale + duo.Shift;
+                        wantWorld = new(at.X, wantWorld.Y, at.Z);
+                    }
                     // into the parent's (posed) space
                     var parentPos = p >= 0 ? twPos[p] : Vector3.Zero;
                     lt = Vector3.Transform(wantWorld - parentPos, Quaternion.Inverse(parentWorld));
@@ -171,6 +184,19 @@ public static class AnimRetarget
         var missing = main.Where(x => srcOf[x.i] < 0 && !(x.i == pelvis && srcPelvis >= 0)).Select(x => x.b.Name).ToList();
         if (missing.Count > 0) res.Notes.Add("game bones without a source (held at rest): " + string.Join(", ", missing.Take(12)) + (missing.Count > 12 ? "…" : ""));
         return res;
+    }
+
+    /// How a source stands to a game character: the turn into the game's facing, the scale of its travel, and the joint
+    /// that is its pelvis (-1: none found).
+    public static (Quaternion Facing, float Ratio, int Pelvis) Stance(SourceSkeleton sk, PreviewModel target)
+    {
+        var sm = sk.AsSourceModel();
+        var map = BoneMapper.Map(sm, target).SourceToTarget;
+        var align = RigAlign.Compute(sm, map, target);
+        int pelvis = target.Bone("Skl_Root"), from = pelvis >= 0 ? Array.IndexOf(map, pelvis) : -1;
+        if (from < 0 && target.Bone("Waist") is int w and >= 0) from = Array.IndexOf(map, w);
+        float t = pelvis >= 0 ? target.Bones[pelvis].BindWorld.Translation.Y : 0, s = from >= 0 ? sk.Joints[from].RestWorld.Translation.Y : 0;
+        return (align.Valid ? Quaternion.Normalize(align.Rotation) : Quaternion.Identity, t > 1e-3f && s > 1e-3f ? t / s : align.Valid ? align.Scale : 1, from);
     }
 
     /// The shortest rotation taking direction a onto b.

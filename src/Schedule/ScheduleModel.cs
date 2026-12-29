@@ -75,15 +75,19 @@ public sealed record Anchor(string Name, float X, float Y, float Z, float RotY);
 /// One placement of a scheduled character in a scene, with the anchors it is linked to.
 public sealed record Placement(string Scene, float X, float Y, float Z, float MoveRadius, IReadOnlyList<Anchor> Anchors)
 {
+    /// The anchor a step sends its character to, by name: AnchorActionN for ActionN, AnchorSleep for SleepN,
+    /// AnchorGoBackHome; the step's AnchorInstanceName when it names one. Null: the placement itself (WanderN).
+    public static string? AnchorName(ScheduleEntry e) => e.AnchorInstanceName ?? e.Action switch
+    {
+        var a when a.StartsWith("Action", StringComparison.Ordinal) => "Anchor" + a,
+        "GoBackHome" => "AnchorGoBackHome",
+        var a when a.StartsWith("Sleep", StringComparison.Ordinal) => "AnchorSleep",
+        _ => null,
+    };
+
     public Anchor? AnchorFor(ScheduleEntry e)
     {
-        string? want = e.AnchorInstanceName ?? e.Action switch
-        {
-            var a when a.StartsWith("Action", StringComparison.Ordinal) => "Anchor" + a,
-            "GoBackHome" => "AnchorGoBackHome",
-            var a when a.StartsWith("Sleep", StringComparison.Ordinal) => "AnchorSleep",
-            _ => null,
-        };
+        string? want = AnchorName(e);
         return want == null ? null : Anchors.FirstOrDefault(x => x.Name == want) ?? Anchors.FirstOrDefault(x => x.Name.StartsWith(want, StringComparison.Ordinal));
     }
 

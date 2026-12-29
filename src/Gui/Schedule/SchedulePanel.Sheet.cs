@@ -208,7 +208,8 @@ public sealed partial class SchedulePanel
     }
 
     void ViewNote(bool lines) => _viewNote.Text = _tabs.Selected == MapView
-        ? "Numbers show the order of the day. The game finds its own way between them. Wheel: zoom. Drag: move the map."
+        ? _routeMap.Adding ? "Click the map where the character should go."
+        : "Drag a mark to move its stop, or the point on its edge to turn the character. Wheel: zoom. Drag: move the map."
         : lines
         ? "Every line, in sections. The line editor is on the right; Esc comes back to the day."
         : "Pick a step on the timeline to see what is said then. Double-click a spot on it to add a step there.";

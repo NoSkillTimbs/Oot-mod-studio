@@ -11,10 +11,22 @@ public sealed class BoundModel
     /// Its materials the game hides in this state.
     public HashSet<string> HiddenMaterials { get; init; } = new(StringComparer.Ordinal);
     public bool Visible { get; set; } = true;
+    /// Set for a second character with a pose of its own (<see cref="BoneBind.Skin(PreviewModel, Pose)"/>); null: worn by
+    /// the character shown and posed with it.
+    public Matrix4x4[]? Posed { get; set; }
 }
 
 public static class BoneBind
 {
+    /// Skinning matrices of a model in a pose of its own.
+    public static Matrix4x4[] Skin(PreviewModel model, Pose pose)
+    {
+        var w = new Matrix4x4[model.Bones.Count];
+        for (int i = 0; i < w.Length; i++) { var l = PreviewModel.Local(pose.Scale[i], pose.Rotation[i], pose.Translation[i]); w[i] = model.Bones[i].Parent is >= 0 and var p ? l * w[p] : l; }
+        for (int i = 0; i < w.Length; i++) w[i] = model.Bones[i].InverseBind * w[i];
+        return w;
+    }
+
     /// World matrices for <paramref name="armour"/> on <paramref name="wearer"/> posed as <paramref name="wearerWorld"/>:
     /// every armour bone the wearer also has takes the wearer bone's rotation and position (RotTrans) with its own
     /// scale; the others hang from their armour parent by their own bind transform. Bones come parent-first.

@@ -25,7 +25,9 @@ public static class GltfPlain
 
     /// The path to read. Throws <see cref="InvalidDataException"/> for a compressed file, in plain words.
     /// <param name="notes">what was written differently, for the import's notes</param>
-    public static string Prepared(string file, string cacheDir, out List<string> notes)
+    /// <param name="moves">read for its animations: moving nodes of one name get a mark (<see cref="Unmarked"/>), as the
+    /// reader gives every movement to the first of them (two characters with the same skeleton)</param>
+    public static string Prepared(string file, string cacheDir, out List<string> notes, bool moves = false)
     {
         notes = [];
         JsonObject? json; byte[] bin;
@@ -34,11 +36,11 @@ public static class GltfPlain
         Refuse(json, file);
         try
         {
-            bool needed = Needed(json); if (!needed && json["skins"] == null) return file;
+            bool marked = moves && MarkTwins(json), needed = marked || Needed(json); if (!needed && json["skins"] == null) return file;
             var all = new MemoryStream(); if (!TakeIn(json, bin, file, all)) return file;
             var g = new Work(json, all); if (!RestRows(g) && !needed) return file;
             var packed = Quantised(g, notes); SkinRest(g, notes); Unpack(g, packed); Layouts(g, notes); BoneNames(g, notes);
-            var fi = new FileInfo(file); string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"p1|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
+            var fi = new FileInfo(file); string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"p1{(marked ? "m" : "")}|{fi.FullName.ToLowerInvariant()}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}")))[..16];
             string copy = Path.Combine(cacheDir, $"{Path.GetFileNameWithoutExtension(file)}_{key}_plain.glb"), tmp = copy + $".{Guid.NewGuid():N}.tmp"; Directory.CreateDirectory(cacheDir);
             try { Write(tmp, json, all.ToArray()); File.Move(tmp, copy, overwrite: true); } finally { try { File.Delete(tmp); } catch (IOException) { } }
             return copy;
@@ -109,6 +111,19 @@ public static class GltfPlain
                 if (j >= 0 && j < nodes.Count && (string?)nodes[j]["name"] is { Length: > 0 } n && !seen.Add(n) && !twins.Any(t => t.Item1 == j)) twins.Add((j, n));
         }
         return twins;
+    }
+
+    const string Mark = "\u00a7twin";
+
+    /// A node's own name, without the mark it was read with.
+    public static string Unmarked(string name) => name.IndexOf(Mark, StringComparison.Ordinal) is > 0 and var i ? name[..i] : name;
+
+    static bool MarkTwins(JsonObject json)
+    {
+        var nodes = List(json, "nodes").ToList(); var seen = new HashSet<string>(StringComparer.Ordinal); bool any = false;
+        foreach (int i in List(json, "animations").SelectMany(a => List(a, "channels")).Select(c => (int?)c["target"]?["node"]).OfType<int>().Distinct().Order())
+            if (i < nodes.Count && (string?)nodes[i]["name"] is { Length: > 0 } n && !seen.Add(n)) { nodes[i]["name"] = $"{n}{Mark}{i}"; any = true; }
+        return any;
     }
 
     // ------------------------------------------------------------------ writing it plainly

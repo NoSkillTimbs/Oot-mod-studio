@@ -105,7 +105,7 @@ public static class SourceAnimationReader
         }
         string read = file;
         if (Source.BlendConverter.IsBlend(file)) read = BlendAnimExport.ToGlb(file, progress);
-        if (Source.GltfPlain.IsGltf(read)) read = Source.GltfPlain.Prepared(read, OotModStudio.Workspace.ImportCopies.Converted, out _);
+        if (Source.GltfPlain.IsGltf(read)) read = Source.GltfPlain.Prepared(read, OotModStudio.Workspace.ImportCopies.Converted, out _, moves: true);
         string ext = Path.GetExtension(read).ToLowerInvariant(); if (ext == ".vrm") ext = ".glb";
         progress?.Report((0.1, "Reading " + Path.GetFileName(file)));
         A.Scene scene;
@@ -154,7 +154,7 @@ public static class SourceAnimationReader
             rawRestLocal[i] = parent >= 0 ? ToNum(n.Transform) : ToNum(n.Transform) * Above(n);
             var local = Convert(rawRestLocal[i], parent < 0, conv, convInv);
             var world = parent >= 0 ? local * sk.Joints[parent].RestWorld : local;
-            sk.Joints.Add(new SourceSkeleton.Joint(n.Name ?? $"joint{i}", parent, local, world));
+            sk.Joints.Add(new SourceSkeleton.Joint(n.Name is { } named ? Source.GltfPlain.Unmarked(named) : $"joint{i}", parent, local, world));
         }
         progress?.Report((0.4, $"{sk.Joints.Count} joints, {scene.AnimationCount} animation(s)"));
 

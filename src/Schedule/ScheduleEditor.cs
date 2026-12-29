@@ -68,6 +68,31 @@ public static partial class ScheduleEditor
         return InsertPiece(s, t, start, minutes, animation, e => SetAnimation(e, animation), deps, clipSeconds);
     }
 
+    /// From <paramref name="start"/> to the end of the step running then, the character is at another place:
+    /// <paramref name="action"/> (ActionN), doing what that step does. The step before it and the ones after stay.
+    public static EditResult AddStop(CharacterSchedule s, ScheduleTable t, int start, string action, DependencyIndex? deps = null)
+    {
+        if (Timeline.At(t, start) is not { } seg) { var bad = new EditResult(); bad.Errors.Add($"{t.Label} has no steps to put it in."); return bad; }
+        int left = seg.End - (start >= seg.Start ? start : start + Timeline.Day);
+        var r = InsertPiece(s, t, start, left, seg.Entry.Animation, e => { e["ActionType"] = ScheduleHashes.Murmur3(action); e.Remove("AnchorInstanceName"); }, deps, null);
+        if (r.Ok) { r.Done.Clear(); r.Done.Add($"{t.Label}: from {ScheduleEntry.Clock(start)} to {ScheduleEntry.Clock(seg.End)} it stands at the new stop"); }
+        return r;
+    }
+
+    /// Takes out the steps of a stop that was added (<see cref="AddStop"/>): the step before each runs on.
+    public static EditResult RemoveStop(CharacterSchedule s, ScheduleTable t, uint actionHash)
+    {
+        var r = new EditResult();
+        var steps = (List<object?>)t.Raw["ActionSchedule"]!;
+        var gone = t.Entries.Where(e => e.ActionHash == actionHash).ToList();
+        if (gone.Count == 0) { r.Errors.Add("That stop is no longer on the timeline."); return r; }
+        if (gone.Count == t.Entries.Count) { r.Errors.Add("This is the only stop of the day; a day needs at least one."); return r; }
+        foreach (var e in gone) steps.Remove(e.Raw);
+        Reload(s);
+        r.Done.Add($"{t.Label}: the stop at {string.Join(", ", gone.Select(e => ScheduleEntry.Clock(e.StartMinute)))} is gone; the step before it runs on");
+        return r;
+    }
+
     /// Splits the step running at <paramref name="start"/> around a piece of <paramref name="minutes"/> and lets
     /// <paramref name="apply"/> change what the piece plays. The piece keeps the step's action (its place).
     static EditResult InsertPiece(CharacterSchedule s, ScheduleTable t, int start, int minutes, string animation, Action<Dictionary<string, object?>> apply, DependencyIndex? deps, double? clipSeconds)

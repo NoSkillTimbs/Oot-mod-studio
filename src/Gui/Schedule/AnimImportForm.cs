@@ -43,6 +43,7 @@ public sealed partial class AnimImportForm : ImportWindow
     readonly FlowLayoutPanel _startHost = NewColumn();
     readonly Button _openFile = new() { Text = "Open a file…", Size = new Size(320, 44), Tag = "primary", Margin = new Padding(0, 4, 0, 8) };
     readonly Button _fromGame = new() { Text = "Take one from a game character…", Size = new Size(320, 44), Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
+    readonly Button _duo = new() { Text = "Animate two together…", Size = new Size(320, 44), Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
     readonly ClipPicker _plays = new() { Dock = DockStyle.Fill, Grouped = true }, _gameClips = new() { Dock = DockStyle.Fill };
     readonly Panel _gameWho = new() { Dock = DockStyle.Top, Height = 230, Padding = new Padding(0, 0, 0, 10) };
     CharacterPicker? _whoPick, _gamePick;
@@ -101,7 +102,7 @@ public sealed partial class AnimImportForm : ImportWindow
 
         // ---- the column's questions
         _startHost.Dock = DockStyle.Fill;
-        _startHost.Controls.AddRange([_openFile, _fromGame, NewHeading("Other tools"), _convertHkx]);
+        _startHost.Controls.AddRange([_openFile, _fromGame, NewHeading("Two characters"), _duo, NewHeading("Other tools"), _convertHkx]);
         _playsHost.Controls.AddRange([_plays, _asNew]);
         _gameHost.Controls.AddRange([_gameClips, _gameWho]);
         _stepBox.Controls.AddRange([_startHost, _gameHost, _whoHost, _playsHost, _stepBack, _stepHint, _stepTitle]);
@@ -169,6 +170,13 @@ public sealed partial class AnimImportForm : ImportWindow
         Goes(_playsTile, () => _target.Length > 0 ? Step.Move : Step.Who);
         _openFile.Click += (_, _) => Browse();
         _fromGame.Click += (_, _) => GoTo(Step.Game);
+        _duo.Click += (_, _) =>
+        {
+            var duo = new DuoImportForm(_studio, _modRoot, _log);
+            duo.Wrote += (f, set, mod) => Wrote?.Invoke(f, set, mod);
+            duo.Show(Owner ?? this);
+            Close();
+        };
         _stepBack.Click += (_, _) => GoTo(_open == Step.Game ? Step.Start : null);
         _intoTile.Pressed += () => { if (!_writing) ModPicker.Show(_intoTile, _studio, "Save the animation into which mod?", mod => { _chosenMod = mod; Changed(); }); };
         _plays.Picked += r => { _open = null; SetReplace(r.Archive.Path, r.Clip.Name, r.Clip.Loop); };

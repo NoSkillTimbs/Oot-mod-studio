@@ -268,20 +268,13 @@ public static class NpcPlaces
         return new Whereabouts(actor, schedule, placements, tables, placements.Where(p => !matched.Contains(p)).ToList());
     }
 
-    /// The anchors a schedule sends its character to, by name: AnchorActionN for ActionN, AnchorSleep for SleepN,
-    /// AnchorGoBackHome; a step's AnchorInstanceName when it names one (the rule of <see cref="Placement.AnchorFor"/>).
+    /// The anchors a schedule sends its character to, by name (<see cref="Schedule.Placement.AnchorName"/>).
     public static List<string> AnchorsUsed(CharacterSchedule s)
     {
         var res = new List<string>();
         foreach (var e in s.Tables.SelectMany(t => t.Entries))
         {
-            string? name = e.AnchorInstanceName ?? e.Action switch
-            {
-                var a when a.StartsWith("Action", StringComparison.Ordinal) => "Anchor" + a,
-                "GoBackHome" => "AnchorGoBackHome",
-                var a when a.StartsWith("Sleep", StringComparison.Ordinal) => "AnchorSleep",
-                _ => null,
-            };
+            string? name = Schedule.Placement.AnchorName(e);
             if (name != null && !res.Contains(name)) res.Add(name);
         }
         return res;

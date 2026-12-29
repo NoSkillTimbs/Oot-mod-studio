@@ -29,6 +29,11 @@ public sealed record AnimImportRequest
     /// Point limbs where the source's point (for sources whose rest pose differs from the character's).
     public bool MatchRestPose { get; init; }
     public float? HeightRatio { get; init; }
+    /// For one of two characters animated together (<see cref="DuoImport"/>): the space they share, which of the file's
+    /// figures this one is, and the length both clips get.
+    public DuoSpace? Duo { get; init; }
+    public int Figure { get; init; }
+    public int? Frames { get; init; }
     public Dictionary<string, string> BoneOverrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -123,7 +128,8 @@ public static class AnimImporter
                    : sk.Clips.FirstOrDefault(c => c.Name.Equals(q.SourceClip, StringComparison.OrdinalIgnoreCase))
                      ?? (int.TryParse(q.SourceClip, out int si) && si < sk.Clips.Count ? sk.Clips[si] : null)
                      ?? throw new ArgumentException($"No animation '{q.SourceClip}'; the file has: {string.Join(", ", sk.Clips.Select(c => c.Name))}");
-            var opt = new RetargetOptions { InPlace = q.InPlace, HeightRatio = q.HeightRatio, MatchRestPose = q.MatchRestPose };
+            if (q.Duo != null) (sk, sc) = DuoImport.Side(sk, sc, q.Figure, q.Frames, target);
+            var opt = new RetargetOptions { Duo = q.Duo, InPlace = q.InPlace, HeightRatio = q.HeightRatio, MatchRestPose = q.MatchRestPose };
             foreach (var kv in q.BoneOverrides) opt.Overrides[kv.Key] = kv.Value;
             rt = AnimRetarget.Retarget(sk, sc, target, opt);
             var fid = AnimFidelity.Measure(sk, sc, rt, absolute: q.MatchRestPose);

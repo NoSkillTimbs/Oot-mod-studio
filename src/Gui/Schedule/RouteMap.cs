@@ -7,7 +7,8 @@ using OotModStudio.Schedule;
 namespace OotModStudio.Gui.Schedule;
 
 /// A character's route drawn on its area's map: a numbered mark at every spot, arrows in the order of the day, the
-/// spot it is at now in gold. Wheel: zoom. Drag: move the map. Click a mark: its step.
+/// spot it is at now in gold. Wheel: zoom. Drag: move the map. Click a mark: its step. Drag a mark: its stop is put
+/// there; drag the point on its edge: it faces that way.
 public sealed class RouteMap : Control
 {
     AreaMap? _map;
@@ -17,12 +18,31 @@ public sealed class RouteMap : Control
     float _zoom = 1;
     PointF _middle;          // the picture point in the middle of the view
     Point? _grab; PointF _grabbedMiddle; bool _dragged;
-    int _hover = -1;
+    int _hover = -1; bool _hoverNose;
+    int _held = -1; bool _turning;      // the mark being dragged, or turned by its point
+    PointF _heldAt; float _heldTurn; bool _heldOk;
+    bool _adding;
     IReadOnlyList<IReadOnlyList<RouteStop>> _spots = [];
     readonly ToolTip _tip = new() { InitialDelay = 200, ReshowDelay = 100 };
 
     /// A mark was clicked: the step there (the one running now, else the first).
     public event Action<RouteStop>? Picked;
+
+    /// A mark was put somewhere else on the map, or turned (radians about the up axis).
+    public event Action<RouteStop, WalkSpot>? Moved;
+    public event Action<RouteStop, float>? Turned;
+    /// Somewhere on the ground was clicked while <see cref="Adding"/>.
+    public event Action<WalkSpot>? Added;
+    /// The right button on the map: what is there (a mark's stop, the ground under it), and where the menu goes.
+    public event Action<RouteStop?, WalkSpot?, Point>? MenuAsked;
+
+    /// The ground a scene point stands on, near a height; null where nobody can stand. Without it the marks stay put.
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<float, float, float, WalkSpot?>? Ground { get; set; }
+
+    /// The next click on the ground is a new stop.
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Adding { get => _adding; set { if (_adding == value) return; _adding = value; Cursor = value ? Cursors.Cross : Cursors.Default; Invalidate(); } }
 
     /// Said in the middle while there is no map to show.
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -61,7 +81,7 @@ public sealed class RouteMap : Control
         bool same = route != null && _route is { } was && was.Place.Key == route.Place.Key && was.Table.Index == route.Table.Index;
         _route = route; _minute = minute;
         _spots = route?.Spots() ?? [];
-        _hover = -1;
+        _hover = _held = -1;
         if (!same) Frame(); else Invalidate();
     }
 
@@ -106,6 +126,33 @@ public sealed class RouteMap : Control
 
     int Over(Point p) { var m = Marks; for (int i = m.Count - 1; i >= 0; i--) if (m[i].Contains(p)) return i; return -1; }
 
+    /// The mark whose point (the way it faces) is there; only the point outside the mark.
+    int OverNose(Point p)
+    {
+        if (Ground == null || _picture == null || _map == null) return -1;
+        int r = Mark;
+        for (int i = _spots.Count - 1; i >= 0; i--)
+        {
+            var c = Screen(_spots[i][0]); var s = Shown(i);
+            float dx = p.X - (c.X + MathF.Sin(s.RotY) * r * 1.4f), dy = p.Y - (c.Y + MathF.Cos(s.RotY) * r * 1.4f);
+            if (dx * dx + dy * dy <= r * r * .4f && Over(p) != i) return i;
+        }
+        return -1;
+    }
+
+    /// The stop a mark stands for: the one running now, else the first there.
+    RouteStop Shown(int mark) => _spots[mark].FirstOrDefault(s => s.Step.Contains(_minute)) ?? _spots[mark][0];
+
+    /// The ground under a point of the control, near the height of the stop it is meant for.
+    WalkSpot? Under(PointF p, float height)
+    {
+        if (_picture == null || _map == null || Scale2 <= 0) return null;
+        var (x, z) = _map.From(new(_middle.X + (p.X - Width / 2f) / Scale2, _middle.Y + (p.Y - Height / 2f) / Scale2), _picture.Size);
+        return Ground?.Invoke(x, z, height);
+    }
+
+    float HeightNow => _route?.At(_minute)?.Y ?? _route?.Place.Y ?? 0;
+
     protected override void OnResize(EventArgs e) { base.OnResize(e); Keep(); }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -124,7 +171,13 @@ public sealed class RouteMap : Control
         base.OnMouseDown(e);
         Focus();
         _dragged = false;
-        if (e.Button != MouseButtons.None && _picture != null) { _grab = e.Location; _grabbedMiddle = _middle; }
+        if (e.Button == MouseButtons.None || _picture == null) return;
+        _grab = e.Location; _grabbedMiddle = _middle;
+        if (e.Button != MouseButtons.Left || _adding || Ground == null) return;
+        _turning = OverNose(e.Location) is >= 0;
+        _held = _turning ? OverNose(e.Location) : Over(e.Location);
+        if (_held < 0) return;
+        _heldAt = Screen(_spots[_held][0]); _heldTurn = Shown(_held).RotY; _heldOk = true;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -134,17 +187,25 @@ public sealed class RouteMap : Control
         {
             if (Math.Abs(e.X - from.X) + Math.Abs(e.Y - from.Y) > 4) _dragged = true;
             if (!_dragged) return;
+            if (_held >= 0)
+            {
+                if (_turning) { var c = Screen(_spots[_held][0]); _heldTurn = MathF.Atan2(e.X - c.X, e.Y - c.Y); }
+                else if (Under(e.Location, Shown(_held).Y) is { } on) { _heldAt = Screen(_map!.At(on.X, on.Z, _picture!.Size)); _heldOk = true; }
+                else { _heldAt = e.Location; _heldOk = false; }
+                Invalidate();
+                return;
+            }
             _middle = new(_grabbedMiddle.X - (e.X - from.X) / Scale2, _grabbedMiddle.Y - (e.Y - from.Y) / Scale2);
             Keep();
             Cursor = Cursors.SizeAll;
             Invalidate();
             return;
         }
-        int h = Over(e.Location);
-        if (h == _hover) return;
-        _hover = h;
-        Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
-        _tip.SetToolTip(this, h < 0 ? "" : string.Join("\n", _spots[h].Select(Words)));
+        int nose = _adding ? -1 : OverNose(e.Location), h = _adding ? -1 : nose >= 0 ? nose : Over(e.Location);
+        if (h == _hover && nose >= 0 == _hoverNose) return;
+        _hover = h; _hoverNose = nose >= 0;
+        Cursor = _adding ? Cursors.Cross : h >= 0 ? Cursors.Hand : Cursors.Default;
+        _tip.SetToolTip(this, h < 0 ? "" : _hoverNose ? Loc.T("Drag to turn the character") : string.Join("\n", _spots[h].Select(Words)));
         Invalidate();
     }
 
@@ -154,9 +215,26 @@ public sealed class RouteMap : Control
     {
         base.OnMouseUp(e);
         bool click = _grab != null && !_dragged && e.Button == MouseButtons.Left;
-        _grab = null;
-        Cursor = Cursors.Default;
-        if (click && Over(e.Location) is >= 0 and var i) Picked?.Invoke(_spots[i].FirstOrDefault(s => s.Step.Contains(_minute)) ?? _spots[i][0]);
+        bool dropped = _held >= 0 && _dragged && _grab != null;
+        int held = _held;
+        _grab = null; _held = -1;
+        Cursor = _adding ? Cursors.Cross : Cursors.Default;
+        if (dropped)
+        {
+            Invalidate();
+            var stop = Shown(held);
+            if (_turning) Turned?.Invoke(stop, _heldTurn);
+            else if (_heldOk && Under(e.Location, stop.Y) is { } to) Moved?.Invoke(stop, to);
+            return;
+        }
+        if (e.Button == MouseButtons.Right && !_dragged && _picture != null)
+        {
+            int at = Over(e.Location);
+            MenuAsked?.Invoke(at >= 0 ? Shown(at) : null, at >= 0 ? null : Under(e.Location, HeightNow), e.Location);
+            return;
+        }
+        if (click && _adding) { if (Under(e.Location, HeightNow) is { } here) Added?.Invoke(here); return; }
+        if (click && Over(e.Location) is >= 0 and var i) Picked?.Invoke(Shown(i));
     }
 
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover >= 0) { _hover = -1; Invalidate(); } }
@@ -197,16 +275,17 @@ public sealed class RouteMap : Control
         using var font = Theme.UiFont(9f, FontStyle.Bold);
         for (int i = 0; i < _spots.Count; i++)
         {
-            var c = Screen(_spots[i][0]);
+            bool held = i == _held && _dragged;
+            var c = held && !_turning ? _heldAt : Screen(_spots[i][0]);
             bool here = now != null && _spots[i].Contains(now);
             var box = new RectangleF(c.X - r, c.Y - r, 2 * r, 2 * r);
             // the way it faces there
             var facing = here ? now! : _spots[i][0];
-            float dx = MathF.Sin(facing.RotY), dz = MathF.Cos(facing.RotY);
+            float turn = held && _turning ? _heldTurn : facing.RotY, dx = MathF.Sin(turn), dz = MathF.Cos(turn);
             using (var nose = new SolidBrush(here ? Theme.Gold : Theme.Text))
                 g.FillPolygon(nose, [new PointF(c.X + dx * r * 1.55f, c.Y + dz * r * 1.55f), new PointF(c.X + dz * r * .75f, c.Y - dx * r * .75f), new PointF(c.X - dz * r * .75f, c.Y + dx * r * .75f)]);
             using var fill = new SolidBrush(here ? Theme.Gold : i == _hover ? Theme.SurfaceAlt : Theme.Surface);
-            using var edge = new Pen(here ? Theme.Surface : Theme.Text, 2);
+            using var edge = new Pen(held && !_heldOk ? Theme.Bad : here ? Theme.Surface : Theme.Text, held ? 3 : 2);
             g.FillEllipse(fill, box);
             g.DrawEllipse(edge, box);
             TextRenderer.DrawText(g, (i + 1).ToString(), font, Rectangle.Round(box), here ? Theme.OnAccent : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);

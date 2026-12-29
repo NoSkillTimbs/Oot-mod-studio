@@ -836,7 +836,7 @@ public partial class ModelViewport : GLControl
         {
             if (!b.Visible || b.Model == null || _world.Length != character.Bones.Count) continue;
             var g = Gpu(b.Model);
-            g.UploadBones(BoneBind.Skin(b.Model, character, _world));
+            g.UploadBones(b.Posed ?? BoneBind.Skin(b.Model, character, _world));
             DrawModel(g, Matrix4x4.Identity, false, wireOverlay, b.HiddenMaterials);
         }
     }
