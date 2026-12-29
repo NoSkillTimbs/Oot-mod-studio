@@ -1,12 +1,12 @@
 using System.Numerics;
-using OotModStudio.Import.Check;
 using OotModStudio.Preview;
 
 namespace OotModStudio.Import.Mesh;
 
 /// What is done to a part's surface: as the file has it, every triangle turned over, only the triangles and connected pieces
-/// that face the wrong way turned over, or a second side added.
-public enum SurfaceMode { AsFile, Flip, TurnOut, BothSides }
+/// that face the wrong way turned over, or a second side added. AsFile is no choice: the import closes what the game would
+/// leave open (<see cref="OpenSurfaces"/>); Keep is the user's word that the part stays as the file has it.
+public enum SurfaceMode { AsFile, Flip, TurnOut, BothSides, Keep }
 
 /// One part's choices in the import window; a null field stays automatic.
 public sealed record PartFix(string? Material = null, Transparency? Transparency = null, float? Cutoff = null, SurfaceMode Surface = SurfaceMode.AsFile)
@@ -22,7 +22,7 @@ public static class SurfaceFix
     /// The part with the choice applied (the part itself when there is nothing to do).
     public static MeshData Apply(MeshData m, SurfaceMode mode)
     {
-        if (mode == SurfaceMode.AsFile || m.Indices.Length == 0) return m;
+        if (mode is SurfaceMode.AsFile or SurfaceMode.Keep || m.Indices.Length == 0) return m;
         int n = m.VertexCount;
         if (mode == SurfaceMode.BothSides)
         {
@@ -73,6 +73,28 @@ public static class SurfaceFix
         }
         if (tangents != null) fixedUp.Tangents = tangents;
         return fixedUp;
+    }
+
+    /// The part with the triangles that wind against their own normals turned, and nothing else changed (the part itself: none do).
+    public static MeshData AlongNormals(MeshData m)
+    {
+        if (m.Normals.Length != m.VertexCount) return m;
+        var against = new bool[m.TriangleCount];
+        for (int t = 0; t < against.Length; t++)
+        {
+            int a = (int)m.Indices[t * 3], b = (int)m.Indices[t * 3 + 1], c = (int)m.Indices[t * 3 + 2];
+            against[t] = Vector3.Dot(Vector3.Cross(m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]), m.Normals[a] + m.Normals[b] + m.Normals[c]) < 0;
+        }
+        return against.Any(x => x) ? Copy(m, Turned(m.Indices, against)) : m;
+    }
+
+    /// The part with a second side for these triangles only.
+    public static MeshData AddBacks(MeshData m, IReadOnlySet<int> triangles)
+    {
+        var both = Apply(m, SurfaceMode.BothSides);
+        if (ReferenceEquals(both, m)) return m;
+        both.Indices = [.. m.Indices, .. both.Indices.Skip(m.Indices.Length).Where((_, i) => triangles.Contains(i / 3))];
+        return both;
     }
 
     static T[] Pick<T>(T[] a, int[] from)
@@ -147,68 +169,5 @@ public static class SurfaceFix
             if (area > 0 && !against[t]) outward[piece[t]] = outward.GetValueOrDefault(piece[t]) + Vector3.Dot(faces[t].G, faces[t].Centre - sum / area);
         }
         return [.. Enumerable.Range(0, tris).Select(t => against[t] || outward.GetValueOrDefault(piece[t]) < 0)];
-    }
-
-    /// Turns or doubles the parts of the session's preview that the game would show holes in: one change that Undo takes
-    /// back. Parts in <paramref name="tried"/> have had their go (what the user undoes is not put back). Returns what
-    /// was done in plain words (a new fit is needed then), null when nothing was.
-    public static async Task<string?> FixSession(ImportSession session, ISet<string> tried)
-    {
-        var plan = session.Plan; var model = session.Preview; int at = session.Changes;
-        if (plan == null || model == null || session.Finished != null || session.Building) return null;
-        if (model.Meshes.Any(m => m.Indices.Any(i => i >= m.Positions.Length))) return null;   // nothing to measure
-        var skip = tried.Concat(session.Settings.PartFixes.Where(f => f.Value.Surface != SurfaceMode.AsFile).Select(f => f.Key)).ToHashSet(StringComparer.Ordinal);
-        var (fixes, said) = await Task.Run(() => ForHoles(model, skip));
-        if (fixes.Count == 0 || at != session.Changes || !ReferenceEquals(session.Plan, plan) || session.Building) return null;
-        tried.UnionWith(fixes.Keys);
-        var chosen = new Dictionary<string, PartFix>(session.Settings.PartFixes, StringComparer.Ordinal);
-        foreach (var (part, mode) in fixes) chosen[part] = chosen.GetValueOrDefault(part, new PartFix()) with { Surface = mode };
-        session.Change(s => s with { PartFixes = chosen });
-        return string.Join(" ", said);
-    }
-
-    /// The fix for the parts the game would show holes in: their wrongly facing pieces turned over when that closes the
-    /// holes without opening others, else a second side. <paramref name="model"/>: the preview of the plan as it is.
-    /// Returns the choice per part and what was done in plain words.
-    public static (Dictionary<string, SurfaceMode> Fixes, List<string> Said) ForHoles(PreviewModel model, IReadOnlyCollection<string> skip)
-    {
-        var fixes = new Dictionary<string, SurfaceMode>(StringComparer.Ordinal);
-        var said = new List<string>();
-        var now = SeeThrough.Measure(model);
-        foreach (var part in SeeThrough.Flagged(now).Where(p => !skip.Contains(p.Name)))
-        {
-            var mesh = model.Meshes[part.Mesh];
-            var wrong = FacingWrong(mesh.Positions, mesh.Normals, mesh.Indices);
-            var mode = SurfaceMode.BothSides;
-            if (wrong.Any(w => w))
-            {
-                var after = SeeThrough.Measure(With(model, part.Mesh, Turned(mesh.Indices, wrong)));
-                bool closed = !SeeThrough.Flagged(after).Any(p => p.Mesh == part.Mesh);
-                bool noWorse = SeeThrough.Flagged(after).All(p => now.FirstOrDefault(q => q.Mesh == p.Mesh) is { } was && p.HolePixels <= was.HolePixels);
-                if (closed && noWorse) mode = SurfaceMode.TurnOut;
-            }
-            fixes[part.Name] = mode;
-            string where = part.Where.Length > 0 ? $"of the {part.Where}" : $"(\u201c{part.Name}\u201d)";
-            said.Add(mode == SurfaceMode.TurnOut ? $"Turned 1 part {where} to face outward." : $"Gave 1 part {where} a second side so it isn't see-through.");
-        }
-        return (fixes, said);
-    }
-
-    /// The model with one part's triangles in another order, for measuring.
-    static PreviewModel With(PreviewModel model, int mesh, uint[] indices)
-    {
-        var copy = new PreviewModel { Name = model.Name };
-        copy.Materials.AddRange(model.Materials);
-        copy.Bones.AddRange(model.Bones);
-        for (int i = 0; i < model.Meshes.Count; i++)
-        {
-            var m = model.Meshes[i];
-            copy.Meshes.Add(i != mesh ? m : new PreviewMesh
-            {
-                Name = m.Name, Material = m.Material, Positions = m.Positions, Normals = m.Normals, Uv0 = m.Uv0, Indices = indices,
-                Influences = m.Influences, Bones = m.Bones, Weights = m.Weights,
-            });
-        }
-        return copy;
     }
 }

@@ -71,8 +71,11 @@ internal sealed class MaterialCopier
     /// <paramref name="textures"/>: texture slot index → new texture name (every slot not listed keeps its texture).
     /// <paramref name="paramValues"/>: shader parameter name → raw value, written into the copy's parameter data
     /// (<paramref name="paramLayout"/> gives the template material's parameter data and each parameter's offset in it).
+    /// <paramref name="sidesSlot"/>: the word among its render settings that says which sides are drawn; the copy says both.
+    /// The setting is the graphics state's, not the shader's: the game has materials with one shader and the same options
+    /// where one draws the front and the other both sides (the glass of two Poes).
     public (byte[] Fmat, List<(int Off, Func<int> Target, int Sec)> Ptrs) Copy(ChunkWriter w, int material, string name, IReadOnlyDictionary<int, string> textures,
-        IReadOnlyDictionary<string, byte[]> paramValues, (byte[] Data, Dictionary<string, int> Offsets)? paramLayout, Func<string, Func<int>> str, List<string> warnings)
+        IReadOnlyDictionary<string, byte[]> paramValues, (byte[] Data, Dictionary<string, int> Offsets)? paramLayout, Func<string, Func<int>> str, List<string> warnings, int sidesSlot = -1)
     {
         int fa = _img.Ptr(_fmdl + 56) + material * 176;
         var owned = Reach(fa, 176, _shared);
@@ -82,6 +85,8 @@ internal sealed class MaterialCopier
             int t = _img.Ptr(fa + off);
             if (t > 0 && t < _strStart) owned.Add(BlockOf(t));
         }
+        int words = sidesSlot >= 0 ? _img.Ptr(fa + 64) : 0;
+        if (words > 0 && words < _strStart && words + sidesSlot * 8 < BlockEnd(BlockOf(words))) owned.Add(BlockOf(words)); else words = 0;
         var map = new Dictionary<int, int>();
         foreach (var b in owned.OrderBy(x => x))
         {
@@ -115,6 +120,12 @@ internal sealed class MaterialCopier
                 w.Pointers.RemoveAll(p => p.Pos == slot);
                 w.DeferAt(slot, str(tex));
             }
+        }
+        if (words > 0)
+        {
+            int slot = Remap(words) + sidesSlot * 8;
+            w.Pointers.RemoveAll(p => p.Pos == slot);
+            w.DeferAt(slot, str("both"));
         }
         if (paramValues.Count > 0 && paramLayout is { } pl && pl.Data.Length >= 8)
         {

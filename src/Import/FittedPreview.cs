@@ -30,7 +30,7 @@ public static class FittedPreview
         var mat = new PreviewMaterial
         {
             Name = r.Name, Borrowed = r.Borrowed, AlphaTest = r.Transparency == Transparency.CutOut, AlphaRef = r.Cutoff, Translucent = r.Transparency == Transparency.SeeThrough,
-            Faces = look?.Faces ?? DrawnFaces.Both, Shading = shading, VertexColours = look?.VertexColours ?? false,
+            Faces = r.BothSides ? DrawnFaces.Both : look?.Faces ?? DrawnFaces.Both, Shading = shading, VertexColours = look?.VertexColours ?? false,
             Uvs = look?.Uvs?.EdgesOnly(),
         };
         foreach (var s in r.Slots)

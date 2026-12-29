@@ -39,12 +39,22 @@ public sealed class ImportPlan
     public string? MadeFrom { get; init; }
     /// The user's (and the automatic fix's) choices for single parts.
     public IReadOnlyDictionary<string, Mesh.PartFix>? PartFixes { get; set; }
+    /// The user chose a surface for one of these parts.
+    internal bool Chosen(IEnumerable<string> parts) => parts.Any(p => (PartFixes?.GetValueOrDefault(p)?.Surface ?? Mesh.SurfaceMode.AsFile) != Mesh.SurfaceMode.AsFile);
     /// How many times the built model holds a part's vertices: 2 with a second side.
-    public int Sides(string part) => PartFixes?.GetValueOrDefault(part)?.Surface == Mesh.SurfaceMode.BothSides ? 2 : 1;
+    public int Sides(string part) => PartFixes?.GetValueOrDefault(part)?.Surface == Mesh.SurfaceMode.BothSides || Doubled.Contains(part) ? 2 : 1;
     /// The target character's game materials (what parts can borrow).
     public required List<Materials.GameMaterial> TargetMaterials { get; init; }
     /// Every material decision of this import (src/Import/Materials): the preview and the build read only this.
-    public required Materials.MaterialPlan Materials { get; set; }
+    public required Materials.MaterialPlan Materials { get => _materials; set { _materials = value; MarkSides(); } }
+    Materials.MaterialPlan _materials = null!;
+    IReadOnlySet<string> _bothSides = new HashSet<string>();
+    /// The parts the built model draws from both sides by their material (<see cref="Mesh.OpenSurfaces"/>): kept here, as the
+    /// materials can be decided again after the model was built.
+    internal void DrawBothSides(IEnumerable<string> parts) { _bothSides = parts.ToHashSet(StringComparer.Ordinal); MarkSides(); }
+    void MarkSides() { foreach (var m in _materials.Materials) m.BothSides = !m.UseGameMaterial && m.Parts.Any(_bothSides.Contains); }
+    /// The parts that got their second side as triangles of their own.
+    internal HashSet<string> Doubled { get; } = new(StringComparer.Ordinal);
     /// What this import was checked for, with what was put right and what to look at.
     public IReadOnlyList<Check.ImportCheck.Item> Checks { get; init; } = [];
     /// Objects of the file left out of the model (the import screen's Parts list; starts as the objects hidden in
@@ -482,6 +492,9 @@ public static class ImportPipeline
         progress?.Report((0.95, "fitting the face to the target's expressions"));
         try { if (rigidFit == null) using (ImportTimer.Time("fit/face")) plan.Face = Face.FaceStep.Apply(studio, plan); }
         catch (Exception e) { fit.Warnings.Add($"face check skipped: {e.Message}"); }
+        // and the mouth: teeth, tongue, chin and lips together, tried in the character's own face clips
+        try { if (rigidFit == null) using (ImportTimer.Time("fit/mouth")) MouthFit.Apply(studio, plan); }
+        catch (Exception e) { fit.Warnings.Add($"mouth check skipped: {e.Message}"); }
         // the chosen surfaces, after the steps that match parts to the game by their vertices. Turning leaves the vertices
         // as they are; a second side doubles them, which later steps match to the file by count: BuiltModel.Make adds it
         plan.PartFixes = partFixes;
@@ -671,7 +684,7 @@ public static class ImportPipeline
             using (ImportTimer.Time("build/character: animation sets + cutscenes"))
             {
                 var npc = Swap.NpcAnimBake.Make(studio, modelRel, modelPlain, swapOptions.Cutscenes, Sub(progress, 0.72, 0.84),
-                                                packOf: PackSoFar, turns: plan.HandTurns, still: built.OwnStill);
+                                                packOf: PackSoFar, turns: plan.HandTurns, still: built.OwnStill, ownFace: plan.Source.Bones.All(b => b.Name != "Face_Root"));
                 // a pack an earlier build of this mod left names that build's cloth
                 byte[]? PackSoFar(string p) => (p.Equals(packRel, StringComparison.OrdinalIgnoreCase) ? packPlain : null) ?? finishedOthers.FirstOrDefault(o => o.Rel.Equals(p, StringComparison.OrdinalIgnoreCase)).Plain
                     ?? (InMod(p) is { } left ? clothPack == null && InGame(p) is { } game ? OotModStudio.Import.Physics.ClothPack.WithGameCloth(left, game, plan.TargetName) : left : InGame(p));
@@ -767,7 +780,7 @@ public static class ImportPipeline
         if (Swap.MaskSeat.For(plan.TargetName)) settings.Masks = Swap.MaskSeat.Record(ready);
         settings.CutsceneKey = cutHash != null ? cutKey : null; settings.CutsceneHash = cutHash;
         // what the fit did, where the import screen and the command line print a build's notes
-        output.Notes.AddRange(plan.Fitted.Notes.Where(n => n.StartsWith("size:", StringComparison.Ordinal) || n.StartsWith("fit report", StringComparison.Ordinal) || n.StartsWith("N64 model reshaped", StringComparison.Ordinal)));
+        output.Notes.AddRange(plan.Fitted.Notes.Where(n => n.StartsWith("size:", StringComparison.Ordinal) || n.StartsWith("mouth: ", StringComparison.Ordinal) || n.StartsWith("fit report", StringComparison.Ordinal) || n.StartsWith("N64 model reshaped", StringComparison.Ordinal)));
         output.Notes.AddRange(plan.Materials.Notes);
         if (plan.LeftOut.Count > 0) output.Notes.Add($"left out: {string.Join(", ", plan.LeftOut.OrderBy(x => x, StringComparer.Ordinal))}");
         cancel.ThrowIfCancellationRequested();
@@ -832,7 +845,30 @@ public static class ImportPipeline
             using (ImportTimer.Time("build/outfits")) outfits = DressTunics(studio, plan, chosen, System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(modRomfs).TrimEnd('\\', '/'))!, physicsWarnings, progress);
         progress?.Report((0.70, "writing the game model"));
         BuildResult result;
-        try { using (ImportTimer.Time("build/bfres writer (incl. textures)")) result = new BfresBuilder().Build(req); }
+        try
+        {
+            using (ImportTimer.Time("build/bfres writer (incl. textures)")) result = new BfresBuilder().Build(req);
+            // the written file is looked at as the game reads it: fewer triangles can open a part that was whole before
+            if (!RigFitter.IsGameModel(plan.Source))
+                using (ImportTimer.Time("build/surfaces of the written file"))
+                {
+                    var ours = req.Meshes.Take(lods.Count).Select(l => l.Mesh).ToList();
+                    MeshData? Part(string shape) => ours.FirstOrDefault(m => shape == m.Name) ?? ours.Where(m => shape.StartsWith(m.Name, StringComparison.Ordinal)).MaxBy(m => m.Name.Length);
+                    bool Free(string shape) => Part(shape) is { } m && !plan.Materials.Materials[m.Material].UseGameMaterial && !plan.Materials.Materials[m.Material].BothSides && !plan.Chosen(plan.Materials.Materials[m.Material].Parts);
+                    var lost = Mesh.OpenSurfaces.Lost(result.Bfres, plan.TargetName, Free);
+                    var mend = lost.Where(l => l.Helps).Select(l => l.Lost.Part).Distinct().ToList();
+                    if (mend.Count > 0)
+                    {
+                        foreach (var p in mend) plan.Materials.Materials[Part(p)!.Material].BothSides = true;
+                        result = new BfresBuilder().Build(req);
+                        physicsNotes.Add($"surfaces: both sides drawn in the written model on {string.Join(", ", mend)}");
+                        lost = Mesh.OpenSurfaces.Lost(result.Bfres, plan.TargetName, Free);
+                    }
+                    // far away a coat over its lining may stay open: both sides would show the lining through it from near
+                    var left = lost.GroupBy(l => l.Lost.Part).Select(g => g.First().Lost).ToList();
+                    if (left.Count > 0) (left.Any(l => l.Level == 0) ? physicsWarnings : physicsNotes).Add($"surfaces: small pieces are missing from some sides of {string.Join(", ", left)}; \"Both sides\" for the part in the import's Parts list draws them");
+                }
+        }
         finally { if (plan.Materials.Materials.Count > planMaterials) plan.Materials.Materials.RemoveRange(planMaterials, plan.Materials.Materials.Count - planMaterials); }
 
         // 3) an import onto the player is finished as a swap's model is (Swap.PlayerFinish, the one module for every

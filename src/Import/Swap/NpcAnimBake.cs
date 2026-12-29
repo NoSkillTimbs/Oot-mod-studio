@@ -103,8 +103,9 @@ public static class NpcAnimBake
     /// new <paramref name="model"/> (plain, as it will be written) at <paramref name="modelRomfs"/>.
     /// <param name="still">bones that carry the model's own hair: the clips leave them where the model has them</param>
     /// <param name="packOf">an actor pack as this build has it so far (null: the mod's, else the game's)</param>
+    /// <param name="ownFace">the model brings a face of its own; false for a game model's own export, whose clips stay as they were</param>
     public static Result Make(Studio studio, string modelRomfs, byte[] model, bool cutscenes = true, IProgress<(double, string)>? progress = null, CancellationToken cancel = default, Func<string, byte[]?>? packOf = null,
-        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null, IReadOnlyCollection<string>? still = null)
+        IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns = null, IReadOnlyCollection<string>? still = null, bool ownFace = true)
     {
         var res = new Result(); var unbind = SwapTracks.Unbind(still ?? []);
         if (studio.Vanilla == null) { res.Warnings.Add("animations: no game dump, the character's clips aren't fitted to the model"); return res; }
@@ -162,8 +163,8 @@ public static class NpcAnimBake
             if (src == null) { warn.Add($"{arc} not found: left as it is"); return; }
             try
             {
-                var f = from != null && skeletons[from] is { } skp ? PreviewModelLoader.Load(skp) : fromGame.Value;
-                baked[i] = (arc, Still(CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns), Path.GetFileName(arc).Replace(".bfres.zs", ""), unbind));
+                var f = from != null && skeletons[from] is { } skp ? ownFace ? FaceOf(src, PreviewModelLoader.Load(skp), fromGame.Value!) : PreviewModelLoader.Load(skp) : fromGame.Value;
+                baked[i] = (arc, Still(CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns, import: true), Path.GetFileName(arc).Replace(".bfres.zs", ""), unbind));
             }
             catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
             lock (readGate) progress?.Report((++done / (double)Math.Max(1, jobs.Count), arc));
@@ -175,9 +176,35 @@ public static class NpcAnimBake
         res.Warnings.AddRange(warn.Order(StringComparer.Ordinal));
         int setsDone = res.Files.Count(f => jobs.Take(nSets).Any(j => j.Archive == f.RomfsPath));
         res.Notes.Add($"animations: {setsDone} of the character's {nSets} own animation set(s) fitted to the model's bone lengths{(jobs.Take(nSets).Any(j => j.WriteSkeleton != null) ? ", with the model as their retarget skeleton" : "")}");
-        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns, unbind);
+        if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns, unbind, ownFace);
         if (cutscenes) res.Notes.Add($"cutscenes: {res.Files.Count(f => cuts.Contains(f.RomfsPath))} of {cuts.Count} cutscene clip archive(s) fitted to the model (made for {string.Join(", ", names)})");
         else res.Warnings.Add("cutscenes: left out (asked): the character's cutscene clips will pull the model to the old lengths");
+        return res;
+    }
+
+    /// The skeleton of a set with the face its face clips were made on. Several characters share one skeleton file, and its face is
+    /// not theirs: read from there, the character's own lids seemed 4 cm out of place in every frame, and an import's lids
+    /// were pulled down to its neck. The clips say whose face they rest on; the body stays the skeleton's.
+    internal static PreviewModel FaceOf(byte[] archive, PreviewModel skeleton, PreviewModel game)
+    {
+        var clips = Preview.Animation.AnimationArchive.Load(archive).Skeletal.Where(c => c.Name.StartsWith("Face_", StringComparison.Ordinal)).Take(12).ToList(); if (clips.Count == 0) return skeleton;
+        float Off(PreviewModel m)
+        {
+            var bones = new[] { "Eyelid_Up_L", "Eyelid_Up_R", "Eyelid_Down_L", "Eyelid_Down_R", "Nose" }.Select(m.Bone).Where(b => b >= 0).ToList(); if (bones.Count == 0) return float.MaxValue;
+            return clips.Average(c => { var p = c.SamplePose(0, Preview.Animation.ClipBinding.Same(c, m)); return bones.Average(b => System.Numerics.Vector3.Distance(p.Translation[b], m.Bones[b].Translation)); });
+        }
+        float have = Off(skeleton); if (have < 0.01f || Off(game) > 0.3f * have) return skeleton;
+        // the character's own bones, for the helpers the clips' lids hang under aren't in the skeleton either; the body where the skeleton has it
+        var res = new PreviewModel { Name = skeleton.Name }; int root = game.Bone("Face_Root"); if (root < 0) return skeleton;
+        bool InFace(int b) { for (; b >= 0; b = game.Bones[b].Parent) if (b == root) return true; return false; }
+        string? Up(PreviewModel m, int b) => m.Bones[b].Parent is var p and >= 0 ? m.Bones[p].Name : null;
+        for (int i = 0; i < game.Bones.Count; i++)
+        {
+            var b = game.Bones[i]; var o = !InFace(i) && skeleton.Bone(b.Name) is var g and >= 0 && Up(skeleton, g) == Up(game, i) ? skeleton.Bones[g] : b;
+            var local = PreviewModel.Local(o.Scale, o.Rotation, o.Translation); var world = b.Parent >= 0 ? local * res.Bones[b.Parent].BindWorld : local;
+            res.BoneIndex[b.Name] = res.Bones.Count;
+            res.Bones.Add(new PreviewBone { Name = b.Name, Parent = b.Parent, Scale = o.Scale, Rotation = o.Rotation, Translation = o.Translation, BindWorld = world, InverseBind = System.Numerics.Matrix4x4.Invert(world, out var inv) ? inv : System.Numerics.Matrix4x4.Identity, Visible = b.Visible });
+        }
         return res;
     }
 
@@ -197,7 +224,7 @@ public static class NpcAnimBake
 
     /// Sets other characters also play, written as a swap writes them: a renamed copy baked onto the model, played as stored,
     /// and every actor showing the model pointed at the copy through a list of its own (the other characters keep the game's set).
-    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns, IReadOnlyDictionary<string, string> unbind)
+    static void SharedCopies(Studio studio, string modelRomfs, byte[] model, byte[] gamePlain, List<string> shared, ActorIndex index, Func<string, byte[]?>? packOf, Result res, CancellationToken cancel, IReadOnlyDictionary<string, System.Numerics.Quaternion>? turns, IReadOnlyDictionary<string, string> unbind, bool ownFace)
     {
         byte[]? Game(string p) => studio.Vanilla!.Read(p) is { } z ? studio.Game.Decompress(z, p) : null;
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -207,8 +234,8 @@ public static class NpcAnimBake
             if (Game(ResourcePaths.AnimArchive(set)) is not { } plain) continue;
             try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
             string copy = SharedCopyName(set, modelRomfs);
-            var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
-            try { res.Files.Add((ResourcePaths.AnimArchive(copy), Still(CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns), copy + ".anim", unbind))); }
+            var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? ownFace ? FaceOf(plain, PreviewModelLoader.Load(sk), PreviewModelLoader.Load(gamePlain)) : PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
+            try { res.Files.Add((ResourcePaths.AnimArchive(copy), Still(CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns, import: true), copy + ".anim", unbind))); }
             catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
             if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));
             copies[set] = copy;

@@ -44,6 +44,8 @@ public sealed class BuiltModel
     public HairSag? HairSag { get; private init; }
     /// The model's own skirt or dress on the player's skirt cloth; null when it has none that can move.
     public Physics.SkirtCloth? Skirt { get; private init; }
+    /// What was closed so the game leaves no piece of the model out (<see cref="OpenSurfaces"/>).
+    public OpenSurfaces.Result? Surfaces { get; private init; }
     /// What the import screen says of the model's skirt; null when it has none.
     public Physics.SkirtCloth.News? SkirtNews { get; private init; }
     /// The same as it was measured, also when it then had to stay still.
@@ -211,6 +213,19 @@ public sealed class BuiltModel
             }
         }
 
+        // 4b3b. hands that tear when the character's clips close them: the weights shared softer across the places that do
+        if (cloth == null && plan.ClipsBaked && !plan.Source.FromN64)
+            try
+            {
+                var on = Enumerable.Range(0, parts.Count).Where(i => plan.Included(plan.Fitted.Meshes[i])).ToList();
+                if (HandBorders.Soften([.. on.Select(i => parts[i])], merge.ToPreview(plan.TargetName), plan.Target, HandBorders.Poses(studio, plan.RomfsPath, plan.Target)) is { } h)
+                {
+                    var list = parts.ToList(); for (int i = 0; i < on.Count; i++) list[on[i]] = h.Parts[i]; parts = list;
+                    notes.Add(FormattableString.Invariant($"hands: the weights are softer where closing them pulled the skin apart ({h.Before.Worst * 100:0.0} cm at worst, now {h.After.Worst * 100:0.0})"));
+                }
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { warnings.Add($"The hands couldn't be looked at in motion ({e.Message}); their weights stay as they are."); }
+
         // 4b4. the game draws some materials on single bones only (Mt_Band, young Link's hat band): a part that bends as built isn't
         // drawn with one. A tail hung on the hips until 4b3 gave it its bones, so those parts choose their material again
         if (plan.Bend != null && !last)
@@ -234,7 +249,12 @@ public sealed class BuiltModel
         }
 
         // 4d. second sides last: every step above matches parts to the file by their vertex count
+        plan.Doubled.Clear();   // the last built model's
         parts = parts.Select(m => plan.Sides(m.Name) > 1 ? SurfaceFix.Apply(m, SurfaceMode.BothSides) : m).ToList();
+        // and what the game would leave open is closed, before any triangle is given up: every import comes through here
+        var closed = OpenSurfaces.Close(plan, merge.ToPreview(plan.TargetName), parts);
+        parts = closed.Parts;
+        if (closed.Said is { } saidSurfaces) notes.Add(saidSurfaces);
 
         // 5. a skinning matrix for every bone a kept part uses
         foreach (var (m, i) in parts.Select((m, i) => (m, i)))
@@ -248,7 +268,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news,
+            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;

@@ -300,7 +300,7 @@ public static partial class ModelSwap
                 toBake[i] = (path, null!);   // the copy is released once baked
                 setsBaked[i] = (path, plain);
                 if (skeletons[bakeFrom[path]] is not { } fromPlain) { setWarn.Add($"{path}: no {bakeFrom[path]} to bake from; its clips pull the model to that skeleton's lengths"); return; }
-                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Once(bakeFrom[path], fromPlain), Once("", model), out _, false, importedFace: true, turns: turns)); }
+                try { setsBaked[i] = (path, CutsceneRetarget.Bake(plain, Once(bakeFrom[path], fromPlain), Once("", model), out _, false, importedFace: true, turns: turns, import: true)); }
                 catch (Exception e) when (!alone && (e is OutOfMemoryException || e is AggregateException a && a.Flatten().InnerExceptions.Any(x => x is OutOfMemoryException))) { toBake[i] = (path, plain); tooBig.Add(i); }
                 catch (Exception e) when (e is not OperationCanceledException) { setWarn.Add($"{path}: couldn't be baked onto the model ({e.Message}); its clips pull the model to {bakeFrom[path]}'s lengths"); }
             }
@@ -327,7 +327,7 @@ public static partial class ModelSwap
                     lock (warn) src = B.Game(a);   // the game dump is read one file at a time
                     if (src == null) { warn.Add($"{a} not found: left as it is"); return; }
                     var (from, to) = models.Value;
-                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true, turns: turns)); if (still.Count > 0) baked[i] = (a, SwapTracks.RenameArchive(baked[i].Item2!, Path.GetFileName(a).Replace(".bfres.zs", ""), still)); }
+                    try { baked[i] = (a, CutsceneRetarget.Bake(src, from, to, out _, plan.Options.CutsceneSize, importedFace: true, turns: turns, import: true)); if (still.Count > 0) baked[i] = (a, SwapTracks.RenameArchive(baked[i].Item2!, Path.GetFileName(a).Replace(".bfres.zs", ""), still)); }
                     catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{a}: couldn't be retargeted ({e.Message}); the game's clips play as they are"); }
                     lock (baked) progress?.Report((++done / (double)Math.Max(1, total), a));
                 });

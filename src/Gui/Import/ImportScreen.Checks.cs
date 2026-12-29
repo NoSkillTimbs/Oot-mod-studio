@@ -13,7 +13,7 @@ public sealed partial class ImportScreen
     Label _checksStatus = null!;
     readonly HashSet<string> _ignored = new(StringComparer.Ordinal);
     string? _ignoredFor, _lastFix;
-    string? _surfaceFix;   // what the automatic surface fix did
+    string? _surfaceFix;   // what was closed on the last built model, as the log has it
     readonly ComboBox _light = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, AccessibleName = "Light" };
 
     void NewChecksPanel()
@@ -89,7 +89,7 @@ public sealed partial class ImportScreen
             _checksStatus.Text = (shown.Count + holes.Count == 0 ? $"Nothing stretches or pokes through in {who}'s animations ({res.Clips.Count} tried)."
                                                    : $"Seen in {who}'s animations ({res.Clips.Count} tried). You can save either way.")
                                  + (ignored > 0 ? $" {ignored} ignored." : "") + (_lastFix != null ? "\r\n" + _lastFix : "")
-                                 + (_surfaceFix != null && _session.Settings.PartFixes.Count > 0 ? "\r\n" + _surfaceFix : "");
+                                 + (_session.Built?.Surfaces?.Words is { } closed ? "\r\n" + closed : "");
             // every correctable finding in one go (one Undo puts them all back)
             var correctable = shown.Where(x => x.CanCorrect).ToList();
             if (correctable.Count >= 2)

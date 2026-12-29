@@ -22,6 +22,39 @@ static class HandBones
         return SameShape(src, map, target, place, at[own.Wrist] - at[own.Elbow]) ? (Flip(o.Along), Flip(o.Across)) : null;
     }
 
+    /// A finger's bones point this far from the finger itself before they are turned into it (degrees).
+    public const float Beside = 15;
+
+    /// Finger bones that leave their finger sideways: a file can hold its skeleton with the fingers spread and the skin with
+    /// them side by side. Bent about joints out in the air the fingers crossed and the glove crumpled. Each such
+    /// row of bones is turned about its knuckle until it runs along its finger's skin. Returns how many were.
+    public static int IntoFingers(SourceModel src, int[] map, PreviewModel target, List<int>[] children, Matrix4x4[] bind, Matrix4x4 place)
+    {
+        const int K = MeshData.MaxInfluences; int n = src.Bones.Count, turned = 0;
+        string? On(int b) => map[b] >= 0 && target.Bones[map[b]].Name is var t && t.StartsWith("Finger_", StringComparison.Ordinal) ? t : null;
+        if (!Enumerable.Range(0, n).Any(b => On(b) != null)) return 0;
+        var skin = new Vector3[n]; var weight = new float[n];
+        foreach (var m in src.Meshes) for (int i = 0; i < m.Weights.Length; i++) if (m.Weights[i] > 0 && m.BoneIndices[i] is >= 0 and var b && b < n && On(b) != null) { skin[b] += m.Weights[i] * Vector3.Transform(m.Positions[i / K], place); weight[b] += m.Weights[i]; }
+        for (int root = 0; root < n; root++)
+        {
+            // from the knuckle: the palm's own bone, if the file has one, lies where it lies
+            if (On(root) is not { } name || name[7] == 'A' || name[9] != '1' || src.Bones[root].Parent is >= 0 and var up && On(up) is { } above && above[7] == name[7]) continue;
+            var row = new List<int> { root };
+            while (children[row[^1]].Where(c => On(c) is { } o && o[7] == name[7]).DefaultIfEmpty(-1).First() is >= 0 and var next) row.Add(next);
+            var at = bind[root].Translation; Vector3 bones = default, flesh = default; int seen = 0;
+            for (int k = 0; k + 1 < row.Count; k++)
+                if (weight[row[k]] > 0) { bones += (bind[row[k]].Translation + bind[row[k + 1]].Translation) / 2 - at; flesh += skin[row[k]] / weight[row[k]] - at; seen++; }
+            // the last bone with skin has no joint after it: half of the bone before says where its middle is
+            if (row.Count > 1 && weight[row[^1]] > 0) { bones += bind[row[^1]].Translation + (bind[row[^1]].Translation - bind[row[^2]].Translation) / 2 - at; flesh += skin[row[^1]] / weight[row[^1]] - at; seen++; }
+            if (seen < 2 || bones.LengthSquared() < 1e-10f || flesh.LengthSquared() < 1e-10f) continue;
+            var turn = Swap.SwapAxes.Arc(Vector3.Normalize(bones), Vector3.Normalize(flesh)); if (Degrees(turn) <= Beside) continue;
+            var about = Matrix4x4.CreateTranslation(-at) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(at); var under = new Stack<int>([root]);
+            while (under.Count > 0) { int b = under.Pop(); bind[b] *= about; foreach (int c in children[b]) under.Push(c); }
+            turned++;
+        }
+        return turned;
+    }
+
     static Vector3 Flip(Vector3 v) => v with { X = -v.X };
 
     public static float Degrees(Quaternion q) => 2 * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0, 1)) * 180 / MathF.PI;

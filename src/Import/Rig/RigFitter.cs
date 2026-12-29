@@ -166,6 +166,9 @@ public static class RigFitter
         float maxSnap = 0; string? maxSnapBone = null;
         Vector3? headPivot = null;   // the N64 head limb's pivot (the base of the neck), where it lands
         var limbAxes = new Dictionary<int, (Vector3 A, Vector3 B, float K)>();   // N64 limbs stretched along their length (source bone -> its axis in game space)
+        // finger bones the file has spread beside the fingers they move go back into them
+        if (opt.Repose && !opt.KeepSourceSize && HandBones.IntoFingers(src, s2t, target, children, bind, G) is > 0 and var seated)
+            fit.Notes.Add($"{seated} fingers had their bones beside them; they were turned back into the fingers");
         // a hand whose bones lie back to front in it is turned like the other one, and its fingers stay as they are
         var restAt = bind.Select(b => b.Translation).ToArray();
         var handBones = new[] { "L", "R" }.Where(_ => opt.Repose && !opt.KeepSourceSize).ToDictionary(s => s, s => HandBones.Mirrored(src, s2t, target, tpos, G, restAt, s));

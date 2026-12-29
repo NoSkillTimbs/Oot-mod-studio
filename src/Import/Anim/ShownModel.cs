@@ -73,8 +73,9 @@ public static class ShownModel
         var van = studio.Vanilla ?? throw new InvalidOperationException("The game dump is needed.");
         byte[] Plain(string p) => studio.Game.Decompress(van.Read(p) ?? throw new FileNotFoundException($"{p} isn't in the game files."), p);
         string own = ResourcePaths.Skeleton(Path.GetFileName(set).Split('.')[0]);
-        var turns = ImportSettings.HandTurnsOf(BuildRecords.ForMod(modRoot).GetValueOrDefault(gameModel)?.Build);
-        return Swap.CutsceneRetarget.Bake(Plain(set), AnimImporter.LoadModel(studio, van.Exists(own) ? own : gameModel), AnimImporter.LoadModel(studio, to), out _, importedFace: true, turns: turns, only: clip == null ? null : new HashSet<string>(StringComparer.Ordinal) { clip });
+        var build = BuildRecords.ForMod(modRoot).GetValueOrDefault(gameModel)?.Build; var turns = ImportSettings.HandTurnsOf(build);
+        return Swap.CutsceneRetarget.Bake(Plain(set), AnimImporter.LoadModel(studio, van.Exists(own) ? own : gameModel), AnimImporter.LoadModel(studio, to), out _, importedFace: true, turns: turns, only: clip == null ? null : new HashSet<string>(StringComparer.Ordinal) { clip },
+            import: build?.Fit == "own shape");   // as the build was made: a swap's record names another
     }
 
     /// The set that character plays in the mod: the mod's own copy when it points the character at one (an import or a swap
@@ -108,7 +109,7 @@ public static class ShownModel
         }
         foreach (var (m, l) in from)
         {
-            set = Swap.CutsceneRetarget.Bake(set, m, now, out _, importedFace: true, only: l);
+            set = Swap.CutsceneRetarget.Bake(set, m, now, out _, importedFace: true, only: l, import: true);
             notes.Add($"{setName}: {l.Count} changed animation(s) were made for a model of other proportions, fitted to this one ({string.Join(", ", l.Order(StringComparer.Ordinal))})");
         }
         return set;

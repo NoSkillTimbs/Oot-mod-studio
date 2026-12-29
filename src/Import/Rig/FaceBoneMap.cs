@@ -50,6 +50,8 @@ public static class FaceBoneMap
     [
         (new(@"^([LR])FJ"), "$1_"), (new(@"^FJ"), ""), (new(@"(?i)(lip|teeth)L-node$"), "$1_lower"), (new(@"(?i)(lip|teeth)U-node$"), "$1_upper"), (new(@"(?i)LipS-node$"), "lip_side"),   // Melee
         (new(@"^(GDU|GD|G|J|JNT|DEF|c)_(?=[A-Za-z]{2})"), ""),                                                          // a bone's kind, not its name
+        (new(@"^Mouth[LR]_(MouthTop|UnderEye|Cheek)(?=_|$)"), "muzzle"), (new(@"^Mouth[LR]_(?=(Lip|Jaw|Teeth|Tongue|Nose)(_|$))"), ""),   // a mouth on one side of a muzzle: L or R says which mouth, and the muzzle over it is no lip
+        (new(@"^(\w+)_n$"), "$1"),                                                                                          // the plain one of several faces in a file
         (new(@"(?i)(^|_)(up|low)(in|mid|out|center)(?=_|$)"), "$1$2_$3"),                                                 // eyelid_upmid
         (new(@"(?i:mayu(ge)?)(?![a-z]{3})"), "brow"), (new(@"(?i)eyeblow"), "brow"), (new(@"(?i)mabuta|(?<![a-z])eld"), "eyelid"), (new(@"(?i)kuchibiru"), "lip"),
         (new(@"(?i)(?<![a-z])(kuchi|mou)(?![a-z])"), "mouth"), (new(@"(?i)(?<![a-z])ago(?![a-z])"), "chin"), (new(@"(?i)(?<![a-z])hoho(?![a-z])"), "cheek"),
@@ -247,7 +249,8 @@ public static class FaceBoneMap
         {
             var (r, s0) = roles[i];
             if (r is Role.None or Role.Other or Role.Eyeball or Role.Lash) continue;
-            if (!weighted[i] && r != Role.EyeCentre) continue;
+            // a jaw may be bare too: it says where the lower teeth, the chin and the jaw's sides turn
+            if (!weighted[i] && r != Role.EyeCentre && !(r == Role.Jaw && Descendants(src, i).Any(d => weighted[d]))) continue;
             var p = SPos(i);
             int s = SideOf(s0, p, align);
             foreach (var (t, tr, ts) in tb)
@@ -272,6 +275,24 @@ public static class FaceBoneMap
             s2t[i] = t; conf[i] = Math.Clamp(0.9f - 0.3f * c, 0.4f, 0.9f);
             reason[i] = $"face bone ({Describe(roles[i].Role)}), best placed for {target.Bones[t].Name}";
             mapped++;
+        }
+        // the best places taken first can leave a lip's inner corner the bone of its end: along the lip the bones keep their order
+        foreach (var lip in new[] { "Lip_Up_", "Lip_Down_" })
+            foreach (var side in new[] { "_L", "_R" })
+            {
+                float Off(float x, float mid) => MathF.Abs(x - mid);
+                var on = Enumerable.Range(0, n).Where(i => s2t[i] >= 0 && target.Bones[s2t[i]].Name.StartsWith(lip, StringComparison.Ordinal) && target.Bones[s2t[i]].Name.EndsWith(side, StringComparison.Ordinal)).OrderBy(i => Off(SPos(i).X, sf.Mouth.X)).ToList();
+                var to = on.Select(i => s2t[i]).OrderBy(t => Off(TPos(t).X, tf.Mouth.X)).ToList();
+                for (int k = 0; k < on.Count; k++) if (s2t[on[k]] != to[k]) { s2t[on[k]] = to[k]; reason[on[k]] = $"face bone ({Describe(roles[on[k]].Role)}), in its order along the lip: {target.Bones[to[k]].Name}"; }
+            }
+        // one side's lips alone pull the mouth askew: what they carry goes with the middle of the lip
+        foreach (var lip in new[] { "Lip_Up", "Lip_Down" })
+        {
+            var on = Enumerable.Range(0, n).Where(i => s2t[i] >= 0 && target.Bones[s2t[i]].Name.StartsWith(lip + "_", StringComparison.Ordinal)).ToList();
+            bool Side(string s) => on.Any(i => target.Bones[s2t[i]].Name.EndsWith(s, StringComparison.Ordinal)); if (on.Count == 0 || Side("_L") == Side("_R")) continue;
+            int mid = target.Bone(lip), first = on.MinBy(i => MathF.Abs(SPos(i).X - sf.Mouth.X)); bool free = mid >= 0 && !s2t.Contains(mid);
+            foreach (int i in on) { s2t[i] = -1; conf[i] = 0; reason[i] = null; mapped--; }
+            if (free) { s2t[first] = mid; conf[first] = 0.5f; reason[first] = $"face bone ({Describe(roles[first].Role)}), the only side: on the middle of the lip"; mapped++; }
         }
         if (MouthStill(src, roles))
             for (int i = 0; i < n; i++)
@@ -342,7 +363,8 @@ public static class FaceBoneMap
                 var mr = roles[m].Role;
                 bool same = fam == Role.Corner ? mr is Role.UpperLip or Role.LowerLip or Role.Corner
                           : mr == fam || (fam is Role.UpperLip or Role.LowerLip && mr == Role.Corner);
-                if (!same || side != 0 && roles[m].Side != 0 && roles[m].Side != side) continue;
+                // one on the middle of the lip serves both sides
+                if (!same || side != 0 && roles[m].Side != 0 && roles[m].Side != side && target.Bones[s2t[m]].Name is not ("Lip_Up" or "Lip_Down")) continue;
                 float d = Vector3.Distance(p, src.Bones[m].BindWorld.Translation);
                 if (d < bd) { bd = d; best = m; }
             }
@@ -456,7 +478,8 @@ public static class FaceBoneMap
         if (lips.Count > 0)
         {
             var skin = SkinAt(src); var known = lips.Where(i => skin[i] != null).ToList(); float mid = known.Count > 1 ? known.Average(i => skin[i]!.Value.Y) : float.NaN;
-            foreach (int i in lips) roles[i].Item1 = skin[i] is { } p && !float.IsNaN(mid) && p.Y != mid ? p.Y > mid ? Role.UpperLip : Role.LowerLip : Role.Other;
+            if (lips.Count == 1 && roles.Any(r => r.Item1 is Role.Jaw or Role.Chin)) roles[lips[0]].Item1 = Role.UpperLip;   // the one lip beside a jaw
+            else foreach (int i in lips) roles[i].Item1 = skin[i] is { } p && !float.IsNaN(mid) && p.Y != mid ? p.Y > mid ? Role.UpperLip : Role.LowerLip : Role.Other;
         }
         // a lid named neither upper nor lower: by its skin, over or under the eye's middle (the eye bone, else all its lids)
         if (roles.Any(r => r.Item1 == Role.Lid))

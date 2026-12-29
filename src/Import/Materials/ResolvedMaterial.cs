@@ -95,6 +95,8 @@ public sealed class ResolvedMaterial
     public bool FlatDetail { get; init; }
     /// Names of the parts using this material.
     public List<string> Parts { get; } = [];
+    /// The copy draws both sides of its parts, though the borrowed material draws only the front (<see cref="Mesh.OpenSurfaces"/>).
+    public bool BothSides { get; set; }
     /// False when the borrowed material has no base colour slot (an eye's cornea): the image isn't written or shown.
     public bool ShowsBaseColour { get; set; } = true;
     /// The colour the borrowed shader takes from a parameter instead of a texture (after the made-from's parameters), or null.

@@ -10,6 +10,13 @@ public sealed record SeeThroughPart(int Mesh, string Name, int HolePixels, int P
 {
     public float Share => Pixels == 0 ? 0 : HolePixels / (float)Pixels;
     public string Key => "seethrough:" + Name;
+    /// The hole pixels by what the game draws there instead: something further back or nothing at all (<see cref="Deep"/>), a
+    /// surface of the part's own material close behind (a strand's other face), or another's (a lining under its cloth, the scalp).
+    public int Deep { get; init; }
+    public int NearOwn { get; init; }
+    public int NearOther { get; init; }
+    /// The part's triangles whose holes are mostly <see cref="Deep"/> ones (not only from a slant), by their place in the measured level's list.
+    public IReadOnlySet<int> DeepTriangles { get; init; } = new HashSet<int>();
     /// Where on the body the holes are, in plain words ("neck", "left arm"), from the bones that area hangs on; empty: unknown.
     public string Where { get; init; } = "";
     public string Text => Where.Length == 0 ? $"\u201c{Name}\u201d will be see-through in game: its surface faces inward."
@@ -26,6 +33,8 @@ public static class SeeThrough
     /// Parts with fewer hole pixels than this (over all directions) are specks nobody sees.
     public const int MinPixels = 150;
     const int Size = 160;
+    /// Close behind: within this share of the figure's size (1.7 cm on a person).
+    const float Near = 0.01f;
 
     /// The six sides and the eight corners, each pointing from the model toward the eye.
     static readonly Vector3[] Directions = MakeDirections();
@@ -41,12 +50,12 @@ public static class SeeThrough
     public static List<SeeThroughPart> Flagged(IEnumerable<SeeThroughPart> parts) =>
         [.. parts.Where(p => p.HolePixels >= MinPixels && p.Share > Limit).OrderByDescending(p => p.HolePixels)];
 
-    /// Every drawn part's share of holes, as the model stands at rest.
-    public static List<SeeThroughPart> Measure(PreviewModel model)
+    /// Every drawn part's share of holes, as the model stands at rest: in pictures of <paramref name="size"/> pixels, at a level of detail.
+    public static List<SeeThroughPart> Measure(PreviewModel model, int size = Size, int level = 0)
     {
         var meshes = model.Meshes;
         var tris = new List<(int Mesh, int A, int B, int C)>();
-        var points = new List<Vector3>();
+        var points = new List<Vector3>(); var place = new List<int>();   // of each triangle, in its part's list
         var hidden = HiddenBones(model);
         for (int m = 0; m < meshes.Count; m++)
         {
@@ -54,12 +63,14 @@ public static class SeeThrough
             if (!x.Visible || Faces(model, m) == DrawnFaces.None) continue;
             int at = points.Count;
             points.AddRange(x.Positions);
-            for (int i = 0; i + 2 < x.Indices.Length; i += 3)
+            var corners = x.IndicesAt(level);
+            for (int i = 0; i + 2 < corners.Length; i += 3)
             {
-                int a = (int)x.Indices[i];
+                int a = (int)corners[i];
                 int bone = a * x.Influences < x.Bones.Length ? x.Bones[a * x.Influences] : -1;
                 if (bone >= 0 && bone < hidden.Length && hidden[bone]) continue;   // another form of the body, not shown
-                tris.Add((m, at + a, at + (int)x.Indices[i + 1], at + (int)x.Indices[i + 2]));
+                place.Add(i / 3);
+                tris.Add((m, at + a, at + (int)corners[i + 1], at + (int)corners[i + 2]));
             }
         }
         if (tris.Count == 0) return [];
@@ -67,7 +78,8 @@ public static class SeeThrough
         var holes = new int[Directions.Length][];
         var seen = new int[Directions.Length][];
         var byTriangle = new int[Directions.Length][];   // hole pixels of each triangle
-        Parallel.For(0, Directions.Length, d => (holes[d], seen[d], byTriangle[d]) = Draw(model, Directions[d], points, tris));
+        var behind = new int[Directions.Length][,]; var deep = new int[Directions.Length][];
+        Parallel.For(0, Directions.Length, d => (holes[d], seen[d], byTriangle[d], behind[d], deep[d]) = Draw(model, Directions[d], points, tris, size));
 
         // each part's hole pixels by body region, from the bone that carries the triangle's first corner the most
         var regions = new Dictionary<string, int>?[meshes.Count];
@@ -89,6 +101,9 @@ public static class SeeThrough
             sum[where] = sum.GetValueOrDefault(where) + n;
         }
 
+        var gone = new HashSet<int>?[meshes.Count];
+        for (int t = 0; t < tris.Count; t++)
+            if (deep.Sum(d => d[t]) * 2 > byTriangle.Sum(d => d[t])) (gone[tris[t].Mesh] ??= []).Add(place[t]);
         var list = new List<SeeThroughPart>();
         for (int m = 0; m < meshes.Count; m++)
         {
@@ -98,9 +113,11 @@ public static class SeeThrough
                 h += holes[d][m]; s += seen[d][m];
                 if (holes[d][m] > holes[worst][m]) worst = d;
             }
-            if (s > 0) list.Add(new SeeThroughPart(m, meshes[m].Name, h, s, Directions[worst]) { Where = Words(regions[m]) });
+            if (s > 0) list.Add(new SeeThroughPart(m, meshes[m].Name, h, s, Directions[worst]) { Where = Words(regions[m]), Deep = Sum(m, 0), NearOwn = Sum(m, 1), NearOther = Sum(m, 2), DeepTriangles = gone[m] ?? [] });
         }
         return list;
+
+        int Sum(int m, int k) { int n = 0; foreach (var b in behind) n += b[m, k]; return n; }
     }
 
     /// The one region, or two when the second has at least half as much.
@@ -162,7 +179,7 @@ public static class SeeThrough
     }
 
     /// One direction's picture: per part, the pixels where it is nearest and how many of those are holes.
-    static (int[] Holes, int[] Seen, int[] ByTriangle) Draw(PreviewModel model, Vector3 toViewer, List<Vector3> points, List<(int Mesh, int A, int B, int C)> tris)
+    static (int[] Holes, int[] Seen, int[] ByTriangle, int[,] Behind, int[] Deep) Draw(PreviewModel model, Vector3 toViewer, List<Vector3> points, List<(int Mesh, int A, int B, int C)> tris, int size)
     {
         var right = Vector3.Normalize(Vector3.Cross(MathF.Abs(toViewer.Y) > 0.99f ? -Vector3.UnitZ : Vector3.UnitY, toViewer));
         var up = Vector3.Cross(toViewer, right);
@@ -175,8 +192,9 @@ public static class SeeThrough
                 min = Vector3.Min(min, p[v]); max = Vector3.Max(max, p[v]);
             }
         float extent = MathF.Max(MathF.Max(max.X - min.X, max.Y - min.Y), 1e-6f);
-        float scale = (Size - 2) / extent, tie = extent * 1e-4f;
-        var depth = new float[Size * Size]; var owner = new int[Size * Size]; var hole = new bool[Size * Size]; var front = new int[Size * Size];
+        float scale = (size - 2) / extent, tie = extent * 1e-4f;
+        var depth = new float[size * size]; var owner = new int[size * size]; var hole = new bool[size * size]; var front = new int[size * size];
+        var drawn = new float[size * size]; var shows = new int[size * size]; Array.Fill(drawn, float.MinValue); Array.Fill(shows, -1);   // the nearest surface the game draws
         Array.Fill(depth, float.MinValue); Array.Fill(owner, -1);
         for (int t = 0; t < tris.Count; t++)
         {
@@ -190,8 +208,8 @@ public static class SeeThrough
             // counter-clockwise on the picture = the front toward the eye
             bool away = area < 0;
             bool isHole = Faces(model, mesh) switch { DrawnFaces.Front => away, DrawnFaces.Back => !away, _ => false };
-            int x0 = Math.Max(0, (int)MathF.Floor(MathF.Min(ax, MathF.Min(bx, cx)))), x1 = Math.Min(Size - 1, (int)MathF.Ceiling(MathF.Max(ax, MathF.Max(bx, cx))));
-            int y0 = Math.Max(0, (int)MathF.Floor(MathF.Min(ay, MathF.Min(by, cy)))), y1 = Math.Min(Size - 1, (int)MathF.Ceiling(MathF.Max(ay, MathF.Max(by, cy))));
+            int x0 = Math.Max(0, (int)MathF.Floor(MathF.Min(ax, MathF.Min(bx, cx)))), x1 = Math.Min(size - 1, (int)MathF.Ceiling(MathF.Max(ax, MathF.Max(bx, cx))));
+            int y0 = Math.Max(0, (int)MathF.Floor(MathF.Min(ay, MathF.Min(by, cy)))), y1 = Math.Min(size - 1, (int)MathF.Ceiling(MathF.Max(ay, MathF.Max(by, cy))));
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
@@ -201,15 +219,25 @@ public static class SeeThrough
                     float wc = 1 - wa - wb;
                     if (wa < -1e-5f || wb < -1e-5f || wc < -1e-5f) continue;
                     float z = wa * a.Z + wb * b.Z + wc * c.Z;
-                    int at = y * Size + x;
+                    int at = y * size + x;
+                    if (!isHole && z > drawn[at]) { drawn[at] = z; shows[at] = mesh; }
                     // two surfaces in the same place (a doubled sheet): the one the game draws wins
                     if (z > depth[at] + tie || (z >= depth[at] - tie && hole[at] && !isHole)) { depth[at] = z; owner[at] = mesh; hole[at] = isHole; front[at] = t; }
                 }
         }
         var holes = new int[model.Meshes.Count]; var seen = new int[model.Meshes.Count];
-        var byTriangle = new int[tris.Count];
+        var byTriangle = new int[tris.Count]; var behind = new int[model.Meshes.Count, 3]; var deep = new int[tris.Count];
         for (int i = 0; i < owner.Length; i++)
-            if (owner[i] >= 0) { seen[owner[i]]++; if (hole[i]) { holes[owner[i]]++; byTriangle[front[i]]++; } }
-        return (holes, seen, byTriangle);
+        {
+            int m = owner[i];
+            if (m < 0) continue;
+            seen[m]++;
+            if (!hole[i]) continue;
+            holes[m]++; byTriangle[front[i]]++;
+            bool far = shows[i] < 0 || depth[i] - drawn[i] > extent * Near;
+            behind[m, far ? 0 : model.Meshes[shows[i]].Material == model.Meshes[m].Material ? 1 : 2]++;
+            if (far) deep[front[i]]++;
+        }
+        return (holes, seen, byTriangle, behind, deep);
     }
 }

@@ -398,6 +398,12 @@ public static class BoneMapper
         {
             var chain = g.Where(i => !sk.IsEnd(i)).OrderBy(sk.Depth).ToList();
             foreach (int i in g.Where(sk.IsEnd)) a[i] = null;   // Mixamo HandIndex4 / _end tips
+            // a thumb's tip that isn't the last bone (an "_end" hangs from it): counted, it pushed two joints of the thumb onto one
+            while (g.Key.Finger == 'A' && chain.Count > 3 && !sk.Live[chain[^1]]) { a[chain[^1]] = null; chain.RemoveAt(chain.Count - 1); }
+            // a palm helper listed after the knuckle it stands beside, nearer the wrist and with none of the finger under it: taken in the
+            // file's order the two changed places, and every finger folded back through the palm
+            if (g.Key.Finger != 'A' && chain.Count > 3 && sk.Src.Bones[chain[0]].Parent is >= 0 and var palm && sk.Src.Bones[chain[1]].Parent == palm && sk.IsAncestor(chain[0], chain[2]) && !chain.Any(i => i != chain[1] && sk.IsAncestor(chain[1], i))
+                && Vector3.Distance(sk.Pos(chain[1]), sk.Pos(palm)) < Vector3.Distance(sk.Pos(chain[0]), sk.Pos(palm))) (chain[0], chain[1]) = (chain[1], chain[0]);
             bool meta = chain.Count > 3 || chain.Any(i => a[i]!.Value.Metacarpal);
             int seg = 0;
             bool first = true;

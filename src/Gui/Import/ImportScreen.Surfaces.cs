@@ -14,8 +14,6 @@ public sealed partial class ImportScreen
     /// The fitted part whose row is open; null: none.
     string? _openPart;
     Point _pressedAt;
-    // parts the automatic fix has had its go at, or the user has set: it leaves them alone from then on
-    readonly HashSet<string> _holesTried = new(StringComparer.Ordinal);
     // the model built from the fit, with the parts under their own names (the finished preview comes later)
     PreviewModel? _quickParts;
 
@@ -123,7 +121,7 @@ public sealed partial class ImportScreen
         _vp.Invalidate();
     }
 
-    static readonly string[] SurfaceWords = ["As in the file", "Turned over", "Wrong-facing pieces turned", "Both sides"];   // SurfaceMode's order
+    static readonly string[] SurfaceWords = ["Automatic", "Turned over", "Wrong-facing pieces turned", "Both sides", "As in the file"];   // SurfaceMode's order
 
     /// The target's materials as the list names them: what each is, and where several are the same thing, which one.
     internal static List<string> MaterialLabels(IReadOnlyList<string> names)
@@ -167,7 +165,6 @@ public sealed partial class ImportScreen
         }
         Task Set(Func<PartFix, PartFix> edit) => Choose(s =>
         {
-            _holesTried.Add(mesh.Name);
             var d = new Dictionary<string, PartFix>(s.PartFixes, StringComparer.Ordinal);
             var fix = edit(d.GetValueOrDefault(mesh.Name) ?? new PartFix());
             if (fix.IsAutomatic) d.Remove(mesh.Name); else d[mesh.Name] = fix;
@@ -202,7 +199,7 @@ public sealed partial class ImportScreen
         var surface = Combo("Surface", SurfaceWords, (int)chosen.Surface);
         surface.SelectionChangeCommitted += async (_, _) => await Set(f => f with { Surface = (SurfaceMode)surface.SelectedIndex });
         var back = new Button { Text = "Back to automatic", AutoSize = true, Enabled = !chosen.IsAutomatic, Margin = new Padding(0, Px(4), 0, 0) };
-        back.Click += async (_, _) => { await Set(_ => new PartFix()); _holesTried.Remove(mesh.Name); };
+        back.Click += async (_, _) => await Set(_ => new PartFix());
         row.Controls.Add(back);
         return row;
     }

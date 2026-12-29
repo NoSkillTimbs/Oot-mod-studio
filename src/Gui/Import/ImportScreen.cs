@@ -446,8 +446,8 @@ public sealed partial class ImportScreen : ImportWindow
         StopTestClip();
         if (!await RebuildBuilt(newFit: true)) return false;                 // it says what went wrong; Build stays off
         if (!ReferenceEquals(_session.Plan, plan) || IsDisposed) return false;   // a newer fit finished meanwhile: it fills the rest
-        // parts the game would show holes in are turned or doubled and fitted again (one step for Undo)
-        if (await Import.Mesh.SurfaceFix.FixSession(_session, _holesTried) is { } fixedUp) { _surfaceFix = fixedUp; _host.Log(fixedUp); return await Fit(); }
+        // the parts the game would leave pieces of out were closed as the model was built: said once
+        if (_session.Built?.Surfaces is { } surfaces && surfaces.Said != _surfaceFix) { _surfaceFix = surfaces.Said; if (_surfaceFix != null) _host.Log(_surfaceFix); }
         _quickParts = _session.Preview;
         MarkPart();
 

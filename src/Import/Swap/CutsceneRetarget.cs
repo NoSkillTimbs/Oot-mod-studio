@@ -117,13 +117,15 @@ public static class CutsceneRetarget
     /// <param name="turns">joints turned by hand in the import preview (ImportPlan.HandTurns): each turns about its own
     /// axes on every frame and carries what hangs from it</param>
     /// <param name="only">the clips to fit; the others stay as they are (null: all)</param>
+    /// <param name="import">the new model was made from a file, not one of the game's own characters: said by the caller, who
+    /// knows (<see cref="Map"/>: its hands are turned by their knuckles; a swap keeps the rule it was made by)</param>
     public static byte[] Bake(byte[] archivePlain, PreviewModel from, PreviewModel to, out Report report, bool sizeToOriginal = false, bool importedFace = false,
-                              IReadOnlyDictionary<string, Quaternion>? turns = null, IReadOnlySet<string>? only = null)
+                              IReadOnlyDictionary<string, Quaternion>? turns = null, IReadOnlySet<string>? only = null, bool import = false)
     {
         report = new Report();
         var arc = AnimationArchive.Load(archivePlain);
         var existing = arc.Stored ?? Fska.ReadAll(new BfresImage(archivePlain));
-        var map = new Map(from, to, sizeToOriginal, importedFace);
+        var map = new Map(from, to, sizeToOriginal, importedFace, import);
         bool floats = Floating.Suits(from, to);
         report.Size = map.Size;
         report.PelvisScale = map.PelvisScale;
@@ -163,7 +165,7 @@ public static class CutsceneRetarget
     /// foot-plant marks aren't moved here; nothing is skinned to them.)
     public sealed class Played(PreviewModel from, PreviewModel to)
     {
-        readonly Map _map = new(from, to, importedFace: true);
+        readonly Map _map = new(from, to, importedFace: true, import: true);
         OcarinaHold? _ocarina;
 
         public void Sample(SkeletalClip clip, float frame, Pose pose)
@@ -177,7 +179,7 @@ public static class CutsceneRetarget
     }
 
     /// Per new bone: the old bone of the same name and the rest correction C.
-    sealed class Map
+    internal sealed class Map
     {
         public readonly PreviewModel From, To;
         public readonly int[] Source;             // new bone -> old bone (-1: none)
@@ -226,7 +228,7 @@ public static class CutsceneRetarget
             for (int f = 0; f < done.Rotation.Length; f++) _spare.Add((done.Rotation[f], done.Translation[f]));
         }
 
-        public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false, bool importedFace = false)
+        public Map(PreviewModel from, PreviewModel to, bool sizeToOriginal = false, bool importedFace = false, bool import = false)
         {
             From = from; To = to;
             if (sizeToOriginal && PelvisHeight(from) is > 0.05f and var sf && PelvisHeight(to) is > 0.05f and var st && MathF.Abs(sf / st - 1) > PelvisTolerance) Size = sf / st;
@@ -314,6 +316,10 @@ public static class CutsceneRetarget
                     // only a different rest pose (A-pose arms, 45°) is matched; small differences in how a limb is set
                     // (legs, 14°) keep the rest-relative motion, as the reference mods do. The limit is the swap's
                     // (SwapAxes.Swung); the directions here are the first shared child's, in the bones' rest frames
+                    // (a hand's first child is a palm bone a finger's breadth from the wrist, which says nothing of where the
+                    // hand points: by it an import's hand was turned up to 40 degrees under its own fingers and the palm tore. Its knuckles say it;
+                    // a game character's swap keeps the rule it was made by)
+                    if (import && SwapAxes.Swings(dt, ds) && Knuckles(from, s) is { } ks && Knuckles(to, b) is { } kt) (dt, ds) = (Vector3.Transform(kt, c), ks);
                     if (SwapAxes.Swings(dt, ds)) c = Quaternion.Normalize(SwapAxes.Arc(dt, ds) * c);
                 }
                 Correction[b] = c;
@@ -330,6 +336,15 @@ public static class CutsceneRetarget
             old > 0.01f && now < 0.75f * old && SlideBones.Any(p => name.StartsWith(p, StringComparison.Ordinal)) ? now / old : 1f;
 
         static readonly string[] SlideBones = ["Spine", "Neck", "Head", "Clavicle", "Arm_", "Wrist", "Finger_", "Leg_", "Ankle", "Toe"];
+
+        /// The way from a wrist to its middle knuckle, in the wrist's own frame; null for any other bone, or a hand without that finger.
+        static Vector3? Knuckles(PreviewModel m, int wrist)
+        {
+            string n = m.Bones[wrist].Name; if (n is not ("Wrist_L" or "Wrist_R") || m.Bone("Finger_C_1" + n[5..]) is not (>= 0 and var k)) return null;
+            var at = Vector3.Zero; int i = k;
+            for (; i >= 0 && i != wrist; i = m.Bones[i].Parent) at = Vector3.Transform(at, m.Bones[i].Rotation) + m.Bones[i].Translation;
+            return i == wrist && at.LengthSquared() > 1e-8f ? Vector3.Normalize(at) : null;
+        }
 
         /// The trunk (Skl_Root, Waist, Spine_1, Spine_2): not limbs, never swung. Their first child is one branch of
         /// several (the left hip, the left clavicle): an import whose hips sit level with its Waist had the pelvis rolled
