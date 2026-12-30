@@ -357,10 +357,11 @@ public static class MaterialResolver
     /// shines or scatters in it, and cut by that a face was gone.
     static (Transparency, string) Guess(ResolveInput input, SourceMaterial sm, RgbaImage img, List<string> partNames, List<string> warnings)
     {
-        if (!img.HasTransparency()) return (Transparency.Solid, "guess: the image is opaque");
         var role = RoleFor(sm.Name, null, partNames);
         // Japanese for brow and lash; they lie on a part named face
         if (role == Role.Face && (sm.Name.Contains("mayu", StringComparison.OrdinalIgnoreCase) || sm.Name.Contains("matsuge", StringComparison.OrdinalIgnoreCase))) role = Role.Eyebrow;
+        // a brow painted in soft hairs is full nowhere, and its picture nearly all empty
+        if (!img.HasTransparency() && !(role is Role.Eyebrow or Role.Eyelash && img.IsMostlyEmpty())) return (Transparency.Solid, "guess: the image is opaque");
         // (hair and lashes are holes whatever the file forgot to say)
         if (sm.SilentlyOpaque && role is not (Role.Hair or Role.Eyelash or Role.Eyebrow)) return (Transparency.Solid, "the file: glTF is opaque unless it says otherwise");
         if (role is Role.Skin or Role.Face && Hidden(img, input.Parts.Where(p => partNames.Contains(p.Name))) > 0.5f)

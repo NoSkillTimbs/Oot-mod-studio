@@ -422,6 +422,7 @@ public static class ModelImporter
             model.Meshes.Add(md);
         }
         tMeshes.Dispose();
+        if (ownFiles) SharedFace.DrawLashes(model.Materials, model.Meshes);
         Unfold(model, mirrored);
         OneIris(model);
         // parts the source game keeps invisible ("…_Alpha0" pieces, e.g. a flat helper plane on the floor):

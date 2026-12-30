@@ -69,6 +69,13 @@ public sealed record RgbaImage(int W, int H, byte[] Rgba)
         return (pick / 255f, best);
     }
 
+    /// More than half of it shows nothing at all, and something in it shows clearly.
+    public bool IsMostlyEmpty()
+    {
+        int clear = 0, shown = 0; for (int i = 3; i < Rgba.Length; i += 4) if (Rgba[i] < 5) clear++; else if (Rgba[i] >= 160) shown++;
+        return clear > W * H / 2 && shown > W * H / 500;
+    }
+
     /// True when some texels are clearly transparent (more than 0.2 % below half alpha): a cut-out image. One that is solid
     /// nowhere keeps something else in its alpha (how the skin shines, on Pokémon Masters' sheets): cut by it, the body was gone.
     public bool HasTransparency()

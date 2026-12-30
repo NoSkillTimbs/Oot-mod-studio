@@ -18,7 +18,7 @@ public static class BrowFit
     internal sealed class Brows
     {
         readonly record struct Tri(int M, int A, int B, int C);
-        readonly record struct Spot(Tri T, Vector3 At, float Area, int Piece);
+        readonly record struct Spot(Tri T, Vector3 At, float Area, int Piece, bool Back);
         static readonly Vector3[] Places = [new(.9f, .05f, .05f), new(.05f, .9f, .05f), new(.05f, .05f, .9f), new(1 / 3f, 1 / 3f, 1 / 3f)];
         readonly PreviewModel _to; readonly IReadOnlyList<MeshData> _parts; readonly int _head; readonly Matrix4x4[] _bind, _back; readonly float _size;
         readonly List<Spot> _spots = []; readonly List<Tri> _skin = [], _other = []; readonly bool[][] _used; readonly List<Vector3[]> _rest;
@@ -27,6 +27,8 @@ public static class BrowFit
         public bool Any => _spots.Count > 0;
         public bool OnSkin => _skin.Count > 0;
         public int Triangles { get; }
+        /// From the outer end of one to the outer end of the other.
+        public float Wide => _size;
 
         public Brows(PreviewModel to, IReadOnlyList<MeshData> parts, Func<int, string> material)
         {
@@ -39,16 +41,19 @@ public static class BrowFit
             {
                 var m = parts[i]; bool named = Name.IsMatch(m.Name) || Name.IsMatch(material(i)); var piece = Pieces(m); int n = piece.Length == 0 ? 0 : piece.Max() + 1; var on = new float[n]; var up = new float[n]; var count = new int[n];
                 for (int v = 0; v < piece.Length; v++) { count[piece[v]]++; for (int k = v * K; k < v * K + K; k++) if (m.Weights[k] > 0) { if (face[m.BoneIndices[k]]) on[piece[v]] += m.Weights[k]; if (brow[m.BoneIndices[k]]) up[piece[v]] += m.Weights[k]; } }
-                int at = isBrow.Count; for (int p = 0; p < n; p++) isBrow.Add(on[p] > 0.5f * count[p] && (named || up[p] > 0.6f * count[p]));
+                int at = isBrow.Count; for (int p = 0; p < n; p++) isBrow.Add(on[p] > 0.5f * count[p] && (named || up[p] > 0.35f * count[p]));
                 for (int t = 0; t + 2 < m.Indices.Length; t += 3) if (piece[m.Indices[t]] is var p && on[p] > 0.5f * count[p]) tris.Add((new(i, (int)m.Indices[t], (int)m.Indices[t + 1], (int)m.Indices[t + 2]), at + p));
             }
             Vector3 lo = new(9e9f), hi = new(-9e9f);
             foreach (var g in tris.Where(t => isBrow[t.Piece]).GroupBy(t => t.Piece))
             {
+                // the back of a brow modelled all round lies in the skin and is never seen; a card wound the other way has no front
+                float Facing(Tri t) { var (a, b, c) = Of(t, _rest); return (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y); }
+                bool round = g.Sum(x => MathF.Max(0, Facing(x.T))) > 0.3f * g.Sum(x => MathF.Abs(Facing(x.T)));
                 foreach (var (t, _) in g)
                 {
                     Triangles++; Vector3 a = _rest[t.M][t.A], b = _rest[t.M][t.B], c = _rest[t.M][t.C]; lo = Vector3.Min(lo, Vector3.Min(a, Vector3.Min(b, c))); hi = Vector3.Max(hi, Vector3.Max(a, Vector3.Max(b, c)));
-                    float area = MathF.Abs((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y)) / 2; if (area > 1e-10f) foreach (var p in Places) _spots.Add(new(t, p, area, _pieces.Count));
+                    float area = MathF.Abs((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y)) / 2; if (area > 1e-10f) foreach (var p in Places) _spots.Add(new(t, p, area, _pieces.Count, round && Facing(t) < 0));
                 }
                 _pieces.Add([.. g.SelectMany(x => new[] { (x.T.M, x.T.A), (x.T.M, x.T.B), (x.T.M, x.T.C) })]);
             }
@@ -91,7 +96,7 @@ public static class BrowFit
         public (float Skin, float Other, float Deep) Hidden(Pose? pose)
         {
             var at = pose == null ? _rest : At(pose); var skin = new Grid(at, _skin); var other = new Grid(at, _other); float s = 0, o = 0, all = 0, deep = 0;
-            foreach (var x in _spots)
+            foreach (var x in _spots.Where(x => !x.Back))
             {
                 var p = In(x, at); all += x.Area; float d = skin.At(p).Max(i => Ahead(at, _skin[i], p) - p.Z) ?? 0;
                 if (d > 1e-5f) { s += x.Area; deep = MathF.Max(deep, d); } else if (other.At(p).Any(i => Ahead(at, _other[i], p) > p.Z + 1e-5f)) o += x.Area;
@@ -125,7 +130,8 @@ public static class BrowFit
             int step = Math.Max(1, _spots.Count / 400);
             var spots = _spots.Where((_, i) => i % step == 0).Select(s => (P: In(s, _rest), On: On(s.T, s.At).ToArray())).Select(s => (s.P, s.On, All: s.On.Sum(o => o.Value))).Where(s => s.All > 0.3f)
                 .Select(s => (s.P, s.On, s.All, Deep: MathF.Max(0, Skin(s.P.X, s.P.Y)?.Z + Clear - s.P.Z ?? 0))).ToArray(); float most = 0.5f * _size;
-            return spots.Length == 0 ? null : (by, forward) =>
+            // skin that mostly goes along with its brows keeps them; brought forward, it would come through what is worn over it
+            return spots.Length == 0 || spots.Average(s => Skin(s.P.X, s.P.Y)?.Along ?? 0) > 0.8f ? null : (by, forward) =>
             {
                 Array.Clear(forward);
                 foreach (var (p, on, all, deep) in spots)
@@ -173,10 +179,18 @@ public static class BrowFit
     internal static Action<Vector3[], float[]>? RideOf(PreviewModel m) => Rides.GetValue(m, x => new(() => Of(x).Ride())).Value;
 
     /// A written model's parts at a detail level, for <see cref="Brows"/>.
-    internal static Brows Of(PreviewModel m, int level = 0) => new(m, [.. m.Meshes.Select(x =>
+    internal static Brows Of(PreviewModel m, int level = 0, Func<string, bool>? brow = null) => new(m, [.. m.Meshes.Select(x =>
     {
         int n = x.Positions.Length; var bones = new int[n * K]; var w = new float[n * K];
         for (int v = 0; v < n; v++) for (int k = 0; k < Math.Min(K, x.Influences); k++) { bones[v * K + k] = x.Bones[v * x.Influences + k]; w[v * K + k] = x.Weights[v * x.Influences + k]; }
         return new MeshData { Name = x.Name, Material = x.Material, Positions = x.Positions, Normals = x.Normals, Indices = x.IndicesAt(level), BoneIndices = bones, Weights = w };
-    })], i => m.Materials[m.Meshes[i].Material].Name);
+    })], i => brow?.Invoke(m.Meshes[i].Name) == true ? "brow" : m.Materials[m.Meshes[i].Material].Name);
+
+    /// Whether the source has eyebrows of their own and the written model shows none of them: left out, or all inside the skin.
+    /// Brows under hair or far behind a mask count as shown, for the source wears them so; one painted on the face's picture isn't told.
+    public static bool Lost(SourceModel src, PreviewModel written)
+    {
+        var parts = src.Meshes.Where(p => Name.IsMatch(p.Name) || p.Material >= 0 && p.Material < src.Materials.Count && Name.IsMatch(src.Materials[p.Material].Name)).Select(p => p.Name).ToList(); if (parts.Count == 0) return false;
+        var brows = Of(written, 0, n => parts.Any(p => n == p || n.StartsWith(p + "__", StringComparison.Ordinal))); return !brows.Any || brows.Hidden(null) is var h && h.Skin > 0.95f && h.Deep < 0.1f * brows.Wide;
+    }
 }

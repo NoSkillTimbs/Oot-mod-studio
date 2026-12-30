@@ -206,12 +206,12 @@ public static class CutsceneRetarget
         public readonly bool[] Surface = [];
         public readonly Vector3[] RestInHeadTo = [], RestInHeadFrom = [];   // rest position in the head's rest frame
         /// The new face's up (lower lid to upper lid) and forward (out of the face) in its head's rest frame, zero when
-        /// it has no lids or nose; and per side (0 = _L, 1 = _R) its mid lid bones and their rest gap along up.
+        /// it has no lids or nose; and per side (0 = _L, 1 = _R) its mid lid bones and their rest gap along up, and the way from the upper lid to the lower.
         public readonly Vector3 FaceUp, FaceForward;
         /// How much further a narrow mouth's lips move up and down than sideways (1: alike). By the width alone an anime
         /// mouth hardly opened to speak; the width only matters sideways, where it pinched.
         public readonly float MouthTall = 1;
-        public readonly (int Up, int Down, float Gap)[] Lids = [];
+        public readonly (int Up, int Down, float Gap, Vector3 Way)[] Lids = [];
         /// How much of a blink an imported face's upper lid does; the lower one hardly rises, so the shut eye has the
         /// lower lid's own curve. Link's lids meet half way down, which pulled both flat.
         public const float UpperLidPart = CutsceneRetarget.UpperLidPart;
@@ -259,7 +259,10 @@ public static class CutsceneRetarget
                     // never wider open, for the size of the face, than the old one: a mouth rigged with two lip bones far from
                     // the nose (a small one) was scaled up until its corners tore
                     if (Ratio(from, to, [("Eyeball_Root_L", "Eyeball_Root_R")]) is { } size)
-                        for (int b = 0; b < n; b++) if (Face[b] && IsMouth(to.Bones[b].Name)) FaceScale[b] = MathF.Min(FaceScale[b], size);
+                        for (int b = 0; b < n; b++)
+                            if (Face[b] && IsMouth(to.Bones[b].Name)) FaceScale[b] = MathF.Min(FaceScale[b], size);
+                            // brow bones much further apart than the eyes say stand in the middle of the brows, not at their inner ends
+                            else if (Face[b] && to.Bones[b].Name.Contains("Eyebrow", StringComparison.Ordinal) && FaceScale[b] > 1.5f * size) FaceScale[b] = size;
                     Surface = new bool[n]; RestInHeadTo = new Vector3[n]; RestInHeadFrom = new Vector3[from.Bones.Count];
                     var tw = to.World(Pose.Bind(to)); var fw = from.World(Pose.Bind(from));
                     Matrix4x4.Invert(tw[HeadTo], out var thi); HeadRest = tw[HeadTo]; IntoHead = thi; Matrix4x4.Invert(fw[HeadFrom], out var fhi);
@@ -269,12 +272,14 @@ public static class CutsceneRetarget
                         Surface[b] = Face[b] && IsSurface(to.Bones[b].Name);
                     }
                     for (int b = 0; b < from.Bones.Count; b++) RestInHeadFrom[b] = Vector3.Transform(fw[b].Translation, fhi);
-                    var lids = new List<(int, int, float)>();
+                    var lids = new List<(int, int, float, Vector3)>(); var level = Vector3.TransformNormal(Vector3.UnitY, thi); bool crooked = import && Crooked(to, tw);
+                    if (crooked) FaceUp = Vector3.Normalize(level);
                     foreach (var side in new[] { "_L", "_R" })
                         if (to.Bone("Eyelid_Up_Mid" + side) is var u and >= 0 && to.Bone("Eyelid_Down_Mid" + side) is var d and >= 0 && from.Bone("Eyelid_Up_Mid" + side) >= 0 && from.Bone("Eyelid_Down_Mid" + side) >= 0)
                         {
                             if (FaceUp == Vector3.Zero && (RestInHeadTo[u] - RestInHeadTo[d]).Length() > 1e-4f) FaceUp = Vector3.Normalize(RestInHeadTo[u] - RestInHeadTo[d]);
-                            lids.Add((u, d, Vector3.Dot(RestInHeadTo[u] - RestInHeadTo[d], FaceUp)));
+                            var way = crooked && LidSkin(to, u, d) is { } skin ? Vector3.TransformNormal(skin, thi) : RestInHeadTo[d] - RestInHeadTo[u];
+                            lids.Add((u, d, -Vector3.Dot(way, FaceUp), way));
                         }
                     if (Ratio(from, to, MouthHeight) is { } tall && Ratio(from, to, MouthWidth) is { } wide && wide < 0.75f * tall) MouthTall = MathF.Sqrt(MathF.Min(tall, 1.2f) / wide) is > 1 and var mt ? mt : 1;
                     if (FaceUp != Vector3.Zero && to.Bone("Nose") is var nose and >= 0)
@@ -383,7 +388,32 @@ public static class CutsceneRetarget
     /// young Link and young Malon differ by 2.6%); beyond it the motion is scaled so the feet stay on the ground (a
     /// child's clip on adult Zelda: 1.74 times).
     public const float PelvisTolerance = 0.1f;
-    internal const float UpperLidPart = 0.85f, LidOut = 0.35f;
+    internal const float UpperLidPart = 0.85f, LidOut = 0.35f, Upright = 0.85f;
+
+    /// Whether a side's two mid lid bones don't stand one over the other: a file can hang a lid from a point inside the eye or
+    /// beside its middle. The line between them is then not the face's up, nor their distance the eye's height.
+    static bool Crooked(PreviewModel m, Matrix4x4[] rest) => new[] { "_L", "_R" }.Any(side => m.Bone("Eyelid_Up_Mid" + side) is var u and >= 0 && m.Bone("Eyelid_Down_Mid" + side) is var d and >= 0
+        && rest[u].Translation - rest[d].Translation is var line && line.Length() > 1e-4f && Vector3.Normalize(line).Y < Upright);
+
+    /// From the upper lid's edge to the lower one's at rest, in the middle of the eye, by the skin that goes with the two lid bones: the
+    /// part that leaves the eye widest, for lashes hang over the edge. Null where no skin says.
+    internal static Vector3? LidSkin(PreviewModel m, int up, int down)
+    {
+        Vector3? widest = null;
+        foreach (var x in m.Meshes)
+        {
+            List<Vector3> On(int bone)
+            {
+                var on = Enumerable.Range(0, x.Bones.Length).Where(q => x.Bones[q] == bone && x.Weights[q] > 0.05f).ToList(); if (on.Count == 0) return [];
+                float half = on.Max(q => x.Weights[q]) / 2; return [.. on.Where(q => x.Weights[q] >= half).Select(q => x.Positions[q / x.Influences])];
+            }
+            var (a, b) = (On(up), On(down)); if (a.Count == 0 || b.Count == 0) continue;
+            float lo = a.Min(p => p.X), hi = a.Max(p => p.X), mid = (lo + hi) / 2, near = (hi - lo) / 6;
+            a.RemoveAll(p => MathF.Abs(p.X - mid) > near); b.RemoveAll(p => MathF.Abs(p.X - mid) > near); if (a.Count == 0 || b.Count == 0) continue;
+            var way = b.MaxBy(p => p.Y) - a.MinBy(p => p.Y); way.X = 0; if (-way.Y > MathF.Max(1e-3f, -(widest?.Y ?? 0))) widest = way;
+        }
+        return widest;
+    }
 
     /// How much bigger the face region a face bone belongs to is on the new face than on the old one, from spans
     /// both rigs have (the first pair found in both): eyelids and eyeballs by the eye gap, brows by the brow spacing,
@@ -575,7 +605,7 @@ public static class CutsceneRetarget
             lidK[0] = lidK[1] = lidK[2] = 1; shut[0] = shut[1] = 0;
             for (int side = 0; side < map.Lids.Length && surface; side++)
             {
-                var (u, d, gap) = map.Lids[side];
+                var (u, d, gap, _) = map.Lids[side];
                 float closing = Vector3.Dot(SurfaceOffset(map, map.Source[u], u, sPos, sWorld) - SurfaceOffset(map, map.Source[d], d, sPos, sWorld), map.FaceUp);
                 int at01 = map.To.Bones[u].Name.EndsWith('L') ? 0 : 1; gaps[at01] = gap;
                 if (gap > 0 && gap + closing < 0) lidK[at01] = Math.Clamp(-gap / closing, 0, 1);
@@ -609,8 +639,7 @@ public static class CutsceneRetarget
                         bool upper = name.Contains("_Up_", StringComparison.Ordinal);
                         // from the new face's own lid to its other lid, in depth too, and a little out over the bulge of the
                         // eye between them; the old lid's own path fits only the old eye
-                        var (lu, ld, _) = map.Lids[lidSide < map.Lids.Length ? lidSide : 0];
-                        var way = map.RestInHeadTo[ld] - map.RestInHeadTo[lu];
+                        var way = map.Lids[lidSide < map.Lids.Length ? lidSide : 0].Way;
                         offset = c * (upper ? Map.UpperLidPart : 1 - Map.UpperLidPart) * ((upper ? way : -way) + Map.LidOut * gaps[lidSide] * map.LidForward);
                     }
                     if (name.Contains("Eyebrow", StringComparison.Ordinal))
