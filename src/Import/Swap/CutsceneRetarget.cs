@@ -211,6 +211,26 @@ public static class CutsceneRetarget
         /// How much further a narrow mouth's lips move up and down than sideways (1: alike). By the width alone an anime
         /// mouth hardly opened to speak; the width only matters sideways, where it pinched.
         public readonly float MouthTall = 1;
+        /// The lips of an import's narrow mouth, null for any other: per new bone where along the mouth it is (-1 and 1 the corners, NaN: no lip bone).
+        /// Such a lip is a short straight line at rest; the game's is a wide bow whose bones even that bow out as they go, and bone by bone
+        /// the small lip folded into an M, an inverted V or a zigzag. So its bones go up and down along one bow: the upper lip's by the bow nearest to
+        /// the game's bones, by the mouth's width; the lower lip's from the same corners to its own middle, which opens by <see cref="MouthTall"/>.
+        public readonly float[]? LipAt;
+        readonly (int Source, float A, float B, float C)[] _lipFit = [];
+        readonly int _lipMid = -1;
+
+        /// The lips' bow in one frame (a + b x + c x x for the upper one, and the lower one's middle), by how far each old bone has gone up, scaled to the face.
+        public (float A, float B, float C, float Low) LipBow(Func<int, float> up)
+        {
+            float a = 0, b = 0, c = 0; foreach (var (s, fa, fb, fc) in _lipFit) { float y = up(s); a += fa * y; b += fb * y; c += fc * y; }
+            return (a, b, c, MouthTall * up(_lipMid));
+        }
+
+        public float LipRise(int bone, (float A, float B, float C, float Low) bow)
+        {
+            float x = LipAt![bone]; bool upper = To.Bones[bone].Name.Contains("Up", StringComparison.Ordinal);
+            return upper ? bow.A + bow.B * x + bow.C * x * x : bow.B * x + bow.Low + (bow.A + bow.C - bow.Low) * x * x;
+        }
         public readonly (int Up, int Down, float Gap, Vector3 Way)[] Lids = [];
         /// How much of a blink an imported face's upper lid does; the lower one hardly rises, so the shut eye has the
         /// lower lid's own curve. Link's lids meet half way down, which pulled both flat.
@@ -253,7 +273,8 @@ public static class CutsceneRetarget
                         FaceRestTo[b] = Quaternion.Normalize(Quaternion.Inverse(ht_) * WorldOf(to, b));
                     }
                 FaceScale = new float[n];
-                for (int b = 0; b < n; b++) if (Face[b]) FaceScale[b] = RegionScale(from, to, to.Bones[b].Name);
+                var across = import ? SkinnedWidth(to) : MouthWidth;
+                for (int b = 0; b < n; b++) if (Face[b]) FaceScale[b] = RegionScale(from, to, to.Bones[b].Name, across);
                 if (importedFace)
                 {
                     // never wider open, for the size of the face, than the old one: a mouth rigged with two lip bones far from
@@ -281,7 +302,15 @@ public static class CutsceneRetarget
                             var way = crooked && LidSkin(to, u, d) is { } skin ? Vector3.TransformNormal(skin, thi) : RestInHeadTo[d] - RestInHeadTo[u];
                             lids.Add((u, d, -Vector3.Dot(way, FaceUp), way));
                         }
-                    if (Ratio(from, to, MouthHeight) is { } tall && Ratio(from, to, MouthWidth) is { } wide && wide < 0.75f * tall) MouthTall = MathF.Sqrt(MathF.Min(tall, 1.2f) / wide) is > 1 and var mt ? mt : 1;
+                    if (Ratio(from, to, MouthHeight) is { } tall && Ratio(from, to, across) is { } wide && wide < 0.75f * tall) MouthTall = MathF.Sqrt(MathF.Min(tall, 1.2f) / wide) is > 1 and var mt ? mt : 1;
+                    if (import && MouthTall > 1 && FaceUp != Vector3.Zero && (_lipMid = from.Bone("Lip_Down")) >= 0
+                        && across.Select(p => Span(to, p.Item1, p.Item2) / 2).Where(x => x > 1e-4f).DefaultIfEmpty(0).Max() is > 0 and var half)
+                    {
+                        var skin = Skinned(to); float mid = across.Where(p => to.Bone(p.Item1) >= 0 && to.Bone(p.Item2) >= 0).Average(p => (tw[to.Bone(p.Item1)].Translation.X + tw[to.Bone(p.Item2)].Translation.X) / 2);
+                        var at = Enumerable.Range(0, n).Select(b => Face[b] && to.Bones[b].Name.StartsWith("Lip_", StringComparison.Ordinal) ? Math.Clamp((tw[b].Translation.X - mid) / half, -1, 1) : float.NaN).ToArray();
+                        var row = Enumerable.Range(0, n).Where(b => !float.IsNaN(at[b]) && to.Bones[b].Name.StartsWith("Lip_Up", StringComparison.Ordinal) && skin[b] >= 1).ToArray();
+                        if (Bow([.. row.Select(b => at[b])]) is { } fit) { _lipFit = [.. row.Select((b, k) => (from.Bone(to.Bones[b].Name), fit[k].X, fit[k].Y, fit[k].Z))]; LipAt = at; }
+                    }
                     if (FaceUp != Vector3.Zero && to.Bone("Nose") is var nose and >= 0)
                     {
                         var f = RestInHeadTo[nose] - Vector3.Dot(RestInHeadTo[nose], FaceUp) * FaceUp;
@@ -436,13 +465,37 @@ public static class CutsceneRetarget
     static readonly (string, string)[] MouthHeight = [("Nose", "Chin_Point"), ("Lip_Up", "Chin_Point"), ("Nose", "Chin")], MouthWidth = [("Lip_Up_2_L", "Lip_Up_2_R"), ("Lip_Up_3_L", "Lip_Up_3_R"), ("Lip_Up_1_L", "Lip_Up_1_R")];
     static bool IsMouth(string bone) => bone.Contains("Lip_", StringComparison.Ordinal) || bone.Contains("Teeth", StringComparison.Ordinal) || bone.Contains("Chin", StringComparison.Ordinal) || bone.Contains("Tongue", StringComparison.Ordinal);
 
-    static float RegionScale(PreviewModel from, PreviewModel to, string bone)
+    /// How much skin hangs on each bone (the sum of its weights).
+    static float[] Skinned(PreviewModel m)
+    {
+        var skin = new float[m.Bones.Count];
+        foreach (var x in m.Meshes) for (int q = 0; q < x.Bones.Length; q++) if (x.Weights[q] > 0 && x.Bones[q] is >= 0 and var b && b < skin.Length) skin[b] += x.Weights[q];
+        return skin;
+    }
+
+    /// For points at these places the parts each one's height has in the nearest a + b x + c x x (least squares); null when they are too few to say a bow.
+    static Vector3[]? Bow(float[] at)
+    {
+        float s1 = at.Sum(), s2 = at.Sum(x => x * x), s3 = at.Sum(x => x * x * x), s4 = at.Sum(x => x * x * x * x);
+        var sums = new Matrix4x4(at.Length, s1, s2, 0, s1, s2, s3, 0, s2, s3, s4, 0, 0, 0, 0, 1);
+        return at.Length < 3 || MathF.Abs(sums.GetDeterminant()) < 1e-3f || !Matrix4x4.Invert(sums, out var back) ? null : [.. at.Select(x => Vector3.Transform(new Vector3(1, x, x * x), back))];
+    }
+
+    /// The pairs of lip bones that say how wide an import's mouth is: those that carry skin. The ones its file has no bone for stay where the
+    /// game's face had them, twice as far apart as a small mouth is wide, and by them its lips were moved as far as the game's.
+    static (string, string)[] SkinnedWidth(PreviewModel m)
+    {
+        var skin = Skinned(m); bool On(string bone) => m.Bone(bone) is >= 0 and var b && skin[b] >= 1;
+        return MouthWidth.Where(p => On(p.Item1) && On(p.Item2)).ToArray() is { Length: > 0 } on ? on : MouthWidth;
+    }
+
+    static float RegionScale(PreviewModel from, PreviewModel to, string bone, (string, string)[] mouthWidth)
     {
         string n = bone.StartsWith("Ph_", StringComparison.Ordinal) ? bone[3..] : bone;
         (string, string)[] eyes = [("Eyelid_Up_Mid_L", "Eyelid_Down_Mid_L"), ("Eyelid_Up_Mid_R", "Eyelid_Down_Mid_R")];
         (string, string)[] spacing = [("Eyeball_Root_L", "Eyeball_Root_R")];
         (string, string)[] brows = [("Eyebrow_In_L", "Eyebrow_In_R"), ("Eyebrow_Mid_L", "Eyebrow_Mid_R")];
-        var mouth = MouthHeight; var mouthWidth = MouthWidth;
+        var mouth = MouthHeight;
         static bool Starts(string x, params string[] p) => p.Any(q => x.StartsWith(q, StringComparison.Ordinal));
         var region = Starts(n, "Eyelid", "Eyeball") ? eyes
                    : Starts(n, "Eyebrow") ? brows
@@ -501,10 +554,13 @@ public static class CutsceneRetarget
     /// offset from its rest relative to the old head, turned into the new head's frame and scaled to the face.
     static Vector3 SurfaceOffset(Map map, int s, int b, Vector3[] sPos, Quaternion[] sWorld)
     {
-        var inHeadNow = Vector3.Transform(sPos[s] - sPos[map.HeadFrom], Quaternion.Inverse(sWorld[map.HeadFrom]));
-        return Vector3.Transform(inHeadNow - map.RestInHeadFrom[s], map.HeadTurn) * map.FaceScale[b] is var moved && map.MouthTall > 1 && IsMouth(map.To.Bones[b].Name)
+        var moved = InHead(map, s, b, sPos, sWorld);
+        return map.MouthTall > 1 && IsMouth(map.To.Bones[b].Name) && !(map.LipAt != null && map.To.Bones[b].Name == "Teeth_Up")   // the upper teeth stay with the lip's bow
             ? moved + (map.MouthTall - 1) * Vector3.Dot(moved, map.FaceUp) * map.FaceUp : moved;
     }
+
+    static Vector3 InHead(Map map, int s, int b, Vector3[] sPos, Quaternion[] sWorld) =>
+        Vector3.Transform(Vector3.Transform(sPos[s] - sPos[map.HeadFrom], Quaternion.Inverse(sWorld[map.HeadFrom])) - map.RestInHeadFrom[s], map.HeadTurn) * map.FaceScale[b];
 
     /// Brows slide over the face, not into it (Link's sink back up to 0.35 cm under his brow ridge).
     static Vector3 Slid(Map map, Vector3 offset) => map.FaceForward != Vector3.Zero ? offset - Vector3.Dot(offset, map.FaceForward) * map.FaceForward : offset;
@@ -594,6 +650,7 @@ public static class CutsceneRetarget
         bool positions = surface || feet.Count > 0;
         var brows = !surface || map.Brows == null ? [] : Enumerable.Range(0, nt).Where(b => map.Surface[b] && driven[b] && to.Bones[b].Name.Contains("Eyebrow", StringComparison.Ordinal)).ToArray();
         var forward = brows.Length > 0 ? new float[nt] : null; var slid = new Vector3[brows.Length > 0 ? nt : 0];
+        int lip = map.LipAt == null || !surface ? -1 : Array.FindIndex(map.LipAt, x => !float.IsNaN(x));
         var srcAnkle = feet.Select(_ => new Vector3[nf]).ToArray(); var dstAnkle = feet.Select(_ => new Vector3[nf]).ToArray();
         var rest = Pose.Bind(from); var p = new Pose(ns);
         for (int f = 0; f < nf; f++)
@@ -616,6 +673,7 @@ public static class CutsceneRetarget
                 foreach (int b in brows) slid[b] = Vector3.TransformNormal(Slid(map, SurfaceOffset(map, map.Source[b], b, sPos, sWorld)), map.HeadRest);
                 map.Brows!(slid, forward);
             }
+            var bow = lip < 0 ? default : map.LipBow(s => Vector3.Dot(InHead(map, s, lip, sPos, sWorld), map.FaceUp));
             var (r, t) = map.Frame();
             for (int b = 0; b < nt; b++)
             {
@@ -630,6 +688,7 @@ public static class CutsceneRetarget
                     // turned into the new head's and scaled to the face, from the new bone's rest; the rest turn kept
                     var headNow = tWorld[map.HeadTo];
                     var offset = SurfaceOffset(map, s, b, sPos, sWorld);
+                    if (lip >= 0 && !float.IsNaN(map.LipAt![b])) offset += (map.LipRise(b, bow) - Vector3.Dot(offset, map.FaceUp)) * map.FaceUp;
                     // the lids meet but don't cross: Link's lids squeeze 0.8 cm past each other (his lid mesh is made
                     // for it); scaled onto an import's they still crossed 0.5 cm and folded its eyes shut into creases
                     if (name.Contains("Eyelid", StringComparison.Ordinal) && name.Length > 2) offset *= lidK[name.EndsWith('L') ? 0 : name.EndsWith('R') ? 1 : 2];
