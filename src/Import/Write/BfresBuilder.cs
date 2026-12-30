@@ -45,7 +45,8 @@ public sealed class BfresBuilder
         var resolvedMat = plan != null ? Enumerable.Repeat(-1, plan.Materials.Count).ToArray() : [];
         using (Import.ImportTimer.Time("build/bfres: textures"))
             foreach (var (name, data) in MakeTextures(req.TextureWrites, req.ReadGameTexture, warnings, texNotes)) textures["Tex/" + name + ".bntx.zs"] = data;
-        int MaterialFor(int resolved, int tplMat)
+        var lenders = new Dictionary<byte[], Template>();
+        int MaterialFor(int resolved, Template tpl, int tplMat, string tplName)
         {
             if (resolvedMat[resolved] >= 0) return resolvedMat[resolved];
             var r = plan!.Materials[resolved];
@@ -59,8 +60,8 @@ public sealed class BfresBuilder
                 if (k < 0 || k >= refs.Count || s.TextureName == null) continue;
                 if (s.TextureName != refs[k]) slots[k] = s.TextureName;
             }
-            string newMatName = Unique($"{tpl.MaterialNames[tplMat]}_Imp{w.NewMaterialNames.Count()}", tpl.MaterialNames.Concat(w.NewMaterialNames));
-            return resolvedMat[resolved] = w.CopyMaterial(tplMat, newMatName, slots, r.Params);
+            string newMatName = Unique($"{tplName}_Imp{w.NewMaterialNames.Count()}", w.TemplateMaterialNames.Concat(w.NewMaterialNames));
+            return resolvedMat[resolved] = w.CopyMaterial(tpl, tplMat, newMatName, slots, r.Params);
         }
         if (req.KeepPartNames)
             foreach (var s in tpl.Shapes)
@@ -76,26 +77,30 @@ public sealed class BfresBuilder
             if (plan != null && plan.Materials.Count == 0) throw new ArgumentException("The material plan is empty: the source has no materials to build with.");
             int resolved = plan != null ? Math.Clamp(lm.Mesh.Material, 0, plan.Materials.Count - 1) : -1;
             string? matName = plan != null ? plan.Materials[resolved].Borrowed : i < req.MaterialTemplate.Count ? req.MaterialTemplate[i] : null;
-            int tplMat = matName != null ? tpl.MaterialIndex(matName) : -1;
+            // the character's own file, or the one a lent material is in
+            var own = tpl; if (matName != null && req.Lent.TryGetValue(matName, out var lent) && !lenders.TryGetValue(lent.Model, out own!)) lenders[lent.Model] = own = new Template(lent.Model);
+            bool isLent = !ReferenceEquals(own, tpl);
+            int tplMat = matName != null ? own.MaterialIndex(isLent ? req.Lent[matName].Name : matName) : -1;
             if (matName != null && tplMat < 0) throw new ArgumentException($"Template has no material '{matName}' (it has: {string.Join(", ", tpl.MaterialNames)})");
-            var layoutSrc = tpl.Shapes.FirstOrDefault(s => s.Name == lm.Mesh.Name)
-                         ?? (tplMat >= 0 ? tpl.Shapes.FirstOrDefault(s => s.MaterialIndex == tplMat) : null)
+            var layoutSrc = (isLent ? null : tpl.Shapes.FirstOrDefault(s => s.Name == lm.Mesh.Name))
+                         ?? (tplMat >= 0 ? own.Shapes.FirstOrDefault(s => s.MaterialIndex == tplMat) : null)
                          ?? tpl.Shapes.Where(s => s.Skin >= 2).OrderByDescending(s => s.VertexCount).FirstOrDefault()
                          ?? tpl.Shapes[0];
             if (tplMat < 0) tplMat = layoutSrc.MaterialIndex;
+            string tplName = matName ?? tpl.MaterialNames[tplMat];
 
             // material: the borrowed game material as it is, or its copy with the resolved textures and parameters
-            int mat = plan != null ? MaterialFor(resolved, tplMat) : tplMat;
+            int mat = plan != null ? MaterialFor(resolved, own, tplMat, tplName) : tplMat;
             // the file's own vertex colours (kept by the import's switch): say when they can't show (COL-N64SHADE)
             if (lm.Mesh.Origins.TryGetValue("_c0", out var co) && co == AttributeOrigin.Source && VertexColourCheck.NotWhite(lm.Mesh.Colors)
-                && VertexColourCheck.ForPart(lm.Mesh.Name, tpl.MaterialNames[tplMat], ReadsVertexColour(tpl.Res.Models[0].Materials[tplMat]), layoutSrc.Attrs.Any(a => a.Name == "_c0")) is { } vc)
+                && VertexColourCheck.ForPart(lm.Mesh.Name, tplName, ReadsVertexColour(own.Res.Models[0].Materials[tplMat]), layoutSrc.Attrs.Any(a => a.Name == "_c0")) is { } vc)
                 warnings.Add(vc);
 
             string name = lm.Mesh.Name;
-            if (!name.Contains("__")) name = $"{name}__{tpl.MaterialNames[tplMat]}";
+            if (!name.Contains("__")) name = $"{name}__{tplName}";
             name = Unique(name, usedNames);
             usedNames.Add(name);
-            w.AddShape(lm, name, mat, layoutSrc, tpl.SkinCounts(tplMat));
+            w.AddShape(lm, name, mat, layoutSrc, own.SkinCounts(tplMat));
         }
 
         byte[] bytes;
@@ -105,6 +110,13 @@ public sealed class BfresBuilder
         result.Warnings.AddRange(warnings);
         result.Notes.AddRange(texNotes);
         return result;
+    }
+
+    /// Whether a model's file can hold another model's material (<see cref="BuildRequest.Lent"/>).
+    public static bool Takes(byte[] plainBfres, byte[] lender, string material)
+    {
+        var (to, from) = (new Template(plainBfres), new Template(lender));
+        return from.MaterialIndex(material) is >= 0 and var m && MaterialCopier.Renumber(from, m, to) != null;
     }
 
     /// Every texture of a build, in order. Copies and flat maps are made one after the other (copies read the game
@@ -843,8 +855,9 @@ public sealed class BfresBuilder
         readonly List<string> _warn;
         readonly BfresImage _img;
         readonly List<Prepared> _shapes = [];
-        readonly List<(string Name, int Source, IReadOnlyDictionary<int, string> Textures, IReadOnlyDictionary<string, byte[]> Params)> _newMaterials = [];
+        readonly List<(string Name, Template From, int Source, IReadOnlyDictionary<int, string> Textures, IReadOnlyDictionary<string, byte[]> Params)> _newMaterials = [];
         public IEnumerable<string> ShapeNames => _shapes.Select(s => s.Name);
+        public IEnumerable<string> TemplateMaterialNames => _t.MaterialNames;
         public IEnumerable<string> NewMaterialNames => _newMaterials.Select(m => m.Name);
 
         public Writer(Template t, List<string> warnings) { _t = t; _img = t.Img; _warn = warnings; }
@@ -854,9 +867,9 @@ public sealed class BfresBuilder
         public void AddShape(LodMesh lm, string name, int material, TplShape layout, IReadOnlyList<int>? skinCounts = null) =>
             _shapes.Add(PrepareNew(_t, lm, name, material, layout, _warn, skinCounts));
 
-        public int CopyMaterial(int source, string name, IReadOnlyDictionary<int, string> textures, IReadOnlyDictionary<string, byte[]> parameters)
+        public int CopyMaterial(Template from, int source, string name, IReadOnlyDictionary<int, string> textures, IReadOnlyDictionary<string, byte[]> parameters)
         {
-            _newMaterials.Add((name, source, textures, parameters));
+            _newMaterials.Add((name, from, source, textures, parameters));
             return _t.MaterialNames.Count + _newMaterials.Count - 1;
         }
 
@@ -937,8 +950,12 @@ public sealed class BfresBuilder
             var matCopies = new List<(byte[] Fmat, List<(int Off, Func<int> Target, int Sec)> Ptrs)>();
             if (_newMaterials.Count > 0)
             {
-                var copier = new MaterialCopier(_img, _t.Fmdl, _t.AlbedoSlot);
-                foreach (var nm in _newMaterials) matCopies.Add(copier.Copy(w, nm.Source, nm.Name, nm.Textures, nm.Params, _t.ParamLayout(nm.Source), Str, _warn));
+                var copiers = new Dictionary<Template, MaterialCopier>();
+                foreach (var nm in _newMaterials)
+                {
+                    if (!copiers.TryGetValue(nm.From, out var copier)) copiers[nm.From] = copier = new MaterialCopier(nm.From, _t);
+                    matCopies.Add(copier.Copy(w, nm.Source, nm.Name, nm.Textures, nm.Params, nm.From.ParamLayout(nm.Source), Str, _warn));
+                }
             }
 
             // ---- GPU layout (vanilla: index region, then vertex region, then memory pool)

@@ -216,6 +216,9 @@ public sealed class BuildRequest
     /// The material resolver's decisions; each mesh's <see cref="MeshData.Material"/> indexes
     /// <see cref="Materials.MaterialPlan.Materials"/>. The builder only writes what it says.
     public Materials.MaterialPlan? Materials { get; set; }
+    /// Materials the template hasn't: the name the plan has for each, the model it is in and its name there
+    /// (<see cref="Materials.GameMaterial.Lent"/>).
+    public Dictionary<string, (byte[] Model, string Name)> Lent { get; } = new(StringComparer.Ordinal);
     /// Where each new texture goes and what it holds (from <see cref="Materials.TextureNaming"/>).
     public List<Materials.TextureWrite> TextureWrites { get; } = [];
     /// Plain .bntx bytes of a game texture by name (for detail maps and base colours copied as they are).

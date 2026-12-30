@@ -30,6 +30,9 @@ public sealed class GameMaterial
     public Dictionary<string, byte[]> TexSrtParams { get; } = new(StringComparer.Ordinal);
     /// The shader options set on the material (name → value; options left at their default are not listed).
     public Dictionary<string, string> Options { get; } = new(StringComparer.Ordinal);
+    /// The shader takes its colour plainly from the picture (ns_albedo_select left at its default). The game's lashes and brows
+    /// (204, 206) and teeth (202) reckon theirs from it: a light picture comes out near black on a lash.
+    public bool PlainColour => !Options.ContainsKey("ns_albedo_select");
     /// The shader reads the base colour picture through the second UVs (Young Link's and the Kokiri's tunic cloth: a small
     /// tile there, their masks on the first ones). Another model's picture is laid out for its own first UVs.
     public bool PictureOnSecondUvs => PreviewMaterial.OnSecondUvs(Options.GetValueOrDefault("ns_texture0_texcoord"), Options.GetValueOrDefault("ns_texcoord1_mapping"));
@@ -39,6 +42,21 @@ public sealed class GameMaterial
     /// How many bones move a vertex on the parts the game draws with it. The game ships a material's shader for these
     /// counts only. Null: not known.
     public IReadOnlyList<int>? SkinCounts { get; init; }
+    /// Another character's material, lent to one that has no such thing: that character's model and the name it has there.
+    public (byte[] Model, string Name)? Lent { get; init; }
+    /// The name a lent cut-out cloth goes under: what the game calls such a cloth itself.
+    public const string LentCloth = "Mt_Cloth_Alpha";
+
+    /// A cut-out cloth for a character whose only cut-out materials are lashes, brows or for single bones: Twinrova's skirt (four
+    /// bones, both sides, its colour plainly from the picture). Null when the character has one, or its file can't take this one.
+    public static GameMaterial? LendCloth(IReadOnlyList<GameMaterial> own, byte[] target, Func<string, byte[]?> game)
+    {
+        const string who = "Enemy_DungeonBoss_Twinrova", what = "Mt_BodyBottom";
+        if (own.Any(t => t.Name == LentCloth || t.Transparency == Transparency.CutOut && t.PlainColour && !t.OneBoneOnly)) return null;
+        if (game($"Model/{who}.{who}.bfres.zs") is not { } model || !Write.BfresBuilder.Takes(target, model, what)) return null;
+        return Read(model, m => m == what ? LentCloth : m, (model, what)).First(m => m.Name == LentCloth);
+    }
+
     /// The game draws it only on parts that hang on one bone (a headband, an eye).
     public bool OneBoneOnly => SkinCounts is { Count: > 0 } c && c.All(n => n < 2);
 
@@ -62,15 +80,17 @@ public sealed class GameMaterial
     public string? Texture(string sampler) => Slots.FirstOrDefault(s => s.Sampler == sampler).Texture;
 
     /// The same view of a preview material (no parameters), e.g. for tests.
-    public static GameMaterial From(PreviewMaterial m, IReadOnlyList<int>? skinCounts = null)
+    public static GameMaterial From(PreviewMaterial m, IReadOnlyList<int>? skinCounts = null, string? name = null, (byte[], string)? lent = null)
     {
-        var g = new GameMaterial { Name = m.Name, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, Faces = m.Faces, Look = m, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours, SkinCounts = skinCounts };
+        var g = new GameMaterial { Name = name ?? m.Name, Lent = lent, Transparency = MaterialLook.TransparencyOf(m), Cutoff = m.AlphaRef, Faces = m.Faces, Look = m, ConstantAlbedo = m.ConstantAlbedo, ParamColor0 = m.ParamColor0, ReadsVertexColours = m.VertexColours, SkinCounts = skinCounts };
         foreach (var kv in m.Textures) g.Slots.Add((kv.Key, kv.Value));
         return g;
     }
 
     /// The materials of a decompressed BFRES's model.
-    public static List<GameMaterial> Read(byte[] plainBfres)
+    public static List<GameMaterial> Read(byte[] plainBfres) => Read(plainBfres, n => n, null);
+
+    static List<GameMaterial> Read(byte[] plainBfres, Func<string, string> named, (byte[], string)? lent)
     {
         var res = ResLoader.Load(plainBfres);
         var pm = PreviewModelLoader.FromRes(res);
@@ -79,7 +99,7 @@ public sealed class GameMaterial
         for (int i = 0; i < mats.Count; i++)
         {
             int at = i;
-            var g = From(pm.Materials[i], res.Models[0].Shapes.Where(s => s.MaterialIndex == at).Select(s => (int)s.VertexSkinCount).Distinct().Order().ToList());
+            var g = From(pm.Materials[i], res.Models[0].Shapes.Where(s => s.MaterialIndex == at).Select(s => (int)s.VertexSkinCount).Distinct().Order().ToList(), named(pm.Materials[i].Name), lent);
             var m = mats[i];
             try
             {

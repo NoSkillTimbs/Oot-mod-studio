@@ -249,6 +249,8 @@ public static class ImportPipeline
         // an N64 model read with the default tunic colour is read again when the mod's own colours are asked for
         if (loaded is { FromN64: true } && playAsColours && File.Exists(loaded.File)) loaded = null;
         var src = loaded ?? ModelImporter.Load(sourceFile, Sub(progress, 0, 0.6), playAsColours);
+        // (never for a swap: it keeps the materials it always had; nor for an item, whose parts hang on one bone)
+        if (item == null && !RigFitter.IsGameModel(src) && Materials.GameMaterial.LendCloth(targetMats, plain, p => studio.Vanilla?.Read(p) is { } raw ? studio.Game.Decompress(raw, p) : null) is { } cloth) targetMats.Add(cloth);
         if (picked != null) src.BoneChoice = picked;
         progress?.Report((0.6, "reading the made-from character's materials"));
         bool same = madeFrom != null && string.Equals(madeFrom, romfsPath, StringComparison.OrdinalIgnoreCase);
@@ -1131,6 +1133,7 @@ public static class ImportPipeline
         // (second UVs, colour masks and bake data were filled per part in Prepare; weights are the built model's)
         req.Meshes.AddRange(lods);
         req.Materials = plan.Materials;
+        foreach (var m in plan.TargetMaterials) if (m.Lent is { } from) req.Lent[m.Name] = from;
         // kept game parts whose 8-bit rigid bone indices couldn't take the added skinning slots (e.g. the game's eyes
         // kept with "Keep the game's head" on a physics swap): written again by the writer, which uses wide indices,
         // with their own game material unchanged (the extra materials are removed from the plan after the build)
@@ -1160,14 +1163,16 @@ public static class ImportPipeline
             const string pre = "Tex/", suf = ".bntx.zs";
             var gameTex = van.Paths.Where(p => p.StartsWith(pre, StringComparison.Ordinal) && p.EndsWith(suf, StringComparison.Ordinal))
                                    .Select(p => p[pre.Length..^suf.Length]).ToHashSet(StringComparer.Ordinal);
-            var targetRefs = new HashSet<string>(plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture)), StringComparer.Ordinal);
+            // (a lent material's pictures are another character's: never written over)
+            var ownMats = plan.TargetMaterials.Where(m => m.Lent == null).ToList();
+            var targetRefs = new HashSet<string>(ownMats.SelectMany(m => m.Slots.Select(s => s.Texture)), StringComparer.Ordinal);
             var stillUsed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var s in tplShapes.Where(s => !req.DropTemplateShapes.Contains(s.Name)))
                 if (plan.TargetMaterials.FirstOrDefault(m => m.Name == s.Material) is { } km) stillUsed.UnionWith(km.Slots.Select(x => x.Texture));
             foreach (var r in plan.Materials.Materials.Where(r => r.UseGameMaterial))
                 if (plan.TargetMaterials.FirstOrDefault(m => m.Name == r.Borrowed) is { } gm) stillUsed.UnionWith(gm.Slots.Select(x => x.Texture));
             // candidates: the names its materials reference, then its other textures in the game files that nothing references
-            var candidates = plan.TargetMaterials.SelectMany(m => m.Slots.Select(s => s.Texture))
+            var candidates = ownMats.SelectMany(m => m.Slots.Select(s => s.Texture))
                 .Concat(gameTex.Where(t => t.Contains(plan.TargetName, StringComparison.Ordinal) && owners.UsersOf(t).Count == 0).OrderBy(t => t, StringComparer.Ordinal));
             // an outfit's pictures go under names of their own: the model beside it has the character's
             var pool = new Materials.TextureNamePool(textureLabel == null ? candidates : [], gameTex.Contains, owners, plan.RomfsPath, stillUsed, textureLabel ?? plan.TargetName);

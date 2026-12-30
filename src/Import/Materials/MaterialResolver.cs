@@ -145,6 +145,9 @@ public static class MaterialResolver
         OwnRamps(plan, input);
         // materials no part uses still resolve (nothing reads them, but the list stays complete for the UI)
         plan.Warnings.AddRange(warnings.Distinct());
+        // the preview shows the picture as it is there
+        if (plan.Materials.Where(r => r.MadeFromMaterial == null && r.Transparency == Transparency.CutOut && r.BaseFrom != BaseColourSource.Game && plan.Games.GetValueOrDefault(r.Borrowed)?.PlainColour == false).ToList() is { Count: > 0 } reckoned)
+            plan.Notes.Add($"{string.Join(", ", reckoned.SelectMany(r => r.Parts))}: on {string.Join(", ", reckoned.Select(r => r.Borrowed).Distinct())}, which the game darkens: a light picture is darker in game than in the preview");
         var apart = plan.Materials.Where(r => r.OwnLayout).ToList(); string who = input.MadeFromName ?? "the made-from character";
         if (apart.Count > 0) plan.Notes.Add($"borrowing from {who}: its cloth and voice; its pictures not on {(plan.OwnPictures == true ? "any part, the model has its own" : string.Join(", ", apart.SelectMany(r => r.Parts)) + ", laid out in their own way")}");
         if (apart.Where(r => r.BaseFrom == BaseColourSource.MadeFromColour).SelectMany(r => r.Parts).ToList() is { Count: > 0 } bare)
@@ -831,6 +834,8 @@ public static class MaterialResolver
     public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false, bool bareHead = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
+        // a lent material (GameMaterial.LendCloth) is a cut-out one, and only stands in for want of the character's own
+        if (want != Transparency.CutOut || madeFrom != null) target = target.Where(t => t.Lent == null).ToList();
         // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
         // glowed flat orange in game
         if (!onOneBone && target.Where(t => !t.OneBoneOnly || ownStands && SameName(t.Name, name)).ToList() is { Count: > 0 } bends) target = bends;
@@ -864,6 +869,9 @@ public static class MaterialResolver
         // mask is worn). It borrows a plain material instead, which just shows its image.
         if (role == Role.Eye && madeFrom == null) { role = Role.None; notSkin = ", own eye texture: plain material, not the game's eye shader"; }
         if (role != Role.None && same.FirstOrDefault(t => RoleOf(t.Name) == role) is { } byRole) return (byRole, $"role: {role.ToString().ToLowerInvariant()}, {tw}");
+        // for want of its own role never a material that reckons its colour (silver hair was near black on the lashes' one);
+        // one made from a game character keeps the material it always had
+        if (madeFrom == null && same.Where(t => t.PlainColour).ToList() is { Count: > 0 } plain) same = plain;
         Role[] order = want == Transparency.CutOut ? [Role.Hair, Role.Cloth, Role.Leather] : [Role.Cloth, Role.Leather, Role.Skin];
         foreach (var o in order) if (same.FirstOrDefault(t => RoleOf(t.Name) == o) is { } g) return (g, $"generic {o.ToString().ToLowerInvariant()}, {tw}{notSkin}{(matched ? "" : " (none matched its transparency)")}");
         return (same[0], $"first {tw} material");
