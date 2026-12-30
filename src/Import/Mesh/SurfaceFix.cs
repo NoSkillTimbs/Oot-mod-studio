@@ -97,6 +97,37 @@ public static class SurfaceFix
         return both;
     }
 
+    /// The part with a second side at every level of detail, for each triangle that hasn't one yet: a level may hold backs from before
+    /// it was reduced, and two layers in one place may only face opposite ways. Each level's new corners follow its own.
+    /// Null: a level would have more corners than the game can index.
+    public static LodMesh? AddBacks(LodMesh part)
+    {
+        var m = part.Mesh; int n = m.VertexCount;
+        var both = Apply(m, SurfaceMode.BothSides);
+        var order = new List<int>(); var levels = new List<uint[]>(); var ranges = new List<(int First, int Count)>();
+        foreach (var level in part.Lods)
+        {
+            // a triangle by its places, from its lowest corner on: the same turning the same way round
+            (Vector3, Vector3, Vector3) At(int t, bool back)
+            {
+                Vector3 a = m.Positions[level[t]], b = m.Positions[level[t + (back ? 2 : 1)]], c = m.Positions[level[t + (back ? 1 : 2)]];
+                static bool Less(Vector3 x, Vector3 y) => (x.X, x.Y, x.Z).CompareTo((y.X, y.Y, y.Z)) < 0;
+                return Less(b, a) && !Less(c, b) ? (b, c, a) : Less(c, a) ? (c, a, b) : (a, b, c);
+            }
+            var there = Enumerable.Range(0, level.Length / 3).Select(t => At(t * 3, false)).ToHashSet();
+            var all = new List<uint>(level);
+            for (int t = 0; t + 2 < level.Length; t += 3)
+                if (there.Add(At(t, true))) all.AddRange([level[t] + (uint)n, level[t + 2] + (uint)n, level[t + 1] + (uint)n]);
+            var place = new Dictionary<uint, uint>(); int first = order.Count;
+            foreach (uint v in all.Distinct().Order()) { place[v] = (uint)order.Count; order.Add((int)v); }
+            if (order.Count - first > ushort.MaxValue) return null;
+            levels.Add([.. all.Select(v => place[v])]); ranges.Add((first, order.Count - first));
+        }
+        var o = new LodMesh { Mesh = MeshReducer.Subset(both, [.. order], [.. levels.SelectMany(l => l)]) };
+        o.Lods.AddRange(levels); o.Ranges.AddRange(ranges);
+        return o;
+    }
+
     static T[] Pick<T>(T[] a, int[] from)
     {
         var o = new T[from.Length];

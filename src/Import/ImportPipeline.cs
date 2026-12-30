@@ -46,13 +46,7 @@ public sealed class ImportPlan
     /// The target character's game materials (what parts can borrow).
     public required List<Materials.GameMaterial> TargetMaterials { get; init; }
     /// Every material decision of this import (src/Import/Materials): the preview and the build read only this.
-    public required Materials.MaterialPlan Materials { get => _materials; set { _materials = value; MarkSides(); } }
-    Materials.MaterialPlan _materials = null!;
-    IReadOnlySet<string> _bothSides = new HashSet<string>();
-    /// The parts the built model draws from both sides by their material (<see cref="Mesh.OpenSurfaces"/>): kept here, as the
-    /// materials can be decided again after the model was built.
-    internal void DrawBothSides(IEnumerable<string> parts) { _bothSides = parts.ToHashSet(StringComparer.Ordinal); MarkSides(); }
-    void MarkSides() { if (_materials == null) return; foreach (var m in _materials.Materials) m.BothSides = !m.UseGameMaterial && m.Parts.Any(_bothSides.Contains); }
+    public required Materials.MaterialPlan Materials { get; set; }
     /// The parts that got their second side as triangles of their own.
     internal HashSet<string> Doubled { get; } = new(StringComparer.Ordinal);
     /// What this import was checked for, with what was put right and what to look at.
@@ -856,14 +850,18 @@ public static class ImportPipeline
                 {
                     var ours = req.Meshes.Take(lods.Count).Select(l => l.Mesh).ToList();
                     MeshData? Part(string shape) => ours.FirstOrDefault(m => shape == m.Name) ?? ours.Where(m => shape.StartsWith(m.Name, StringComparison.Ordinal)).MaxBy(m => m.Name.Length);
-                    bool Free(string shape) => Part(shape) is { } m && !plan.Materials.Materials[m.Material].UseGameMaterial && !plan.Materials.Materials[m.Material].BothSides && !plan.Chosen(plan.Materials.Materials[m.Material].Parts);
+                    bool Free(string shape) => Part(shape) is { } m && !plan.Materials.Materials[m.Material].UseGameMaterial && !plan.Chosen(plan.Materials.Materials[m.Material].Parts);
                     var lost = Mesh.OpenSurfaces.Lost(result.Bfres, plan.TargetName, Free);
                     var mend = lost.Where(l => l.Helps).Select(l => l.Lost.Part).Distinct().ToList();
                     if (mend.Count > 0)
                     {
-                        foreach (var p in mend) plan.Materials.Materials[Part(p)!.Material].BothSides = true;
-                        result = new BfresBuilder().Build(req);
-                        physicsNotes.Add($"surfaces: both sides drawn in the written model on {string.Join(", ", mend)}");
+                        // triangles, at every level: a material keeps the settings the game's shaders were made for
+                        int[] Levels() => [.. Enumerable.Range(0, lods.Max(l => l.Lods.Count)).Select(k => lods.Sum(l => l.Lods.Count == 0 ? 0 : l.Lods[Math.Min(k, l.Lods.Count - 1)].Length / 3))];
+                        var added = new List<string>();
+                        foreach (var g in mend.GroupBy(p => ours.IndexOf(Part(p)!)))
+                            if (Mesh.SurfaceFix.AddBacks(lods[g.Key]) is { } closed) { req.Meshes[g.Key] = lods[g.Key] = closed; added.AddRange(g); }
+                        if (added.Count > 0) result = new BfresBuilder().Build(req);
+                        if (added.Count > 0) physicsNotes.Add($"surfaces: a second side added in the written model on {string.Join(", ", added)}; triangles by level now {string.Join(" / ", Levels().Select(n => n.ToString("N0")))}");
                         lost = Mesh.OpenSurfaces.Lost(result.Bfres, plan.TargetName, Free);
                     }
                     // far away a coat over its lining may stay open: both sides would show the lining through it from near

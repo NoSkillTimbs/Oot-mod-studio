@@ -60,7 +60,7 @@ public sealed class BfresBuilder
                 if (s.TextureName != refs[k]) slots[k] = s.TextureName;
             }
             string newMatName = Unique($"{tpl.MaterialNames[tplMat]}_Imp{w.NewMaterialNames.Count()}", tpl.MaterialNames.Concat(w.NewMaterialNames));
-            return resolvedMat[resolved] = w.CopyMaterial(tplMat, newMatName, slots, r.Params, r.BothSides);
+            return resolvedMat[resolved] = w.CopyMaterial(tplMat, newMatName, slots, r.Params);
         }
         if (req.KeepPartNames)
             foreach (var s in tpl.Shapes)
@@ -383,20 +383,6 @@ public sealed class BfresBuilder
             var keys = m.SamplerDict is { } sd ? Enumerable.Range(0, sd.Count).Select(sd.GetKey).ToList() : [];
             for (int i = keys.Count; i < (m.TextureRefs?.Count ?? 0); i++) keys.Add($"t{i}");
             return keys;
-        }
-
-        /// Where the material says which sides the game draws, among its render settings' words in file order; -1: nowhere.
-        public int SidesSlot(int material)
-        {
-            int at = 0;
-            foreach (var ri in Res.Models[0].Materials[material].RenderInfos ?? [])
-            {
-                if (ri.Type != RenderInfoType.String) continue;
-                int words = ri.GetValueStrings().Length;
-                if (ri.Name == "gsys_render_state_display_face") return words == 1 ? at : -1;
-                at += words;
-            }
-            return -1;
         }
 
         /// A material's shader parameter data and each parameter's offset in it.
@@ -857,7 +843,7 @@ public sealed class BfresBuilder
         readonly List<string> _warn;
         readonly BfresImage _img;
         readonly List<Prepared> _shapes = [];
-        readonly List<(string Name, int Source, IReadOnlyDictionary<int, string> Textures, IReadOnlyDictionary<string, byte[]> Params, bool BothSides)> _newMaterials = [];
+        readonly List<(string Name, int Source, IReadOnlyDictionary<int, string> Textures, IReadOnlyDictionary<string, byte[]> Params)> _newMaterials = [];
         public IEnumerable<string> ShapeNames => _shapes.Select(s => s.Name);
         public IEnumerable<string> NewMaterialNames => _newMaterials.Select(m => m.Name);
 
@@ -868,9 +854,9 @@ public sealed class BfresBuilder
         public void AddShape(LodMesh lm, string name, int material, TplShape layout, IReadOnlyList<int>? skinCounts = null) =>
             _shapes.Add(PrepareNew(_t, lm, name, material, layout, _warn, skinCounts));
 
-        public int CopyMaterial(int source, string name, IReadOnlyDictionary<int, string> textures, IReadOnlyDictionary<string, byte[]> parameters, bool bothSides = false)
+        public int CopyMaterial(int source, string name, IReadOnlyDictionary<int, string> textures, IReadOnlyDictionary<string, byte[]> parameters)
         {
-            _newMaterials.Add((name, source, textures, parameters, bothSides));
+            _newMaterials.Add((name, source, textures, parameters));
             return _t.MaterialNames.Count + _newMaterials.Count - 1;
         }
 
@@ -952,7 +938,7 @@ public sealed class BfresBuilder
             if (_newMaterials.Count > 0)
             {
                 var copier = new MaterialCopier(_img, _t.Fmdl, _t.AlbedoSlot);
-                foreach (var nm in _newMaterials) matCopies.Add(copier.Copy(w, nm.Source, nm.Name, nm.Textures, nm.Params, _t.ParamLayout(nm.Source), Str, _warn, nm.BothSides ? _t.SidesSlot(nm.Source) : -1));
+                foreach (var nm in _newMaterials) matCopies.Add(copier.Copy(w, nm.Source, nm.Name, nm.Textures, nm.Params, _t.ParamLayout(nm.Source), Str, _warn));
             }
 
             // ---- GPU layout (vanilla: index region, then vertex region, then memory pool)

@@ -34,7 +34,7 @@ public static class OpenSurfaces
             : "surfaces: " + string.Join("; ", new[]
             {
                 Turned.Count > 0 ? $"triangles facing the wrong way turned on {string.Join(", ", Turned)}" : null,
-                BothSides.Count > 0 ? $"both sides drawn on {string.Join(", ", BothSides)}" : null,
+                BothSides.Count > 0 ? $"a second side added on {string.Join(", ", BothSides)}" : null,
             }.OfType<string>());
     }
 
@@ -51,34 +51,33 @@ public static class OpenSurfaces
     static bool Open(SeeThroughPart p, string? material) => (material == null || Materials.MaterialResolver.RoleOf(material) != Materials.MaterialResolver.Role.Face) && Missing(p, material) is var n && n >= MinPixels && n > LimitOf(p.Name, material) * p.Pixels;
 
     /// Closes the parts the game would leave pieces of out: triangles against their own normals are turned; what is still
-    /// open is drawn from both sides, by its material where it is a copy of the game's, else with a second set of triangles.
+    /// open gets a second side of triangles. The material's own setting is never changed for it: the game's shaders are made for the
+    /// combinations of settings its own materials have, and any other is drawn as a flat stand-in colour.
     /// Parts the user chose a surface for stay as chosen.
     public static Result Close(ImportPlan plan, PreviewModel skeleton, IReadOnlyList<MeshData> parts)
     {
-        plan.DrawBothSides([]);
         if (Rig.RigFitter.IsGameModel(plan.Source)) return new Result(parts, [], []);   // a game character's model is the game's own business
         bool In(int i) => i < plan.Materials.PartMaterial.Length && plan.Included(plan.Fitted.Meshes[i]);
-        var (r, byMaterial, doubled) = Close(parts, [.. parts.Select((_, i) => In(i) ? plan.Materials.PartMaterial[i] : -1)], m => plan.Materials.Materials[m].Borrowed,
-            m => !plan.Materials.Materials[m].UseGameMaterial && !plan.Chosen(plan.Materials.Materials[m].Parts), i => plan.Chosen([parts[i].Name]),
+        var (r, doubled) = Close(parts, [.. parts.Select((_, i) => In(i) ? plan.Materials.PartMaterial[i] : -1)], m => plan.Materials.Materials[m].Borrowed,
+            i => plan.Chosen([parts[i].Name]),
             of => FittedPreview.Build(plan.Fitted, skeleton, plan.TargetName, 0, plan.Materials, plan.Included, of));
-        plan.DrawBothSides(byMaterial); plan.Doubled.UnionWith(doubled);
+        plan.Doubled.UnionWith(doubled);
         return r;
     }
 
     /// <see cref="Close(ImportPlan, PreviewModel, IReadOnlyList{MeshData})"/> on parts alone. <paramref name="material"/>: each part's
-    /// (-1: left out); <paramref name="canDrawBoth"/>: the material is ours to change; <paramref name="chosen"/>: the user has a
-    /// surface for the part. Returns also which parts their material must draw from both sides, and which got triangles of their own.
-    internal static (Result Result, List<string> ByMaterial, List<string> Doubled) Close(IReadOnlyList<MeshData> parts, int[] material, Func<int, string?> borrowed, Func<int, bool> canDrawBoth,
-        Func<int, bool> chosen, Func<IReadOnlyList<MeshData>, PreviewModel> view)
+    /// (-1: left out); <paramref name="chosen"/>: the user has a surface for the part. Returns also which parts got a second side.
+    internal static (Result Result, List<string> Doubled) Close(IReadOnlyList<MeshData> parts, int[] material, Func<int, string?> borrowed, Func<int, bool> chosen,
+        Func<IReadOnlyList<MeshData>, PreviewModel> view)
     {
         bool Ours(int i) => material[i] >= 0 && !chosen(i);
         string? Material(int i) => material[i] >= 0 ? borrowed(material[i]) : null;
         Dictionary<int, SeeThroughPart> Look(IReadOnlyList<MeshData> of) => SeeThrough.Measure(view(of), Size).ToDictionary(p => p.Mesh);
-        var (byMaterial, doubled) = (new List<string>(), new List<string>());
+        var doubled = new List<string>();
 
         var now = Look(parts);
         var open = now.Values.Where(p => Ours(p.Mesh) && Open(p, Material(p.Mesh))).Select(p => p.Mesh).Order().ToList();
-        if (open.Count == 0) return (new Result(parts, [], []), byMaterial, doubled);
+        if (open.Count == 0) return (new Result(parts, [], []), doubled);
 
         // 1. turned triangles: which surface is nearest doesn't depend on its winding, so the parts are judged on their own
         var list = parts.ToList(); var turned = new List<string>();
@@ -97,28 +96,22 @@ public static class OpenSurfaces
             }
         }
 
-        // 2. what has no back at all: both sides, by the material where that is ours to change and does more good than harm on
-        // every part it is on; else a back for the triangles that are missed
+        // 2. what has no back at all gets one: all of it, or only the triangles that are missed where the rest would cover what is rightly seen
         var rest = open.Where(i => Open(now[i], Material(i))).ToList();
-        foreach (var group in rest.GroupBy(i => material[i]))
+        foreach (int i in rest)
         {
-            var on = now.Values.Where(p => material[p.Mesh] == group.Key).ToList();
-            if (canDrawBoth(group.Key) && Helps(on, borrowed(group.Key))) { byMaterial.AddRange(group.Select(i => list[i].Name)); continue; }
-            // hair misses its near holes too, so all of it gets one
-            foreach (int i in group)
-            {
-                bool hair = ImportPipeline.IsHair(list[i].Name, Material(i));
-                list[i] = SurfaceFix.AddBacks(list[i], hair ? Enumerable.Range(0, list[i].TriangleCount).ToHashSet() : now[i].DeepTriangles); doubled.Add(list[i].Name);
-            }
+            // hair misses its near holes too
+            bool all = ImportPipeline.IsHair(list[i].Name, Material(i)) || Helps([now[i]], Material(i));
+            list[i] = SurfaceFix.AddBacks(list[i], all ? Enumerable.Range(0, list[i].TriangleCount).ToHashSet() : now[i].DeepTriangles); doubled.Add(list[i].Name);
         }
-        return (new Result(list, turned, [.. rest.Select(i => list[i].Name)]), byMaterial, doubled);
+        return (new Result(list, turned, [.. rest.Select(i => list[i].Name)]), doubled);
     }
 
-    /// Drawing these parts of one material from both sides brings back more than it covers up.
+    /// A second side on this part, looked at on its own or at several levels, brings back more than it covers up.
     static bool Helps(IReadOnlyCollection<SeeThroughPart> on, string? material) => on.Sum(p => Missing(p, material)) > 2 * on.Sum(p => Covers(p, material));
 
     /// The parts of a written model that lose more than their limit of what is seen of them, at every level of detail: read
-    /// from the file's bytes, as the game does. <paramref name="Helps"/> of a row: its material drawing both sides would mend it
+    /// from the file's bytes, as the game does. <paramref name="Helps"/> of a row: a second side would mend the part
     /// without covering its neighbours.
     public static List<(LostPart Lost, bool Helps)> Lost(byte[] plainBfres, string name, Func<string, bool>? only = null)
     {
@@ -126,9 +119,9 @@ public static class OpenSurfaces
         string Material(SeeThroughPart p) => model.Materials[model.Meshes[p.Mesh].Material].Name;
         var levels = Enumerable.Range(0, model.Meshes.Count == 0 ? 0 : model.Meshes.Max(m => m.LodCount)).Select(l => SeeThrough.Measure(model, Size, l)).ToList();
         // over all levels, and near by, where a lining through its coat would be seen, on its own
-        var near = levels.Count == 0 ? [] : levels[0].GroupBy(Material).ToDictionary(g => g.Key, g => Helps([.. g], g.Key) || g.Sum(p => Covers(p, g.Key)) <= Unseen * g.Sum(p => p.Pixels));
-        var helps = levels.SelectMany(l => l).GroupBy(Material).ToDictionary(g => g.Key, g => Helps([.. g], g.Key) && near.GetValueOrDefault(g.Key, true));
+        var near = levels.Count == 0 ? [] : levels[0].ToDictionary(p => p.Mesh, p => Helps([p], Material(p)) || Covers(p, Material(p)) <= Unseen * p.Pixels);
+        var helps = levels.SelectMany(l => l).GroupBy(p => p.Mesh).ToDictionary(g => g.Key, g => Helps([.. g], Material(g.First())) && near.GetValueOrDefault(g.Key, true));
         return [.. levels.SelectMany((parts, level) => parts.Where(p => (only == null || only(p.Name)) && Open(p, Material(p)))
-            .Select(p => (new LostPart(p.Name, level, Missing(p, Material(p)) / (float)p.Pixels), helps[Material(p)])))];
+            .Select(p => (new LostPart(p.Name, level, Missing(p, Material(p)) / (float)p.Pixels), helps[p.Mesh])))];
     }
 }
