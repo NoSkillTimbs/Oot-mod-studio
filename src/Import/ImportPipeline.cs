@@ -1080,6 +1080,13 @@ public static class ImportPipeline
         var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios, faceFirst)) : null;
         // a face's skin also keeps the edges of its lips and nostrils: the inside lies a hair's breadth behind the outside there,
         // by distance alone nothing is lost when they are joined, and the inside shows through in shreds
+        // a surface that is there twice is reduced once
+        var twins = Mesh.Twins.Of(body); var whole = body; int twice = body.Where((_, i) => twins[i] >= 0).Sum(m => m.TriangleCount);
+        if (twice > 0)
+        {
+            body = [.. body.Where((_, i) => twins[i] < 0)];
+            bodyTarget = Math.Max(1, bodyTarget - (int)((long)twice * Math.Max(0, bodyTarget - due.Head) / Math.Max(1, figure.Rest)));
+        }
         var skin = body.Select(m => plan.Materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed is { } b && Materials.MaterialResolver.RoleOf(b) is Materials.MaterialResolver.Role.Skin or Materials.MaterialResolver.Role.Face).ToArray();
         // what the head wears counts as much (a headband that loses more than the forehead lets it through); lash cards and
         // the inside of the mouth give way
@@ -1089,9 +1096,23 @@ public static class ImportPipeline
         var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, bodyFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
         // a hem's rim outlives the row beside it, and its corners shaded whole panels
         if (!RigFitter.IsGameModel(plan.Source) && Mesh.TurnedNormals.Mend(body, lods, (m, v) => HeadShare(m, v, onHead) > 0.5f) is > 0 and var turned) nameNotes.Add($"shading: {turned:N0} corners of the reduced levels look where their surface does again");
+        if (twice > 0) (lods, body) = (Mesh.Twins.Back(whole, twins, lods), whole);
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
         tReduce.Dispose();
+        // each layer of clothes lost other corners: a lower one that now comes through the upper is pressed back
+        if (!RigFitter.IsGameModel(plan.Source))
+            using (ImportTimer.Time("build/layers kept in order"))
+            {
+                List<MeshData> all = [.. body, .. hair, .. details];
+                string? Of(int i) => plan.Materials.Materials[all[i].Material].Borrowed;
+                bool Strands(int i) => i >= body.Count && i < body.Count + hair.Count || IsHair(all[i].Name, Of(i));
+                // clothes only: skin, hair and all a face has stay as they are (hair on cards often goes by a lash's material)
+                bool Cloth(int i) => i < body.Count && !Strands(i) && (Of(i) is not { } of || Materials.MaterialResolver.RoleOf(of) is Materials.MaterialResolver.Role.None or Materials.MaterialResolver.Role.Cloth
+                                         or Materials.MaterialResolver.Role.Leather or Materials.MaterialResolver.Role.Metal);
+                var (crossed, still) = Mesh.LayerOrder.Keep(all, lods, Strands, i => !Cloth(i), Mesh.LayerOrder.Bent(built.Skeleton));
+                if (crossed.Count > 0) nameNotes.Add($"layers: {crossed.Select(c => c.Part).Distinct().Count()} part(s) came through the cloth over them ({crossed.MaxBy(c => c.Share)}) and were pressed back" + (still.Count > 0 ? $"; left: {still.MaxBy(c => c.Share)}" : ""));
+            }
         int At(IEnumerable<LodMesh> of, int k) => of.Sum(l => l.Lods.Count == 0 ? 0 : l.Lods[Math.Min(k, l.Lods.Count - 1)].Length / 3);
         int headNow = lods.Take(body.Count).Sum(l => Enumerable.Range(0, l.Lods.Count == 0 ? 0 : l.Lods[0].Length / 3).Count(t => HeadTriangle(l.Mesh, t, onHead)));
         nameNotes.Add($"triangles by level: {string.Join(" / ", Enumerable.Range(0, ratios.Length).Select(k => At(lods, k).ToString("N0")))}; at full detail the head has {headNow:N0} of its {figure.Head:N0}, hair {At(lods.Skip(body.Count).Take(hair.Count), 0):N0} of {figure.Hair:N0}, face details {detailTris:N0}, the rest {At(lods.Take(body.Count), 0) - headNow:N0} of {figure.Rest:N0}");
