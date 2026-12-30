@@ -48,6 +48,17 @@ public sealed class ReduceOptions
     /// Asked with the vertex and the index of the mesh it came from; (1, 0) = as it is, null = everywhere.
     /// Beside a skin, each of a few hundred lash cards is a small part of its own and keeps its triangles before the skin does.
     public Func<MeshData, int, int, (float Counts, float Turn)>? Rims { get; set; }
+    /// The ceiling (<see cref="MaxError"/>) is on what counts more too: a face's rims stop there first.
+    internal bool RimsHold { get; set; }
+    /// Triangles the parts with such rims keep above their share, together: held rims would take theirs from the neck.
+    internal int RimsSpare { get; set; }
+    /// Enough at this many triangles; the shares stay those of the count asked for.
+    internal int StopAt { get; set; }
+    /// How far one collapse may slide the picture, as a share of the figure (0 = as it likes): what is taken for the rims comes
+    /// from the plain skin around them, where a far slide shows another part of the picture (a mouth on the neck).
+    internal float PictureSlide { get; set; }
+    /// Distant levels may have a few more triangles for the rims (<see cref="MeshReducer.RimsMore"/>); off to compare.
+    internal bool RimsMayGrow { get; set; } = true;
     /// Weight of the constraint planes that keep seams and borders straight.
     public float SeamWeight { get; set; } = 4f;
     /// Stop early when the next collapse would move the surface by more than this fraction of the bounding-box diagonal.
@@ -123,6 +134,11 @@ public static class MeshReducer
         return SplitGroups(red, src.Select(s => group[s]).ToArray(), meshes, out _);
     }
 
+    /// How many more triangles a distant level may have for the rims of a face (<see cref="ReduceOptions.Rims"/>).
+    internal const float RimsMore = 0.06f;
+    /// <see cref="ReduceOptions.PictureSlide"/> of a level made for its rims, before it is widened: about 4 mm on a person.
+    internal const float PictureSlide = 0.002f;
+
     /// Welds identical vertices (position, normal, UVs, colours, weights within tolerance) and removes degenerate and duplicate triangles.
     public static MeshData Clean(MeshData m, float weldEpsilon = 1e-6f) => Weld(m, null, weldEpsilon, out _);
 
@@ -160,13 +176,40 @@ public static class MeshReducer
         // what each mesh has at level 0: the shares are of that, or a mesh would lose a quarter more at every level
         var whole = new int[meshes.Count];
         for (int t = 0; t < lod0.TriangleCount; t++) whole[g0[lod0.Indices[t * 3]]]++;
+        (MeshData Mesh, int[] Group, int[] ToLod0) Further((MeshData Mesh, int[] Group, int[] ToLod0) from, int target, int i, bool hold, int spare, IProgress<double>? step, float wide = 1, int stop = 0)
+        {
+            var (lod, src) = ReduceTracked(from.Mesh, from.Group, target, far.With(b => { b.MaxError = Math.Min(o.MaxError, wide * Budget.SurfaceCeiling(i, ratios[i])); b.RimsHold = hold; b.RimsSpare = spare; b.StopAt = stop; b.PictureSlide = stop > 0 ? PictureSlide * wide * wide : 0; }), step, out _, far.KeepShares ? whole : null);
+            return (lod, src.Select(s => from.Group[s]).ToArray(), src.Select(s => from.ToLod0[s]).ToArray());
+        }
         for (int i = 1; i < n; i++)
         {
             var prev = levels[^1];
             int target = Math.Max(4, (int)(lod0.TriangleCount * ratios[i]));
             if (target >= prev.Mesh.TriangleCount) { levels.Add(prev); continue; }
-            var (lod, src) = ReduceTracked(prev.Mesh, prev.Group, target, far.With(b => b.MaxError = Math.Min(o.MaxError, Budget.SurfaceCeiling(i, ratios[i]))), Part(0.7 + 0.3 * (i - 1) / (n - 1), 0.7 + 0.3 * i / (n - 1)), out _, far.KeepShares ? whole : null);
-            levels.Add((lod, src.Select(s => prev.Group[s]).ToArray(), src.Select(s => prev.ToLod0[s]).ToArray()));
+            levels.Add(Further(prev, target, i, false, 0, Part(0.7 + 0.3 * (i - 1) / (n - 1), 0.7 + 0.3 * i / (n - 1))));
+        }
+        // A face's lips and nostrils are finer than the ceiling allows for: where it stops a level, their rims stop first, for at most
+        // RimsMore more triangles than the level has without that; past it, the rest is taken as before.
+        if (o.Rims != null && o.RimsMayGrow)
+        {
+            var plain = levels.ToArray();
+            for (int i = 1; i < n; i++)
+            {
+                var from = levels[i - 1]; int most = Math.Min((int)(plain[i].Mesh.TriangleCount * (1 + (double)RimsMore)), from.Mesh.TriangleCount), target = Math.Max(4, (int)(lod0.TriangleCount * ratios[i]));
+                if (ReferenceEquals(plain[i].Mesh, plain[i - 1].Mesh)) { levels[i] = from.Mesh.TriangleCount <= most ? from : plain[i]; continue; }
+                int spare = Math.Max(0, most - plain[i].Mesh.TriangleCount);
+                var held = Further(from, plain[i].Mesh.TriangleCount <= target * 1.01 ? Math.Max(target, most) : target, i, true, spare, null, 1, 1);
+                // still too many: the rims give what is over. Where that isn't enough, the limits widen step by step, and last the
+                // parts' shares shrink towards those the level has without this
+                float wide = 1; int shares = most;
+                for (int k = 0; k < 40 && held.Mesh.TriangleCount > most; k++)
+                {
+                    int was = held.Mesh.TriangleCount; spare = Math.Max(0, spare - (was - most));
+                    held = Further(held, shares, i, false, spare, null, wide, most);
+                    if ((was - held.Mesh.TriangleCount) * 4 <= was - most) { if (spare > 0) spare = 0; else if (wide < 1.7f) wide *= 1.2f; else shares = Math.Max(target, (int)(shares * .9f)); }
+                }
+                levels[i] = held.Mesh.TriangleCount <= most ? held : plain[i];
+            }
         }
         // per mesh: LOD0 piece (with its combined -> local map), then each level's piece
         var lod0Parts = SplitGroups(lod0, g0, meshes, out var lod0Local);
@@ -303,6 +346,7 @@ public static class MeshReducer
 
         var (min, max) = Bounds(P);
         float diag = Math.Max(1e-12f, Vector3.Distance(min, max));
+        double slide = Math.Pow(o.PictureSlide * (o.FigureSize > 0 ? o.FigureSize : diag), 2);
         double maxErr = o.MaxError >= float.MaxValue / 2 ? double.MaxValue : (double)o.MaxError * o.MaxError * (o.FigureSize > 0 ? o.FigureSize * o.FigureSize : diag * diag);
 
         // ---- topology: position reps (split on opposite normals so double-sided sheets stay separate), wedge rings, kinds
@@ -400,7 +444,14 @@ public static class MeshReducer
             if (keptTri != null) for (int t = 0; t < triCount; t++) if (keptTri[t]) fix[gW[ib[t * 3]]]++;
             int fixAll = fix.Sum();
             for (int g = 0; g < ng; g++) quota[g] = Math.Max(1, fix[g] + (int)Math.Round(share * (quota[g] - fix[g]) * Math.Max(0, targetTriangles - fixAll) / Math.Max(1, of - fixAll)));
+            if (rims != null && o.RimsSpare > 0)
+            {
+                var on = new long[ng]; for (int v = 0; v < nv; v++) if (rims[v].Counts > 1) on[gW[v]]++;
+                for (int g = 0; g < ng; g++) quota[g] += (int)(o.RimsSpare * on[g] / Math.Max(1, on.Sum()));
+            }
         }
+
+        targetTriangles = Math.Max(targetTriangles, o.StopAt);
 
         // the least every mesh keeps, floors or not: counted exactly, triangle by triangle, since a seam between two meshes
         // takes from both
@@ -470,11 +521,13 @@ public static class MeshReducer
                 if (err > errorGoal && applied > 0) break;
                 if (removed >= triGoal) break;
                 int v = candV[c], t = candT[c];
-                if (rims != null && (err = (float)Cost(v, t, false)) > maxErr) continue;
+                if (rims != null && !(o.RimsHold && rims[v].Counts > 1)) err = (float)Cost(v, t, false);
+                if (err > maxErr) continue;
                 int rv = remap[v], rt = remap[t];
                 if (locked[rv] || locked[rt]) continue;
                 if (quotas && removedG[gW![v]] >= trisNow[gW[v]] - quota[gW[v]]) continue;
                 if (Flips(v, t)) continue;
+                if (slide > 0 && m.Uv0.Length == nv && Slides(v, t)) continue;
                 if (left.Length > 0 && !Spare(v, t)) continue;
                 if (quotas) removedG[gW![v]] += kind[rv] == Border ? 1 : 2;
                 collapse[v] = t;
@@ -571,6 +624,40 @@ public static class MeshReducer
             for (int g = 0; g < left.Length; g++) if (taken[g] > 0 && left[g] - taken[g] < o.LeastPerMesh) return false;
             for (int g = 0; g < left.Length; g++) left[g] -= taken[g];
             return true;
+        }
+
+        // does the picture slide too far where v was? On each side of a seam: the picture there before, against the nearest point after
+        bool Slides(int v, int t)
+        {
+            for (int w = v; ; )
+            {
+                int to = w == v ? t : wedge[t]; Vector2 was = m.Uv0[w], end = m.Uv0[to]; float best = float.MaxValue, scale = 0; bool any = false;
+                for (int a = adjOffset[w]; a < adjOffset[w + 1]; a++)
+                {
+                    int tri = adjTris[a] * 3, k = ib[tri] == w ? 0 : ib[tri + 1] == w ? 1 : 2; int b = ib[tri + (k + 1) % 3], c = ib[tri + (k + 2) % 3];
+                    float du = MathF.Max(Vector2.DistanceSquared(was, m.Uv0[b]), Vector2.DistanceSquared(was, m.Uv0[c]));
+                    if (du > 0) scale = MathF.Max(scale, MathF.Max(Vector3.DistanceSquared(P[w], P[b]), Vector3.DistanceSquared(P[w], P[c])) / du);
+                    if (remap[b] == remap[t] || remap[c] == remap[t]) continue;
+                    any = true; var at = Nearest(P[w], P[to], P[b], P[c]);
+                    var uv = at.X * end + at.Y * m.Uv0[b] + at.Z * m.Uv0[c]; best = MathF.Min(best, Vector2.DistanceSquared(uv, was));
+                }
+                if (any && best * scale > slide) return true;
+                w = wedge[w];
+                if (w == v) return false;
+            }
+        }
+
+        // the shares of a triangle's corners at its nearest point (Ericson, Real-Time Collision Detection 5.1.5)
+        static Vector3 Nearest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap); if (d1 <= 0 && d2 <= 0) return Vector3.UnitX;
+            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp); if (d3 >= 0 && d4 <= d3) return Vector3.UnitY;
+            float vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { float s = d1 / (d1 - d3); return new(1 - s, s, 0); }
+            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp); if (d6 >= 0 && d5 <= d6) return Vector3.UnitZ;
+            float vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { float s = d2 / (d2 - d6); return new(1 - s, 0, s); }
+            float va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { float s = (d4 - d3) / (d4 - d3 + (d5 - d6)); return new(0, 1 - s, s); }
+            float all = va + vb + vc; return new(va / all, vb / all, vc / all);
         }
 
         bool Flips(int v, int t)

@@ -411,7 +411,8 @@ public static class ImportPipeline
             IsCommon = t => owners.IsCommon(t, targetName),
             GameParts = same ? tplShapes.Where(t => t.Mesh.Lods.Count > 0).Select(t => (t.Material, t.Mesh.Mesh)).ToList() : [],
             FlatDetail = flat,
-            PartFixes = partFixes, Shading = shading,
+            // materials a face transplant added since carry the game's pictures, which have none of the file's shading
+            PartFixes = partFixes, Shading = shading == null ? null : [.. shading, .. Enumerable.Repeat<Materials.FileShading?>(null, Math.Max(0, fit.Materials.Count - shading.Count))],
         });
         Materials.MaterialPlan materials;
         using (ImportTimer.Time("fit/material resolve")) materials = Resolve(flatNow = flatDetail);
