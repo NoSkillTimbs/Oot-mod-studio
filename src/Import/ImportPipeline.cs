@@ -1055,7 +1055,9 @@ public static class ImportPipeline
         var headBone = built.Skeleton.Bone("Head");
         bool FileHeadPart(MeshData m, int i) => keepGameHead && headBone >= 0 && !IsHair(m.Name, plan.Materials.For(i).Borrowed) && MostlyUnder(built.Skeleton, m, headBone);
         var tPrep = ImportTimer.Time("build/clean + split");
-        var meshes = parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m) && !FileHeadPart(x.m, x.i)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial[x.i]))
+        // wide trousers are reduced by the weights the file gave them: a jacket in one part with them would lose other corners than without
+        var trousers = built.Trousers;
+        var meshes = parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m) && !FileHeadPart(x.m, x.i)).Select(x => WithMaterial(trousers?.Firm(x.m) ?? x.m, plan.Materials.PartMaterial[x.i]))
                                        .SelectMany(m => MeshReducer.Split(MeshReducer.Clean(m))).ToList();
         LeaveOutEmpty(meshes, nameNotes);
         tPrep.Dispose();
@@ -1099,6 +1101,7 @@ public static class ImportPipeline
         if (twice > 0) (lods, body) = (Mesh.Twins.Back(whole, twins, lods), whole);
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
+        trousers?.Soften(lods.Select(l => l.Mesh).Concat(body).Concat(hair).Concat(details));
         tReduce.Dispose();
         // each layer of clothes lost other corners: a lower one that now comes through the upper is pressed back
         if (!RigFitter.IsGameModel(plan.Source))

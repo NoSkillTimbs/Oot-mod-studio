@@ -27,10 +27,10 @@ internal static class HandBorders
     public sealed record Reading(IReadOnlyList<Pull> Poses, bool Over) { public float Worst => Poses.Count == 0 ? 0 : Poses.Max(p => p.Worst); public float Edges => Poses.Count == 0 ? 0 : (float)Poses.Average(p => p.Edges); }
 
     /// A mesh as both models have it, with its own number of weights a vertex.
-    readonly record struct Skin(Vector3[] At, uint[] Indices, int[] Bones, float[] Weights, int Per);
+    internal readonly record struct Skin(Vector3[] At, uint[] Indices, int[] Bones, float[] Weights, int Per);
 
-    static Skin Of(MeshData m) => new(m.Positions, m.Indices, m.BoneIndices, m.Weights, K);
-    static Skin Of(PreviewMesh m) => new(m.Positions, m.Indices, m.Bones, m.Weights, m.Influences);
+    internal static Skin Of(MeshData m) => new(m.Positions, m.Indices, m.BoneIndices, m.Weights, K);
+    internal static Skin Of(PreviewMesh m) => new(m.Positions, m.Indices, m.Bones, m.Weights, m.Influences);
 
     /// The hand's bones (a wrist and all below it).
     static bool[] Hands(PreviewModel m)
@@ -67,14 +67,14 @@ internal static class HandBorders
     static readonly ConcurrentDictionary<string, List<Dictionary<string, Quaternion>>> Known = new(StringComparer.OrdinalIgnoreCase);
 
     /// The skeleton's skinning matrices in each pose.
-    static Matrix4x4[][] Posed(PreviewModel m, IReadOnlyList<Dictionary<string, Quaternion>> poses)
+    internal static Matrix4x4[][] Posed(PreviewModel m, IReadOnlyList<Dictionary<string, Quaternion>> poses)
     {
         var back = m.World(Pose.Bind(m)).Select(w => Matrix4x4.Invert(w, out var i) ? i : Matrix4x4.Identity).ToArray();
         return [.. poses.Select(p => { var q = Pose.Bind(m); foreach (var (n, r) in p) if (m.Bone(n) is >= 0 and var b) q.Rotation[b] = r; return m.World(q).Select((w, i) => back[i] * w).ToArray(); })];
     }
 
     /// The edges of the hands: both ends mostly on a hand's bones.
-    static (int A, int B)[] Edges(Skin s, bool[] hand)
+    internal static (int A, int B)[] Edges(Skin s, bool[] hand)
     {
         bool In(int v) { float w = 0; for (int k = v * s.Per; k < (v + 1) * s.Per; k++) if (s.Weights[k] > 0 && s.Bones[k] >= 0 && s.Bones[k] < hand.Length && hand[s.Bones[k]]) w += s.Weights[k]; return w > 0.5f; }
         if (s.Per == 0 || s.Weights.Length < s.At.Length * s.Per) return [];
@@ -84,30 +84,32 @@ internal static class HandBorders
         return [.. r];
     }
 
-    static Pull[] Pulls(IReadOnlyList<Skin> skins, IReadOnlyList<(int A, int B)[]> edges, Matrix4x4[][] posed, Action<int, int, int>? torn = null)
+    internal static Pull[] Pulls(IReadOnlyList<Skin> skins, IReadOnlyList<(int A, int B)[]> edges, Matrix4x4[][] posed, Action<int, int, int>? torn = null)
     {
-        var res = new Pull[posed.Length];
-        for (int p = 0; p < posed.Length; p++)
+        // the poses side by side; what is torn is told afterwards, in their order
+        var res = new Pull[posed.Length]; var told = new List<(int, int, int)>[posed.Length];
+        Parallel.For(0, posed.Length, p =>
         {
-            int n = 0; float worst = 0, any = 0;
+            int n = 0; float worst = 0, any = 0; var mine = told[p] = []; var pose = posed[p];
             for (int m = 0; m < skins.Count; m++)
             {
                 if (edges[m].Length == 0) continue;
-                var s = skins[m]; var at = new Dictionary<int, Vector3>();
+                var s = skins[m]; var at = new Vector3[s.At.Length]; var known = new bool[s.At.Length];
                 Vector3 At(int v)
                 {
-                    if (at.TryGetValue(v, out var x)) return x;
-                    for (int k = v * s.Per; k < (v + 1) * s.Per; k++) if (s.Weights[k] > 0 && s.Bones[k] >= 0) x += s.Weights[k] * Vector3.Transform(s.At[v], posed[p][s.Bones[k]]);
-                    return at[v] = x;
+                    if (known[v]) return at[v]; Vector3 x = default;
+                    for (int k = v * s.Per; k < (v + 1) * s.Per; k++) if (s.Weights[k] > 0 && s.Bones[k] >= 0) x += s.Weights[k] * Vector3.Transform(s.At[v], pose[s.Bones[k]]);
+                    known[v] = true; return at[v] = x;
                 }
                 foreach (var (a, b) in edges[m])
                 {
                     float was = Vector3.Distance(s.At[a], s.At[b]), more = Vector3.Distance(At(a), At(b)) - was; any = MathF.Max(any, more);
-                    if (more > was && more > Least) { n++; worst = MathF.Max(worst, more); torn?.Invoke(m, a, b); }
+                    if (more > was && more > Least) { n++; worst = MathF.Max(worst, more); if (torn != null) mine.Add((m, a, b)); }
                 }
             }
             res[p] = new(n, worst, any);
-        }
+        });
+        if (torn != null) foreach (var l in told) foreach (var (m, a, b) in l) torn(m, a, b);
         return res;
     }
 
@@ -133,8 +135,19 @@ internal static class HandBorders
     {
         if (poses.Count == 0) return null;
         var before = Measure(parts, skeleton, game, poses); if (!before.Over) return null;
-        var hand = Hands(skeleton); var posed = Posed(skeleton, poses); var own = Game(game, poses); float size = Size(skeleton, game);
-        var use = Enumerable.Range(0, parts.Count).Where(i => parts[i].Weights.Length == parts[i].VertexCount * K && Edges(Of(parts[i]), hand).Length > 0).ToList();
+        var hand = Hands(skeleton);
+        if (Share(parts, (_, s) => Edges(s, hand), Posed(skeleton, poses), before.Worst, rounds) is not { } b) return null;
+        return (b.Parts, before, new(b.Pulls, Over(b.Pulls, Game(game, poses), Size(skeleton, game))));
+    }
+
+    /// The rounds themselves, for any place skin is pulled apart: the parts with the least worst edge (null when that isn't a third
+    /// below <paramref name="was"/>) and what is left.
+    /// <param name="edges">the edges looked at, by the part's place in the list and its skin now</param>
+    /// <param name="fade">how much of the softening goes on to the neighbours of a torn place, and to theirs</param>
+    /// <param name="patience">after so many rounds in a row that don't better the worst edge it is over</param>
+    internal static (List<MeshData> Parts, Pull[] Pulls)? Share(IReadOnlyList<MeshData> parts, Func<int, Skin, (int A, int B)[]> edges, Matrix4x4[][] posed, float was, int rounds, float fade = 0.5f, int patience = int.MaxValue)
+    {
+        var use = Enumerable.Range(0, parts.Count).Where(i => parts[i].Weights.Length == parts[i].VertexCount * K && edges(i, Of(parts[i])).Length > 0).ToList();
         var list = parts.ToList(); foreach (int i in use) { var c = list[i].Shallow(); c.BoneIndices = [.. c.BoneIndices]; c.Weights = [.. c.Weights]; list[i] = c; }
         // vertices at one place are one point, across the seams of the texture and of the materials: they keep alike weights
         var ids = new Dictionary<(int, int, int), int>(); var points = new List<List<(int Part, int V)>>(); var pointOf = new Dictionary<(int, int), int>(); var beside = new List<HashSet<int>>();
@@ -150,31 +163,31 @@ internal static class HandBorders
                 for (int e = 0; e < 3; e++) { int a = Point(i, (int)list[i].Indices[t + e]), b = Point(i, (int)list[i].Indices[t + (e + 1) % 3]); if (a != b) { beside[a].Add(b); beside[b].Add(a); } }
         var mix = points.Select(vs => { var d = new Dictionary<int, float>(); var (part, v) = vs[0]; for (int k = v * K; k < (v + 1) * K; k++) if (list[part].Weights[k] > 0) d[list[part].BoneIndices[k]] = d.GetValueOrDefault(list[part].BoneIndices[k]) + list[part].Weights[k]; return d; }).ToArray();
         var place = points.Select(vs => list[vs[0].Part].Positions[vs[0].V]).ToArray();
-        (List<MeshData> Parts, Pull[] Pulls)? best = null; float least = before.Worst; var soft = new float[points.Count];
+        (List<MeshData> Parts, Pull[] Pulls)? best = null; float least = was; int since = 0; var soft = new float[points.Count];
         for (int r = 0; r <= rounds; r++)
         {
             var torn = new HashSet<int>(); var skins = use.Select(i => Of(list[i])).ToList();
-            var now = Pulls(skins, [.. skins.Select(s => Edges(s, hand))], posed, (m, a, b) => { torn.Add(pointOf[(use[m], a)]); torn.Add(pointOf[(use[m], b)]); });
-            if (now.Max(p => p.Worst) is var worst && worst < least) { least = worst; best = (list.Select((m, i) => use.Contains(i) ? Copy(m) : m).ToList(), now); }
+            var now = Pulls(skins, [.. skins.Select((s, i) => edges(use[i], s))], posed, (m, a, b) => { torn.Add(pointOf[(use[m], a)]); torn.Add(pointOf[(use[m], b)]); });
+            if (now.Max(p => p.Worst) is var worst && worst < least) { least = worst; since = 0; best = (list.Select((m, i) => use.Contains(i) ? Copy(m) : m).ToList(), now); }
+            else if (++since >= patience) break;
             if (torn.Count == 0 || r == rounds) break;   // on past the limit: a hand just inside it still shows its tears
             // the torn places whole, their neighbours less and less
             foreach (int p in torn) soft[p] = 1;
-            for (int ring = 0; ring < 2; ring++) { var last = soft.ToArray(); for (int p = 0; p < soft.Length; p++) if (last[p] > 0) foreach (int q in beside[p]) soft[q] = MathF.Max(soft[q], last[p] / 2); }
+            for (int ring = 0; ring < 2; ring++) { var last = soft.ToArray(); for (int p = 0; p < soft.Length; p++) if (last[p] > 0) foreach (int q in beside[p]) soft[q] = MathF.Max(soft[q], last[p] * fade); }
             var next = mix.ToArray();
-            for (int p = 0; p < mix.Length; p++)
+            Parallel.For(0, mix.Length, p =>
             {
-                if (soft[p] < 0.2f || beside[p].Count == 0) continue;
+                if (soft[p] < 0.2f || beside[p].Count == 0) return;
                 var d = new Dictionary<int, float>(); float all = 0, share = 0.5f * soft[p]; foreach (int q in beside[p]) all += Near(p, q);
                 foreach (var (b, w) in mix[p]) d[b] = w * (1 - share);
                 foreach (int q in beside[p]) foreach (var (b, w) in mix[q]) d[b] = d.GetValueOrDefault(b) + share * w * Near(p, q) / all;
                 // as many as the game draws; the strongest
                 var top = d.OrderByDescending(x => x.Value).ThenBy(x => x.Key).Take(4).ToList(); float sum = top.Sum(x => x.Value); next[p] = top.ToDictionary(x => x.Key, x => x.Value / sum);
                 foreach (var (part, v) in points[p]) for (int k = 0; k < K; k++) { list[part].BoneIndices[v * K + k] = k < top.Count ? top[k].Key : 0; list[part].Weights[v * K + k] = k < top.Count ? top[k].Value / sum : 0; }
-            }
+            });
             mix = next;
         }
-        if (best is not { } b2 || least > before.Worst * 2 / 3) return null;
-        return (b2.Parts, before, new(b2.Pulls, Over(b2.Pulls, own, size)));
+        return least > was * 2 / 3 ? null : best;
 
         float Near(int p, int q) => 1 / MathF.Max(Vector3.Distance(place[p], place[q]), 1e-3f);
         static MeshData Copy(MeshData m) { var c = m.Shallow(); c.BoneIndices = [.. m.BoneIndices]; c.Weights = [.. m.Weights]; return c; }

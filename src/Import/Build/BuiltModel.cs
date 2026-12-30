@@ -31,6 +31,8 @@ public sealed class BuiltModel
     public required IReadOnlyList<MeshData> Parts { get; init; }
     /// Where the skirt is that goes with the legs by its weights (<see cref="SkirtFollow"/>); null without one.
     public IReadOnlySet<Vector3>? LegSkirt { get; private init; }
+    /// The weights the wide trousers had before they were softened (<see cref="WideTrousers"/>); null without any.
+    internal WideTrousers.Weights? Trousers { get; private init; }
     /// Her cloth physics comes along (her cloth file is written at Build).
     public bool HasCloth => _clothBytes != null;
     /// The game's own skin weights were copied onto the parts ("Use the game's skin weights").
@@ -248,6 +250,20 @@ public sealed class BuiltModel
             }
             catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { warnings.Add($"The hands couldn't be looked at in motion ({e.Message}); their weights stay as they are."); }
 
+        List<MeshData>? firm = null; WideTrousers.Weights? trousers = null;
+        // 4b3c. wide trousers that are pulled apart walking: the weights shared softer over their fabric
+        if (cloth == null && plan.ClipsBaked && !plan.Source.FromN64)
+            try
+            {
+                var on = Enumerable.Range(0, parts.Count).Where(i => plan.Included(plan.Fitted.Meshes[i])).ToList();
+                if (WideTrousers.Soften([.. on.Select(i => parts[i])], merge.ToPreview(plan.TargetName), plan.Target, () => WideTrousers.Poses(studio, plan.RomfsPath, plan.Target)) is { } w)
+                {
+                    var list = parts.ToList(); firm = parts.ToList(); for (int i = 0; i < on.Count; i++) list[on[i]] = w.Parts[i]; parts = list;
+                    notes.Add(FormattableString.Invariant($"trousers: the weights are softer where the legs pulled the wide fabric apart ({w.Before * 100:0.0} cm at worst, now {w.After * 100:0.0})"));
+                }
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { warnings.Add($"The trousers couldn't be looked at in motion ({e.Message}); their weights stay as they are."); }
+
         // 4b4. the game draws some materials on single bones only (Mt_Band, young Link's hat band): a part that bends as built isn't
         // drawn with one. A tail hung on the hips until 4b3 gave it its bones, so those parts choose their material again
         if (plan.Bend != null && !last)
@@ -268,7 +284,9 @@ public sealed class BuiltModel
             string? Mat(int i) => i < plan.Materials.PartMaterial.Length && plan.Materials.PartMaterial[i] >= 0 && plan.Materials.PartMaterial[i] < plan.Materials.Materials.Count ? plan.Materials.For(i).Borrowed : null;
             // (a material for single bones only: each vertex goes with its strongest one, or the part isn't drawn at all)
             foreach (var one in BfresBuilder.OneBoneMaterials(plan.TemplatePlain)) counts[one] = [1];
-            parts = parts.Select((m, i) => Mat(i) is { } mat && counts.TryGetValue(mat, out var c) ? LimitInfluences(m, c) : m).ToList();
+            List<MeshData> Limited(IEnumerable<MeshData> of) => of.Select((m, i) => Mat(i) is { } mat && counts.TryGetValue(mat, out var c) ? LimitInfluences(m, c) : m).ToList();
+            parts = Limited(parts);
+            if (firm != null) trousers = new(Limited(firm), parts);
         }
 
         // 4d. second sides last: every step above matches parts to the file by their vertex count
@@ -291,7 +309,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news, LegSkirt = skirted,
+            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news, LegSkirt = skirted, Trousers = trousers,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;
