@@ -79,6 +79,8 @@ public sealed class ResolvedMaterial
     public string BaseNote { get; init; } = "";
     public Transparency Transparency { get; init; }
     public float Cutoff { get; init; } = 0.5f;
+    /// Hair of soft layers with a cut of its own (<see cref="StrandCut"/>).
+    public bool Strands { get; init; }
     public string TransparencyFrom { get; init; } = "";
     /// The made-from character's matching material, and how it matched ("same name", "role: skin").
     public string? MadeFromMaterial { get; init; }
@@ -110,6 +112,8 @@ public sealed class ResolvedMaterial
     public RgbaImage? Normal { get; set; }
     /// What of the file's shading pictures is used, in words; null: nothing.
     public string? ShadingPictures { get; set; }
+    /// The file keeps the holes of this material's colours in a picture of their own (<see cref="OpacityPictures"/>).
+    public bool HolesApart { get; set; }
     public bool IsGreyFallback => BaseFrom == BaseColourSource.Grey;
 }
 

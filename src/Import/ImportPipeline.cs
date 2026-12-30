@@ -52,7 +52,7 @@ public sealed class ImportPlan
     /// The parts the built model draws from both sides by their material (<see cref="Mesh.OpenSurfaces"/>): kept here, as the
     /// materials can be decided again after the model was built.
     internal void DrawBothSides(IEnumerable<string> parts) { _bothSides = parts.ToHashSet(StringComparer.Ordinal); MarkSides(); }
-    void MarkSides() { foreach (var m in _materials.Materials) m.BothSides = !m.UseGameMaterial && m.Parts.Any(_bothSides.Contains); }
+    void MarkSides() { if (_materials == null) return; foreach (var m in _materials.Materials) m.BothSides = !m.UseGameMaterial && m.Parts.Any(_bothSides.Contains); }
     /// The parts that got their second side as triangles of their own.
     internal HashSet<string> Doubled { get; } = new(StringComparer.Ordinal);
     /// What this import was checked for, with what was put right and what to look at.
@@ -1309,7 +1309,7 @@ public static class ImportPipeline
         if (body.Count == 0) { body = hair; hair = []; }
         int Head(List<MeshData> of) => of.Sum(m => Enumerable.Range(0, m.TriangleCount).Count(t => HeadTriangle(m, t, onHead)));
         int head = Head(body);
-        return (body, hair, details, new(details.Sum(m => m.TriangleCount), Head(details), head, hair.Sum(m => m.TriangleCount), body.Sum(m => m.TriangleCount) - head));
+        return (body, hair, details, new(details.Sum(m => m.TriangleCount), Head(details), head, hair.Sum(m => m.TriangleCount), body.Sum(m => m.TriangleCount) - head) { LeastRest = materials.Materials.Any(m => m.HolesApart) ? Budget.DenseRest : 0 });
     }
 
     /// What a plan's triangles are for, read before the build: the presets' numbers come from it.

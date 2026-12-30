@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using A = Assimp;
+using OotModStudio.Import.Materials;
 using OotModStudio.Workspace;
 
 namespace OotModStudio.Import.Source;
@@ -22,15 +23,31 @@ public static class ModelImporter
         {
             var read = Read(file, progress, playAsColours);
             using (ImportTimer.Time("read/pieces")) ModelPieces.Join(read, file, f => Read(f, null, playAsColours));
+            using (ImportTimer.Time("read/hands")) MissingHands.Fix(read, file, ShapeOf);
             return read;
         }
         catch (InvalidDataException e) when (CopyOf(file) is { } copy)
         {
             SourceModel m;
             try { m = Read(copy, progress, playAsColours); } catch (InvalidDataException) { throw e; }
+            MissingHands.Fix(m, copy, ShapeOf);
             m.Warnings.Insert(0, $"{Path.GetFileName(file)} can't be read ({(e.Message.Contains("old format", StringComparison.Ordinal) ? "a format from before 2011" : "damaged or an unknown version")}); {Path.GetFileName(copy)} beside it, {(copy == SameOutfit(file) ? "the same outfit" : "the same model")}, is used instead");
             return m;
         }
+    }
+
+    /// Reading another download for its shape: no picture is looked for beside it.
+    [ThreadStatic] static bool _shapeAlone;
+    static SourceModel ShapeOf(string file) { _shapeAlone = true; try { return Read(file, null, false); } finally { _shapeAlone = false; } }
+
+    /// The names of the colours and the normal map a material's own file beside the model gives.
+    internal static (string? Colours, string? Normal) WornBy(string model, string material) => new TextureFinder(model, []).Worn(material);
+
+    /// A picture by its name from the downloads beside the model's (kept with it, like those its materials name); null when it is nowhere.
+    internal static string? PictureBeside(string model, string name, string? own)
+    {
+        if (NeighbourPictures.KeptFiles(model, "*").Find(f => FileIdentification.IsImageFile(f) && Path.GetFileNameWithoutExtension(f).Equals(name, StringComparison.OrdinalIgnoreCase)) is { } kept) return kept;
+        return NeighbourPictures.Find(model, [new(name, [name])], out _).TryGetValue(name, out var got) ? NeighbourPictures.Keep(model, got.File, got.Of, own) : null;
     }
 
     /// The same model in another format beside the file ("May.FBX" and "May_ColladaMax.DAE"); those with a skeleton first.
@@ -278,7 +295,7 @@ public static class ModelImporter
         (int W, int H, byte[] Rgba)? Emb(string path) => embedded.TryGetValue(path, out var e) ? e : embedded[path] = Embedded(scene, path);
         bool madeUpTints = ext == ".gltf" && UmodelTints(file); var opaque = madeUpTints ? [] : gltfAlpha.Where(x => x.Value.Mode == null).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
         // a picture a material's own file names that isn't in this download may be in another beside it
-        void Next(IEnumerable<string> names) => texIndex.FromBeside(names, model.File);
+        void Next(IEnumerable<string> names) { if (!_shapeAlone) texIndex.FromBeside(names, model.File); }
         Next(scene.Materials.Where(m => m.Name is { Length: > 0 } && ((TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse)) is not { } link || Emb(link) == null && !texIndex.Exists(link))).Select(m => m.Name));
         // materials with files of their own say their pictures: no one sheet stands in for a link that leads nowhere
         bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
@@ -297,7 +314,7 @@ public static class ModelImporter
             var linked = numbered != null && System.Text.RegularExpressions.Regex.Match(sm.Name, @"_(\d+)$") is { Success: true } no && int.TryParse(no.Groups[1].Value, out int row) && row < numbered.Count ? numbered[row] : default;
             if (m.HasColorDiffuse && !madeUpTints) sm.BaseColor = new Vector4(m.ColorDiffuse.X, m.ColorDiffuse.Y, m.ColorDiffuse.Z, m.ColorDiffuse.W);
             // the file's own transparency: glTF alphaMode / alphaCutoff (only when the file writes it), FBX opacity
-            if (gltfAlpha.TryGetValue(m.Name ?? sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; sm.SilentlyOpaque = opaque.Contains(m.Name ?? sm.Name); }
+            if (gltfAlpha.TryGetValue(m.Name ?? sm.Name, out var ga)) { sm.FileTransparency = ga.Mode; sm.FileCutoff = ga.Cutoff; sm.CutoffLeftOpen = ga.Open; sm.SilentlyOpaque = opaque.Contains(m.Name ?? sm.Name); }
             else if (ext == ".fbx" && m.HasOpacity && m.Opacity < 0.999f) sm.FileTransparency = Preview.Transparency.SeeThrough;
             string? alb = TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse);
             // a converter links every material to one sample picture that was never there: read as a material that links none
@@ -341,6 +358,11 @@ public static class ModelImporter
             }
             // its normal map, where the file links none: named in the material's own file, or like its colours
             if (nrm == null && sm.NormalFile == null && sm.EmbeddedNormal == null && sm.AlbedoFile != null) sm.NormalFile = texIndex.MaterialNormal(own) ?? TextureFinder.NormalBeside(sm.AlbedoFile);
+            // the holes of its colours in a picture of their own
+            if (sm.AlbedoFile is { } painted && sm.EmbeddedAlbedo == null) { sm.OpacityFile = texIndex.Opacity(own, painted, out bool said); if (said && sm.OpacityFile == null && OpacityPictures.PackedSolid(painted)) sm.FileTransparency = Preview.Transparency.Solid; }
+            sm.Clothes = sm.FileTransparency == Preview.Transparency.Solid && sm.AlbedoFile != null && OpacityPictures.PackedSolid(sm.AlbedoFile) && own.Contains("_Body", StringComparison.OrdinalIgnoreCase)
+                && (ownFiles ? scene.Materials.Select(x => x.Name ?? "").Concat(realNames.Values) : []).Any(n => n.Contains("_Skin", StringComparison.OrdinalIgnoreCase));
+            if (texIndex.NoOpacity(own) is { } holes) model.Warnings.Add($"{sm.Name}: its picture {holes.Name} " + (holes.Late ? LostLate : LostHere));
             // glow (IMP-EMISSIVE): read so the material resolver can carry it or say it can't; black is no glow
             if (m.HasColorEmissive && (m.ColorEmissive.X > 0.004f || m.ColorEmissive.Y > 0.004f || m.ColorEmissive.Z > 0.004f))
                 sm.EmissiveColor = new Vector3(m.ColorEmissive.X, m.ColorEmissive.Y, m.ColorEmissive.Z);
@@ -360,8 +382,7 @@ public static class ModelImporter
             bool bare = sm.AlbedoFile == null && sm.EmbeddedAlbedo == null;
             if (ownFiles && bare) SharedFace.Fill(sm, own);
             if (bare && !sm.NoSheet && texIndex.NotBeside(own) is { } lost)
-                model.Warnings.Add($"{sm.Name}: its picture {lost.Name} " + (lost.Late ? "wasn't found beside this download in the time given. Put it in the model's folder, or pick a picture in the Materials list."
-                    : "isn't in this download or beside it. Put the download that has it in the same folder, or pick a picture in the Materials list."));
+                model.Warnings.Add($"{sm.Name}: its picture {lost.Name} " + (lost.Late ? LostLate : LostHere));
             model.Materials.Add(sm);
         }
         if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
@@ -461,9 +482,9 @@ public static class ModelImporter
     }
 
     /// alphaMode / alphaCutoff of each glTF material, by name; no mode where the file writes none.
-    static Dictionary<string, (Preview.Transparency? Mode, float? Cutoff)> GltfAlphaModes(string file)
+    static Dictionary<string, (Preview.Transparency? Mode, float? Cutoff, bool Open)> GltfAlphaModes(string file)
     {
-        var r = new Dictionary<string, (Preview.Transparency?, float?)>(StringComparer.Ordinal);
+        var r = new Dictionary<string, (Preview.Transparency?, float?, bool)>(StringComparer.Ordinal);
         try
         {
             // a .glb: only its JSON chunk is read (the binary chunk can be hundreds of MB)
@@ -488,10 +509,10 @@ public static class ModelImporter
             {
                 string name = m.TryGetProperty("name", out var n) ? n.GetString() ?? $"material{i}" : $"material{i}";
                 i++;
-                if (!m.TryGetProperty("alphaMode", out var am)) { r.TryAdd(name, (null, null)); continue; }
+                if (!m.TryGetProperty("alphaMode", out var am)) { r.TryAdd(name, (null, null, false)); continue; }
                 var mode = am.GetString() switch { "MASK" => Preview.Transparency.CutOut, "BLEND" => Preview.Transparency.SeeThrough, _ => Preview.Transparency.Solid };
                 float? cut = m.TryGetProperty("alphaCutoff", out var ac) ? ac.GetSingle() : mode == Preview.Transparency.CutOut ? 0.5f : null;
-                r[name] = (mode, cut);
+                r[name] = (mode, cut, mode == Preview.Transparency.CutOut && !m.TryGetProperty("alphaCutoff", out _));
             }
         }
         catch { }
@@ -1035,6 +1056,9 @@ public static class ModelImporter
     /// the folders beside it, and the sheets that stand in for a link that leads nowhere.
     internal static IEnumerable<string> TakenFromBeside(string model) => new TextureFinder(model, []).Beside();
 
+    const string LostLate = "wasn't found beside this download in the time given. Put it in the model's folder, or pick a picture in the Materials list.",
+                 LostHere = "isn't in this download or beside it. Put the download that has it in the same folder, or pick a picture in the Materials list.";
+
     /// Resolves texture references that often point at paths that no longer exist (absolute paths from another PC,
     /// &lt;name&gt;.fbm/ folders, missing extensions) by looking next to the model file.
     sealed class TextureFinder(string modelFile, List<string> warnings)
@@ -1079,15 +1103,52 @@ public static class ModelImporter
         /// name and this download lacks; the model is then read as if they had been in it.
         public void FromBeside(IEnumerable<string> materials, string model)
         {
-            var wants = materials.Distinct(StringComparer.Ordinal).Where(m => !_lost.ContainsKey(m) && !SharedFace.LeftOut(m) && MaterialFile(m) == null).Select(m => (Is: m, Names: Wanted(m))).Where(x => x.Names.Length > 0)
+            var all = materials.Distinct(StringComparer.Ordinal).ToList();
+            var wants = all.Where(m => !_lost.ContainsKey(m) && !SharedFace.LeftOut(m) && MaterialFile(m) == null).Select(m => (Is: m, Names: Wanted(m))).Where(x => x.Names.Length > 0)
                 .Select(x => new NeighbourPictures.Want(x.Is, x.Names)).ToList();
+            // and the transparency that goes with the colours
+            wants.AddRange(all.Where(m => !_lostHoles.ContainsKey(m) && !SharedFace.LeftOut(m)).Select(m => (Is: m, Name: WantedOpacity(m))).Where(x => x.Name != null && !Index().ContainsKey(x.Name.ToLowerInvariant())).Select(x => new NeighbourPictures.Want(x.Is + Holes, [x.Name!])));
             if (wants.Count == 0) return;
             var got = NeighbourPictures.Find(model, wants, out bool late); string? own = Index().Values.SelectMany(l => l).FirstOrDefault(f => NeighbourPictures.From(f) == null);
             foreach (var w in wants)
                 if (got.TryGetValue(w.Material, out var g)) { string kept = NeighbourPictures.Keep(modelFile, g.File, g.Of, own); _loose[Path.GetFullPath(kept)] = g.Of; }
+                else if (w.Material.EndsWith(Holes, StringComparison.Ordinal)) _lostHoles[w.Material[..^Holes.Length]] = (w.Names[^1], late);
                 else _lost[w.Material] = (w.Names[^1], late);
             _byName = null;   // the new ones are looked up like the others
         }
+        const string Holes = "\0holes";
+        readonly Dictionary<string, (string Name, bool Late)> _lostHoles = new(StringComparer.Ordinal);
+        /// The transparency picture a material's file names that wasn't found anywhere.
+        public (string Name, bool Late)? NoOpacity(string material) => _lostHoles.TryGetValue(material, out var l) ? l : null;
+        /// The transparency picture a material's file names beside its colours.
+        string? WantedOpacity(string material)
+        {
+            try { return Written(material) is { } lines && Colours(material, lines) is [var colours, ..] ? OpacityLine(lines, colours) : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        }
+        static string? OpacityLine(string[] lines, string colours) => lines.Select(l => l[(l.IndexOf('=') + 1)..].Trim()).FirstOrDefault(n => OpacityPictures.Belongs(colours, n));
+
+        /// The picture with the transparency of these colours. A material with a file of its own has one only when that names it: two
+        /// materials share their colours, and only one of them has the holes. Else the one that lies beside the colours.
+        /// <param name="said">the material's own file says which pictures it wears</param>
+        public string? Opacity(string material, string colours, out bool said)
+        {
+            said = false; string stem = Path.GetFileNameWithoutExtension(colours);
+            try
+            {
+                foreach (var n in Called(material))
+                    if (Path.Combine(_dir, n + ".material") is var own && File.Exists(own) && MaterialLinks.Colour(own, Index().Keys) != null)
+                        return MaterialLinks.Named(own, Index().Keys.Where(k => OpacityPictures.Belongs(stem, k)), "transparency") is { } holes ? Index()[holes].OrderBy(x => x.Length).First() : null;
+                if (Written(material) is { } lines)
+                {
+                    said = true;
+                    return OpacityLine(lines, stem) is { } name && Index().TryGetValue(name.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+            return OpacityPictures.Beside(colours);
+        }
+
         readonly Dictionary<string, (string Name, bool Late)> _lost = new(StringComparer.Ordinal);
         readonly Dictionary<string, string> _loose = new(StringComparer.OrdinalIgnoreCase);
         /// The picture a material's file names that wasn't found anywhere.
@@ -1100,6 +1161,13 @@ public static class ModelImporter
         {
             try { return Written(material) is { } lines ? Colours(material, lines) : []; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
+        }
+
+        /// <see cref="WornBy"/>.
+        public (string? Colours, string? Normal) Worn(string material)
+        {
+            try { return Written(material) is { } lines ? (Colours(material, lines).FirstOrDefault(), Line(lines, "Normal=")) : default; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return default; }
         }
 
         static string? Line(string[] lines, string kind) => lines.FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal))?[kind.Length..].Trim() is { Length: > 0 } name ? name : null;

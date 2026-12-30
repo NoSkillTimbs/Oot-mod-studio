@@ -388,8 +388,9 @@ public sealed partial class ImportScreen : ImportWindow
         // parts the file left without skin weights first: the fit can only guess bones for them; then what reading the
         // file changed (shape keys applied, invisible stand-in pieces left out, skin weights folded, …)
         issues.AddRange(plan.Source.Warnings.Where(w => w.StartsWith("No skin weights:", StringComparison.Ordinal)).Select(w => "⚠ " + w));
+        issues.AddRange(plan.Source.Warnings.Where(Import.Source.MissingHands.Asks).Select(w => "⚠ " + w));
         // (first those that ask for something: a picture that is nowhere)
-        issues.AddRange(plan.Source.Warnings.Where(w => !w.StartsWith("No skin weights:", StringComparison.Ordinal)).Distinct().OrderBy(w => w.EndsWith("in the Materials list.", StringComparison.Ordinal) ? 0 : 1).Take(8));
+        issues.AddRange(plan.Source.Warnings.Where(w => !w.StartsWith("No skin weights:", StringComparison.Ordinal) && !Import.Source.MissingHands.Asks(w)).Distinct().OrderBy(w => w.EndsWith("in the Materials list.", StringComparison.Ordinal) || w.StartsWith(Import.Source.MissingHands.Mark, StringComparison.Ordinal) ? 0 : 1).Take(8));
         issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct().Take(12));
         if (plan.Face is { } face) issues.AddRange(face.Lines().Select(l => l.Trim()));
         _issuesText.Text = issues.Count == 0 ? "No problems found." : string.Join("\r\n", issues);

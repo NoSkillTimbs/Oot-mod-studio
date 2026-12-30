@@ -131,7 +131,7 @@ public sealed class FileShading
     }
 
     /// Between the four nearest texels, going on past the edges.
-    static float At(RgbaImage img, float u, float v, int c)
+    internal static float At(RgbaImage img, float u, float v, int c)
     {
         float x = (u - MathF.Floor(u)) * img.W - 0.5f, y = (v - MathF.Floor(v)) * img.H - 0.5f; int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y); float fx = x - x0, fy = y - y0;
         float T(int a, int b) => img.Rgba[((b + img.H) % img.H * img.W + (a + img.W) % img.W) * 4 + c];

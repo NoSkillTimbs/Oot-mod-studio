@@ -649,6 +649,9 @@ public sealed class BfresBuilder
             }
             ushort fmt = a.Format;
             if (a.Name.StartsWith("_u") && uvOutside && VertexCodec.IsUNorm(fmt)) fmt = VertexCodec.F16x2;
+            // the signed one holds -1..1: a picture repeated further than that was cut off at its edge (told by the set it is written
+            // from, so that a game model whose other set goes further keeps its bytes)
+            else if (fmt == VertexCodec.SNorm16x2 && a.Name.StartsWith("_u") && (a.Name == "_u0" ? m.Uv0 : m.Uv1 ?? m.Uv0).Any(u => MathF.Abs(u.X) > 1.0001f || MathF.Abs(u.Y) > 1.0001f)) fmt = VertexCodec.F16x2;
             attrs.Add(new Attr(a.Name, fmt, 0));
         }
         if (!skinGroupDone && !layoutSkinMatches) attrs.AddRange(SkinAttrs(skin, maxMatrix));

@@ -26,6 +26,10 @@ public sealed class SourceMaterial
     /// Absolute paths of image files (diffuse/albedo, normal, ...) when found on disk; null when missing.
     public string? AlbedoFile { get; set; }
     public string? NormalFile { get; set; }
+    /// A picture of its own that holds the transparency of the colours (<see cref="Materials.OpacityPictures"/>).
+    public string? OpacityFile { get; set; }
+    /// "Body" names the clothes: the file has a skin of its own beside it.
+    public bool Clothes { get; set; }
     /// Raw RGBA8 of an embedded image (FBX/GLB can embed), with its size; used when there's no file.
     public (int W, int H, byte[] Rgba)? EmbeddedAlbedo { get; set; }
     /// An embedded normal map; used when there's no file.
@@ -43,6 +47,8 @@ public sealed class SourceMaterial
     public bool SilentlyOpaque { get; set; }
     /// The file's cut-out threshold (glTF alphaCutoff, a game material's alpha test value), when it sets one.
     public float? FileCutoff { get; set; }
+    /// The file says "cut out" and not where: <see cref="FileCutoff"/> is only the format's usual value.
+    public bool CutoffLeftOpen { get; set; }
     /// The file's glow (emissive) colour, linear, when it isn't black (glTF emissiveFactor, FBX emissive colour).
     public Vector3? EmissiveColor { get; set; }
     /// The file's glow (emissive) image: a file found on disk, or an embedded one.

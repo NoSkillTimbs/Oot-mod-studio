@@ -70,9 +70,9 @@ public static class MaterialResolver
 
     public static MaterialPlan Resolve(ResolveInput input)
     {
-        var warnings = new List<string>();
+        var warnings = new List<string>(); var notes = new List<string>();
         // ---- the file's images, read once
-        var fileImages = new RgbaImage?[input.Materials.Count];
+        var fileImages = new RgbaImage?[input.Materials.Count]; var holes = new OpacityPictures.Use?[input.Materials.Count];
         for (int i = 0; i < input.Materials.Count; i++)
         {
             var sm = input.Materials[i];
@@ -83,6 +83,7 @@ public static class MaterialResolver
                 var (img, err) = input.LoadFile(sm.AlbedoFile);
                 fileImages[i] = img;
                 if (img == null) warnings.Add($"{sm.Name}: couldn't read its image {Path.GetFileName(sm.AlbedoFile)} ({err}); it uses the next base colour in line instead.");
+                else if (sm.OpacityFile != null) { (fileImages[i], holes[i], var not) = OpacityPictures.Apply(img, sm.OpacityFile, input.LoadFile(sm.OpacityFile).Image, [.. input.Parts.Where(p => p.Material == i)]); if (not != null) notes.Add($"{sm.Name}: {not}"); }
             }
         }
 
@@ -109,7 +110,7 @@ public static class MaterialResolver
             keyOf[p] = (mi, flat, fix, own);
         }
 
-        var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName };
+        var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName }; plan.Notes.AddRange(notes);
         foreach (var kv in switches) plan.DetailSwitches[kv.Key] = kv.Value;
         foreach (var t in input.Target) plan.Games[t.Name] = t;
         var index = new Dictionary<(int, bool, Mesh.PartFix?, bool), int>();
@@ -119,13 +120,14 @@ public static class MaterialResolver
             if (!index.TryGetValue(keyOf[p], out int at))
             {
                 var parts = Enumerable.Range(0, input.Parts.Count).Where(q => keyOf[q] == keyOf[p]).Select(q => input.Parts[q].Name).ToList();
-                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, keyOf[p].Fix, keyOf[p].Own, parts, fileImages[keyOf[p].Mat], warnings);
+                var r = ResolveOne(input, keyOf[p].Mat, keyOf[p].Flat, keyOf[p].Fix, keyOf[p].Own, parts, fileImages[keyOf[p].Mat], holes[keyOf[p].Mat], () => SolidBut(input, fileImages, keyOf[p].Mat), warnings);
                 // what the viewer will show of the borrowed shader: its base colour slot, or the constant it uses
                 var bm = input.Target.First(t => t.Name == r.Borrowed);
                 r.ShowsBaseColour = bm.AlbedoSampler != null && bm.ConstantAlbedo == null;
                 if (bm.ConstantAlbedo is { } bc)
                     r.ConstantColour = bm.AlbedoParam != null && r.Params.TryGetValue(bm.AlbedoParam, out var pv) && pv.Length >= 12
                         ? new Vector3(BitConverter.ToSingle(pv, 0), BitConverter.ToSingle(pv, 4), BitConverter.ToSingle(pv, 8)) : bc;
+                r.HolesApart = holes[keyOf[p].Mat] != null;
                 CarryNormal(r, normals[keyOf[p].Mat]);
                 // (an edit of the same character keeps the game's maps)
                 if ((!input.SameCharacter || keyOf[p].Own) && input.Shading?[keyOf[p].Mat] is { } shading) CarryShading(r, shading, bm, plan.Notes);
@@ -157,7 +159,14 @@ public static class MaterialResolver
         return images[mi] is not { } own || made.Albedo is not { } a || made.ConstantAlbedo != null || input.GameImage(a) is not { } hers || ColourMath.Difference(own, hers) >= SameImageThreshold;
     }
 
-    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, Mesh.PartFix? fix, bool ownLayout, List<string> partNames, RgbaImage? fileImage, List<string> warnings)
+    /// The parts of the other materials that nothing shows through.
+    static List<MeshData> SolidBut(ResolveInput input, RgbaImage?[] images, int mi)
+    {
+        var solid = input.Materials.Select((m, i) => i != mi && m.OpacityFile == null && (m.FileTransparency == Transparency.Solid || m.FileTransparency == null && (images[i] == null || !images[i]!.HasTransparency()))).ToArray();
+        return [.. input.Parts.Where(p => p.Material >= 0 && p.Material < solid.Length && solid[p.Material])];
+    }
+
+    static ResolvedMaterial ResolveOne(ResolveInput input, int mi, bool flat, Mesh.PartFix? fix, bool ownLayout, List<string> partNames, RgbaImage? fileImage, OpacityPictures.Use? holes, Func<IReadOnlyList<MeshData>> solid, List<string> warnings)
     {
         var sm = input.Materials[mi];
         var (made, matchedBy) = input.MadeFrom != null ? MatchMadeFrom(sm.Name, partNames, input.MadeFrom, sm.FileTransparency) : (null, "");
@@ -196,7 +205,13 @@ public static class MaterialResolver
 
         // ---- transparency (Q6)
         Transparency tr; float cutoff = 0.5f; string trFrom;
-        if (sm.FileTransparency is { } ft)
+        // its own picture of holes says it best, over a picture of the game's or a converter's setting
+        if (holes is { } h && from == BaseColourSource.FileImage && baseGame == null)
+        {
+            (tr, trFrom) = h.Seen ? (Transparency.CutOut, $"the file's {h.File}") : (Transparency.Solid, $"the file's {h.File}: no holes where the model shows it");
+            if (h.Seen) cutoff = OpacityPictures.Cut;
+        }
+        else if (sm.FileTransparency is { } ft)
         {
             tr = ft; cutoff = sm.FileCutoff ?? 0.5f; trFrom = "the file";
             // the file's own image with soft alpha: a cut-off that keeps the area it shows in Blender
@@ -213,15 +228,21 @@ public static class MaterialResolver
         else if (made != null) { tr = made.Transparency; cutoff = made.Cutoff; trFrom = $"made-from {made.Name}"; }
         else (tr, trFrom) = Guess(input, sm, baseImg, partNames, warnings);
 
+        // hair of many soft cards needs a lower cut, or the skin shows through; not where the file or the game says one
+        // (blended layers of it come in no order in the game: a file that says "see-through" gets the cut as well)
+        bool strands = false;
+        if (tr != Transparency.Solid && from == BaseColourSource.FileImage && baseGame == null && sm.GameTexture == null && (holes != null || made == null && (sm.FileTransparency == null || sm.CutoffLeftOpen || tr == Transparency.SeeThrough))
+            && StrandCut.For(baseImg, [.. input.Parts.Where(p => p.Material == mi)], solid) is { } fuller && fuller < cutoff - 0.06f) { tr = Transparency.CutOut; cutoff = fuller; strands = true; trFrom += "; cut lower, for its soft strands cover the head only together"; }
+
         if (fix?.Transparency is { } chosen) { tr = chosen; trFrom = "your choice"; }
-        if (fix?.Cutoff is { } at) { cutoff = at; trFrom = "your choice"; }
+        if (fix?.Cutoff is { } at) { cutoff = at; trFrom = "your choice"; strands = false; }
 
         // ---- borrowed material
         var meshes = input.Parts.Where(p => partNames.Contains(p.Name)).ToList();
         bool onOneBone = meshes.Count > 0 && meshes.All(m => HangsOnOneBone(m) && input.Bending?.Contains(m.Name) != true);
         // two eyeballs on two eye bones: the game's own one-bone material of this name is right for them, no other one is
         bool ownStands = meshes.Count > 0 && meshes.All(m => StandsOnItsOwn(m, sm.Name, input.Target) && input.Bending?.Contains(m.Name) != true);
-        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands);
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes);
         bool picked = false;
         if (fix?.Material is { } wanted && input.Target.FirstOrDefault(t => t.Name == wanted) is { } choice)
         {
@@ -252,7 +273,7 @@ public static class MaterialResolver
             var edit = new ResolvedMaterial
             {
                 Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
-                Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made.Name, MatchedBy = matchedBy, FlatDetail = flat,
+                Transparency = tr, Cutoff = cutoff, Strands = strands, TransparencyFrom = trFrom, MadeFromMaterial = made.Name, MatchedBy = matchedBy, FlatDetail = flat,
             };
             WriteCutoff(edit, borrowed);
             foreach (var (s, t) in borrowed.Slots)
@@ -282,7 +303,7 @@ public static class MaterialResolver
         var r = new ResolvedMaterial
         {
             Name = sm.Name, FileMaterial = mi, Borrowed = borrowed.Name, BorrowedWhy = why, BaseColour = baseImg, BaseColourGameTexture = baseGame, BaseFrom = from, BaseNote = note,
-            Transparency = tr, Cutoff = cutoff, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy, OwnLayout = ownLayout,
+            Transparency = tr, Cutoff = cutoff, Strands = strands, TransparencyFrom = trFrom, MadeFromMaterial = made?.Name, MatchedBy = matchedBy, OwnLayout = ownLayout,
         };
         if (irisAlone)
         {
@@ -722,7 +743,7 @@ public static class MaterialResolver
     /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
     /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too when the name asks for them</param>
     /// <param name="ownStands">the one-bone material of the part's own name is fine too (<see cref="StandsOnItsOwn"/>)</param>
-    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false)
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
         // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
@@ -752,6 +773,7 @@ public static class MaterialResolver
         if (role is Role.Skin or Role.Face && RoleOf(name) == Role.None && (madeFrom == null || RoleOf(madeFrom) == Role.None)
             && colour is { } c && (ShadingMatch.SkinDistance(c) > ShadingMatch.SkinColourLimit || ShadingMatch.IsPink(c)))
         { role = Role.None; notSkin = ShadingMatch.IsPink(c) ? ", pink, not skin" : ", not skin-coloured"; }
+        if (clothes && role == Role.Skin) { role = Role.None; notSkin = ", the skin is another material"; }
         // the game's eye shader (Mt_Eye_Inner) draws the iris from Link's eye layout and the game moves it at run time:
         // an eye with its own texture and UVs (not made from a game eye) shows nothing through it in game (only while a
         // mask is worn). It borrows a plain material instead, which just shows its image.

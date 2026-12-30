@@ -61,6 +61,8 @@ public sealed record BudgetIssue(BudgetSeverity Severity, string Message)
 public sealed record FigureParts(int Details, int HeadDetails, int Head, int Hair, int Rest)
 {
     public int Total => Details + Head + Hair + Rest;
+    /// The least share of its triangles the rest keeps in a game-like model (0: only what the replaced character's count gives).
+    public float LeastRest { get; init; }
 }
 
 public static class Budget
@@ -71,23 +73,29 @@ public static class Budget
     /// The share of its triangles hair keeps where the total has room: strands thinned further come apart.
     public const float HairShare = 0.6f;
 
+    /// The least share the clothes and body keep on a figure whose file keeps its holes apart: made of 100,000 triangles and more
+    /// beside the hair, legs and armour fell to shards at the tenth an even share left them.
+    public const float DenseRest = 0.3f;
+    /// And the least count with it: at 10,000 of 30,000 layers of armour cut through each other; from 18,000 on they stay whole.
+    public const int DenseRestTriangles = 18_000;
+
     static double HeadDue(FigureParts p) => Math.Min(p.Head, HeadTriangles - Math.Min(p.HeadDetails, HeadTriangles / 2));
 
     /// The rest's due at an even share: also the quarter of the head's triangles that went to it while both were reduced together
     /// (ReduceOptions.BalancedFloor), or clothes would come out coarser for the head's sake.
-    static double RestDue(FigureParts p, double even) => Math.Min(p.Rest, (p.Rest + 0.25 * p.Head) * even);
+    static double RestDue(FigureParts p, double even) => Math.Min(p.Rest, Math.Max(p.LeastRest > 0 ? Math.Max(p.Rest * p.LeastRest, DenseRestTriangles) : 0, (p.Rest + 0.25 * p.Head) * even));
 
     /// The share of its triangles a part has when a figure of <paramref name="p"/> is reduced evenly to <paramref name="total"/>.
     static double Even(FigureParts p, int total) => Math.Clamp((total - p.Details) / (double)Math.Max(1, p.Total - p.Details), 0, 1);
 
     /// The game-like total: the clothes and body get what the replaced character's count gives them, and what the head and the
-    /// hair keep beyond that comes on top, up to twice the count (the "High" preset).
+    /// hair keep beyond that comes on top, up to twice the count (the "High" preset), three times with a least share for the rest.
     public static int GameLike(ModelBudget b, FigureParts p)
     {
         int even = Math.Min(p.Total, b.RecommendedTriangles);
         if (even >= p.Total) return p.Total;
         double r = Even(p, even), total = p.Details + Math.Max(p.Head * r, HeadDue(p)) + p.Hair * Math.Max(r, HairShare) + RestDue(p, r);
-        return Math.Min(p.Total, Math.Clamp((int)Math.Ceiling(total), even, Math.Max(even, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * 2))));
+        return Math.Min(p.Total, Math.Clamp((int)Math.Ceiling(total), even, Math.Max(even, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * (p.LeastRest > 0 ? 3 : 2)))));
     }
 
     /// How a total is given out (the details keep all theirs): the head first, up to half of a small total; then the rest keeps
@@ -182,13 +190,13 @@ public static class Budget
     {
         int src = Math.Max(1, sourceTriangles);
         int even = Math.Min(src, b.RecommendedTriangles), game = figure == null ? even : Math.Clamp(GameLike(b, figure), even, src);
-        int high = Math.Min(src, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * 2));
+        int high = Math.Max(game, Math.Min(src, Math.Min(b.HardMaxTriangles, b.RecommendedTriangles * 2)));
         int ultra = Math.Min(src, b.HardMaxTriangles);
         string Pct(int t) => src > t ? $"{100.0 * t / src:F0}% of the source" : "the full source";
         return
         [
             ("Game-like", game, $"About the vanilla {b.TargetModel} ({b.VanillaTriangles:N0} triangles){(game > even ? $", with {game - even:N0} more for the head and hair" : "")}; {Pct(game)}. Safest for performance and memory."),
-            ("High", high, $"2x vanilla; {Pct(high)}. Fine for one character on screen."),
+            ("High", high, $"{(high > b.RecommendedTriangles * 2 ? 3 : 2)}x vanilla; {Pct(high)}. Fine for one character on screen."),
             ("Ultra", ultra, $"Up to {b.HardMaxTriangles:N0}, the size of the game's largest character (Ganon, {VanillaLimits.LargestCharacterTriangles:N0}); {Pct(ultra)}. " +
                              "Expect slowdowns where many characters are loaded."),
             ("Original", src, src > b.HardMaxTriangles

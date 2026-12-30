@@ -50,7 +50,7 @@ static class MarkLayers
         foreach (var (m, _) in layers.Where(l => l.Mesh != drawn?.Mesh))
         {
             var from = src.Materials[m.Material];
-            src.Materials.Add(new SourceMaterial { Name = from.Name + "_nosheet", AlbedoFile = from.AlbedoFile, FileTransparency = from.FileTransparency, NoSheet = true }); m.Material = src.Materials.Count - 1;
+            src.Materials.Add(new SourceMaterial { Name = from.Name + "_nosheet", AlbedoFile = from.AlbedoFile, OpacityFile = from.OpacityFile, FileTransparency = from.FileTransparency, NoSheet = true }); m.Material = src.Materials.Count - 1;
         }
     }
 

@@ -54,9 +54,9 @@ public static class TextureNaming
             foreach (var s in r.Slots.Where(s => s.Source == SlotSource.BaseColour))
             {
                 if (r.BaseColourGameTexture is { } bg && direct.Contains(bg)) { s.TextureName = bg; continue; }
-                s.TextureName = Name(r.BaseColourGameTexture != null ? "game:" + r.BaseColourGameTexture : "img:" + r.BaseColour.Hash, Own(r, s), "_Alb",
+                s.TextureName = Name(r.BaseColourGameTexture != null ? "game:" + r.BaseColourGameTexture : "img:" + r.BaseColour.Hash + (r.Strands ? FormattableString.Invariant($"@{r.Cutoff:0.##}") : ""), Own(r, s), "_Alb",
                     // the image too: written if the game texture can't be copied; with its material's alpha rule (a
-                    // cut-out keeps its coverage on every mip; the first material to use an image decides)
+                    // cut-out keeps its coverage on every mip; the first material to use an image decides, but layered hair with a cut of its own goes apart from the brows on its sheet)
                     n => new TextureWrite(n, r.BaseColour, r.BaseColourGameTexture, null, true, Alpha: r.Transparency, Cutoff: r.Cutoff));
             }
 

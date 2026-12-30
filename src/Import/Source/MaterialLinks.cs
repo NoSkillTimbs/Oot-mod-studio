@@ -16,7 +16,10 @@ internal static class MaterialLinks
     // ------------------------------------------------------------------ ".material" files
 
     /// The first picture <paramref name="file"/> names as a colour, of the ones that are there (names without extension, lower case).
-    public static string? Colour(string file, IEnumerable<string> pictures)
+    public static string? Colour(string file, IEnumerable<string> pictures) => Named(file, pictures, "diffuse");
+
+    /// The first picture <paramref name="file"/> names for this <paramref name="kind"/> ("diffuse", "transparency").
+    public static string? Named(string file, IEnumerable<string> pictures, string kind)
     {
         if (new FileInfo(file).Length > 1 << 20) return null;
         var text = Encoding.Latin1.GetString(File.ReadAllBytes(file)).ToLowerInvariant();
@@ -27,7 +30,7 @@ internal static class MaterialLinks
             for (int i = text.IndexOf(p + "\0", StringComparison.Ordinal); i >= 0; i = text.IndexOf(p + "\0", i + 1, StringComparison.Ordinal))
             {
                 int use = i + p.Length; while (use < text.Length && text[use] == '\0') use++;
-                if (string.CompareOrdinal(text, use, "diffuse", 0, 7) != 0) continue;
+                if (string.CompareOrdinal(text, use, kind, 0, kind.Length) != 0) continue;
                 // "a_b_abd" also ends in "b_abd": the longer name is the one written
                 if (best == null || i < best.Value.At) best = (i, p);
                 break;

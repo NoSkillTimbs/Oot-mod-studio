@@ -356,6 +356,7 @@ public static class Cli
                     Console.WriteLine($"made from: {madeFrom ?? "nothing (made from scratch)"}; vertex colours: {(keepColors ? "the file's own" : "the game's masks")}");
                     foreach (var line in plan.Materials.Lines(plan.Fitted.Meshes)) Console.WriteLine("  material " + line);
                     Console.WriteLine($"source: {plan.Source.Meshes.Count} meshes, {plan.Source.TriangleCount:N0} triangles, {plan.Source.Bones.Count} bones");
+                    foreach (var w in plan.Source.Warnings.Where(w => w.StartsWith(Import.Source.MissingHands.Mark, StringComparison.Ordinal))) Console.WriteLine("  " + w);
                     Console.WriteLine($"rig: {plan.Mapping.BodyCoverage:P0} of the body mapped onto {plan.TargetName}; {plan.Fitted.Warnings.Count} fit warning(s)");
                     foreach (var note in plan.Fitted.Notes.Where(x => x.Contains("UVs", StringComparison.Ordinal))) Console.WriteLine("  " + note);
                     if (plan.Face is { } face) foreach (var l in face.Lines()) Console.WriteLine(l);

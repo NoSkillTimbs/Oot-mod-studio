@@ -65,8 +65,8 @@ public static class FileIdentification
     public static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".tbz2", ".bz2", ".txz", ".xz", ".tzst", ".lzh", ".lha", ".cab", ".001"];
     /// 3DS character files.
     public static readonly string[] CtrExtensions = [".zar", ".gar", ".lzs", ".cmb", ".ctxb"];
-    /// Files that travel with a model besides images: an OBJ's materials, a glTF's buffers.
-    static readonly string[] SideExtensions = [".mtl", ".bin", ".material", ".tmd2", ".mat"];
+    /// Files that travel with a model besides images: an OBJ's materials, a glTF's buffers, the hands another download gave it.
+    static readonly string[] SideExtensions = [".mtl", ".bin", ".material", ".tmd2", ".mat", Source.MissingHands.Extension];
     /// Files that only a game mod holds (an archive or folder with one is a mod, not a model download).
     static readonly string[] GameFileExtensions = [".zs", ".bfres", ".bntx", ".sarc", ".byml", ".bgyml", ".pack", ".ips", ".pchtxt", ".bars", ".bwav", ".msbt", ".rstbl"];
 

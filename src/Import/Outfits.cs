@@ -180,7 +180,7 @@ public static partial class Outfits
         string? Other(string? picture) =>
             picture != null && sets.FirstOrDefault(s => picture.StartsWith(s + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) is { } from
             && Path.Combine(to, Path.GetRelativePath(from, picture)) is var there && File.Exists(there) ? there : picture;
-        foreach (var m in src.Materials) { m.AlbedoFile = Other(m.AlbedoFile); m.NormalFile = Other(m.NormalFile); m.EmissiveFile = Other(m.EmissiveFile); }
+        foreach (var m in src.Materials) { m.AlbedoFile = Other(m.AlbedoFile); m.NormalFile = Other(m.NormalFile); m.OpacityFile = Other(m.OpacityFile); m.EmissiveFile = Other(m.EmissiveFile); }
     }
 
     /// Where an archive is unpacked, once: the app's temp folder.
