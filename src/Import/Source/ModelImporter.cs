@@ -467,7 +467,10 @@ public static class ModelImporter
             Rescale(model, fix);
             height *= fix;
         }
-        model.UnitsKnown = unitKnown && fix == 1;
+        // a power of ten leaves a height's digits (a child's 126 cm read as 1.26 m): rescaled by one, or with no unit
+        // stated, a skeletoned figure of a person's height still has its own, so the window can ask about it. Not one of
+        // exactly 1 or 2 m, made to fit a box (SizeFit looks again, but at the re-posed mesh, a few mm off)
+        model.UnitsKnown = unitKnown && fix == 1 || model.Bones.Count >= 15 && height is >= 0.5f and <= 2.6f && MathF.Abs(height - MathF.Round(height)) >= 0.002f;
         if (model.Bones.Count == 0) model.Warnings.Add("no armature: the model has no bones or skin weights");
         else AddUnweightedWarnings(model);
         if (File.Exists(Path.ChangeExtension(file, ".tmd2")) && JointLists.Read(Path.ChangeExtension(file, ".tmd2"), model.Bones.Select(b => b.Name)) is { } lists && JointLists.Apply(model, lists) is > 0 and var strayed)

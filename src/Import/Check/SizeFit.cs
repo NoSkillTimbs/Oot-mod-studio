@@ -58,16 +58,21 @@ public static class SizeFit
         float floor = target.Bounds().Min.Y;
         if (Measure(n => target.Bone(n) is >= 0 and var b ? target.Bones[b].BindWorld.Translation : null, HeadCrown.Of(target, target.Bones[th].BindWorld.Translation.Y), floor) is not { } its
             || Measure(n => fit.Joints.TryGetValue(n, out var p) ? p : null, HeadCrown.Of(fit, target, head.Y, name => src.WhyLeftOut(src.ObjectOf(name)) != null), floor) is not { } mine) return null;
-        float? own = null;
-        if (src.UnitsKnown && fit.Scale > 1e-6f)
-        {
-            // a file exactly one or two units tall was made to fit a box; outside a person's range it is no real size either
-            float h = mine.Height / fit.Scale;
-            var ys = fit.Meshes.SelectMany(m => m.Positions).Select(p => p.Y).ToList();
-            float all = ys.Count == 0 ? 0 : (ys.Max() - ys.Min()) / fit.Scale;
-            if (h is >= 0.2f and <= 3f && !(all >= 0.99f && MathF.Abs(all - MathF.Round(all)) < 0.002f)) own = h;
-        }
+        float? own = src.UnitsKnown ? OwnHeight(fit, target, name => src.WhyLeftOut(src.ObjectOf(name)) != null) : null;
         return new(own, mine, its);
+    }
+
+    /// The head top above the floor at the file's own size (metres), of a file whose units are known; null when the fit
+    /// can't be measured or the size says nothing. The question states it and "Own height" gives it (RigFitter.SizeTo).
+    internal static float? OwnHeight(FittedModel fit, PreviewModel target, Func<string, bool>? leftOut)
+    {
+        if (fit.Scale <= 1e-6f || !fit.Joints.TryGetValue("Head", out var head) || HeadCrown.Of(fit, target, head.Y, leftOut) is not { } top
+            || top - target.Bounds().Min.Y is not (>= 0.05f and var above)) return null;
+        // a file exactly one or two units tall was made to fit a box; outside a person's range it is no real size either
+        float h = above / fit.Scale;
+        var ys = fit.Meshes.SelectMany(m => m.Positions).Select(p => p.Y).ToList();
+        float all = ys.Count == 0 ? 0 : (ys.Max() - ys.Min()) / fit.Scale;
+        return h is >= 0.2f and <= 3f && !(all >= 0.99f && MathF.Abs(all - MathF.Round(all)) < 0.002f) ? h : null;
     }
 
     static Body? Measure(Func<string, Vector3?> joint, float? top, float floor)

@@ -118,7 +118,8 @@ public sealed class SourceModel
     public int TrianglesLeftOut { get; set; }
     /// Read from N64 data (a .zobj, a ModLoader64 .pak, a Ship of Harkinian pack): already an N64 model, in N64 units.
     public bool FromN64 { get; set; }
-    /// The file states its unit and nothing had to be guessed: its height is a real one.
+    /// Its height is a real one: the file states its unit and nothing was rescaled, or it came out as a skeletoned
+    /// figure of 0.5 to 2.6 m (a unit guessed by a power of ten keeps the height's digits).
     public bool UnitsKnown { get; set; }
     /// The file had no skeleton: its bones and weights are <see cref="Rig.AutoRig"/>'s.
     public bool AutoRigged { get; set; }
