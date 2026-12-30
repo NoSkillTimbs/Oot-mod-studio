@@ -321,7 +321,7 @@ public static class ImportPipeline
                 props = PropParts.Settle(src, map, target, Swap.ModelSwap.IsPlayer(targetName) || targetName.StartsWith("Enemy_", StringComparison.Ordinal));
         // a band or a tail its own game hangs is hung before anything is measured or fitted
         if (!ball && !RigFitter.IsGameModel(src) && !src.FromN64)
-            using (ImportTimer.Time("fit/hanging parts")) (src, hanging) = HangingParts.Settle(src, map, target, hang);
+            using (ImportTimer.Time("fit/hanging parts")) (src, hanging) = HangingParts.Settle(src, map, target, hang, gear: HangingPose.Gear(targetName));
         progress?.Report((0.70, "fitting to the game skeleton"));
         // a game character's model keeps its own size and joints (a swap); an imported file keeps its own shape when
         // asked or by default (an N64 model onto the player: the game's joints move to it, nothing stretched to fit Link,

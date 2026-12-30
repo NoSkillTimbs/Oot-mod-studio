@@ -11,6 +11,12 @@ public static class HangingPose
     /// Degrees below the horizon along the way from root to end. Cloth falls; a thin tail falls and curls up at its end; a
     /// heavy one sinks to a slope and lies out behind.
     static readonly float[] Cloth = [88, 88, 88, 88, 88], Light = [35, 70, 62, 12, -55], Heavy = [12, 34, 38, 18, -4];
+    /// Hair leaves the head the way it is tied, goes over in a bow and falls.
+    static readonly float[] Hair = [22, 62, 80, 86, 88];
+    /// How far a stowed shield stands off the back and up to where, as shares of the body's height; it ends below at the hips.
+    /// On a child's back the big one stands off further and reaches the head.
+    public static (float Out, float Top) Gear(string target) => target == "Player_Adult" ? (0.1f, 0.84f) : target == "Player_Child" ? (0.14f, 0.9f) : default;
+    const float GearLow = 0.45f;
 
     /// How far off straight down a tail that falls is carried, from its root to its tip, in degrees.
     public const float Carried = 25;
@@ -22,11 +28,14 @@ public static class HangingPose
     /// How much of a band on a sleeve goes with the arm, by the way along it: all where it starts, nothing from half way on.
     public static float OnArm(float share) { float t = 1 - Math.Clamp(share / 0.5f, 0, 1); return t * t * (3 - 2 * t); }
 
-    /// A band on a sleeve, once it is fitted: its end hangs beside the back and doesn't swing with the arm like a pole.
+    /// How much of hair that was hung goes with the head, by the way along it: all where it is tied, nothing from half way on.
+    public static float OnHead(float share) { float t = 1 - Math.Clamp((share - 0.05f) / 0.5f, 0, 1); return t * t * (3 - 2 * t); }
+
+    /// A band on a sleeve or hair, once it is fitted: its end hangs at the back and doesn't swing with the arm or the head like a pole.
     public static void LetGo(SourceModel src, FittedModel fit, PreviewModel target, IReadOnlyList<HangingParts.Row> rows)
     {
         const int K = MeshData.MaxInfluences; int trunk = target.Bone("Spine_2"); if (trunk < 0) return;
-        foreach (var r in rows.Where(r => r.OnArm && !r.AlongArm))
+        foreach (var r in rows.Where(r => r.OnArm && !r.AlongArm || r.OnHead))
         {
             int arm = target.Bone(r.On); var mine = r.Bones.ToHashSet(); var path = new HairStrands.Path(r.Line, default); if (arm < 0) continue;
             foreach (var (s, f) in HairStrands.Pairs(src, fit.Meshes).ToList())
@@ -35,7 +44,7 @@ public static class HangingPose
                 for (int v = 0; v < s.VertexCount; v++)
                 {
                     float w = 0; for (int k = 0; k < K; k++) if (s.Weights[v * K + k] is > 0 and var x && mine.Contains(s.BoneIndices[v * K + k])) w += x;
-                    float off = w * (1 - OnArm(path.At(s.Positions[v]) / path.Length)); if (off < 0.004f) continue;
+                    float at = path.At(s.Positions[v]) / path.Length, off = w * (1 - (r.OnHead ? OnHead(at) : OnArm(at))); if (off < 0.004f) continue;
                     int to = -1; float moved = 0; bi ??= (int[])f.BoneIndices.Clone(); bw ??= (float[])f.Weights.Clone();
                     for (int k = 0; k < K; k++) if (bw[v * K + k] > 0 && bi[v * K + k] == arm) { float x = MathF.Min(bw[v * K + k], off - moved); bw[v * K + k] -= x; moved += x; }
                     for (int k = 0; k < K; k++) if (bw[v * K + k] > 0 && bi[v * K + k] == trunk) to = k;
@@ -49,16 +58,16 @@ public static class HangingPose
 
     /// The same model with these rows hung. The one given stays as it is.
     /// <param name="lies">the rows with the lines they lie in now</param>
-    public static SourceModel Hung(SourceModel src, IReadOnlyList<HangingParts.Row> rows, out IReadOnlyList<HangingParts.Row> lies)
+    public static SourceModel Hung(SourceModel src, IReadOnlyList<HangingParts.Row> rows, out IReadOnlyList<HangingParts.Row> lies, (float Out, float Top) gear = default)
     {
         var now = new List<HangingParts.Row>(); lies = now;
         const int K = MeshData.MaxInfluences; int n = src.Bones.Count; var res = src.WithOwnPose(); var by = new Matrix4x4?[n];
         var kids = Enumerable.Range(0, n).ToLookup(i => src.Bones[i].Parent); var hung = new bool[n];
         void Mark(int b) { if (hung[b]) return; hung[b] = true; foreach (int k in kids[b]) Mark(k); }
         foreach (var r in rows) Mark(r.Bones[0]);
-        var body = new List<Vector3>();
+        var body = new List<Vector3>(); var arms = new List<Vector3>(); var first = rows[0]; var across = Vector3.Normalize(Vector3.Cross(first.Behind, Vector3.UnitY));   // arms: a stretched arm past the shoulder
         foreach (var m in src.Meshes.Where(m => m.BoneIndices.Length == m.VertexCount * K && src.WhyLeftOut(src.ObjectOf(m.Name)) == null))
-            for (int v = 0; v < m.VertexCount; v++) { float w = 0; for (int k = 0; k < K; k++) if (m.Weights[v * K + k] is > 0 and var x && m.BoneIndices[v * K + k] is >= 0 and var b && b < n && hung[b]) w += x; if (w < 0.05f) body.Add(m.Positions[v]); }
+            for (int v = 0; v < m.VertexCount; v++) { float w = 0; for (int k = 0; k < K; k++) if (m.Weights[v * K + k] is > 0 and var x && m.BoneIndices[v * K + k] is >= 0 and var b && b < n && hung[b]) w += x; if (w >= 0.05f) continue; bool arm = false; for (int k = 0; k < K; k++) arm |= m.Weights[v * K + k] > 0.3f && first.Arms.Contains(m.BoneIndices[v * K + k]); (arm && MathF.Abs(Vector3.Dot(m.Positions[v] - first.Middle, across)) > first.Broad ? arms : body).Add(m.Positions[v]); }
         if (body.Count == 0) { now.AddRange(rows); return src; }
         foreach (var r in rows)
         {
@@ -76,7 +85,7 @@ public static class HangingPose
             // how steeply each bone lies: a rod's all alike, a tail that falls keeps its own waves
             var was = new float[r.Bones.Length]; float all = MathF.Asin(Math.Clamp(-dir.Y, -1, 1));
             for (int i = 0; i < was.Length; i++) { var d = at[i + 1] - at[i]; was[i] = !r.Falls ? all : d.Length() < 0.002f * r.Height ? i > 0 ? was[i - 1] : all : MathF.Atan2(-d.Y, Vector3.Dot(d, outward)); }
-            var angles = Angles(r, at, was, outward, body); var to = root; var line = new List<Vector3> { root };
+            var angles = Angles(r, at, was, outward, r.OnHead ? body : [.. body, .. arms], r.OnHead && r.Back > 0.7f ? gear : default); var to = root; var line = new List<Vector3> { root };
             for (int i = 0; i < r.Bones.Length; i++)
             {
                 var turn = Quaternion.CreateFromAxisAngle(axis, was[i] - angles[i]);   // about this axis a positive turn lifts
@@ -111,7 +120,7 @@ public static class HangingPose
     static Vector3 Turned(Vector3 v, Matrix4x4 by) { var t = Vector3.TransformNormal(v, by); return t.LengthSquared() > 1e-12f ? Vector3.Normalize(t) * v.Length() : v; }
 
     /// How steeply each bone lies (radians below the horizon): as its kind likes to, past the body and over the floor.
-    static float[] Angles(HangingParts.Row r, Vector3[] at, float[] was, Vector3 outward, List<Vector3> body)
+    static float[] Angles(HangingParts.Row r, Vector3[] at, float[] was, Vector3 outward, List<Vector3> body, (float Out, float Top) gear)
     {
         int n = r.Bones.Length; var root = at[0]; float h = r.Height; var side = Vector3.Cross(outward, Vector3.UnitY);
         var link = Enumerable.Range(0, n).Select(i => Vector3.Distance(at[i], at[i + 1])).ToArray(); float length = MathF.Max(link.Sum(), 1e-6f);
@@ -124,8 +133,14 @@ public static class HangingPose
             int b = (int)((p.Y - low) / bin); float o = Vector3.Dot(d, outward);
             for (int k = Math.Max(0, b - 1); k <= Math.Min(Bins - 1, b + 1); k++) skin[k] = MathF.Max(skin[k], o);
         }
+        // what is carried on the back stands off the skin there
+        if (gear.Out > 0)
+        {
+            bool Behind(int k) => k * bin > GearLow * h && k * bin < gear.Top * h;
+            float back = skin.Where((_, k) => Behind(k)).DefaultIfEmpty(0).Max(); for (int k = 0; k < Bins; k++) if (Behind(k)) skin[k] = MathF.Max(skin[k], back + gear.Out * h);
+        }
         float weight = TailMove.Of(r.Shape, h).Weight; const float Deg = MathF.PI / 180; var want = new float[n]; float gone = 0;
-        for (int i = 0; i < n; i++) { float u = (gone + link[i] / 2) / length; gone += link[i]; want[i] = Deg * (r.Cloth ? Of(Cloth, u) : Of(Light, u) * (1 - weight) + Of(Heavy, u) * weight); }
+        for (int i = 0; i < n; i++) { float u = (gone + link[i] / 2) / length; gone += link[i]; want[i] = Deg * (r.Cloth ? Of(Cloth, u) : r.OnHead ? Of(Hair, u) : Of(Light, u) * (1 - weight) + Of(Heavy, u) * weight); }
         if (r.Falls)
         {
             // as much of the arch as brings its tip there

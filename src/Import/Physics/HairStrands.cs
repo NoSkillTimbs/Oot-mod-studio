@@ -154,6 +154,10 @@ public sealed class HairStrands
     /// Eyebrows, ears, scarves, hoods and a headband's wrap: never hair, unless the bone's own name says hair too.
     static bool IsWorn(string bone) => (Has(bone, Worn) || Ear.IsMatch(bone)) && !Hair.IsMatch(bone) || IsWrap(bone);
 
+    /// A bone named for hair itself, not for what is tied into it.
+    public static bool IsHair(string bone) => Hair.IsMatch(TiedIn.Replace(bone, "")) && !IsWorn(bone);
+    static readonly Regex TiedIn = new("ribbon|bandana", RegexOptions.IgnoreCase);
+
     // ------------------------------------------------------------------ what hair the file has
 
     /// The strands of hair of a fitted import; empty when its bones hold none.

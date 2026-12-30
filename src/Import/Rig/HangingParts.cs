@@ -7,7 +7,7 @@ namespace OotModStudio.Import.Rig;
 /// Cloth bands and tails a file stores as a straight, level row of bones, because its own game hangs them when it runs.
 /// Here nothing would, and they'd stand out from the body like a pole. And the other way round: a tail that is drawn falling
 /// straight down lies along the legs, where a real one is carried a little way off them. Told by bones, shape and weights,
-/// never by a name.
+/// never by a name, but for one: hair laid out level looks like an antenna, so on the head it must be drawn or named as hair.
 public static class HangingParts
 {
     public enum Look { Nothing, Unsure, Sure }
@@ -27,8 +27,21 @@ public static class HangingParts
     public sealed record Row(string Name, int[] Bones, Vector3[] Line, string On, float Length, float Bent, float Slope, float Aside, float Back, float Out, float At, float Flat, TailShape Shape, float Height)
     {
         /// Cloth is flat: a tail is about as thick as it is wide.
-        public bool Cloth => Flat > 0.6f;
+        public bool Cloth => Flat > 0.6f && !Hair;
         public bool OnArm => Limb(On);
+        public bool OnHead => On is "Head" or "Neck";
+        /// On the head, and drawn with the hair's material or named for hair.
+        public bool Hair { get; init; }
+        /// Laid out by a tool: all its bones on one line, that line level.
+        public bool Level => Bones.Length >= 4 && Bent < 0.03f && MathF.Abs(Slope) < 5 && Length > 0.25f;
+        /// And straight back.
+        public bool Rod => Level && Back > 0.98f;
+        /// The file's bones of the arms: they lie stretched out in many files, and hair at the side of the head falls past them.
+        public IReadOnlySet<int> Arms { get; init; } = new HashSet<int>();
+        /// How far the shoulders reach to a side, from the body's middle.
+        public float Broad { get; init; }
+        /// The middle of the hips.
+        public Vector3 Middle { get; init; }
         /// Straight behind the body.
         public Vector3 Behind { get; init; }
         /// How far behind the middle of the hips it starts.
@@ -58,12 +71,15 @@ public static class HangingParts
         // as thin as a cord it may be one: a sash's end, a strap
         if (r.Falls && r.Shape.Slim < Thin) return r.Shape.Slim > 0.04f ? Look.Sure : Look.Unsure;
         if (r.Spread) return Look.Sure;
-        if (r.Bones.Length < 2 || r.Length < Long || r.Shape.Slim > Thin || MathF.Abs(r.Slope) > 20 || r.Out < 0.5f * Long || r.On is "" or "Head" or "Neck") return Look.Nothing;
+        if (r.Bones.Length < 2 || r.Length < Long || r.Shape.Slim > Thin || MathF.Abs(r.Slope) > 20 || r.Out < 0.5f * Long || r.On == "") return Look.Nothing;
+        // horns, ears, quills and antennae grow as they are drawn: with a slope, a curve or thick. What is a rod and not said to be hair is only asked about
+        // (hair may also be tied at the sides, and lie out to there or aslant)
+        if (r.OnHead) return r.Hair && r.Level && r.Back > -0.3f ? Look.Sure : r.Rod ? Look.Unsure : Look.Nothing;
         // hair falls and a board stands, as they are drawn
         if (!r.Cloth && TailMove.Of(r.Shape, r.Height).Kind is TailKind.Hair or TailKind.Stiff) return Look.Nothing;
         // from the lower arm or a leg it could be held, or stand off a boot; the upper arm carries sleeves and their bands
         bool far = Limb(r.On) && !r.On.StartsWith("Arm_1", StringComparison.Ordinal) && !r.On.StartsWith("Clavicle", StringComparison.Ordinal);
-        if (!far && r.Bones.Length >= 4 && r.Bent < 0.03f && MathF.Abs(r.Slope) < 5 && r.Back > 0.98f && r.Length > 0.25f) return Look.Sure;
+        if (!far && r.Rod) return Look.Sure;
         return !far && r.Bones.Length >= 3 && r.Bent < 0.05f && r.Back > 0.7f ? Look.Unsure : Look.Nothing;
     }
 
@@ -78,17 +94,19 @@ public static class HangingParts
 
     /// Looks for rows that stand out and hangs them. <paramref name="hang"/>: true all of them, false none, null those that are sure.
     /// Nothing found or nothing hung: <paramref name="src"/> comes back itself.
-    public static (SourceModel Model, Found? Found) Settle(SourceModel src, RigMapping map, PreviewModel target, bool? hang)
+    /// <param name="gear">what the character carries on the back, which hair hangs clear of (<see cref="HangingPose.Gear"/>)</param>
+    public static (SourceModel Model, Found? Found) Settle(SourceModel src, RigMapping map, PreviewModel target, bool? hang, (float Out, float Top) gear = default)
     {
         var rows = Rows(src, map, target).Where(r => Judge(r) != Look.Nothing).ToList(); if (rows.Count == 0) return (src, null);
         var down = hang == false ? [] : hang == true ? rows : rows.Where(r => Judge(r) == Look.Sure).ToList(); bool sure = rows.Any(r => Judge(r) == Look.Sure);
-        return down.Count == 0 ? (src, new(rows, sure, false) { Asked = hang }) : (HangingPose.Hung(src, down, out var lies), new(rows, sure, true) { Down = lies, Asked = hang });
+        return down.Count == 0 ? (src, new(rows, sure, false) { Asked = hang }) : (HangingPose.Hung(src, down, out var lies, gear), new(rows, sure, true) { Down = lies, Asked = hang });
     }
 
     /// What was found, in a sentence.
     public static string Text(Found f) => f.Rows switch
     {
         [{ Falls: true }] => "This model has a tail that hangs straight down.",
+        [{ OnHead: true }] => "This model has parts that stick straight out.",
         [{ Cloth: true }] => "This model has a cloth band that sticks straight out.",
         [_] => "This model has a tail that sticks straight out.",
         _ => "This model has parts that stick straight out.",
@@ -114,6 +132,7 @@ public static class HangingParts
         bool Free(int b) => map.SourceToTarget[b] < 0 && Held(b) > 0 && !Carries(b);
         var carries = new bool?[n]; bool Carries(int b) { if (carries[b] is { } c) return c; carries[b] = false; return (carries[b] = map.SourceToTarget[b] >= 0 || kids[b].Any(Carries)).Value; }
         string On(int b) { for (int c = 0; b >= 0 && c++ <= n; b = src.Bones[b].Parent) if (map.SourceToTarget[b] is >= 0 and var t) return target.Bones[t].Name; return ""; }
+        bool OnArm(string j) => new[] { "Arm", "Wrist", "Finger", "Thumb" }.Any(w => j.StartsWith(w, StringComparison.Ordinal)); var arms = Enumerable.Range(0, n).Where(b => OnArm(On(b))).ToHashSet();
         // the next bone of a row: the only one that draws anything, or the one that has nearly all of it (a fin or a ring beside it)
         int Next(int b) { var live = kids[b].Where(Free).OrderByDescending(Held).ToList(); return live.Count > 0 && Held(live[0]) >= 0.8f * live.Sum(Held) ? live[0] : -1; }
         for (int top = 0; top < n; top++)
@@ -149,7 +168,9 @@ public static class HangingParts
             var outer = reached.Where(x => x.Far > reach / 2).ToList();
             res.Add(new(src.Bones[row[0]].Name, [.. row], [.. line], On(row[0]), length / height, bent, MathF.Asin(Math.Clamp(dir.Y, -1, 1)) * 180 / MathF.PI,
                 MathF.Abs(Vector3.Dot(root - (P(legL) + P(legR)) / 2, side)) / height, Vector3.Dot(dir, back), (length - body) / height, (root.Y - floor) / height, FlatOf(src, mine, root, dir, length), shape, height) { Behind = back, Rear = Vector3.Dot(root - (P(legL) + P(legR)) / 2, back) / height,
-                Alone = outer.Count > 0 ? (float)outer.Count(x => x.Alone) / outer.Count : 0, Arm = ArmOf(On(row[0]), At, P) });
+                Alone = outer.Count > 0 ? (float)outer.Count(x => x.Alone) / outer.Count : 0, Arm = ArmOf(On(row[0]), At, P),
+                Hair = On(row[0]) is "Head" or "Neck" && (shape.Hair > 0.5f || row.Any(b => HairStrands.IsHair(src.Bones[b].Name))), Middle = (P(legL) + P(legR)) / 2, Arms = arms,
+                Broad = At("Arm_1_L") is >= 0 and var al && At("Arm_1_R") is >= 0 and var ar ? MathF.Abs(Vector3.Dot(P(al) - P(ar), side)) / 2 + 0.05f * height : float.MaxValue });
         }
         return res;
     }
