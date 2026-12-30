@@ -119,14 +119,17 @@ internal static class MaterialLinks
     /// either says what the part wears.
     /// <param name="tiles">gets the materials that hold several pictures side by side (<see cref="Tile"/>); null: not asked for</param>
     /// <param name="next">the first number free for their materials</param>
-    public static Dictionary<int, string> PieceNames(string modelFile, IReadOnlyDictionary<int, List<Vector2>> parts, Func<string, string?>? picture = null, List<Tile>? tiles = null, int next = 0)
+    /// <param name="stated">the names the model itself gives; null: only numbers. A merger of parts may have dealt them out in the wrong
+    /// order (the face named as the mouth): one is corrected where the piece of that name lies elsewhere and another's, with another
+    /// picture, lies right there. The merged whole beside a piece is no witness: it is what mixed them up</param>
+    public static Dictionary<int, string> PieceNames(string modelFile, IReadOnlyDictionary<int, List<Vector2>> parts, Func<string, string?>? picture = null, List<Tile>? tiles = null, int next = 0, IReadOnlyDictionary<int, string>? stated = null)
     {
         var names = new Dictionary<int, string>();
         var pieces = new Dictionary<string, HashSet<(int, int)>>(StringComparer.Ordinal);
         foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(modelFile)!, "*.psk").Order(StringComparer.OrdinalIgnoreCase).Take(200))
         {
             if (Path.GetFileNameWithoutExtension(f).Equals(Path.GetFileNameWithoutExtension(modelFile), StringComparison.OrdinalIgnoreCase)) continue;
-            if (PskPlaces(f) is not { } own) continue;
+            if (PskPlaces(f) is not { } own || stated != null && own.Count > stated.Count) continue;
             foreach (var (n, set) in own)
                 if (!Numbered(n)) { if (pieces.TryGetValue(n, out var have)) have.UnionWith(set); else pieces[n] = set; }
         }
@@ -151,6 +154,17 @@ internal static class MaterialLinks
         }
         var plain = Fit(false, out int a); var over = Fit(true, out int c);
         var found = c > a ? over : plain;
+        if (stated != null)
+        {
+            float On(int m, string piece) { var own = parts[m].Select(v => Place(v.X, c > a ? 1 - v.Y : v.Y)).ToHashSet(); return own.Count(pieces[piece].Contains) / (float)Math.Max(1, own.Count); }
+            foreach (var m in found.Keys.Where(m => !Numbered(stated[m]) && !(pieces.ContainsKey(stated[m]) && found[m] != stated[m] && (wears[found[m]] == null || wears[found[m]] != wears[stated[m]]) && On(m, stated[m]) < 0.25f && On(m, found[m]) > 0.5f)).ToList()) found.Remove(m);
+            // a part whose name went to another has a wrong one too, though its own piece isn't told apart so clearly
+            // (teeth, whose places the merger changed): the one name left over without a picture is its
+            if (picture != null && parts.Keys.Where(m => !Numbered(stated[m]) && !found.ContainsKey(m) && pieces.ContainsKey(stated[m]) && found.ContainsValue(stated[m]) && On(m, stated[m]) < 0.25f).ToList() is [var lone]
+                && pieces.Keys.Where(n => wears[n] == null && !found.ContainsValue(n) && !stated.Any(s => parts.ContainsKey(s.Key) && !found.ContainsKey(s.Key) && s.Value == n)).ToList() is [var free]) found[lone] = free;
+            // the looser ways below are for parts nothing is known of
+            parts = parts.Where(p => found.ContainsKey(p.Key) || Numbered(stated[p.Key])).ToDictionary(p => p.Key, p => p.Value); if (parts.Count == 0) return found;
+        }
         if (found.Count > 0) { Faint(found, pieces, wears, parts, c > a); if (tiles != null) SideBySide(found, pieces, parts, c > a, tiles, next); }
         // one part left, and one material whose picture isn't there: it is that one (teeth, whose picture all characters share)
         if (picture != null && found.Count > 0 && parts.Keys.Where(m => !found.ContainsKey(m)).ToList() is [var left] && pieces.Keys.Where(n => wears[n] == null && !found.ContainsValue(n)).ToList() is [var last]) found[left] = last;

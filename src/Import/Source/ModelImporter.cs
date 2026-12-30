@@ -301,8 +301,12 @@ public static class ModelImporter
         bool ownFiles = scene.Materials.Any(m => m.Name is { Length: > 0 } && texIndex.MaterialFile(m.Name) != null);
         // the converter left the links out: the files beside the model may still have them (MaterialLinks)
         var tiles = new List<MaterialLinks.Tile>();
-        var realNames = ownFiles ? [] : MaterialLinks.PieceNames(model.File, scene.Meshes.Where(x => x.HasTextureCoords(0)).GroupBy(x => x.MaterialIndex)
-            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile, tiles, scene.MaterialCount);
+        // (names the file does give are checked as well, but for materials that have a picture of their own)
+        bool Links(A.Material m) => (TexPath(m, A.TextureType.BaseColor) ?? TexPath(m, A.TextureType.Diffuse)) is { } link && (Emb(link) != null || texIndex.Exists(link));
+        var realNames = MaterialLinks.PieceNames(model.File, scene.Meshes.Where(x => x.HasTextureCoords(0) && !(ownFiles && Links(scene.Materials[x.MaterialIndex]))).GroupBy(x => x.MaterialIndex)
+            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.TextureCoordinateChannels[0]).Select(t => new Vector2(t.X, t.Y)).ToList()), texIndex.MaterialFile, tiles, scene.MaterialCount,
+            // ("0002 Face": the number tells apart what the file calls alike)
+            ownFiles ? scene.Materials.Select((m, i) => (Name: System.Text.RegularExpressions.Regex.Replace(m.Name ?? "", @"^\d{4} (?=\D)", ""), i)).ToDictionary(x => x.i, x => x.Name) : null);
         if (realNames.Count > 0) Next(realNames.Values);
         ownFiles |= realNames.Values.Any(n => texIndex.MaterialFile(n) != null);
         var numbered = ownFiles ? null : texIndex.Numbered();
@@ -356,6 +360,8 @@ public static class ModelImporter
                     : $"{sm.Name}: the file links no colour texture; using {Path.GetFileName(guess.Path)} ({guess.Why})");
                 if (nrm == null) sm.NormalFile ??= texIndex.MaterialNormal(own) ?? texIndex.GuessNormal(own);
             }
+            // a mask or a roughness taken for the colours, with the colours of the same name beside it
+            if (sm.AlbedoFile != null && texIndex.ColoursFor(sm.AlbedoFile) is { } colours) { model.Warnings.Add($"{sm.Name}: {Path.GetFileName(sm.AlbedoFile)} holds no colours; using {Path.GetFileName(colours)}"); sm.AlbedoFile = colours; }
             // its normal map, where the file links none: named in the material's own file, or like its colours
             if (nrm == null && sm.NormalFile == null && sm.EmbeddedNormal == null && sm.AlbedoFile != null) sm.NormalFile = texIndex.MaterialNormal(own) ?? TextureFinder.NormalBeside(sm.AlbedoFile);
             // the holes of its colours in a picture of their own
@@ -388,6 +394,8 @@ public static class ModelImporter
         }
         if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
         texIndex.Report();
+        if (model.Materials.Select(x => x.AlbedoFile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Where(texIndex.PaintedByItsGame).Select(f => Path.GetFileNameWithoutExtension(f)).ToList() is { Count: > 0 } grey)
+            model.Warnings.Add($"grey pictures: {string.Join(", ", grey.Take(3))}{(grey.Count > 3 ? $" +{grey.Count - 3}" : "")}. Their game paints them in colours that aren't in this download. For colour, paint the pictures in an image program and pick them in the Materials list.");
         tMats.Dispose();
         var tMeshes = ImportTimer.Time("read/meshes");
 
@@ -1266,6 +1274,51 @@ public static class ModelImporter
         }
 
         static readonly string[] ColourWords = ["abd", "co", "col", "color", "colour", "alb", "albedo", "diff", "diffuse", "dif", "base", "basecolor", "bc", "d", "c"];
+        /// Maps that say how a surface shines, scatters or is tinted, by the last word of their name.
+        static readonly string[] MapWords = ["mask", "msk", "sss", "subsurface", "scatter", "rough", "roughness", "rgh", "metallic", "metalness", "srma", "srha", "orm", "ao", "occlusion"];
+
+        /// The picture beside such a map that has its name and holds the colours; null when it is no such map or stands alone.
+        public string? ColoursFor(string picture)
+        {
+            string stem = Path.GetFileNameWithoutExtension(picture).ToLowerInvariant(); int cut = stem.LastIndexOf('_'); if (cut < 1 || !MapWords.Contains(stem[(cut + 1)..])) return null;
+            // (a mask can also be what the figure wears before its face, with a picture of its own)
+            if (stem[(cut + 1)..] is "mask" or "msk" && !Areas(picture)) return null;
+            string? dir = Path.GetDirectoryName(picture);
+            foreach (var w in ColourWords) if (Index().TryGetValue(stem[..(cut + 1)] + w, out var l) && l.Count > 0) return l.OrderByDescending(x => string.Equals(Path.GetDirectoryName(x), dir, StringComparison.OrdinalIgnoreCase)).ThenBy(x => x.Length).First();
+            return null;
+        }
+
+        /// Whether a picture is nothing but plain red, green, blue and black areas.
+        static bool Areas(string picture)
+        {
+            if (Materials.ImageFiles.Load(picture, out _) is not { } p) return false; const int N = 64; int plain = 0, tinted = 0;
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    int i = ((2 * y + 1) * p.H / (2 * N) * p.W + (2 * x + 1) * p.W / (2 * N)) * 4; int[] rgb = [p.Rgba[i], p.Rgba[i + 1], p.Rgba[i + 2]];
+                    if (rgb.All(v => v is < 40 or > 215)) { plain++; if (rgb.Max() - rgb.Min() > 175) tinted++; }
+                }
+            return plain > N * N * 8 / 10 && tinted > N * N / 20;
+        }
+
+        /// A picture without colour whose mask beside it (plain red, green and blue areas) says which of its places the game tints:
+        /// clothes a player can dye. The colours are the game's, not the rip's.
+        public bool PaintedByItsGame(string picture)
+        {
+            string stem = Path.GetFileNameWithoutExtension(picture).ToLowerInvariant(); int cut = stem.LastIndexOf('_'); if (cut < 1 || !ColourWords.Contains(stem[(cut + 1)..])) return false;
+            if (!Index().TryGetValue(stem[..(cut + 1)] + "mask", out var l) || l.Count == 0 || Materials.ImageFiles.Load(l[0], out _) is not { } mask || Materials.ImageFiles.Load(picture, out _) is not { } own) return false;
+            const int N = 64; int all = 0, plain = 0; long off = 0;
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    int m = ((2 * y + 1) * mask.H / (2 * N) * mask.W + (2 * x + 1) * mask.W / (2 * N)) * 4, c = ((2 * y + 1) * own.H / (2 * N) * own.W + (2 * x + 1) * own.W / (2 * N)) * 4;
+                    int[] rgb = [mask.Rgba[m], mask.Rgba[m + 1], mask.Rgba[m + 2]]; if (rgb.Max() < 40) { plain++; continue; }
+                    if (rgb.Count(v => v > 215) != 1 || rgb.Count(v => v < 40) != 2) continue;
+                    plain++; all++; off += Math.Max(own.Rgba[c], Math.Max(own.Rgba[c + 1], own.Rgba[c + 2])) - Math.Min(own.Rgba[c], Math.Min(own.Rgba[c + 1], own.Rgba[c + 2]));
+                }
+            return all > N * N / 10 && plain > N * N * 8 / 10 && off < 12L * all;
+        }
+
         static readonly string[] NormalWords = ["nrm", "nor", "norm", "normal", "nml", "n"];
 
         /// A normal map named like the material, as <see cref="Guess"/> finds its colours.
@@ -1330,9 +1383,17 @@ public static class ModelImporter
             return _named;
         }
 
+        /// The picture by exactly the name the file states, somewhere else in the download.
+        string? Elsewhere(string reference, string material)
+        {
+            string name = Path.GetFileNameWithoutExtension(reference.Replace('\\', '/').Split('/')[^1]); if (name.Length == 0 || NeighbourPictures.InDownload(modelFile, name) is not { } got) return null;
+            warnings.Add($"{material}: its picture {name} comes from {got.Of}");
+            return NeighbourPictures.Keep(modelFile, got.File, got.Of, Index().Values.SelectMany(l => l).FirstOrDefault(f => NeighbourPictures.From(f) == null));
+        }
+
         public string? Find(string reference, string material, string what)
         {
-            if (!_cache.TryGetValue(reference, out var hit)) _cache[reference] = hit = Resolve(reference) ?? (what == "albedo" ? StandIn(reference) : null);
+            if (!_cache.TryGetValue(reference, out var hit)) _cache[reference] = hit = Resolve(reference) ?? (what == "albedo" ? StandIn(reference) : null) ?? Elsewhere(reference, material);
             if (hit == null)
             {
                 if (!_missing.TryGetValue(reference, out var users)) _missing[reference] = users = [];

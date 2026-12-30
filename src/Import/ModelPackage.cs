@@ -34,15 +34,17 @@ public sealed partial class ModelPackage
     /// What exporters add to a second copy of the same model.
     [GeneratedRegex(@"([_\-. ]?(3ds ?max|collada ?max|maya|blender|unity|unreal|ue\d?|ascii|binary|fbx|gltf|dae|obj)|(?<=\d)out)$", RegexOptions.IgnoreCase)] private static partial Regex FormatTag();
 
+    /// A model's name without what tells only its format.
+    internal static string PlainStem(string n) { string s = Path.GetFileNameWithoutExtension(Name(n)); for (string t; (t = FormatTag().Replace(s, "")).Length > 2 && t != s;) s = t; return s.ToLowerInvariant(); }
+
     /// <param name="pick">the model it is imported with by itself (<see cref="FileIdentity.InnerPath"/>); null when it holds none</param>
     public static ModelPackage Of(IReadOnlyList<(string Name, long Size)> entries, string? pick, Func<string, bool> extra)
     {
         var p = new ModelPackage(); var files = entries.Where(e => !e.Name.Contains("__MACOSX", StringComparison.OrdinalIgnoreCase)).ToList();
         var models = files.Where(e => FileIdentification.IsSourceModelFile(e.Name) && (!IsMotion(e.Name) || e.Name == pick)).ToList();
         // one body in several formats is one; the same file name twice in one format is two outfits
-        static string Stem(string n) { string s = Path.GetFileNameWithoutExtension(Name(n)); for (string t; (t = FormatTag().Replace(s, "")).Length > 2 && t != s;) s = t; return s.ToLowerInvariant(); }
         var seen = new List<(string Name, long Size)>();
-        foreach (var g in models.GroupBy(m => Stem(m.Name)))
+        foreach (var g in models.GroupBy(m => PlainStem(m.Name)))
         {
             var lead = g.OrderByDescending(m => m.Name == pick).ThenByDescending(m => m.Size).First();
             seen.AddRange(g.Where(m => Ext(m.Name) == Ext(lead.Name) && Name(m.Name).Equals(Name(lead.Name), StringComparison.OrdinalIgnoreCase)));

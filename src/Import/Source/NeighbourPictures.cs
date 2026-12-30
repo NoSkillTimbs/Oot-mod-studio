@@ -27,7 +27,7 @@ internal static class NeighbourPictures
 
     [ThreadStatic] static TimeSpan _left;
     /// A new import begins: its time starts anew. (A model's pieces are read on the same thread.)
-    public static void Begin() => _left = Limit;
+    public static void Begin() { _left = Limit; DownloadFiles.Begin(); }
 
     /// The pictures and models in each archive by <see cref="UnpackedCopies.Key"/> (path, size, date), for as long as the program runs.
     static readonly ConcurrentDictionary<string, List<(string Name, long Size)>> Lists = new(StringComparer.Ordinal);
@@ -42,7 +42,8 @@ internal static class NeighbourPictures
         try
         {
             if (Download(modelFile) is not { } download || Path.GetDirectoryName(download) is not { } dir) return found;
-            var open = wants.ToList(); var places = Places(download, dir);
+            var open = wants.ToList(); Own(modelFile, open, found); if (open.Count == 0) return found;
+            var places = Places(download, dir);
             for (int at = 0; at < places.Count && open.Count > 0; at += 8)
             {
                 // several listings at a time: each waits for a program of its own
@@ -64,6 +65,21 @@ internal static class NeighbourPictures
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return found; }
         finally { _left = Left() is { Ticks: > 0 } more ? more : TimeSpan.Zero; }
+    }
+
+    /// First of all in the model's own download, wherever in it: another outfit's folder, say.
+    static void Own(string modelFile, List<Want> open, Dictionary<string, (string File, string Of)> found)
+    {
+        if (DownloadFiles.Of(modelFile) is not { } own) return; var home = own.HomeOf(modelFile); var pictures = own.Pictures.Where(e => e.Size > 0).ToLookup(e => e.Stem, StringComparer.OrdinalIgnoreCase);
+        foreach (var w in open.ToList())
+            if (w.Names.SelectMany(n => pictures[n].OrderBy(e => DownloadFiles.Apart(home, e.Folders)).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)).Select(own.File).FirstOrDefault(f => f != null) is { } file)
+            { found[w.Material] = (file, Path.GetFileName(Path.GetDirectoryName(file)!)); open.Remove(w); }
+    }
+
+    /// A picture a model file names by itself, in the model's own download.
+    public static (string File, string Of)? InDownload(string modelFile, string name)
+    {
+        var found = new Dictionary<string, (string, string)>(); Own(modelFile, [new("", [name])], found); return found.TryGetValue("", out var f) ? f : null;
     }
 
     static string Stem(string name) => Path.GetFileNameWithoutExtension(name[(name.LastIndexOfAny(['/', '\\']) + 1)..]);

@@ -299,6 +299,7 @@ public static class FileIdentification
         if (pick.Name.IndexOf('/') is > 0 and var cut)
             pick = models.Where(m => m.Name.IndexOf('/') is > 0 and var c && m.Name.AsSpan(c).SequenceEqual(pick.Name.AsSpan(cut)) && m.Size > 0.5 * pick.Size).MinBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
         string inner = inFolder ? System.IO.Path.Combine(full, pick.Name.Replace('/', System.IO.Path.DirectorySeparatorChar)) : pick.Name;
+        if (inFolder) Source.DownloadFiles.Remember(full, inner);
         string where = inFolder ? "folder" : "archive";
         string why = $"the {where} has no romfs/ or exefs/ and holds the model {System.IO.Path.GetFileName(pick.Name)}"
                      + (models.Count > 1 ? plain ? $" (the first outfit of {models.Count} models)" : $" (the largest of {models.Count})" : "");
@@ -426,6 +427,8 @@ public static class FileIdentification
             // a figure kept in several files (its face, its hair, its armour): they are read with it
             foreach (var p in pieces) { Add(p); foreach (var r in References(p)) Add(System.IO.Path.Combine(dir, r)); }
             foreach (var p in Source.ModelPieces.NamesBeside(model)) Add(p);
+            // those a search through the download found elsewhere in it
+            list.AddRange(Source.DownloadFiles.Travelling(model));
             // a file the importer can't read, whose twin in another format it reads instead
             if (Source.ModelImporter.CopyOf(model) is { } twin && (Source.ModelImporter.TooOld(model) || Source.ModelImporter.Damaged(model))) { Add(twin); foreach (var r in References(twin)) Add(System.IO.Path.Combine(dir, r)); }
             // a rip that keeps its pictures beside the model's folder (Mesh\x.fbx, Material\Color01\x_base.dds), and the files that

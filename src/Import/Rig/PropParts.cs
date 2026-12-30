@@ -24,6 +24,7 @@ public static class PropParts
     public const string Shine = "a layer of shine over the same surface (black and white), which the game draws itself";
     public const string Shut = "eyelids made shut, covering the eyes";
     public const string Double = "a crude copy of the whole body (for its shadow), not a part to see";
+    public const string Veil = "a plain shell over the face (its game's shadow or outline), which would hide it";
     public const string Effect = "an effect (a glow, sparks), not part of the body";
     public const string Spare = "a spare piece the model was made with, not meant to be seen";
     public const string Slid = "spare pieces the original game slides in";
@@ -40,6 +41,8 @@ public static class PropParts
     static readonly Regex Carried = new("weapon|wpn|prop(?!eller)|morning_?star|sensu|parasol|purse|handbag|(?<![a-z])(bags?|fans?|mace|club|cane|wand|kasa)(?![a-z])|sword|shield|rifle|gun|axe|spear|staff|umbrella|knife|hammer|bow(?!l)|lance|dagger|item", RegexOptions.IgnoreCase);
     static readonly Regex Weapon = new("weapon|wpn|morning_?star|umbrella|parasol|sword|shotgun|rifle|pistol|dagger|spear|(^|_)(gun|axe|knife|shield)(_|\\d|$)|(^|_)(?-i:Gun|Axe|Knife|Shield)(?-i:[A-Z])", RegexOptions.IgnoreCase);
     static readonly Regex EyeName = new("(?<![a-z])eye(?!lid|brow|lash|_?shadow|_?line)", RegexOptions.IgnoreCase);
+    /// The left one of a pair: "eye_L", "L_eye", "LeftEye", "eyeL".
+    static readonly Regex Side = new("(?<![A-Za-z])[Ll](?![A-Za-z])|(?<=[a-z])L(?![A-Za-z])|(?<![A-Za-z])L(?=[A-Z])|[Ll]eft");
     static readonly Regex Unseen = new("(^|[^a-z])invisible([^a-z]|$)", RegexOptions.IgnoreCase);
     static readonly Regex Worn = new("sleeve|cuff|glove|hand|finger|thumb|nail|ring|brace|bangle|cloth|ribbon|band|wrist|arm|fur|lace|frill", RegexOptions.IgnoreCase);
 
@@ -147,6 +150,7 @@ public static class PropParts
         Variants(src, notes, hi.Y - lo.Y);
         OtherForm(src, s2t); OtherHair(src); Shines(src); ShutLids(src);
         Cards(src);
+        Veils(src, hi.Y - lo.Y);
         if (knows) SlidIn(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Head"; }, hi.Y - lo.Y);
         Banners(src, b => { while (b >= 0 && !Body(b)) b = src.Bones[b].Parent; return b >= 0 && To(b) == "Waist"; }, Body, hi.Y - lo.Y);
         var body = new List<(Vector3 P, int Bone)>();   // the body's own corners, with the bone they follow
@@ -375,6 +379,60 @@ public static class PropParts
             })) continue;
             src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = shade ? Double : Spare;
         }
+    }
+
+    /// A shell over the face alone, for its shadow or outline: before both eyes and the mouth, with the painted face close behind
+    /// it, and crude beside it. A material that says it is a shade isn't enough: it must also have no picture, wear one spot of
+    /// it, or wear the face's own. Without such a name only a solid closed all round, with no picture, counts: a visor or a
+    /// helmet is open somewhere. A mask with a picture stays, and so does a head with nothing under it.
+    internal static void Veils(SourceModel src, float tall)
+    {
+        if (!(tall > 0)) return;
+        // the joints of the eyes: a pair by its names, the plainest of several ("eye_L" before "eyebase_L")
+        var by = src.Bones.GroupBy(b => b.Name).ToDictionary(g => g.Key, g => g.First().BindWorld.Translation); var pair = by.Keys.Where(b => EyeName.IsMatch(b) && Side.IsMatch(b)).OrderBy(b => b.Length).ThenBy(b => b, StringComparer.Ordinal)
+            .Select(b => (L: by[b], R: by.TryGetValue(Side.Replace(b, x => x.Value is "L" ? "R" : x.Value is "l" ? "r" : x.Value is "Left" ? "Right" : "right"), out var o) ? o : by[b]))
+            .FirstOrDefault(p => MathF.Abs(p.L.X - p.R.X) is var d && d > 0.01f * tall && d < 0.15f * tall && MathF.Abs(p.L.Y - p.R.Y) < 0.005f * tall);
+        var (l, r) = pair; float apart = MathF.Abs(l.X - r.X), near = 0.017f * tall; if (!(apart > 0)) return;
+        var seen = src.Meshes.Where(m => m.TriangleCount > 0 && !src.LooseParts.ContainsKey(src.ObjectOf(m.Name)) && !src.HiddenInFile.Contains(src.ObjectOf(m.Name))).ToList();
+        // from above the eyes to the chin
+        Vector3 mid = (l + r) / 2; var spots = new List<Vector2>(); for (int y = 0; y <= 6; y++) for (int x = -3; x <= 3; x++) spots.Add(new(mid.X + x * apart / 4.5f, mid.Y + (1 - y) * apart / 4));
+        bool Bare(MeshData m) => m.Material < 0 || m.Material >= src.Materials.Count || src.Materials[m.Material] is { AlbedoFile: null, EmbeddedAlbedo: null, GameTexture: null } x && Materials.ColourMath.IsUnset(x.BaseColor);
+        // (one spot of a picture may be a plain mask's own colour: that counts only under the name of a layer)
+        bool Own(MeshData m, MeshData f) => !Bare(m) && !Unpainted(m) && !(src.Materials[m.Material] is var x && f.Material >= 0 && src.Materials[f.Material] is var y
+            && (x.AlbedoFile != null ? string.Equals(x.AlbedoFile, y.AlbedoFile, StringComparison.OrdinalIgnoreCase) : x.EmbeddedAlbedo != null && ReferenceEquals(x.EmbeddedAlbedo, y.EmbeddedAlbedo)));
+        bool Solid(MeshData m) => Bare(m) && !(m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material] is { FileTransparency: not (null or Preview.Transparency.Solid) } or { BaseColor.W: < 0.99f }) && Closed(m, 2e-5f * tall);
+        bool Painted(MeshData m) => !Bare(m) && !Unpainted(m) && !Layer(src, m, "shadow|outline");
+        var at = new Dictionary<MeshData, List<float>[]>(); List<float>[] Depths(MeshData m) => at.TryGetValue(m, out var d) ? d : at[m] = [.. spots.Select(s => Through(m, s, mid.Z - near))];
+        foreach (var m in seen.Where(m => Layer(src, m, "shadow|outline") || Solid(m)).ToList())
+            if (seen.Any(f => f != m && f.TriangleCount >= 4 * m.TriangleCount && Painted(f) && !Own(m, f)
+                && Enumerable.Range(0, spots.Count).Count(i => Depths(m)[i].Any(z => Depths(f)[i].Any(q => q <= z && q > z - near))) > 0.7f * spots.Count))
+                src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Veil;
+    }
+
+    /// Whether no edge of the surface lies open, its corners told by their places.
+    static bool Closed(MeshData m, float cell)
+    {
+        if (m.TriangleCount < 4) return false; var id = new Dictionary<(int, int, int), int>(); var edges = new Dictionary<(int, int), int>();
+        int Id(uint i) { var p = m.Positions[i] / cell; var k = ((int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z)); return id.TryGetValue(k, out int n) ? n : id[k] = id.Count; }
+        for (int t = 0; t < m.TriangleCount; t++)
+        {
+            int a = Id(m.Indices[t * 3]), b = Id(m.Indices[t * 3 + 1]), c = Id(m.Indices[t * 3 + 2]); if (a == b || b == c || c == a) continue;
+            foreach (var (i, j) in new[] { (a, b), (b, c), (c, a) }) { var k = (Math.Min(i, j), Math.Max(i, j)); edges[k] = edges.GetValueOrDefault(k) + 1; }
+        }
+        return edges.Count > 0 && !edges.ContainsValue(1);
+    }
+
+    /// How far forward a mesh is at a place seen from the front, every layer of it before <paramref name="from"/>.
+    static List<float> Through(MeshData m, Vector2 at, float from)
+    {
+        var res = new List<float>();
+        for (int t = 0; t < m.TriangleCount; t++)
+        {
+            Vector3 p = m.Positions[m.Indices[t * 3]], q = m.Positions[m.Indices[t * 3 + 1]], r = m.Positions[m.Indices[t * 3 + 2]]; float d = (q.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (q.Y - p.Y); if (MathF.Abs(d) < 1e-12f) continue;
+            float u = ((at.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (at.Y - p.Y)) / d, v = ((q.X - p.X) * (at.Y - p.Y) - (at.X - p.X) * (q.Y - p.Y)) / d;
+            if (u >= 0 && v >= 0 && u + v <= 1 && p.Z + (q.Z - p.Z) * u + (r.Z - p.Z) * v is var z && z > from) res.Add(z);
+        }
+        return res;
     }
 
     /// The same inside one part: a file that names the body and its crude copy alike, told apart by the material only. Skin
@@ -612,7 +670,7 @@ public static class PropParts
         Named(src); Doubles(src); DoublesInside(src);
         Effects(src); LeaveOut(src, BoneMapper.SecondHands(src, [.. src.Bones.Select(b => NameClassifier.Classify(b.Name))]), SecondHands);
         foreach (var o in src.Meshes.GroupBy(m => src.ObjectOf(m.Name)))
-            if (o.All(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet)) src.LooseParts[o.Key] = Marks;
+            if (o.All(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet)) src.LooseParts[o.Key] = o.All(m => Layer(src, m, "glow")) ? Effect : Marks;
             // the layer goes by the body's name, only its material is its own
             else foreach (var m in o.Where(m => m.Material >= 0 && m.Material < src.Materials.Count && src.Materials[m.Material].NoSheet).ToList())
                 src.LooseParts[OwnPart(src, src.Meshes.IndexOf(m), [.. Enumerable.Range(0, m.TriangleCount)])] = Marks;

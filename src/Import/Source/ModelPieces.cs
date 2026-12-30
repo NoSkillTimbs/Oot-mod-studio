@@ -121,7 +121,10 @@ public static partial class ModelPieces
     internal static Lack Missing(SourceModel m)
     {
         if (m.FromN64 || m.AutoRigged || m.Bones.Count < (Rank(m.File) > 0 ? 1 : 15) || m.Meshes.Count == 0) return Lack.Nothing;
-        if (Rank(m.File) > 0) return Lack.Most;
+        return Rank(m.File) > 0 ? Lack.Most : ByShape(m);
+    }
+    static Lack ByShape(SourceModel m)
+    {
         int head = Crown(m); if (head < 0) return Lack.Nothing;
         float top = m.Bones[head].BindWorld.Translation.Y, floor = Span(m).Low, tall = top - floor; if (!(tall > 1e-4f)) return Lack.Nothing;
         float lo = m.Meshes.SelectMany(x => x.Positions).Min(p => p.Y), hi = m.Meshes.SelectMany(x => x.Positions).Max(p => p.Y);
@@ -135,7 +138,9 @@ public static partial class ModelPieces
         var on = new bool[m.Bones.Count]; for (int i = 0; i < on.Length; i++) for (int b = i, c = 0; b >= 0 && c++ <= on.Length; b = m.Bones[b].Parent) if (b == head) { on[i] = true; break; }
         foreach (var x in m.Meshes)
         {
-            float here = 0, all = 0; bool named = Regex.IsMatch(m.ObjectOf(x.Name), "face|mouth|kao", RegexOptions.IgnoreCase);
+            float here = 0, all = 0; bool named = Regex.IsMatch(m.ObjectOf(x.Name), "face|mouth|kao", RegexOptions.IgnoreCase)
+                // (a merged body tells its parts apart by their materials alone; a few triangles are a mouth that got the name)
+                || x.TriangleCount >= 500 && x.Material >= 0 && x.Material < m.Materials.Count && Regex.IsMatch(m.Materials[x.Material].Name, "(?<![a-z])face(?![a-z]|_?(mask|wear))", RegexOptions.IgnoreCase);
             for (int i = 0; i < x.Weights.Length && i < x.VertexCount * K; i++)
             {
                 if (!(x.Weights[i] > 0) || x.BoneIndices[i] is not (>= 0 and var b) || b >= on.Length) continue;
@@ -184,19 +189,23 @@ public static partial class ModelPieces
     /// The head joint; of a body told apart from its head by the file's name, else the one its neck holds the head by ("G_Head_Attach").
     static int Crown(SourceModel m)
     {
-        if (Head(m) is >= 0 and var head) return head; if (Named(Path.GetFileNameWithoutExtension(m.File)) == null) return -1;
+        if (Head(m) is >= 0 and var head) return head; string stem = Path.GetFileNameWithoutExtension(m.File); if (Named(stem) == null && !Words(stem).Any(w => Trunked(Bare(w)))) return -1;
         return m.Bones.FindIndex(b => b.Parent >= 0 && Regex.IsMatch(b.Name, "(^|_)head(_|$)", RegexOptions.IgnoreCase) && Rig.NameClassifier.Classify(m.Bones[b.Parent].Name) is { Part: Rig.Part.Neck });
     }
     static int Depth(SourceModel m, int b) { int d = 0; for (; b >= 0 && d <= m.Bones.Count; b = m.Bones[b].Parent) d++; return d; }
 
     /// Adds the missing pieces to a model just read. <paramref name="read"/> reads one of them.
-    internal static void Join(SourceModel m, string file, Func<string, SourceModel> read)
+    internal static void Join(SourceModel m, string file, Func<string, SourceModel> read) => Search(m, file, read, JoinNamed(m, file, read));
+
+    /// The pieces beside the file that are named like it; returns the files that were joined.
+    static List<string> JoinNamed(SourceModel m, string file, Func<string, SourceModel> read)
     {
+        var used = new List<string>();
         var lack = Missing(m); var beside = lack == Lack.Nothing && !Faceless(m) ? [] : Beside(file);
         // a hood or a helmet covers the head and the face under it is a file of its own; a head that lies open (only a mask or a
         // collar on it) lacks its hair too
         bool face = lack == Lack.Nothing; if (face) { bool covered = beside.Count > 0 && Covered(m); beside.RemoveAll(p => p.What != "face" && (covered || p.What != "hair")); lack = Lack.Head; }
-        if (beside.Count == 0) return;
+        if (beside.Count == 0) return used;
         var added = new List<string>();
         var waiting = new List<(string File, SourceModel Model)>(); bool named = !face && lack == Lack.Head && Named(Path.GetFileNameWithoutExtension(file)) != null; var why = new Dictionary<string, string>();
         foreach (var p in beside)
@@ -214,16 +223,17 @@ public static partial class ModelPieces
             var (first, body) = good.MaxBy(p => p.Model.Bones.Count);
             m.Bones.Clear(); m.Bones.AddRange(body.Bones); m.Meshes.Clear(); m.Meshes.AddRange(body.Meshes); m.Materials.Clear(); m.Materials.AddRange(body.Materials);
             m.PartObject.Clear(); foreach (var (k, v) in body.PartObject) m.PartObject[k] = v;
-            m.Warnings.Clear(); m.Warnings.Add("the file's own parts are far smaller than its skeleton, so they aren't used"); added.Add(Path.GetFileName(first)); waiting = good; waiting.RemoveAll(p => p.File == first);
+            m.Warnings.Clear(); m.Warnings.Add("the file's own parts are far smaller than its skeleton, so they aren't used"); added.Add(Path.GetFileName(first)); used.Add(first); waiting = good; waiting.RemoveAll(p => p.File == first);
         }
         // a glove may share no joint with the chest, but with the arm that does
         for (bool more = true; more;)
         {
             more = false;
-            foreach (var p in waiting.ToList()) if (named ? (why[p.File] = AddFile(m, p.Model) ?? "") == "" : Add(m, p.Model, lack)) { added.Add(Path.GetFileName(p.File)); waiting.Remove(p); more = true; }
+            foreach (var p in waiting.ToList()) if (named ? (why[p.File] = AddFile(m, p.Model) ?? "") == "" : Add(m, p.Model, lack)) { added.Add(Path.GetFileName(p.File)); used.Add(p.File); waiting.Remove(p); more = true; }
         }
         if (added.Count > 0) m.Warnings.Add($"{(face ? "the file's head has no face" : lack == Lack.Head ? "the file holds a body without a head" : "the file holds only a part of the body")}: joined with {string.Join(", ", added)}");
         if (named) foreach (var p in waiting.Where(p => Top().IsMatch(Named(Path.GetFileNameWithoutExtension(p.File))?.What ?? ""))) m.Warnings.Add($"{Path.GetFileName(p.File)} beside the file isn't joined: {why[p.File]}");
+        return used;
     }
 
     /// Sets a piece on a figure that lacks its head (or most of itself): on the joints both have, else by the place its head
