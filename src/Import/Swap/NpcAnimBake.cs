@@ -132,18 +132,16 @@ public static class NpcAnimBake
             cuts.Sort(StringComparer.Ordinal);
         }
 
-        // (archive, skeleton it was made for: null = the game's model)
-        var jobs = new List<(string Archive, string? From, string? WriteSkeleton)>();
+        var jobs = new List<(string Archive, string? WriteSkeleton)>();
         foreach (var s in own)
         {
             string arc = ResourcePaths.AnimArchive(s);
             if (!studio.Vanilla.Exists(arc)) continue;
             string sk = ResourcePaths.Skeleton(s);
-            bool hasSk = studio.Vanilla.Exists(sk);
-            jobs.Add((arc, hasSk ? sk : null, hasSk ? sk : null));
+            jobs.Add((arc, studio.Vanilla.Exists(sk) ? sk : null));
         }
         int nSets = jobs.Count;
-        jobs.AddRange(cuts.Select(c => (c, (string?)null, (string?)null)));
+        jobs.AddRange(cuts.Select(c => (c, (string?)null)));
 
         var baked = new (string, byte[]?)[jobs.Count];
         var warn = new System.Collections.Concurrent.ConcurrentBag<string>();
@@ -151,19 +149,16 @@ public static class NpcAnimBake
         int done = 0;
         using var to = new ThreadLocal<PreviewModel>(() => PreviewModelLoader.Load(model));
         using var fromGame = new ThreadLocal<PreviewModel>(() => PreviewModelLoader.Load(gamePlain));
-        var skeletons = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
-        foreach (var sk in jobs.Select(j => j.From).OfType<string>().Distinct())
-            skeletons[sk] = studio.Vanilla.Read(sk) is { } z ? studio.Game.Decompress(z, sk) : null;
         Parallel.For(0, jobs.Count, Workspace.Throttle.CpuOptions(cancel), i =>
         {
-            var (arc, from, _) = jobs[i];
+            var (arc, _) = jobs[i];
             byte[]? src;
             lock (readGate) src = studio.Vanilla.Read(arc);   // one read at a time (the disk); unpacked beside the others
             if (src != null) src = studio.Game.Decompress(src, arc);
             if (src == null) { warn.Add($"{arc} not found: left as it is"); return; }
             try
             {
-                var f = from != null && skeletons[from] is { } skp ? ownFace ? FaceOf(src, PreviewModelLoader.Load(skp), fromGame.Value!) : PreviewModelLoader.Load(skp) : fromGame.Value;
+                var f = i < nSets ? MadeOn(studio, arc, src, modelRomfs, fromGame.Value!, ownFace) : fromGame.Value!;   // a scene's clips are made on the character's own model
                 baked[i] = (arc, Still(CutsceneRetarget.Bake(src, f, to.Value, out _, false, importedFace: true, turns: turns, import: true), Path.GetFileName(arc).Replace(".bfres.zs", ""), unbind));
             }
             catch (Exception e) when (e is not OperationCanceledException) { warn.Add($"{arc}: couldn't be fitted to the model ({e.Message}); its clips pull the model to the old lengths"); }
@@ -179,7 +174,17 @@ public static class NpcAnimBake
         if (shared.Count > 0 && index != null) SharedCopies(studio, modelRomfs, model, gamePlain, shared, index, packOf, res, cancel, turns, unbind, ownFace);
         if (cutscenes) res.Notes.Add($"cutscenes: {res.Files.Count(f => cuts.Contains(f.RomfsPath))} of {cuts.Count} cutscene clip archive(s) fitted to the model (made for {string.Join(", ", names)})");
         else res.Warnings.Add("cutscenes: left out (asked): the character's cutscene clips will pull the model to the old lengths");
+        var lengths = ClipBody.Rest(model);
+        res.Warnings.AddRange(res.Files.AsParallel().AsOrdered().Where(f => f.RomfsPath.EndsWith(".anim.bfres.zs", StringComparison.Ordinal)).Select(f => ClipBody.Stretched(ProjectOf(f.RomfsPath), f.Plain, lengths)).OfType<string>());
         return res;
+    }
+
+    /// The body a set's clips were made on (<see cref="ClipBody"/>), with the face they were made on.
+    static PreviewModel MadeOn(Studio studio, string archive, byte[] plain, string modelRomfs, PreviewModel game, bool ownFace)
+    {
+        string path = ClipBody.Of(studio, archive, modelRomfs, plain);
+        if (path == modelRomfs || ClipBody.Game(studio, path) is not { } b) return game;
+        return ownFace ? FaceOf(plain, PreviewModelLoader.Load(b), game) : PreviewModelLoader.Load(b);
     }
 
     /// The skeleton of a set with the face its face clips were made on. Several characters share one skeleton file, and its face is
@@ -234,7 +239,7 @@ public static class NpcAnimBake
             if (Game(ResourcePaths.AnimArchive(set)) is not { } plain) continue;
             try { if (Preview.Animation.AnimationArchive.Load(plain).Skeletal.Count == 0) continue; } catch { continue; }
             string copy = SharedCopyName(set, modelRomfs);
-            var from = Game(ResourcePaths.Skeleton(set)) is { } sk ? ownFace ? FaceOf(plain, PreviewModelLoader.Load(sk), PreviewModelLoader.Load(gamePlain)) : PreviewModelLoader.Load(sk) : PreviewModelLoader.Load(gamePlain);
+            var from = MadeOn(studio, ResourcePaths.AnimArchive(set), plain, modelRomfs, PreviewModelLoader.Load(gamePlain), ownFace);
             try { res.Files.Add((ResourcePaths.AnimArchive(copy), Still(CutsceneRetarget.Bake(BfresNames.Rename(plain, copy + ".anim"), from, PreviewModelLoader.Load(model), out _, false, importedFace: true, turns: turns, import: true), copy + ".anim", unbind))); }
             catch (Exception e) when (e is not OperationCanceledException) { res.Warnings.Add($"{set}: couldn't be copied onto the model ({e.Message}); its clips pull the model to the old lengths"); continue; }
             if (Game(ResourcePaths.AnimEvents(set)) is { } ev) res.Files.Add((ResourcePaths.AnimEvents(copy), ev));

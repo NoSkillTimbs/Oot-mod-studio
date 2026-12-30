@@ -1111,7 +1111,7 @@ public static class SwapCheck
         var entry = cat.Entries.FirstOrDefault(e => e.ModelPaths.Contains(plan.RomfsPath, StringComparer.OrdinalIgnoreCase)) ?? cat.Get(plan.TargetName)
                     ?? throw new InvalidOperationException($"{plan.TargetName} isn't in the catalog.");
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target, plan.ClipsBaked, a => ImportSession.GameStages.SkeletonOf(studio, a.Name));
+        var clips = Bind(PickClips(cat, entry, opt.MaxClips), ArchiveLoader(studio), plan.Target, plan.ClipsBaked, a => ImportSession.GameStages.SkeletonOf(studio, a.Name, plan.RomfsPath));
         double load = sw.Elapsed.TotalSeconds;
         var preview = Build.BuiltModel.Make(studio, plan).Preview();   // exactly what the build writes
         var res = Run(CheckSubject.For(plan, preview), clips, opt);

@@ -39,8 +39,8 @@ public sealed class ImportSession
         ImportPlan Fit(SourceModel source, string sourceFile, ImportSettings settings, IProgress<(double, string)>? progress);
         BuiltModel Make(ImportPlan plan, bool gameWeights);
         ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default);
-        /// The skeleton an animation set was made for; null: the character's own model.
-        PreviewModel? Skeleton(string set) => null;
+        /// The body an animation set was made on, for the character of <paramref name="model"/> (romfs path); null: that model.
+        PreviewModel? Skeleton(string set, string model) => null;
         /// The model as <see cref="Build"/> would write it, writing nothing; null: only the quick preview.
         FinishedPreview? Finish(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, Action<string> log, CancellationToken cancel) => null;
     }
@@ -54,15 +54,16 @@ public sealed class ImportSession
         public BuiltModel Make(ImportPlan plan, bool gameWeights) => BuiltModel.Make(studio, plan, physics: true, gameWeights: gameWeights);
         public ImportOutput Build(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, IProgress<(double, string)>? progress, CancellationToken cancel = default) =>
             ImportPipeline.Build(studio, plan, settings, modRomfs, progress, built, cancel: cancel);
-        public PreviewModel? Skeleton(string set) => SkeletonOf(studio, set);
+        public PreviewModel? Skeleton(string set, string model) => SkeletonOf(studio, set, model);
         public FinishedPreview? Finish(ImportPlan plan, BuiltModel? built, ImportSettings settings, string modRomfs, Action<string> log, CancellationToken cancel) =>
             FinishedPreview.Make(studio, plan, settings, modRomfs, built, log, cancel);
 
-        /// The game's skeleton file of an animation set (Model/&lt;set&gt;.Skeleton), if it has one.
-        public static PreviewModel? SkeletonOf(Studio studio, string set)
+        /// The body an animation set's clips are fitted from (<see cref="Swap.ClipBody"/>), as the build does it; null: the
+        /// character's own <paramref name="model"/>. Without a model: the game's skeleton file of the set, if it has one.
+        public static PreviewModel? SkeletonOf(Studio studio, string set, string? model = null)
         {
-            string p = Mods.ResourcePaths.Skeleton(set);
-            return studio.Vanilla?.Read(p) is { } zs ? PreviewModelLoader.Load(studio.Game.Decompress(zs, p)) : null;
+            string p = model == null ? Mods.ResourcePaths.Skeleton(set) : Swap.ClipBody.Of(studio, Mods.ResourcePaths.AnimArchive(set), model);
+            return p == model ? null : studio.Vanilla?.Read(p) is { } zs ? PreviewModelLoader.Load(studio.Game.Decompress(zs, p)) : null;
         }
     }
 
@@ -347,7 +348,7 @@ public sealed class ImportSession
     public GameCheckClip AsInGame(SkeletalClip clip, string set)
     {
         if (Plan is not { ClipsBaked: true } plan) return new(clip, set);
-        if (!_skeletons.TryGetValue(set, out var made)) _skeletons[set] = made = _stages.Skeleton(set);
+        if (!_skeletons.TryGetValue((set, plan.RomfsPath), out var made)) _skeletons[(set, plan.RomfsPath)] = made = _stages.Skeleton(set, plan.RomfsPath);
         return InGame(clip, set, plan, made, () => Built);
     }
 
@@ -355,7 +356,7 @@ public sealed class ImportSession
     /// it, and the save leaves those tracks out (<see cref="HairStrands.Still"/>).
     internal static GameCheckClip InGame(SkeletalClip clip, string set, ImportPlan plan, PreviewModel? skeleton, Func<BuiltModel?> built) =>
         new(clip, set, plan.Target, skeleton) { Still = () => built()?.OwnStill };
-    readonly Dictionary<string, PreviewModel?> _skeletons = new(StringComparer.Ordinal);
+    readonly Dictionary<(string Set, string Model), PreviewModel?> _skeletons = new();
 
     /// The cloth files the model in the preview would have in the game, for its hair (<see cref="GameClothPlayer"/>); the call
     /// reads them (not for the window's thread). The finished preview's are those a save writes, with the hair laid over the
@@ -408,7 +409,7 @@ public sealed class ImportSession
                 }
                 var skeleton = plan.Target;
                 bool baked = plan.ClipsBaked;
-                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, baked, a => _stages.Skeleton(a.Name)));
+                var clips = await Task.Run(() => SwapCheck.Bind(refs, a => sets.GetValueOrDefault(a.Path), skeleton, baked, a => _stages.Skeleton(a.Name, plan.RomfsPath)));
                 if (!_checks.IsCurrent(ticket)) return null;
                 CheckClips = clips; _checkClipsFor = clipsFor;
             }
