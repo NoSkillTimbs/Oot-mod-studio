@@ -38,6 +38,8 @@ public enum SlotSource
     Normal,
     /// One of the file's shading pictures (<see cref="FileShading"/>): <see cref="SlotPlan.Picture"/>.
     Shading,
+    /// A colour ramp of its own instead of the game's: <see cref="SlotPlan.Ramp"/>.
+    Ramp,
 }
 
 // Thin: a thickness of 0.05 (see MaterialResolver.IsThickness). Average: one flat value, the borrowed material's own
@@ -56,6 +58,7 @@ public sealed class SlotPlan
     public (byte R, byte G, byte B, byte A)? Flat { get; init; }
     /// <see cref="SlotSource.Shading"/>: the picture (linear data).
     public RgbaImage? Picture { get; init; }
+    public LightRamp? Ramp { get; init; }
     /// The texture name written into the material (set by <see cref="TextureNaming"/> when the build runs).
     public string? TextureName { get; set; }
     public override string ToString() => $"{Sampler}={Source}{(GameTexture != null ? ":" + GameTexture : Source == SlotSource.Neutral ? ":" + Neutral + (Flat is { } f ? $"({f.R},{f.G},{f.B},{f.A})" : "") : "")}{(TextureName != null ? "→" + TextureName : "")}";
@@ -132,6 +135,9 @@ public sealed class MaterialPlan
     public string? MadeFrom { get; init; }
     /// Whether the model has its own pictures instead of the made-from character's: everywhere, on some parts (null), nowhere.
     public bool? OwnPictures => !Materials.Any(m => m.OwnLayout) ? false : Materials.Any(m => m.MadeFromMaterial != null) ? null : true;
+    /// The file's pictures say it is from a cel-shaded game (<see cref="FileShading.IsCelShaded"/>), and whether its shadows are made hard.
+    public bool CelShaded { get; init; }
+    public bool HardShadows { get; init; }
     public List<string> Warnings { get; } = [];
     /// Which of the file's shading pictures went where, and which didn't: for the build's log.
     public List<string> Notes { get; } = [];
@@ -159,7 +165,7 @@ public sealed class MaterialPlan
                 : r.FlatDetail ? (DetailSwitches.TryGetValue(parts[i].Name, out var sw) && sw.ReUv ? "flat detail maps (UVs differ from the game's)" : "flat detail maps")
                 : r.Slots.Any(s => s.Source == SlotSource.MadeFrom) ? "made-from detail maps"
                 : r.Slots.Any(s => s.Source == SlotSource.Keep && s.Sampler != "_a0") && SameCharacter ? "game detail maps" : "flat detail maps";
-            yield return $"{parts[i].Name}: base colour from {baseFrom}; borrows {r.Borrowed}; {tr} ({r.TransparencyFrom}); {detail}{(r.ShadingFrom != null ? $"; shading colours like {r.ShadingFrom}" : "")}{(r.Emissive != null ? "; its glow goes into the material's emission slot" : "")}{(r.ShadingPictures != null ? "; " + r.ShadingPictures : "")}";
+            yield return $"{parts[i].Name}: base colour from {baseFrom}; borrows {r.Borrowed}; {tr} ({r.TransparencyFrom}); {detail}{(r.ShadingFrom != null ? $"; shading colours like {r.ShadingFrom}" : "")}{(r.Slots.FirstOrDefault(s => s.Source == SlotSource.Ramp) is { } own ? own.Ramp!.IsStepped ? "; hard shadows" : "; light and shade without the game's tint" : "")}{(r.Emissive != null ? "; its glow goes into the material's emission slot" : "")}{(r.ShadingPictures != null ? "; " + r.ShadingPictures : "")}";
         }
     }
 }

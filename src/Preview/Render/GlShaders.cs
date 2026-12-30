@@ -83,7 +83,7 @@ internal static class GlShaders
         uniform vec3 uSun;       // the light's colour and strength, and the light from below and above (the light setup)
         uniform vec3 uAmbLow;
         uniform vec3 uAmbHigh;
-        uniform int uShading;    // shader settings drawn beside the maps: 1 soft skin, 2 glow
+        uniform int uShading;    // shader settings drawn beside the maps: 1 soft skin, 2 glow, 4 a hard edge between light and shade
         uniform sampler2D uSkinLut;
         uniform sampler2D uEmission;
         uniform float uGlow;
@@ -103,6 +103,8 @@ internal static class GlShaders
             if (uLegacyCurve != 0) return pow(c, vec3(1.0 / 2.2));
             return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
         }
+        // the light on a surface (LightRamp.Stepped)
+        float lightOn(float nl) { return (uShading & 4) != 0 ? mix(0.35, 0.9, smoothstep(0.04, 0.08, nl)) : max(nl, 0.0); }
         void main() {
             if (uFlat.a > 0.0) { oColor = uFlat; return; }
             vec3 dpx = dFdx(vWorld), dpy = dFdy(vWorld);   // (before anything is cut out: they need the pixels next to it)
@@ -174,12 +176,12 @@ internal static class GlShaders
                 float e = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
                 vec2 ab = vec2(-1.04, 1.04) * e + r.zw;
                 vec3 mirror = around(reflect(-V, N), rough) * (f0 * ab.x + ab.y) * ao;
-                c = base.rgb * (1.0 - metal) * (amb + sun * nl) + sun * spec + mirror;
+                c = base.rgb * (1.0 - metal) * (amb + sun * lightOn(dot(N, uLightDir))) + sun * spec + mirror;
             }
             else if (uLit != 0) {
                 float hemi = 0.5 + 0.5 * N.y;
                 vec3 amb = mix(uAmbLow, uAmbHigh, hemi);
-                float d = max(dot(N, uLightDir), 0.0);
+                float d = lightOn(dot(N, uLightDir));
                 vec3 H = normalize(uLightDir + V);
                 float s = pow(max(dot(N, H), 0.0), 32.0) * 0.12;
                 float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.10;

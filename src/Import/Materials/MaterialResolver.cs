@@ -36,6 +36,9 @@ public sealed class ResolveInput
     public IReadOnlySet<string>? Bending { get; init; }
     /// The file's shading pictures per material (<see cref="FileShading.Read"/>); null: none, or the user doesn't want them.
     public IReadOnlyList<FileShading?>? Shading { get; init; }
+    /// Light turns to shade at a hard edge (<see cref="LightRamp.Stepped"/>), as in the cel-shaded game the file is from.
+    public bool HardShadows { get; init; }
+    public bool CelShaded { get; init; }
     /// Image file reader (tests can replace it).
     public Func<string, (RgbaImage? Image, string? Error)> LoadFile { get; init; } = f => (ImageFiles.Load(f, out var e), e);
 }
@@ -59,6 +62,7 @@ public sealed class ResolveInput
 ///   parameters   — colour parameters (ns_param_color*) from the made-from material.
 ///   shading      — hair and skin shaders' colour LUT and transmission/scatter colours the made-from material doesn't
 ///                  give: from the game material whose base colour is nearest the part's (ShadingMatch), not Link's.
+///                  On an import's own colours without their tint, but for real skin (OwnRamps).
 ///   own layout   — a part that isn't laid out as the made-from character's (another model that borrows from her): all of
 ///                  the above as with "Nothing". Her pictures, their transforms, cut-off and colours fit her UVs only. A
 ///                  part with no picture or colour of its own gets the mean of hers.
@@ -110,7 +114,7 @@ public static class MaterialResolver
             keyOf[p] = (mi, flat, fix, own);
         }
 
-        var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName }; plan.Notes.AddRange(notes);
+        var plan = new MaterialPlan { PartMaterial = new int[input.Parts.Count], SameCharacter = input.SameCharacter, MadeFrom = input.MadeFromName, CelShaded = input.CelShaded, HardShadows = input.HardShadows }; plan.Notes.AddRange(notes);
         foreach (var kv in switches) plan.DetailSwitches[kv.Key] = kv.Value;
         foreach (var t in input.Target) plan.Games[t.Name] = t;
         var index = new Dictionary<(int, bool, Mesh.PartFix?, bool), int>();
@@ -138,6 +142,7 @@ public static class MaterialResolver
             }
             plan.PartMaterial[p] = at;
         }
+        OwnRamps(plan, input);
         // materials no part uses still resolve (nothing reads them, but the list stays complete for the UI)
         plan.Warnings.AddRange(warnings.Distinct());
         var apart = plan.Materials.Where(r => r.OwnLayout).ToList(); string who = input.MadeFromName ?? "the made-from character";
@@ -243,6 +248,8 @@ public static class MaterialResolver
         // two eyeballs on two eye bones: the game's own one-bone material of this name is right for them, no other one is
         bool ownStands = meshes.Count > 0 && meshes.All(m => StandsOnItsOwn(m, sm.Name, input.Target) && input.Bending?.Contains(m.Name) != true);
         var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes, made == null && IsBareHead(input, mi, baseImg));
+        // only the skin shader takes a ramp; it has no cut-out and no glow
+        if (input.HardShadows && made == null && sm.GameTexture == null && tr == Transparency.Solid && !borrowed.Slots.Any(s => s.Sampler.StartsWith("_ec", StringComparison.Ordinal)) && HardMaterial(input.Target) is { } hard) (borrowed, why) = (hard, "hard shadows");
         bool picked = false;
         if (fix?.Material is { } wanted && input.Target.FirstOrDefault(t => t.Name == wanted) is { } choice)
         {
@@ -523,6 +530,66 @@ public static class MaterialResolver
             changed = true;
         }
         if (changed) r.ShadingFrom = donor.From;
+    }
+
+    /// An import's light and shade without a tint. The game's ramps are painted for the skin and hair of its people: on other
+    /// colours white turned pink in the shade, black and blue hair shone green or orange. The ramps stay as bright and as soft,
+    /// what shines through a part takes the part's own hue. Real skin keeps the warm shade the game gives it, but only where no
+    /// other material mixes skin with clothes: the two would meet in a seam. What the game or a made-from character gives stays.
+    static void OwnRamps(MaterialPlan plan, ResolveInput input)
+    {
+        var own = plan.Materials.Where(r => !r.UseGameMaterial && r.MadeFromMaterial == null && r.BaseColourGameTexture == null && input.Materials[r.FileMaterial].GameTexture == null
+                                            && r.BaseFrom is BaseColourSource.FileImage or BaseColourSource.FileColour).Select(r => (R: r, Game: plan.Games[r.Borrowed])).Where(x => ShadingMatch.KindOf(x.Game) != null).ToList();
+        var skin = own.Where(x => x.Game.IsSkinShader).ToDictionary(x => x.R, x => SkinShare(x.R.BaseColour, input.Parts.Where(p => x.R.Parts.Contains(p.Name))));
+        bool mixed = skin.Values.Where(s => s.Share < RealSkin).Sum(s => s.Share * s.Area) > 0.05 * skin.Values.Sum(s => s.Share * s.Area);
+        foreach (var (r, game) in own)
+        {
+            if (input.HardShadows && game.IsSkinShader && r.Transparency == Transparency.Solid && r.Slots.FindIndex(q => q.Sampler == "_slt0") is >= 0 and var slt)
+            {
+                r.Slots[slt] = new SlotPlan { Sampler = "_slt0", Source = SlotSource.Ramp, Ramp = LightRamp.Stepped() }; r.ShadingFrom = null;
+                foreach (var (name, value) in LightRamp.Hard) r.Params[name] = BitConverter.GetBytes(value);
+                continue;
+            }
+            if (!mixed && skin.TryGetValue(r, out var s) && s.Share >= RealSkin) continue;
+            var kind = ShadingMatch.KindOf(game)!.Value; var hue = ShadingMatch.MeanLinear(r.BaseColour); var donor = ShadingMatch.Nearest(kind, hue);
+            string like = kind == ShadingMatch.Kind.Skin ? "CmnTex_Chara_Skin_LUT_A_Slt" : donor.LutTexture(kind);
+            if (ShadingMatch.LutSampler(game, kind) is not { } ls || r.Slots.FindIndex(q => q.Sampler == ls) is not (>= 0 and var at) || input.GameImage(like) is not { } ramp) continue;
+            r.Slots[at] = new SlotPlan { Sampler = ls, Source = SlotSource.Ramp, Ramp = LightRamp.GreyOf(ramp) }; r.ShadingFrom = null;
+            float through = LightRamp.Light(donor.Transmission), light = LightRamp.Light(hue), most = Math.Max(hue.X, Math.Max(hue.Y, hue.Z)); Colour("ns_transmission_color_select", light > 1e-4f ? hue * Math.Min(through / light, 1 / most) : new(through));
+            if (kind == ShadingMatch.Kind.Hair) foreach (var opt in new[] { "ns_soft_diffuse_scatter_color_select", "ns_sanda_sss_scatter_color_select" }) Colour(opt, new(LightRamp.Light(donor.Scatter)));
+
+            void Colour(string option, Vector3 c)
+            {
+                if (game.SelectedColourParam(option) is not { } name || !game.ColourParams.TryGetValue(name, out var raw) || raw.Length < 12) return;
+                var bytes = (byte[])raw.Clone(); for (int i = 0; i < 3; i++) BitConverter.TryWriteBytes(bytes.AsSpan(i * 4), c[i]);
+                r.Params[name] = bytes;
+            }
+        }
+    }
+
+    /// The character's material that can take a hard shadow: solid, on parts that bend.
+    static GameMaterial? HardMaterial(IReadOnlyList<GameMaterial> target) =>
+        target.Where(t => t.IsSkinShader && t.Transparency == Transparency.Solid && !t.OneBoneOnly && t.AlbedoSampler != null).OrderBy(t => RoleOf(t.Name) == Role.Skin ? 0 : 1).FirstOrDefault();
+
+    /// This much of a material skin-coloured: it is skin (lips, nails and eyes painted on a face are the rest).
+    const double RealSkin = 0.8;
+
+    /// How much of the parts' surface shows a skin colour, and how big it is.
+    internal static (double Share, double Area) SkinShare(RgbaImage img, IEnumerable<MeshData> parts)
+    {
+        double skin = 0, all = 0; var known = new Dictionary<int, bool>(); var lin = ColourMath.LinearLut;
+        foreach (var m in parts)
+            for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+            {
+                uint a = m.Indices[t], b = m.Indices[t + 1], c = m.Indices[t + 2]; double area = Vector3.Cross(m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]).Length(); all += area;
+                var uv = m.Uv0.Length == m.VertexCount ? (m.Uv0[a] + m.Uv0[b] + m.Uv0[c]) / 3 : default;
+                int x = Math.Clamp((int)((uv.X - MathF.Floor(uv.X)) * img.W), 0, img.W - 1), y = Math.Clamp((int)((uv.Y - MathF.Floor(uv.Y)) * img.H), 0, img.H - 1), i = (y * img.W + x) * 4;
+                // (steps of eight: a picture has few colours then)
+                int key = img.Rgba[i] >> 3 << 10 | img.Rgba[i + 1] >> 3 << 5 | img.Rgba[i + 2] >> 3;
+                if (!known.TryGetValue(key, out bool tone)) known[key] = tone = ShadingMatch.IsSkinTone(new(lin[img.Rgba[i]], lin[img.Rgba[i + 1]], lin[img.Rgba[i + 2]]));
+                if (tone) skin += area;
+            }
+        return (all > 0 ? skin / all : 0, all);
     }
 
     /// A TexSrt with no transform: the same mode, scale 1, no rotation or offset.

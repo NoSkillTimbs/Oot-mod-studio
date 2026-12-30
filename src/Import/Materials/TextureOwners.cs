@@ -158,6 +158,7 @@ public sealed class TextureNamePool
             .Where(n => exists(n) && !used.Contains(n) && (owners == null || owners.OnlyUsedBySameCharacter(n, targetModel))).ToList();
     }
 
+    public string Model => _model;
     /// Names that can still be handed out.
     public IReadOnlyList<string> Free => _free.Where(n => !_given.Contains(n)).ToList();
     /// How many names had to be made up (new Tex/ files; the game loads them by the name the model gives).

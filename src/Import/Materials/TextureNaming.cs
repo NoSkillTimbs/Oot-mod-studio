@@ -5,7 +5,7 @@ namespace OotModStudio.Import.Materials;
 /// <param name="Alpha">the transparency of the material that draws <see cref="Image"/> (null: not known; the colour
 /// pipeline then treats any alpha as see-through). A cut-out keeps its coverage at <see cref="Cutoff"/> on every mip.</param>
 public sealed record TextureWrite(string Name, RgbaImage? Image, string? CopyOf, NeutralMap? Neutral, bool Srgb, (byte R, byte G, byte B, byte A)? Flat = null,
-                                  Preview.Transparency? Alpha = null, float Cutoff = 0.5f);
+                                  Preview.Transparency? Alpha = null, float Cutoff = 0.5f, LightRamp? Ramp = null);
 
 /// Gives every texture of a <see cref="MaterialPlan"/> the name it goes under (Q9), when the build runs (the names
 /// depend on which game parts the build keeps). Identical content shares one name.
@@ -74,6 +74,14 @@ public static class TextureNaming
         foreach (var r in written)
             foreach (var s in r.Slots.Where(s => s.Source == SlotSource.Shading && s.Picture != null))
                 s.TextureName = Name("shd:" + s.Picture!.Hash, Own(r, s), Suffix(s.Sampler, Own(r, s)), n => new TextureWrite(n, s.Picture, null, null, false, Alpha: Preview.Transparency.Solid));
+
+        // 1e) colour ramps, under a name of the model's and of what is in it: two mods never take each other's
+        foreach (var r in written)
+            foreach (var s in r.Slots.Where(s => s.Source == SlotSource.Ramp && s.Ramp != null))
+            {
+                s.TextureName = $"Mt_Ramp{s.Ramp!.Hash}_{pool.Model}{Suffix(s.Sampler, Own(r, s))}";
+                if (writes.All(w => w.Name != s.TextureName)) writes.Add(new TextureWrite(s.TextureName, null, null, null, false, Ramp: s.Ramp));
+            }
 
         // 2) neutral maps, then the made-from maps, most important first
         foreach (var r in written)

@@ -991,7 +991,7 @@ public partial class ModelViewport : GLControl
                 prog.Int("uHas", maps.Has);
                 var look = mapped && _maps == PreviewMaps.All && pmat != null ? pmat.Shading : null;
                 var (lut, glow) = look != null ? extra[mi] : default;
-                prog.Int("uShading", (lut != 0 ? 1 : 0) | (glow != 0 ? 2 : 0));
+                prog.Int("uShading", (lut != 0 ? 1 : 0) | (glow != 0 ? 2 : 0) | (look is { Hard: true } ? 4 : 0));
                 prog.Float("uGlow", look?.EmissionStrength ?? 0);
                 prog.Vec3("uScatter", look?.Scatter ?? Vector3.Zero);
                 prog.Vec3("uTransmission", look?.Transmission ?? Vector3.Zero);

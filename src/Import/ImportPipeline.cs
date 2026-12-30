@@ -211,7 +211,7 @@ public static class ImportPipeline
                                      bool keepProportions = false, RigFitter.Options? fitOptions = null, ImportPlan? like = null)
     {
         if (source != null) source.BoneChoice = s.Bones;
-        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null, hang: s.Hang, fileShading: s.FileShading);
+        var plan = Prepare(studio, source, sourceFile, s.Target, progress, s.MadeFrom, s.KeepColours, s.FlatDetail.Count > 0 ? s.FlatDetail : null, keepProportions, s.PlayAsColours, fitOptions, s.N64Proportions, s.Size, like: like, partFixes: s.PartFixes.Count > 0 ? s.PartFixes : null, hang: s.Hang, fileShading: s.FileShading, hardShadows: s.HardShadows);
         s.ApplyTo(plan);
         return plan;
     }
@@ -233,7 +233,7 @@ public static class ImportPipeline
     public static ImportPlan Prepare(Studio studio, SourceModel? loaded, string sourceFile, string romfsPath, IProgress<(double, string)>? progress = null,
                                      string? madeFrom = null, bool keepFileColors = false, IReadOnlyDictionary<string, bool>? flatDetail = null, bool keepProportions = false, bool playAsColours = false, RigFitter.Options? fitOptions = null, float? n64Proportions = null,
                                      SizeRule? size = null, Func<SourceModel, PreviewModel, byte[], FittedModel>? rigidFit = null, Item.ItemPlacement? item = null, ImportPlan? like = null,
-                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null, bool? hang = null, bool fileShading = true)
+                                     IReadOnlyDictionary<string, Mesh.PartFix>? partFixes = null, bool? hang = null, bool fileShading = true, bool? hardShadows = null)
     {
         // rigidFit: an item (Item.ItemImport) - the meshes placed and weighted rigidly on the item's own skeleton; no
         // character mapper, no rig fitter, no face step. The colours, materials and shading data go as for a character.
@@ -401,9 +401,10 @@ public static class ImportPipeline
                 ownLayout = Materials.MadeFromLayout.Differs(src, fit, madeMats!, (same ? tplShapes : BfresBuilder.ReadShapes(madePlain)).Where(t => t.Mesh.Lods.Count > 0).Select(t => (t.Material, t.Mesh.Mesh)).ToList());
         // read now, once: the parts take the game's second UVs below. An edit of the same character keeps the game's maps
         var shading = fileShading && (!same || ownLayout.Count > 0) ? Materials.FileShading.Read(fit.Materials, fit.Meshes) : null;
+        bool cel = !same && Materials.FileShading.IsCelShaded(fit.Materials, src.File), hard = !same && (hardShadows ?? cel);
         Materials.MaterialPlan Resolve(IReadOnlyDictionary<string, bool>? flat) => Materials.MaterialResolver.Resolve(new Materials.ResolveInput
         {
-            Bending = bending,
+            Bending = bending, HardShadows = hard, CelShaded = cel,
             Materials = fit.Materials, Parts = fit.Meshes, Target = targetMats, MadeFrom = madeMats, MadeFromName = madeFrom == null ? null : System.IO.Path.GetFileName(madeFrom).Split('.')[0],
             SameCharacter = same, OwnLayout = ownLayout,
             GameImage = n => imageCache.GetOrAdd(n, k => gameTex.Get(k) is { } d ? new Materials.RgbaImage(d.Width, d.Height, d.Rgba) : null),

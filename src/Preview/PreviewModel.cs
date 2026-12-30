@@ -65,6 +65,8 @@ public sealed record PreviewShading
     public float EmissionStrength { get; init; } = 1;
     /// Soft skin: the shader colours its light through a skin LUT (_slt0).
     public bool Skin { get; init; }
+    /// Light and shade meet at a hard edge (<see cref="Import.Materials.LightRamp.Stepped"/>).
+    public bool Hard { get; init; }
     /// ns_param_color0..5.
     public Vector3?[] ParamColours { get; init; } = new Vector3?[6];
     /// Which of them colours the light that scatters in the surface, and that shines through it; -1: a texture, a LUT, unset.
@@ -290,21 +292,24 @@ public static class PreviewModelLoader
                 if (sa.ShaderOptionDict.GetKey(q) is { } k && sa.ShaderOptions[q] is { } v) options[k] = v;
         int Select(string option) => options.TryGetValue(option, out var v) && int.TryParse(v, out int n) && n is >= 110 and <= 115 ? n - 110 : -1;
         var colours = new Vector3?[6];
-        float strength = 1;
+        float strength = 1, spread = 0;
         if (m.ShaderParamData is { } pd)
             foreach (var p in m.ShaderParams ?? [])
             {
                 int at = p.DataOffset;
                 if (p.Name.StartsWith("ns_param_color", StringComparison.Ordinal) && int.TryParse(p.Name.AsSpan("ns_param_color".Length), out int c) && c is >= 0 and < 6 && at + 12 <= pd.Length)
                     colours[c] = new Vector3(BitConverter.ToSingle(pd, at), BitConverter.ToSingle(pd, at + 4), BitConverter.ToSingle(pd, at + 8));
+                else if (p.Name == Import.Materials.LightRamp.Hard[0].Name && at + 4 <= pd.Length) spread = BitConverter.ToSingle(pd, at);
                 else if (p.Name == "ns_emission_intensity" && at + 4 <= pd.Length) strength = BitConverter.ToSingle(pd, at);
             }
+        bool hard = pmat.Textures.GetValueOrDefault("_slt0")?.StartsWith("Mt_Ramp", StringComparison.Ordinal) == true && spread == Import.Materials.LightRamp.Hard[0].Value;
         return new PreviewShading
         {
             ParamColours = colours, EmissionStrength = float.IsFinite(strength) ? Math.Clamp(strength, 0, 4) : 1,
             Emits = options.GetValueOrDefault("ns_enable_emission") == "True",
+            Hard = hard,
             Skin = options.GetValueOrDefault("ns_soft_diffuse_scatter_color_select") == "1500" && pmat.Textures.ContainsKey("_slt0"),
-            ScatterParam = Select("ns_sanda_sss_scatter_color_select"), TransmissionParam = Select("ns_transmission_color_select"),
+            ScatterParam = Select("ns_sanda_sss_scatter_color_select"), TransmissionParam = hard ? -1 : Select("ns_transmission_color_select"),
         };
     }
 

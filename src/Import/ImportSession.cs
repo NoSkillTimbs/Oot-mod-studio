@@ -309,6 +309,7 @@ public sealed class ImportSession
     });
 
     /// The game's skin weights are used: what the user set, else what the file looks like.
+    public bool HardShadows => _settings.HardShadows ?? Plan?.Materials.HardShadows == true;
     public bool GameWeights => _settings.GameWeights ?? (Plan is { } p && ImportPipeline.LooksLikeGameEdit(p));
 
     // ------------------------------------------------------------------ the built model

@@ -55,6 +55,15 @@ public sealed class FileShading
         return null;
     }
 
+    /// The pictures a cel-shaded game keeps beside its colours: where the shade falls (_ilm, also with the ink lines), the
+    /// colours in shade (_Sss, _shad_c). A photo-like model has neither. Without them a file doesn't say, and it counts as not.
+    /// <param name="file">the model: one with its colours inside may have the game's own pictures in a folder beside it</param>
+    public static bool IsCelShaded(IReadOnlyList<SourceMaterial> materials, string? file = null) => materials.Any(m => m.AlbedoFile is { } f && m.EmbeddedAlbedo == null && ColourWord(f) switch
+    {
+        "base" => Beside(f, "ilm") != null || Beside(f, "Sss") != null, "diff" => Beside(f, "shad_c") != null, _ => false,
+    }) || materials.Any(m => m.EmbeddedAlbedo != null) && Path.GetDirectoryName(file) is { Length: > 0 } at && new[] { "textures", "tex", Path.Combine("source", "tex"), Path.Combine("source", "textures") }.Select(d => Path.Combine(at, d))
+        .Any(d => Directory.Exists(d) && Directory.EnumerateFiles(d).Any(f => Regex.IsMatch(Path.GetFileNameWithoutExtension(f), "_(ilm|Sss|shad_c)$")));
+
     static string ColourWord(string file) => Regex.Match(Path.GetFileNameWithoutExtension(file), @"_([A-Za-z]+)[\d_]*$").Groups[1].Value.ToLowerInvariant();
 
     /// Per material what its colour picture has beside it; null where that is nothing.

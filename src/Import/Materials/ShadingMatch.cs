@@ -87,6 +87,14 @@ public static class ShadingMatch
     /// at 14.9 and the skin shader glowed it blood red. Dark skin (2%) stays skin.
     public static bool IsPink(Vector3 albedoLinear) => albedoLinear.X > albedoLinear.Z && albedoLinear.Z > albedoLinear.Y * 1.12f;
 
+    /// A colour people's skin has, pale to dark: orange in hue, neither grey nor vivid. <see cref="SkinDistance"/> takes white
+    /// and grey cloth for skin as well.
+    public static bool IsSkinTone(Vector3 albedoLinear)
+    {
+        var lab = Lab(albedoLinear); double chroma = Math.Sqrt(lab.Y * lab.Y + lab.Z * lab.Z), hue = Math.Atan2(lab.Z, lab.Y) * 180 / Math.PI;
+        return lab.X > 12 && chroma is > 7 and < 55 && hue is > 20 and < 85 && SkinDistance(albedoLinear) <= SkinColourLimit;
+    }
+
     /// The mean linear colour of an image's opaque texels (all texels when none is opaque).
     public static Vector3 MeanLinear(RgbaImage img)
     {

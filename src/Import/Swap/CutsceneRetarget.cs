@@ -219,6 +219,9 @@ public static class CutsceneRetarget
         public const float LidOut = CutsceneRetarget.LidOut;
         /// Out of the face, in the new head's rest frame (the nose says it; else the game's forward).
         public readonly Vector3 LidForward;
+        /// The brows of an import over its own forehead (<see cref="Rig.BrowFit"/>; null: none, or a swap), and the rest pose's axes in the head's rest frame.
+        public readonly Action<Vector3[], float[]>? Brows;
+        public readonly Matrix4x4 HeadRest, IntoHead;
         /// Frames of fitted clips that are done with, for the next clip: a set has hundreds of clips of hundreds of frames,
         /// and new ones for each were most of what an import threw away. Every bone of a frame is written before it is read.
         readonly System.Collections.Concurrent.ConcurrentBag<(Quaternion[] R, Vector3[] T)> _spare = [];
@@ -259,7 +262,7 @@ public static class CutsceneRetarget
                         for (int b = 0; b < n; b++) if (Face[b] && IsMouth(to.Bones[b].Name)) FaceScale[b] = MathF.Min(FaceScale[b], size);
                     Surface = new bool[n]; RestInHeadTo = new Vector3[n]; RestInHeadFrom = new Vector3[from.Bones.Count];
                     var tw = to.World(Pose.Bind(to)); var fw = from.World(Pose.Bind(from));
-                    Matrix4x4.Invert(tw[HeadTo], out var thi); Matrix4x4.Invert(fw[HeadFrom], out var fhi);
+                    Matrix4x4.Invert(tw[HeadTo], out var thi); HeadRest = tw[HeadTo]; IntoHead = thi; Matrix4x4.Invert(fw[HeadFrom], out var fhi);
                     for (int b = 0; b < n; b++)
                     {
                         RestInHeadTo[b] = Vector3.Transform(tw[b].Translation, thi);
@@ -282,6 +285,7 @@ public static class CutsceneRetarget
                     Lids = FaceUp != Vector3.Zero ? [.. lids] : [];
                     var ahead = Vector3.TransformNormal(Vector3.UnitZ, thi); ahead -= Vector3.Dot(ahead, FaceUp) * FaceUp;
                     if (FaceUp != Vector3.Zero && ahead.Length() > 1e-6f) LidForward = Vector3.Normalize(ahead);
+                    if (import && to.Meshes.Count > 0) Brows = Rig.BrowFit.RideOf(to);
                 }
             }
             Source = new int[n]; Correction = new Quaternion[n]; RestOffset = new Vector3[n]; Slide = new float[n]; Array.Fill(Slide, 1f);
@@ -472,6 +476,9 @@ public static class CutsceneRetarget
             ? moved + (map.MouthTall - 1) * Vector3.Dot(moved, map.FaceUp) * map.FaceUp : moved;
     }
 
+    /// Brows slide over the face, not into it (Link's sink back up to 0.35 cm under his brow ridge).
+    static Vector3 Slid(Map map, Vector3 offset) => map.FaceForward != Vector3.Zero ? offset - Vector3.Dot(offset, map.FaceForward) * map.FaceForward : offset;
+
     /// The foot-plant marks this clip drives that can follow the new ankles: (mark, ankle, old Root, new Root), new bones
     /// except the old Root. Only with the model at its own size and the marks hanging off Root in both skeletons.
     static List<(int Mark, int Ankle, int SourceRoot, int Root)> Feet(Map map, SkeletalClip clip)
@@ -555,6 +562,8 @@ public static class CutsceneRetarget
             if (driven[b]) turned.Add((b, turn));
         }
         bool positions = surface || feet.Count > 0;
+        var brows = !surface || map.Brows == null ? [] : Enumerable.Range(0, nt).Where(b => map.Surface[b] && driven[b] && to.Bones[b].Name.Contains("Eyebrow", StringComparison.Ordinal)).ToArray();
+        var forward = brows.Length > 0 ? new float[nt] : null; var slid = new Vector3[brows.Length > 0 ? nt : 0];
         var srcAnkle = feet.Select(_ => new Vector3[nf]).ToArray(); var dstAnkle = feet.Select(_ => new Vector3[nf]).ToArray();
         var rest = Pose.Bind(from); var p = new Pose(ns);
         for (int f = 0; f < nf; f++)
@@ -571,6 +580,11 @@ public static class CutsceneRetarget
                 int at01 = map.To.Bones[u].Name.EndsWith('L') ? 0 : 1; gaps[at01] = gap;
                 if (gap > 0 && gap + closing < 0) lidK[at01] = Math.Clamp(-gap / closing, 0, 1);
                 if (gap > 0) shut[at01] = Math.Clamp(-closing / gap, 0, 1);
+            }
+            if (forward != null)
+            {
+                foreach (int b in brows) slid[b] = Vector3.TransformNormal(Slid(map, SurfaceOffset(map, map.Source[b], b, sPos, sWorld)), map.HeadRest);
+                map.Brows!(slid, forward);
             }
             var (r, t) = map.Frame();
             for (int b = 0; b < nt; b++)
@@ -599,8 +613,11 @@ public static class CutsceneRetarget
                         var way = map.RestInHeadTo[ld] - map.RestInHeadTo[lu];
                         offset = c * (upper ? Map.UpperLidPart : 1 - Map.UpperLidPart) * ((upper ? way : -way) + Map.LidOut * gaps[lidSide] * map.LidForward);
                     }
-                    // brows slide over the face, not into it (Link's sink back up to 0.35 cm under his brow ridge)
-                    if (name.Contains("Eyebrow", StringComparison.Ordinal) && map.FaceForward != Vector3.Zero) offset -= Vector3.Dot(offset, map.FaceForward) * map.FaceForward;
+                    if (name.Contains("Eyebrow", StringComparison.Ordinal))
+                    {
+                        offset = Slid(map, offset);
+                        if (forward != null) offset += Vector3.TransformNormal(new(0, 0, forward[b]), map.IntoHead);
+                    }
                     var place = tPos[map.HeadTo] + Vector3.Transform(map.RestInHeadTo[b] + offset, headNow);
                     var world = Quaternion.Normalize(headNow * map.FaceRestTo[b]);
                     r[b] = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world);

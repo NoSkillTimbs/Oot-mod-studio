@@ -66,6 +66,7 @@ public sealed partial class ImportScreen : ImportWindow
     readonly ToggleField _gameWeights = new("Use the game's skin weights", false);
     readonly ToggleField _keepColors = new("Keep the file's vertex colours", false);
     readonly ToggleField _fileShading = new("Use the file's shading pictures", true);
+    readonly ToggleField _hardShadows = new("Hard shadows", false);
     readonly ToggleField _playAsColours = new(Import.Source.N64.PlayAsMod.OptionWords, false);
     // off by default: an N64 model keeps its own shape; on asks for the round-5 reshape onto Link's joints
     readonly ToggleField _n64Proportions = new(Import.Rig.RigFitter.Options.N64ProportionsWords, false);
@@ -158,6 +159,7 @@ public sealed partial class ImportScreen : ImportWindow
         Explain(_playAsColours, "Off: the outfit is green, red and blue for the three tunics, as in the game. On: the colours the Nintendo 64 mod chose for each tunic, where it sets one.");
         Explain(_n64Proportions, Import.Rig.RigFitter.Options.N64ProportionsHelp);
         Explain(_fileShading, "Ink lines, folds and roughness from pictures beside the model's colours, where it has some.");
+        Explain(_hardShadows, "Light turns to shade at a sharp edge, as in cartoon-style games. On by itself where the file has such a game's shading pictures. Cut-out and see-through parts stay soft.");
         Explain(_keepColors, "Off: the game's own colour masks are used (vertex colours here are skin, face and hair shading masks, and Blender adds plain white). On: keep colours you painted as masks on purpose.");
         // what only means something for a Nintendo 64 model shows for one (.zobj, ModLoader64 .pak, Ship of Harkinian
         // .o2r/.otr); those always use hip height (their units aren't a real size)
@@ -437,7 +439,7 @@ public sealed partial class ImportScreen : ImportWindow
         ShowQuality(plan);
         // an edit of the game's own model should keep the game's weights: its hair/cloth physics drives those bones
         _looksLikeGameEdit = ImportPipeline.LooksLikeGameEdit(plan);
-        _gameWeights.Checked = _session.GameWeights;
+        _gameWeights.Checked = _session.GameWeights; _hardShadows.Checked = _session.HardShadows; _hardShadows.Enabled = !plan.Materials.SameCharacter;
         ShowGameWeightsHelp();
 
         // preview: the built model (its skeleton, cloth bones and weights) with the resolved materials

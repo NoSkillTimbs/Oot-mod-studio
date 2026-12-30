@@ -27,6 +27,7 @@ public static class FittedPreview
                     colours[c] = new Vector3(BitConverter.ToSingle(v, 0), BitConverter.ToSingle(v, 4), BitConverter.ToSingle(v, 8));
             shading = shading with { ParamColours = colours };
         }
+        if (r.Slots.Any(s => s.Ramp?.IsStepped == true)) shading = shading with { Hard = true, TransmissionParam = -1 };
         var mat = new PreviewMaterial
         {
             Name = r.Name, Borrowed = r.Borrowed, AlphaTest = r.Transparency == Transparency.CutOut, AlphaRef = r.Cutoff, Translucent = r.Transparency == Transparency.SeeThrough,
@@ -41,6 +42,7 @@ public static class FittedPreview
                 SlotSource.Neutral => SlotName(i, generation, s.Sampler),
                 SlotSource.Normal => r.Normal != null ? SlotName(i, generation, s.Sampler) : null,
                 SlotSource.Shading => s.Picture != null ? SlotName(i, generation, s.Sampler) : null,
+                SlotSource.Ramp => s.Ramp != null ? SlotName(i, generation, s.Sampler) : null,
                 SlotSource.Emissive => r.Emissive != null ? SlotName(i, generation, s.Sampler) : null,
                 _ => r.ShowsBaseColour ? TextureName(i, generation) : null,
             };
@@ -125,6 +127,7 @@ public sealed class ImportTextures(MaterialPlan materials, ITextureSource? fallb
         if (slot?.Source == SlotSource.Emissive) return r.Emissive is { } glow ? Picture(glow, true) : null;
         if (slot?.Source == SlotSource.Normal) return r.Normal is { } slopes ? Picture(slopes, false) : null;
         if (slot?.Source == SlotSource.Shading) return slot.Picture is { } shade ? Picture(shade, false) : null;
+        if (slot?.Ramp is { } ramp) return new DecodedTexture(textureName, LightRamp.W, LightRamp.H, ramp.Pixels(), false, "RGBA8");
         if (slot?.Source != SlotSource.Neutral) return null;
         var (red, green, blue, alpha) = slot.Flat ?? MaterialResolver.NeutralPixel(slot.Neutral);
         var px = new byte[4 * 4 * 4];

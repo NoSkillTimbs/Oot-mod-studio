@@ -186,6 +186,7 @@ public sealed class BfresBuilder
     internal static byte[] MakeTexture(Materials.TextureWrite tw, Func<string, byte[]?>? readGame, List<string> warnings)
     {
         if (TryCopy(tw, readGame, warnings) is { } copied) return copied;
+        if (tw.Ramp != null) return tw.Ramp.Bntx(tw.Name);
         if (tw.Image != null) return Encode(tw, 0).Bntx;
         // an averaged map (Materials.NeutralMap.Average) carries its own value
         var (r, g, b, a) = tw.Flat ?? Materials.MaterialResolver.NeutralPixel(tw.Neutral ?? Materials.NeutralMap.Grey);

@@ -63,6 +63,9 @@ public static class BntxBuilder
         return BuildRaw(name, width, height, srgb ? 0x2F06u : 0x2F01u, 5, 5, 16, mips.ToArray(), channels);
     }
 
+    /// Colours as half floats (R16G16B16A16), for what goes beyond white: one level, as they are.
+    public static byte[] BuildHalfFloats(string name, int width, int height, byte[] texels) => BuildRaw(name, width, height, 0x1505, 1, 1, 8, [texels], [R, G, B, A]);
+
     /// Writes the file from linear (not yet swizzled) block data per mip.
     public static byte[] BuildRaw(string name, int width, int height, uint format, int blockW, int blockH, int bpb, byte[][] linearMips, byte[] channels)
     {
