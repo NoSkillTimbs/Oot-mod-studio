@@ -422,7 +422,7 @@ public static class MaterialResolver
         r.Normal = normal; r.Slots[slot] = new SlotPlan { Sampler = "_n0", Source = SlotSource.Normal };
     }
 
-    /// The file's ink lines go into its colours, its folds and roughness where the material would get a flat map. Decided
+    /// The file's ink lines and painted shadow go into its colours, its folds and roughness where the material would get a flat map. Decided
     /// after everything else: a line must not change which game material the colours pick. Eyes keep their look, and hair
     /// its shine.
     static void CarryShading(ResolvedMaterial r, FileShading file, GameMaterial borrowed, List<string> notes)
@@ -430,6 +430,8 @@ public static class MaterialResolver
         if (r.UseGameMaterial || r.BaseFrom != BaseColourSource.FileImage || r.BaseColourGameTexture != null || Preview.EyeLayers.IsEyeName(borrowed.Name)) return;
         var used = new List<string>(); void Put(int slot, RgbaImage picture) => r.Slots[slot] = new SlotPlan { Sampler = r.Slots[slot].Sampler, Source = SlotSource.Shading, Picture = picture };
         foreach (var (lines, name) in file.Lines) { r.BaseColour = FileShading.Into(r.BaseColour, lines, FileShading.LineStrength); used.Add($"lines from {name}"); }
+        // the occlusion slot stays white then: the shadow would be there twice
+        if (file.Shadow is { } shadow) { r.BaseColour = FileShading.Into(r.BaseColour, shadow.Picture, FileShading.ShadowStrength); used.Add($"painted shadow from {shadow.File} (in its colours)"); }
         if (file.Folds is { } folds)
         {
             int slot = r.Slots.FindIndex(s => s.Sampler.StartsWith("_ao", StringComparison.Ordinal) && s.Source == SlotSource.Neutral && s.Neutral == NeutralMap.White);

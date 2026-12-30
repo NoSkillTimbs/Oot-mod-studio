@@ -12,6 +12,9 @@ public sealed class FileShading
     public List<(RgbaImage Picture, string File)> Lines { get; } = [];
     /// Ambient occlusion on the first UVs, brightest places white, no darker on average than the game's own.
     public (RgbaImage Picture, string File)? Folds { get; private set; }
+    /// A cel-shaded game's painted shadow, where its "occlusion" is one: 255 = in the light, 0 = one step darker. In the game's
+    /// occlusion slot it would be next to black, so it goes into the colours.
+    public (RgbaImage Picture, string File)? Shadow { get; private set; }
     /// Roughness as the file has it, with its mean over the parts; the resolver moves it to the game map's level.
     public (RgbaImage Picture, string File, float Mean)? Rough { get; private set; }
     /// Found beside the colours and not used, with the reason.
@@ -21,6 +24,10 @@ public sealed class FileShading
     public const float LineStrength = 0.7f;
     /// Folds that go into the colours, on a game material without a place for them: at most this much darker.
     public const float FoldStrength = 0.35f;
+    /// How much darker a painted shadow makes the colour under it: the step a cel-shaded game draws, not the dark of a crevice.
+    public const float ShadowStrength = 0.3f;
+    // a painted shadow is black or white: this little of what the model shows lies between, and this much on each side
+    const double MostBetween = 0.08, LeastSide = 0.2; const int Black = 32, White = 224;
     // the mean of the game's occlusion maps for cloth, leather and skin is 100-208 (measured on both Links); a darker one makes the whole figure dull
     const float FoldMean = 150;
     const int MapTexels = 1024 * 1024;   // the game's own are 256-768 a side
@@ -71,15 +78,17 @@ public sealed class FileShading
     {
         load ??= f => ImageFiles.Load(f, out _);
         var pictures = new Dictionary<string, RgbaImage?>(StringComparer.OrdinalIgnoreCase); RgbaImage? Load(string f) => pictures.TryGetValue(f, out var p) ? p : pictures[f] = load(f);
-        return [.. materials.Select((sm, i) => sm.AlbedoFile == null || sm.EmbeddedAlbedo != null || sm.GameTexture != null || sm.NoSheet ? null : One(sm.AlbedoFile, [.. parts.Where(p => p.Material == i && p.Uv0.Length == p.VertexCount)], Load))];
+        return [.. materials.Select((sm, i) => sm.AlbedoFile == null || sm.EmbeddedAlbedo != null || sm.GameTexture != null || sm.NoSheet ? null : One(sm.AlbedoFile, [.. parts.Where(p => p.Material == i && p.Uv0.Length == p.VertexCount)], () => Sharing(sm.AlbedoFile), Load))];
+        List<MeshData> Sharing(string colours) => [.. parts.Where(p => p.Uv0.Length == p.VertexCount && p.Material >= 0 && p.Material < materials.Count && string.Equals(materials[p.Material].AlbedoFile, colours, StringComparison.OrdinalIgnoreCase))];
     }
 
-    static FileShading? One(string colours, List<MeshData> parts, Func<string, RgbaImage?> load)
+    /// <param name="sharing">every part with these colours, whatever its material: one picture is of one kind</param>
+    static FileShading? One(string colours, List<MeshData> parts, Func<List<MeshData>> sharing, Func<string, RgbaImage?> load)
     {
         var res = new FileShading(); string word = ColourWord(colours); if (parts.Count == 0) return null;
         foreach (var k in Kinds)
         {
-            if (!k.Colours.Contains(word) || k.Use == Use.Folds && res.Folds != null || Beside(colours, k.Word) is not { } file) continue;
+            if (!k.Colours.Contains(word) || k.Use == Use.Folds && (res.Folds ?? res.Shadow) != null || Beside(colours, k.Word) is not { } file) continue;
             string name = Path.GetFileName(file); void Not(string why) => res.Unused.Add($"{name} ({why})");
             if (k.Use == Use.None) { Not(k.Why); continue; }
             // sixteen expressions of one face on a sheet, their one shadow laid out for another size: a hard edge across the forehead
@@ -95,14 +104,16 @@ public sealed class FileShading
             var (mean, low, high) = Levels(grey, parts);
             if (k.Use is Use.Lines or Use.Detail)
             {
-                if (low > 230 && mean > 254.5f) Not("no lines in it where the model shows it"); else if (high < 128) Not("dark all over, so no lines"); else res.Lines.Add((grey, name));
+                // a line runs along the triangles' edges, past the few places looked at on each: closer before it is said to have none
+                if (low > 230 && mean > 254.5f && Levels(grey, parts, close: true).Mean > 254.5f) Not("no lines in it where the model shows it"); else if (high < 128) Not("dark all over, so no lines"); else res.Lines.Add((grey, name));
             }
             else if (high - low < 8) Not("the same all over");
             else if (k.Use == Use.Rough) res.Rough = (grey, name, mean);
             else if (high < 40) Not("dark all over");
+            else if (k.Word == "ao" && IsPaintedShadow(Spread(grey, sharing()))) res.Shadow = (grey, name);
             else res.Folds = (Lift(grey, mean, high), name);
         }
-        return res.Lines.Count > 0 || res.Folds != null || res.Rough != null || res.Unused.Count > 0 ? res : null;
+        return res.Lines.Count > 0 || res.Folds != null || res.Shadow != null || res.Rough != null || res.Unused.Count > 0 ? res : null;
     }
 
     /// The brightest places white, then lightened evenly until the mean is one the game's own maps have.
@@ -148,21 +159,47 @@ public sealed class FileShading
     }
 
     /// Mean, 5 % and 95 % value over the parts' surface: what lies unused in a picture (black between the pieces) says nothing.
-    static (float Mean, float Low, float High) Levels(RgbaImage grey, List<MeshData> parts)
+    static (float Mean, float Low, float High) Levels(RgbaImage grey, List<MeshData> parts, bool close = false)
     {
-        // closer together on a model of few big triangles, whose lines would fall between them
-        var at = new double[256]; int k = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(4000f / Math.Max(1, parts.Sum(p => p.Indices.Length / 3)))), 2, 40);
-        var places = Enumerable.Range(0, k).SelectMany(i => Enumerable.Range(0, k - i).Select(j => ((i + 1 / 3f) / k, (j + 1 / 3f) / k))).ToArray();
-        foreach (var m in parts)
-            for (int t = 0; t + 2 < m.Indices.Length; t += 3)
-            {
-                uint a = m.Indices[t], b = m.Indices[t + 1], c = m.Indices[t + 2]; float area = Vector3.Cross(m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]).Length();
-                foreach (var (u, v) in places) { var uv = m.Uv0[a] * (1 - u - v) + m.Uv0[b] * u + m.Uv0[c] * v; if (float.IsFinite(uv.X + uv.Y)) at[(int)At(grey, uv.X, uv.Y, 0)] += area; }
-            }
-        double all = at.Sum(); if (all <= 0) return (255, 255, 255);
+        var at = Spread(grey, parts, close); double all = at.Sum(); if (all <= 0) return (255, 255, 255);
         float Share(double s) { double sum = 0; for (int i = 0; i < 256; i++) if ((sum += at[i]) >= s * all) return i; return 255; }
         return ((float)(at.Select((n, i) => n * i).Sum() / all), Share(0.05), Share(0.95));
     }
+
+    /// Black and white with next to nothing between: a shadow painted with a hard edge. Occlusion fades.
+    static bool IsPaintedShadow(double[] at)
+    {
+        double all = at.Sum(), dark = at.Take(Black).Sum(), light = at.Skip(White).Sum();
+        return all > 0 && dark >= LeastSide * all && light >= LeastSide * all && all - dark - light <= MostBetween * all;
+    }
+
+    /// How much of the parts' surface has each of the 256 values.
+    /// <param name="close">as many places per triangle as its size in the picture asks for: thin lines are met too</param>
+    static double[] Spread(RgbaImage grey, List<MeshData> parts, bool close = false)
+    {
+        // closer together on a model of few big triangles, whose lines would fall between them
+        var at = new double[256]; int k = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(4000f / Math.Max(1, parts.Sum(p => p.Indices.Length / 3)))), 2, 40);
+        var grids = new (float U, float V)[Closest + 1][]; (float U, float V)[] Places(int n) => grids[n] ??= [.. Enumerable.Range(0, n).SelectMany(i => Enumerable.Range(0, n - i).Select(j => ((i + 1 / 3f) / n, (j + 1 / 3f) / n)))];
+        // close: every second texel along the longest edge
+        var size = new Vector2(grey.W, grey.H);
+        float Side(MeshData m, int t)
+        {
+            Vector2 a = m.Uv0[m.Indices[t]] * size, b = m.Uv0[m.Indices[t + 1]] * size, c = m.Uv0[m.Indices[t + 2]] * size;
+            float edge = MathF.Max(Vector2.Distance(a, b), MathF.Max(Vector2.Distance(b, c), Vector2.Distance(c, a))); return float.IsFinite(edge) ? Math.Clamp(edge / 2, 8, Closest) : 8;
+        }
+        // all of them fewer where that would take long
+        double places = 0; if (close) foreach (var m in parts) for (int t = 0; t + 2 < m.Indices.Length; t += 3) { float s = Side(m, t); places += s * (s + 1) / 2; }
+        float less = (float)Math.Min(1, Math.Sqrt(MostPlaces / Math.Max(1, places)));
+        foreach (var m in parts)
+            for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+            {
+                uint a = m.Indices[t], b = m.Indices[t + 1], c = m.Indices[t + 2]; double area = Vector3.Cross(m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]).Length();
+                var at3 = Places(close ? Math.Max(2, (int)(Side(m, t) * less)) : k); if (close) area /= at3.Length;
+                foreach (var (u, v) in at3) { var uv = m.Uv0[a] * (1 - u - v) + m.Uv0[b] * u + m.Uv0[c] * v; if (float.IsFinite(uv.X + uv.Y)) at[(int)At(grey, uv.X, uv.Y, 0)] += area; }
+            }
+        return at;
+    }
+    const int Closest = 64; const double MostPlaces = 4_000_000;   // about a tenth of a second
 
     /// A picture on the second UVs drawn onto the first ones. Where several places of the model share a texel (mirrored
     /// halves), the lightest counts: a shadow only where all of them have it. Null: no second UVs, or too much of it would
