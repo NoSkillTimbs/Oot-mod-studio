@@ -43,6 +43,9 @@ public sealed class ReduceOptions
     public bool CollapseAlongSeams { get; set; } = true;
     /// How strongly a change of skin weights is penalised (keeps joints dense so they still bend well). 0 = geometry only.
     public float SkinWeight { get; set; } = 1f;
+    /// How much of that counts at a vertex in the near level; null = all of it, everywhere. In the distant levels it always does: their
+    /// triangles are long enough that a knee under them would come through.
+    public Func<MeshData, int, float>? Bends { get; set; }
     /// How much more an error counts at a vertex, and how strongly a turn of the surface's own direction is penalised there
     /// (keeps the rims of nostrils and lips dense, which lie too close together for the distance alone to tell them apart).
     /// Asked with the vertex and the index of the mesh it came from; (1, 0) = as it is, null = everywhere.
@@ -172,7 +175,7 @@ public static class MeshReducer
         // Distant LODs: open borders may be simplified along themselves too (a neckline a few pixels tall doesn't need
         // every vertex), otherwise long locked borders stop the chain well above the vanilla LOD sizes. Every part keeps
         // its share and the surface moves no further than a ceiling: a level that can't be had for that has more triangles.
-        var far = o.With(b => { if (o.Borders == BorderMode.Auto) b.Borders = BorderMode.Simplify; b.KeepShares = true; });
+        var far = o.With(b => { if (o.Borders == BorderMode.Auto) b.Borders = BorderMode.Simplify; b.KeepShares = true; b.Bends = null; });
         // what each mesh has at level 0: the shares are of that, or a mesh would lose a quarter more at every level
         var whole = new int[meshes.Count];
         for (int t = 0; t < lod0.TriangleCount; t++) whole[g0[lod0.Indices[t * 3]]]++;
@@ -598,7 +601,7 @@ public static class MeshReducer
             double e = q.Eval(P[t]) / Math.Max(q.W, 1e-30);
             if (skinned && o.SkinWeight > 0)
             {
-                float d = WeightDiff(m, v, t);
+                float d = WeightDiff(m, v, t); if (o.Bends != null) d *= o.Bends(m, v);
                 if (d > 0) e += o.SkinWeight * d * 0.5 * Vector3.DistanceSquared(P[v], P[t]);
             }
             if (more && rims != null) e = rims[v].Counts * (e + rims[v].Turn * (1 - Math.Clamp(Vector3.Dot(m.Normals[v], m.Normals[t]), -1, 1)) * 0.5 * Vector3.DistanceSquared(P[v], P[t]));
@@ -645,19 +648,6 @@ public static class MeshReducer
                 w = wedge[w];
                 if (w == v) return false;
             }
-        }
-
-        // the shares of a triangle's corners at its nearest point (Ericson, Real-Time Collision Detection 5.1.5)
-        static Vector3 Nearest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
-        {
-            Vector3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
-            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap); if (d1 <= 0 && d2 <= 0) return Vector3.UnitX;
-            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp); if (d3 >= 0 && d4 <= d3) return Vector3.UnitY;
-            float vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { float s = d1 / (d1 - d3); return new(1 - s, s, 0); }
-            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp); if (d6 >= 0 && d5 <= d6) return Vector3.UnitZ;
-            float vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { float s = d2 / (d2 - d6); return new(1 - s, 0, s); }
-            float va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { float s = (d4 - d3) / (d4 - d3 + (d5 - d6)); return new(0, 1 - s, s); }
-            float all = va + vb + vc; return new(va / all, vb / all, vc / all);
         }
 
         bool Flips(int v, int t)
@@ -742,6 +732,19 @@ public static class MeshReducer
         var fill = new int[nv];
         Array.Copy(offset, fill, nv);
         for (int i = 0; i < triCount * 3; i++) tris[fill[ib[i]]++] = i / 3;
+    }
+
+    /// The shares of a triangle's corners at its nearest point (Ericson, Real-Time Collision Detection 5.1.5)
+    internal static Vector3 Nearest(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+        float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap); if (d1 <= 0 && d2 <= 0) return Vector3.UnitX;
+        float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp); if (d3 >= 0 && d4 <= d3) return Vector3.UnitY;
+        float vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { float s = d1 / (d1 - d3); return new(1 - s, s, 0); }
+        float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp); if (d6 >= 0 && d5 <= d6) return Vector3.UnitZ;
+        float vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { float s = d2 / (d2 - d6); return new(1 - s, 0, s); }
+        float va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { float s = (d4 - d3) / (d4 - d3 + (d5 - d6)); return new(0, 1 - s, s); }
+        float all = va + vb + vc; return new(va / all, vb / all, vc / all);
     }
 
     static float WeightDiff(MeshData m, int a, int b)

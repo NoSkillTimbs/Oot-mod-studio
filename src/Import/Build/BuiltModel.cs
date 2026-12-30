@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Numerics;
 using OotModStudio.Import.Check;
 using OotModStudio.Import.Mesh;
 using OotModStudio.Import.Physics;
@@ -28,6 +29,8 @@ public sealed class BuiltModel
     public required PreviewModel Skeleton { get; init; }
     /// The parts with their final weights (indices into <see cref="Skeleton"/>), in the fitted parts' order.
     public required IReadOnlyList<MeshData> Parts { get; init; }
+    /// Where the skirt is that goes with the legs by its weights (<see cref="SkirtFollow"/>); null without one.
+    public IReadOnlySet<Vector3>? LegSkirt { get; private init; }
     /// Her cloth physics comes along (her cloth file is written at Build).
     public bool HasCloth => _clothBytes != null;
     /// The game's own skin weights were copied onto the parts ("Use the game's skin weights").
@@ -213,6 +216,25 @@ public sealed class BuiltModel
             }
         }
 
+        HashSet<Vector3>? skirted = null;
+        // 4b3a2. a skirt no cloth moves goes with the legs by its weights: only the player has one for it, and not every skirt goes on it
+        if (cloth == null && skirt == null && plan.ClipsBaked && plan.Item == null && !plan.Source.FromN64)
+            try
+            {
+                if (SkirtFollow.Fabric(plan, merge, hair?.Strands.SelectMany(s => s.Of.Keys).ToHashSet() ?? [], parts, out _) is { } fabric
+                    && SkirtFollow.Follow(parts, fabric, merge.ToPreview(plan.TargetName), SkirtFollow.Poses(studio, plan.RomfsPath, plan.Target)) is { } f)
+                {
+                    if (f.Parts != null)
+                    {
+                        parts = f.Parts;
+                        skirted = [.. parts.SelectMany((m, i) => fabric[i] is { } o ? m.Positions.Where((_, v) => o[v] > 0.01f) : [])];
+                        notes.Add(FormattableString.Invariant($"skirt: it goes with the legs now; they came through it over {f.Before.Mean * 100:0.0} % of what it covers, now {f.After.Mean * 100:0.0} % (at worst {f.Before.Most * 100:0} %, now {f.After.Most * 100:0})"));
+                    }
+                    if (Check.DressCheck.Say(f.After.Moves) is { } said) (said.Often ? warnings : notes).Add(said.Text);
+                }
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { warnings.Add($"The skirt couldn't be looked at in motion ({e.Message}); its weights stay as they are."); }
+
         // 4b3b. hands that tear when the character's clips close them: the weights shared softer across the places that do
         if (cloth == null && plan.ClipsBaked && !plan.Source.FromN64)
             try
@@ -268,7 +290,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news,
+            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news, LegSkirt = skirted,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;

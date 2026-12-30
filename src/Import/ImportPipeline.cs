@@ -1071,6 +1071,8 @@ public static class ImportPipeline
         // the distant levels may move the surface by a share of the whole figure's size, and an error on the head (the face:
         // nose, mouth, eyes) counts more there than one on the clothes, also when the figure is one mesh; hair is left out
         var plain = new ReduceOptions { FigureSize = MeshReducer.Diagonal(meshes) };
+        // a skirt that goes with the legs changes its weights all over, and evenly: no joint to keep corners for, and its lining lost others than the cloth
+        if (built.LegSkirt is { } skirt) plain.Bends = (m, v) => skirt.Contains(m.Positions[v]) ? 0 : 1;
         var faceFirst = plain.With(x => x.Importance = (m, v) => HeadShare(m, v, onHead) > 0.5f ? HeadCounts : 1);
         // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
         var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios, plain)) : null;
@@ -1084,6 +1086,8 @@ public static class ImportPipeline
                                     && Materials.MaterialResolver.RoleOf(r.Name) is not (Materials.MaterialResolver.Role.Mouth or Materials.MaterialResolver.Role.Teeth)).ToArray();
         var bodyFirst = faceFirst.With(x => { x.Head = (m, t) => HeadTriangle(m, t, onHead); x.HeadTriangles = due.Head; if (skin.Contains(true)) x.Rims = (m, v, of) => (skin[of] || worn[of]) && HeadShare(m, v, onHead) > 0.5f ? (FaceCounts, skin[of] ? FaceTurns : 0) : (1, 0); });
         var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, bodyFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
+        // a hem's rim outlives the row beside it, and its corners shaded whole panels
+        if (!RigFitter.IsGameModel(plan.Source) && Mesh.TurnedNormals.Mend(body, lods, (m, v) => HeadShare(m, v, onHead) > 0.5f) is > 0 and var turned) nameNotes.Add($"shading: {turned:N0} corners of the reduced levels look where their surface does again");
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
         tReduce.Dispose();

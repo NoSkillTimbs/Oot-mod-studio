@@ -186,6 +186,9 @@ public static class DressCheck
         return Say(Run(model, cloths, Clips(player, game), leftOut, rule: asBefore ? null : Rule(pack, player, model, cloths), asBefore: asBefore));
     }
 
+    /// The player whose model file this is; null: another character's.
+    internal static string? Player(string modelRomfs) => new[] { "Player_Adult", "Player_Child" }.FirstOrDefault(p => modelRomfs == Mods.ResourcePaths.Model(p, p));
+
     /// Link's clip for each move (the first of its names he has); a move he has no clip for is left out.
     public static List<(Move Move, SkeletalClip Clip)> Clips(string player, Func<string, byte[]?> game)
     {

@@ -18,6 +18,10 @@ public static class DressChoice
     /// One number for a skirt: the legs shown on average, and an eighth of the worst frame.
     static double Score(IReadOnlyList<DressCheck.Shown> r) => r.Sum(x => Weight(x.Move.Name) * (x.Mean + x.Worst / 8));
 
+    /// Whether a skirt shows more of the legs than the yardstick in an everyday move, or much more in any (the same moves in the same order).
+    internal static bool Worse(IReadOnlyList<DressCheck.Shown> r, IReadOnlyList<DressCheck.Shown> yard) =>
+        r.Zip(yard).Any(x => x.First.Mean > x.Second.Mean + (x.First.Move.Name is "idle" or "walk" or "run" or "fall" ? 2 : 15));
+
     static readonly ConcurrentDictionary<string, PlayerDress.Settings?> Kept = new(StringComparer.Ordinal);
 
     /// The limits for the swap's cloth file, or null (<see cref="PlayerDress.Default"/>): a young character, no long skirt,
@@ -48,7 +52,7 @@ public static class DressChoice
             var r = DressCheck.Run(turned, [new GameCloth(tuned)], moves, leftOut, asBefore: true);
             if (r.Count == 0) return null;
             yard ??= r;
-            if (r.Zip(yard).Any(x => x.First.Mean > x.Second.Mean + (x.First.Move.Name is "idle" or "walk" or "run" or "fall" ? 2 : 15))) continue;
+            if (Worse(r, yard)) continue;
             if (Score(r) is var s && s < least) (best, least) = (set, s);
         }
         return best;
