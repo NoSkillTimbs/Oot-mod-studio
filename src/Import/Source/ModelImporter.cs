@@ -288,7 +288,7 @@ public static class ModelImporter
 
         // ------------------------------------------------------------------ materials
         var tMats = ImportTimer.Time("read/materials + texture files");
-        var texIndex = new TextureFinder(gltf && !BlendConverter.IsBlend(model.File) ? model.File : file, model.Warnings); var stoodIn = new HashSet<int>(); var mirrored = new Dictionary<int, (bool U, bool V)>(); var daeMirrors = ext == ".dae" ? DaeMirrors(file) : [];
+        var texIndex = new TextureFinder(gltf && !BlendConverter.IsBlend(model.File) ? model.File : file, model.Warnings); var stoodIn = new HashSet<int>(); var eyes = new Dictionary<int, EyeWhites.Pair>(); var mirrored = new Dictionary<int, (bool U, bool V)>(); var daeMirrors = ext == ".dae" ? DaeMirrors(file) : [];
         var gltfAlpha = ext is ".glb" or ".gltf" ? GltfAlphaModes(file) : [];
         // an embedded image is decoded once, however many materials use it (the normal map check decoded it too)
         var embedded = new Dictionary<string, (int W, int H, byte[] Rgba)?>(StringComparer.Ordinal);
@@ -383,6 +383,7 @@ public static class ModelImporter
             if (ownFiles && bare) SharedFace.Fill(sm, own);
             if (bare && !sm.NoSheet && texIndex.NotBeside(own) is { } lost)
                 model.Warnings.Add($"{sm.Name}: its picture {lost.Name} " + (lost.Late ? LostLate : LostHere));
+            if (texIndex.EyeOf(own, sm.AlbedoFile) is { } eye) eyes[model.Materials.Count] = eye;
             model.Materials.Add(sm);
         }
         if (model.Materials.Count == 0) model.Materials.Add(new SourceMaterial { Name = "default" });
@@ -473,6 +474,7 @@ public static class ModelImporter
         progress?.Report((1, "Done"));
         // (material colours, tints and transparency are decided by the material resolver: src/Import/Materials)
         MaterialLinks.Untile(model, tiles);
+        EyeWhites.Apply(model, eyes);
         if (texIndex.AnyStoodIn) MarkLayers.Apply(model, texIndex.MarkSheet(), stoodIn);
         model.Checks.AddRange(Check.ImportCheck.Source(model));
         model.Checks.Add(Check.ImportCheck.Placed(torn));
@@ -1181,6 +1183,22 @@ public static class ModelImporter
                 return [.. lines.Where(l => l.StartsWith("Other[", StringComparison.Ordinal) && l.IndexOf('=') > 0).Select(l => l[(l.IndexOf('=') + 1)..].Trim()).Where(n => n.EndsWith("_Eye_C", StringComparison.OrdinalIgnoreCase)).Take(1)];
             var blend = System.Text.RegularExpressions.Regex.Replace(name, "_b[rb]$", "_C", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return blend == name ? [name] : [blend, name];
+        }
+
+        /// An eye whose file names one picture under another: the white its game's characters share, and its own iris.
+        public EyeWhites.Pair? EyeOf(string material, string? colours)
+        {
+            if (colours == null || !EyeWhites.IsEye(material)) return null;
+            try
+            {
+                if (Written(material) is not { } lines || Line(lines, "Diffuse=") is not { } white || !EyeWhites.IsEye(white)) return null;
+                string? File(string n) => Index().TryGetValue(n.ToLowerInvariant(), out var l) && l.Count > 0 ? l.OrderBy(x => x.Length).First() : null;
+                static bool Is(string file, string n) => Path.GetFileNameWithoutExtension(file).Equals(n, StringComparison.OrdinalIgnoreCase);
+                var own = lines.Where(l => l.StartsWith("Other[", StringComparison.Ordinal) && l.IndexOf('=') > 0).Select(l => l[(l.IndexOf('=') + 1)..].Trim()).Where(n => n != white && EyeWhites.IsEye(n) && ColourWords.Contains(n[(n.LastIndexOf('_') + 1)..].ToLowerInvariant())).ToList();
+                var iris = own.Any(n => Is(colours, n)) ? colours : Is(colours, white) ? own.Select(File).FirstOrDefault(f => f != null) : null;
+                return iris == null ? null : new(white, File(white), iris);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
         }
 
         /// The lines of the file that says what a material wears; null when there is none.

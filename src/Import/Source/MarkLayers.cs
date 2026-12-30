@@ -93,7 +93,7 @@ static class MarkLayers
     }
 
     /// The triangles of each piece of the mesh that hangs together.
-    static List<List<int>> Islands(MeshData m)
+    internal static List<List<int>> Islands(MeshData m)
     {
         var at = new Dictionary<Vector3, int>(); var id = m.Positions.Select(p => at.TryGetValue(p, out int i) ? i : at[p] = at.Count).ToArray();
         var up = Enumerable.Range(0, at.Count).ToArray(); int Root(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }

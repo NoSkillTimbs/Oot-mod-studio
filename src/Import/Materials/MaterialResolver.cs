@@ -242,7 +242,7 @@ public static class MaterialResolver
         bool onOneBone = meshes.Count > 0 && meshes.All(m => HangsOnOneBone(m) && input.Bending?.Contains(m.Name) != true);
         // two eyeballs on two eye bones: the game's own one-bone material of this name is right for them, no other one is
         bool ownStands = meshes.Count > 0 && meshes.All(m => StandsOnItsOwn(m, sm.Name, input.Target) && input.Bending?.Contains(m.Name) != true);
-        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes);
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes, made == null && IsBareHead(input, mi, baseImg));
         bool picked = false;
         if (fix?.Material is { } wanted && input.Target.FirstOrDefault(t => t.Name == wanted) is { } choice)
         {
@@ -650,6 +650,22 @@ public static class MaterialResolver
         return bone >= 0;
     }
 
+    /// Beyond this <see cref="ShadingMatch.SkinDistance"/> a picture on a "head" is something else: measured on 40 downloads, faces have
+    /// 0.5 to 8.2 (the darkest skin), hats, helmets and headgear 10 to 22.
+    const double HeadColourLimit = 9;
+
+    /// "Head" says where a part is, not what it is made of: a face, a helmet, an animal's fur. It is a face drawn like the neck and
+    /// arms beside it when its picture is skin-coloured, the figure has eyes, no other part is the face (this one is
+    /// headgear then), and neither head nor body is covered in fur (a fur trim on clothes says nothing).
+    static bool IsBareHead(ResolveInput input, int mi, RgbaImage picture)
+    {
+        string name = input.Materials[mi].Name;
+        if (RoleOf(name) != Role.None || !System.Text.RegularExpressions.Regex.IsMatch(name, @"(^|[_\-. \d])head(_?\d+|[_\-. ]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+        var worn = input.Parts.Select(p => p.Material).Distinct().Where(i => i != mi && i >= 0 && i < input.Materials.Count).Select(i => input.Materials[i].Name).ToList();
+        if (!worn.Any(n => RoleOf(n) is Role.Eye) || worn.Any(n => RoleOf(n) is Role.Face || System.Text.RegularExpressions.Regex.IsMatch(n, "(head|face|body|skin).*fur|fur.*(head|face|body|skin)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))) return false;
+        var colour = ShadingMatch.MeanLinear(picture); return ShadingMatch.SkinDistance(colour) <= HeadColourLimit && !ShadingMatch.IsPink(colour);
+    }
+
     static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// The part can be drawn with the game's one-bone material of its own name: it hangs on one bone, or it is separate stiff
@@ -742,8 +758,9 @@ public static class MaterialResolver
     /// <param name="colour">the part's base colour (linear mean), when known: a skin role that comes only from the part's
     /// name ("Body", "Forearm": an N64 limb holds its clothes too) needs a skin-coloured image, see <see cref="ShadingMatch.SkinDistance"/></param>
     /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too when the name asks for them</param>
+    /// <param name="bareHead">the part is a head whose face is skin (<see cref="IsBareHead"/>)</param>
     /// <param name="ownStands">the one-bone material of the part's own name is fine too (<see cref="StandsOnItsOwn"/>)</param>
-    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false)
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false, bool bareHead = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
         // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
@@ -765,7 +782,7 @@ public static class MaterialResolver
         var exact = same.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
         if (exact != null) return (exact, "same name");
         if (madeFrom != null && same.FirstOrDefault(t => string.Equals(t.Name, madeFrom, StringComparison.OrdinalIgnoreCase)) is { } mf) return (mf, "same name as the made-from material");
-        var role = RoleFor(name, madeFrom, parts);
+        var role = bareHead ? Role.Skin : RoleFor(name, madeFrom, parts);
         // a skin shader scatters its light through a skin LUT and glows blood red: on a green tunic or an orange gi
         // (whose part is named "Body" or "Forearm") that tints the cloth. Skin only when the image is a colour some skin in
         // the game has (human, Zora, Goron); the material's own name or the made-from's still decide alone.

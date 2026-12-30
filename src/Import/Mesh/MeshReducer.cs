@@ -43,6 +43,11 @@ public sealed class ReduceOptions
     public bool CollapseAlongSeams { get; set; } = true;
     /// How strongly a change of skin weights is penalised (keeps joints dense so they still bend well). 0 = geometry only.
     public float SkinWeight { get; set; } = 1f;
+    /// How much more an error counts at a vertex, and how strongly a turn of the surface's own direction is penalised there
+    /// (keeps the rims of nostrils and lips dense, which lie too close together for the distance alone to tell them apart).
+    /// Asked with the vertex and the index of the mesh it came from; (1, 0) = as it is, null = everywhere.
+    /// Beside a skin, each of a few hundred lash cards is a small part of its own and keeps its triangles before the skin does.
+    public Func<MeshData, int, int, (float Counts, float Turn)>? Rims { get; set; }
     /// Weight of the constraint planes that keep seams and borders straight.
     public float SeamWeight { get; set; } = 4f;
     /// Stop early when the next collapse would move the surface by more than this fraction of the bounding-box diagonal.
@@ -356,6 +361,8 @@ public static class MeshReducer
         float[]? counts = null;
         if (o.Importance is { } importance) { counts = new float[nv]; for (int v = 0; v < nv; v++) counts[v] = importance(m, v); }
         bool skinned = m.Weights.Length == nv * MeshData.MaxInfluences && m.BoneIndices.Length == nv * MeshData.MaxInfluences;
+        (float Counts, float Turn)[]? rims = null;
+        if (o.Rims is { } rim && m.Normals.Length == nv) { rims = new (float, float)[nv]; for (int v = 0; v < nv; v++) rims[v] = rim(m, v, group == null ? 0 : group[weldSource[v]]); }
         var collapse = new int[nv];
         for (int v = 0; v < nv; v++) collapse[v] = v;
         var locked = new bool[nv];
@@ -458,10 +465,12 @@ public static class MeshReducer
             {
                 int c = order[oi];
                 float err = keys[oi];
-                if (err > maxErr) break;
+                // what counts more goes later, but may move no less far for it: the ceiling is on the error itself
+                if (err > maxErr && rims == null) break;
                 if (err > errorGoal && applied > 0) break;
                 if (removed >= triGoal) break;
                 int v = candV[c], t = candT[c];
+                if (rims != null && (err = (float)Cost(v, t, false)) > maxErr) continue;
                 int rv = remap[v], rt = remap[t];
                 if (locked[rv] || locked[rt]) continue;
                 if (quotas && removedG[gW![v]] >= trisNow[gW[v]] - quota[gW[v]]) continue;
@@ -529,7 +538,7 @@ public static class MeshReducer
             MathF.Sqrt(worst) / diag, nLocked, nSeam, nBorder, sw.Elapsed);
         return (result, sorted.Select(s => weldSource[s]).ToArray());
 
-        double Cost(int v, int t)
+        double Cost(int v, int t, bool more = true)
         {
             int rv = remap[v];
             ref var q = ref Q[rv];
@@ -539,6 +548,7 @@ public static class MeshReducer
                 float d = WeightDiff(m, v, t);
                 if (d > 0) e += o.SkinWeight * d * 0.5 * Vector3.DistanceSquared(P[v], P[t]);
             }
+            if (more && rims != null) e = rims[v].Counts * (e + rims[v].Turn * (1 - Math.Clamp(Vector3.Dot(m.Normals[v], m.Normals[t]), -1, 1)) * 0.5 * Vector3.DistanceSquared(P[v], P[t]));
             if (gmul != null) e *= gmul[v];
             if (counts != null) e *= counts[v] * counts[v];
             return Math.Max(e, 0);

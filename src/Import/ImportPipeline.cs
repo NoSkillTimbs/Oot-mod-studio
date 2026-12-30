@@ -1074,7 +1074,14 @@ public static class ImportPipeline
         // the three groups are reduced independently (nothing shared): at the same time, kept in body, hair, details order
         var hairLods = hair.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(hair, hairTarget, ratios, plain)) : null;
         var detailLods = details.Count > 0 ? Task.Run(() => MeshReducer.BuildModelLods(details, detailTris, ratios, faceFirst)) : null;
-        var bodyFirst = faceFirst.With(x => { x.Head = (m, t) => HeadTriangle(m, t, onHead); x.HeadTriangles = due.Head; });
+        // a face's skin also keeps the edges of its lips and nostrils: the inside lies a hair's breadth behind the outside there,
+        // by distance alone nothing is lost when they are joined, and the inside shows through in shreds
+        var skin = body.Select(m => plan.Materials.Materials.ElementAtOrDefault(m.Material)?.Borrowed is { } b && Materials.MaterialResolver.RoleOf(b) is Materials.MaterialResolver.Role.Skin or Materials.MaterialResolver.Role.Face).ToArray();
+        // what the head wears counts as much (a headband that loses more than the forehead lets it through); lash cards and
+        // the inside of the mouth give way
+        var worn = body.Select(m => plan.Materials.Materials.ElementAtOrDefault(m.Material) is { Transparency: Transparency.Solid } r && !FaceDetailName.IsMatch(r.Name)
+                                    && Materials.MaterialResolver.RoleOf(r.Name) is not (Materials.MaterialResolver.Role.Mouth or Materials.MaterialResolver.Role.Teeth)).ToArray();
+        var bodyFirst = faceFirst.With(x => { x.Head = (m, t) => HeadTriangle(m, t, onHead); x.HeadTriangles = due.Head; if (skin.Contains(true)) x.Rims = (m, v, of) => (skin[of] || worn[of]) && HeadShare(m, v, onHead) > 0.5f ? (FaceCounts, skin[of] ? FaceTurns : 0) : (1, 0); });
         var lods = MeshReducer.BuildModelLods(body, bodyTarget, ratios, bodyFirst, new SyncProgress<double>(f => progress?.Report((0.05 + 0.6 * f, $"reducing to {target:N0} triangles + {ratios.Length - 1} LODs"))));
         if (hairLods != null) lods.AddRange(hairLods.GetAwaiter().GetResult());
         if (detailLods != null) lods.AddRange(detailLods.GetAwaiter().GetResult());
@@ -1271,6 +1278,11 @@ public static class ImportPipeline
 
     /// How many times an error on the head counts at the distant levels: at 1 a face of a few hundred triangles caved in at the far ones.
     const float HeadCounts = 2;
+    /// <see cref="ReduceOptions.Rims"/> on a head: how much more an error counts there (tried 1, 10 and 50: the skin stops gaining at 10).
+    const float FaceCounts = 10;
+    /// The same, for a turn of the skin: tried 0.1 to 16 on three faces at 12,000 triangles for the head;
+    /// only at 16 were the lips whole and the nostrils' rims closed on all three.
+    const float FaceTurns = 16;
 
     /// Bone <paramref name="b"/> is <paramref name="ancestor"/> or hangs from it.
     static bool Under(PreviewModel m, int b, int ancestor)
