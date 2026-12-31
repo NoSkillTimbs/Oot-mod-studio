@@ -484,8 +484,7 @@ public sealed partial class MainForm : IIntoList
     // ------------------------------------------------------------------ the Install button
 
     InstallStatus _installStatus = new(InstallState.Checking);
-    bool _installFailed;
-    string? _installFailWhy;
+    InstallOutcome? _installed;   // how the last install ended; null: none yet, or a new one is on its way
     bool _wasInstalling;
 
     /// The Install button's state (fed from the install plan; the window's timer also works it out).
@@ -512,17 +511,16 @@ public sealed partial class MainForm : IIntoList
         string? off = on == 0 ? TargetAutoscan.SuggestedOff(_cfg)?.Name : null;
         // an install waiting for a write into a mod to finish shows as on its way (X-B2)
         bool installing = _jobs.IsRunning(InstallJob) || _jobs.IsQueued(InstallJob) || _studio.Installing || _writes.InstallWaiting;
-        return InstallStatus.From(on, _waiting?.Count ?? 0, installing, _installFailed, _planError ?? (_installFailed ? _installFailWhy : null), _waiting == null && _planError == null, off, _behind)
+        return InstallStatus.From(on, _waiting?.Count ?? 0, installing, _installed is { Whole: false }, _planError ?? _installed?.Why, _waiting == null && _planError == null, off, _behind)
             .CountingDown(_countdown, _waiting?.Count ?? 0);
     }
 
     /// How the last install ended (part D calls this after DeployNow). A failure turns the pill to "Install failed ·
     /// Retry" with a Bad toast, until the next install.
-    internal void NoteInstallOutcome(JobOutcome outcome, string? why = null)
+    internal void NoteInstallOutcome(InstallOutcome ended)
     {
-        _installFailed = outcome == JobOutcome.Failed;
-        _installFailWhy = _installFailed ? why : null;
-        if (_installFailed) Toast(Tone.Bad, "The install didn't finish" + (why != null ? ": " + why : "."), new ToastAction("Retry", () => _ = DeployNow()), new ToastAction("Details", () => OpenActivity(InstallJob)));
+        _installed = ended;
+        if (!ended.Whole) Toast(Tone.Bad, "The install didn't finish" + (ended.Why is { } why ? ": " + why : "."), new ToastAction("Retry", () => _ = DeployNow()), new ToastAction("Details", () => OpenActivity(InstallJob)));
         SetInstallStatus(InstallStatusNow());
     }
 
@@ -568,7 +566,7 @@ public sealed partial class MainForm : IIntoList
                 await InstallClicked();
                 break;
             case PillClick.Retry:
-                _installFailed = false;
+                _installed = null;
                 await DeployNow();
                 break;
             case PillClick.Menu:
@@ -674,7 +672,7 @@ public sealed partial class MainForm : IIntoList
         if (IsDisposed) return;
         if (!string.Equals(_shownRoot, _cfg.ModRoot, StringComparison.OrdinalIgnoreCase)) WorkingModNowShown();
         bool installing = _jobs.IsRunning(InstallJob) || _jobs.IsQueued(InstallJob) || _studio.Installing;
-        if (installing && !_wasInstalling) _installFailed = false;   // a new install: the old failure is history
+        if (installing && !_wasInstalling) _installed = null;   // a new install: the old failure is history
         _wasInstalling = installing;
         var s = InstallStatusNow();
         if (s != _installStatus || _installPill?.Text != s.PillText) SetInstallStatus(s);

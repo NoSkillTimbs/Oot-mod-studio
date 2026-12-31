@@ -37,6 +37,8 @@ public static class InstallStateStore
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(new Stored(key, [.. waiting], DateTime.UtcNow)));
             File.Move(file + ".tmp", file, overwrite: true);
+            // a library not checked for two months (moved, or gone): its state is worked out again if it comes back
+            foreach (var old in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "install-state_*.json").Where(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(60)).ToList()) File.Delete(old);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
     }

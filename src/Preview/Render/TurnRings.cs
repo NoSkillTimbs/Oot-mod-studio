@@ -25,7 +25,6 @@ public sealed class TurnRings
         }
     }
 
-    public Vector3 Axis(int ring) => _axis[ring];
     public Vector3 At(int ring, float angle) => Centre + (_u[ring] * MathF.Cos(angle) + _v[ring] * MathF.Sin(angle)) * Radius;
 
     /// The circle under the mouse within <paramref name="reach"/> pixels, and where on it; -1: none. The half nearer the

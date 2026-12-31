@@ -58,6 +58,8 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
     /// Renamed by <see cref="TryRemove"/>, on its way out.
     [GeneratedRegex(@"\Aremoved_[0-9a-f]{32}\z")] private static partial Regex RemovedName();
     [GeneratedRegex(@"(outfit|pack|tar|inspect)_[0-9A-Fa-f]{12,32}")] private static partial Regex AnyName();
+    /// A record's line for the file a model was made from.
+    [GeneratedRegex("\"source\"\\s*:\\s*\"[^\"]*\"", RegexOptions.IgnoreCase)] private static partial Regex SourceLine();
 
     /// Every folder of the app's own names; never a link, nor anything under one.
     List<(string Path, Kind Kind)> Folders()
@@ -194,6 +196,13 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
         try { return Folders().Sum(f => SizeOf(f.Path)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 
+    /// What the copies take that stay for good: the archive they came from was moved, changed or deleted, so each may be the only one.
+    public long OnlyCopies()
+    {
+        try { return Folders().Where(f => f.Kind == Kind.Copy && ArchiveOf(Path.Combine(f.Path, "x")) is { } a && !Unpackable(f.Path, a)).Sum(f => SizeOf(f.Path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
     static long SizeOf(string folder)
     {
         try { return new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).Sum(f => f.Length); }
@@ -234,7 +243,7 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
                         if (TryRemove(f.Path, f.Kind, Hour, recorded, left) is { } bytes) { freed += bytes; total -= f.Bytes; }
                     }
                 }
-                OldNotes();
+                OldNotes(recorded);
             }
             catch (Exception e) { left.Add(e.Message); }   // whatever it is: tidying up is never worth an error on screen
         }
@@ -245,12 +254,36 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
     /// The later of the note's time and the folder's own (older versions of the app write no notes).
     DateTime LastUse(string folder) => new[] { File.GetLastWriteTimeUtc(NoteOf(folder)), Directory.GetLastWriteTimeUtc(folder), Directory.GetCreationTimeUtc(folder) }.Max();
 
+    /// Whether the very archive a copy came from is still there, so <see cref="Again"/> can make the copy again.
+    static bool Unpackable(string folder, string? archive) => !string.IsNullOrEmpty(archive) && CopyName().Match(Path.GetFileName(folder)) is { Success: true } && File.Exists(archive)
+        && Key(archive).StartsWith(Path.GetFileName(folder)[(Path.GetFileName(folder).IndexOf('_') + 1)..], StringComparison.Ordinal);
+
+    /// The archive a file that went with its copy can be unpacked from again; null when it is there, or can't be had back.
+    public string? CanHaveAgain(string file) =>
+        !File.Exists(file) && ArchiveOf(file) is { } a && Unpackable(CopyOf(file)!, a) ? a : null;
+
+    /// Unpacks the copy a mod's build record names again, when it was removed; whether the file is there now.
+    public bool Again(string file)
+    {
+        if (CanHaveAgain(file) is not { } archive) return File.Exists(file);
+        Make(CopyOf(file)!, archive, () => Import.ModelPackage.SizeOf(archive), part => Import.ModelPackage.Unpack(archive, part));
+        return File.Exists(file);
+    }
+
+    /// The folder of ours a file lies in, or lay in; null when it is none of the unpacked archives.
+    string? CopyOf(string file)
+    {
+        string full = Path.GetFullPath(file); if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        string name = full[(_root.Length + 1)..].Split(Path.DirectorySeparatorChar)[0]; return CopyName().IsMatch(name) ? Path.Combine(_root, name) : null;
+    }
+
     /// Whether a folder nobody has open may go. When in doubt it stays: it may be the only copy of a model.
-    bool MayGo(string folder, Kind kind, string? archive, TimeSpan idle, TimeSpan limit, HashSet<string>? recorded)
+    bool MayGo(string folder, Kind kind, string? archive, TimeSpan idle, TimeSpan limit, Dictionary<string, bool>? recorded)
     {
         if (idle < Hour) return false;
         if (kind is Kind.Part or Kind.Job) return idle >= TwoDays;   // half-done work, of use to nobody
-        if (recorded == null || recorded.Contains(Path.GetFileName(folder))) return false;
+        // a mod made from it: only what a rebuild can unpack again
+        if (recorded == null || recorded.TryGetValue(Path.GetFileName(folder), out bool source) && !(source && !Path.GetFileName(folder).StartsWith("tar_", StringComparison.Ordinal) && Unpackable(folder, archive))) return false;
         if (string.IsNullOrEmpty(archive)) return idle >= TwoWeeks;   // not known where it came from
         // the very same archive is still there: it can be unpacked again
         if (File.Exists(archive) && (kind == Kind.Package || Key(archive).StartsWith(Path.GetFileName(folder)[(Path.GetFileName(folder).IndexOf('_') + 1)..], StringComparison.Ordinal))) return idle >= limit;
@@ -259,7 +292,7 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
 
     /// Removes one folder when it may go; null: it stays. Renamed first, so what is left of one deleted half way is never taken
     /// for a whole copy.
-    long? TryRemove(string folder, Kind kind, TimeSpan limit, HashSet<string>? recorded, List<string> left)
+    long? TryRemove(string folder, Kind kind, TimeSpan limit, Dictionary<string, bool>? recorded, List<string> left)
     {
         string note = NoteOf(folder), gone = Path.Combine(_root, "removed_" + Guid.NewGuid().ToString("N"));
         try
@@ -278,7 +311,7 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
                 if (!MayGo(folder, kind, archive, DateTime.UtcNow - last, limit, recorded) || IsLink(folder) || !Path.GetFullPath(folder).StartsWith(_root + "\\", StringComparison.OrdinalIgnoreCase)) return null;
                 if (HasLink(folder)) { left.Add($"{Path.GetFileName(folder)} holds a link"); return null; }
                 Directory.Move(folder, gone);
-                if (noted && kind != Kind.Part) File.Delete(note);
+                if (noted && kind != Kind.Part && recorded?.ContainsKey(Path.GetFileName(folder)) != true) File.Delete(note);   // a mod's copy is found again by its note
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left.Add($"{Path.GetFileName(folder)}: {e.Message.TrimEnd('.')}"); return null; }
@@ -309,29 +342,31 @@ public sealed partial class UnpackedCopies(string root, Func<string?> library, F
     }
 
     /// Notes of folders that are gone.
-    void OldNotes()
+    void OldNotes(Dictionary<string, bool>? recorded)
     {
         string notes = Path.Combine(_root, Notes);
-        if (!Directory.Exists(notes) || IsLink(notes)) return;
+        if (recorded == null || !Directory.Exists(notes) || IsLink(notes)) return;
         var there = Folders().Select(f => NoteOf(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in Directory.GetFiles(notes, "*.txt").Where(n => !there.Contains(n) && DateTime.UtcNow - File.GetLastWriteTimeUtc(n) > Hour))
+        foreach (var n in Directory.GetFiles(notes, "*.txt").Where(n => !there.Contains(n) && !recorded.ContainsKey(Path.GetFileNameWithoutExtension(n)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(n) > Hour))
             try { using var only = new FileStream(n, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete); File.Delete(n); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// Every folder of ours a build record of the library names, those of the mods' backups included (an undo brings them back).
+    /// Whether each is named only as the file a model was made from: a rebuild looks for that one, and can have it unpacked again.
     /// Null when the library can't be read whole: then any might be named.
-    HashSet<string>? Recorded()
+    Dictionary<string, bool>? Recorded()
     {
         try
         {
             if (library() is not { Length: > 0 } lib || !Directory.Exists(lib)) return null;
-            var res = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var res = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             foreach (var mod in Directory.GetDirectories(lib))
                 foreach (var f in new[] { mod }.Concat(Path.Combine(mod, Mods.Backups.FolderName) is var b && Directory.Exists(b) ? Directory.GetDirectories(b) : []).SelectMany(d => Directory.GetFiles(d, ".imports.json*")))
                 {
                     using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    foreach (Match m in AnyName().Matches(new StreamReader(s).ReadToEnd())) res.Add(m.Value);
+                    string text = new StreamReader(s).ReadToEnd(); var sources = SourceLine().Matches(text);
+                    foreach (Match m in AnyName().Matches(text)) res[m.Value] = res.GetValueOrDefault(m.Value, true) && sources.Any(l => m.Index > l.Index && m.Index < l.Index + l.Length);
                 }
             return res;
         }

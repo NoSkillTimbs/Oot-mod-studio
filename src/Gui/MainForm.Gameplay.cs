@@ -293,7 +293,7 @@ public sealed partial class MainForm
             _keep.Enabled = frame != null && game?.Instance != null;
             _follows.Text = !on || game?.Instance == null ? "" : session.Sample != null ? "Following the game" : "Can't follow the movement here: pictures only";
             // the skeleton that is followed says which of the mod's models is on screen
-            if ((session.Sample?.Match.Skeleton.File ?? game?.ModelFile) is { } file && file != _model && _viewport != null) { _model = file; _ = ShowModel(file, game.ModRomfs); }
+            if ((session.Sample?.Match.Skeleton.File ?? game?.ModelFile) is { } file && file != _model && _viewport != null) { _model = file; _ = ShowModel(file, game?.ModRomfs); }
         }
 
         /// Puts the preview model the way the game's joints are.

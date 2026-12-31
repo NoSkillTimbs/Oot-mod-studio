@@ -10,14 +10,14 @@ namespace OotModStudio.Import;
 /// folder, so King Zora's import came back as adult Link's).
 public static class SourceFinder
 {
-    public enum Place { Recorded, ModCopy, ModBackup, Original, OtherMod, Folder, OnlyOne }
+    public enum Place { Recorded, ModCopy, ModBackup, Original, OtherMod, Folder, OnlyOne, Archive }
     /// <paramref name="File"/>: null when nothing certain was found; <paramref name="Choices"/>: different files that fit equally well.
     public sealed record Found(string? File, Place From, IReadOnlyList<string> Choices)
     {
         public string Where => From switch
         {
             Place.Recorded => "where it was", Place.ModCopy or Place.OnlyOne => "the mod's own copy", Place.ModBackup => "the mod's backups",
-            Place.Original => "the original file", Place.OtherMod => "another mod's copy", _ => "the folder you chose",
+            Place.Original => "the original file", Place.OtherMod => "another mod's copy", Place.Archive => "its archive", _ => "the folder you chose",
         };
     }
 
@@ -43,6 +43,8 @@ public static class SourceFinder
             bool alone = BuildRecords.ForMod(modFolder).Count(r => IsImport(r.Key, r.Value.Build)) == 1;
             return alone && one.Count == 1 ? new(one[0], Place.OnlyOne, []) : new(null, Place.OnlyOne, one);
         }
+        // a copy unpacked from an archive that was cleaned away since: Keep unpacks it again
+        if (Workspace.UnpackedCopies.App.CanHaveAgain(recorded) != null) return new(Path.GetFullPath(recorded), Place.Archive, []);
         string name = Path.GetFileName(recorded), stem = Path.GetFileNameWithoutExtension(recorded), loose = Path.Combine(stem, name); string? exact = TailInMod(recorded);
         string? was = Path.GetFileName(Path.GetDirectoryName(recorded)); var parts = s!.Parts is { Count: > 0 } p ? p : null; var sources = SourceFolders(modFolder); var read = objectsOf ?? ObjectsOf;
         // the very place the record names, in the mod's source folder or its backups
@@ -97,6 +99,7 @@ public static class SourceFinder
     public static string Keep(string modFolder, Found found, out string? said)
     {
         said = null; string file = Path.GetFullPath(found.File!), root = Path.GetFullPath(Path.Combine(modFolder, "source"));
+        if (found.From == Place.Archive && !Workspace.UnpackedCopies.App.Again(file)) throw new FileNotFoundException($"{Path.GetFileName(file)} is no longer in the archive it came from");
         if (!Inside(file, root) && (found.From is Place.ModBackup or Place.OtherMod || Inside(file, Path.GetFullPath(Path.GetTempPath()))))
         {
             string to = FreeFolder(root, Path.GetFileNameWithoutExtension(file), file);

@@ -11,7 +11,6 @@ namespace OotModStudio.Gui;
 /// here (SetInstallStatus, part C shows it).
 public sealed partial class MainForm
 {
-    bool _lastInstallFailed;
     readonly Dictionary<string, StashedMod> _stashes = new(StringComparer.OrdinalIgnoreCase);   // by stash folder: deletes and clears whose Undo is still on offer
     // mods switched on since the last install: the clashes they make are said after it (NoteSwitchClashes)
     readonly HashSet<string> _switchedOn = new(StringComparer.OrdinalIgnoreCase);
@@ -44,13 +43,7 @@ public sealed partial class MainForm
     /// Tells the install pill (part C) what is true now: targets, changes waiting, an install running or failed.
     void PushInstallStatus()
     {
-        if (IsDisposed) return;
-        int on = _cfg.Targets.Count(t => t.Enabled);
-        // a target that is there but off (the startup look adds what it finds off): "Switch on Lichii to install"
-        string? off = on == 0 ? TargetAutoscan.SuggestedOff(_cfg)?.Name : null;
-        SetInstallStatus(InstallStatus.From(on, _waiting?.Count ?? 0, _jobs.IsRunning(InstallJob) || _writes.InstallWaiting, _lastInstallFailed, _planError,
-                                            _lastPlan == null && _planError == null, off)
-            .CountingDown(_countdown, _waiting?.Count ?? 0));
+        if (!IsDisposed) SetInstallStatus(InstallStatusNow());
     }
 
     // ------------------------------------------------------------------ switch

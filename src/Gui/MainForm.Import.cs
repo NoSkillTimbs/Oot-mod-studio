@@ -553,7 +553,7 @@ public sealed partial class MainForm
         SyncSwapWorkingMod(v);
         if (!mod.Enabled) return;   // the clash check was cancelled, or couldn't run (it said why)
         // the install can fail: "and installed it" was said either way
-        Toast(_lastInstallFailed ? Tone.Warn : Tone.Good, _lastInstallFailed ? $"Turned on “{mod.Name}”, but the install didn't finish: the game may not have it yet. The install pill says why." : $"Turned on “{mod.Name}” and installed it.",
+        Toast(_installed is not { Whole: true } ? Tone.Warn : Tone.Good, _installed is not { Whole: true } ? $"Turned on “{mod.Name}”, but the install didn't finish: the game may not have it yet. The install pill says why." : $"Turned on “{mod.Name}” and installed it.",
               new ToastAction("Undo", () => _ = TurnOffAgain(v, mod)));
     }
 

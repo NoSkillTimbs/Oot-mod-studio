@@ -41,9 +41,10 @@ public sealed partial class MainForm
         UnpackedCopies.Quietly(() =>
         {
             bool own = copies == UnpackedCopies.App;   // what the app keeps to be quicker counts and goes too
-            long? freed = clean != null ? copies.Clean(now: true) + (own ? KeptFiles.CleanApp(now: true) : 0) : null; long size = copies.Size() + (own ? KeptFiles.SizeApp() : 0);
+            long? freed = clean != null ? copies.Clean(now: true) + (own ? KeptFiles.CleanApp(now: true) : 0) : null; long size = copies.Size() + (own ? KeptFiles.SizeApp() : 0), only = copies.OnlyCopies();
             UI(() =>
             {
+                Ui.Tip(_tempFiles, only >= 50_000_000 ? $"{UnpackedCopies.Text(only)} of it stays: the downloads it was unpacked from were moved, changed or deleted, so these may be the only copies." : null);
                 _countingTemp = false; if (clean != null) clean.Enabled = true;
                 _tempFiles.Text = $"Temporary files: {UnpackedCopies.Text(size)}" + (freed is { } f ? f > 0 ? $". Freed {UnpackedCopies.Text(f)}." : ". Nothing to clean up." : "");
             });
