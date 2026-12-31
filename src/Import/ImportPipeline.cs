@@ -1358,8 +1358,9 @@ public static class ImportPipeline
     }
 
     /// What a plan's triangles are for, read before the build: the presets' numbers come from it.
+    /// Cards the build draws once count once (which of the two stays makes no difference to the number).
     internal static FigureParts Figure(ImportPlan plan) =>
-        Grouped([.. plan.Fitted.Meshes.Select((m, i) => (m, i)).Where(x => plan.Included(x.m)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial.ElementAtOrDefault(x.i)))],
+        Grouped([.. BackCopies.Of(plan, plan.Target).Parts.Select((m, i) => (m, i)).Where(x => plan.Included(x.m)).Select(x => WithMaterial(x.m, plan.Materials.PartMaterial.ElementAtOrDefault(x.i)))],
                 plan.Materials, OnHead(plan.Target), plan.Budget.RecommendedTriangles).Figure;
 
     static bool MostlyUnder(PreviewModel m, MeshData mesh, int ancestor)

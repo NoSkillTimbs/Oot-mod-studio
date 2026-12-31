@@ -89,7 +89,7 @@ public sealed partial class ImportScreen
             _checksStatus.Text = (shown.Count + holes.Count == 0 ? $"Nothing stretches or pokes through in {who}'s animations ({res.Clips.Count} tried)."
                                                    : $"Seen in {who}'s animations ({res.Clips.Count} tried). You can save either way.")
                                  + (ignored > 0 ? $" {ignored} ignored." : "") + (_lastFix != null ? "\r\n" + _lastFix : "")
-                                 + (_session.Built?.Surfaces?.Words is { } closed ? "\r\n" + closed : "");
+                                 + (_session.Built?.Surfaces?.Words is { } closed ? "\r\n" + closed : "") + (_session.Built?.Once?.Words is { } once ? "\r\n" + once : "");
             // every correctable finding in one go (one Undo puts them all back)
             var correctable = shown.Where(x => x.CanCorrect).ToList();
             if (correctable.Count >= 2)

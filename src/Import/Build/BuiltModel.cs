@@ -51,6 +51,8 @@ public sealed class BuiltModel
     public Physics.SkirtCloth? Skirt { get; private init; }
     /// What was closed so the game leaves no piece of the model out (<see cref="OpenSurfaces"/>).
     public OpenSurfaces.Result? Surfaces { get; private init; }
+    /// The cards the file holds twice, back to back, that are drawn once (<see cref="BackCopies"/>).
+    public BackCopies.Result? Once { get; private init; }
     /// What the import screen says of the model's skirt; null when it has none.
     public Physics.SkirtCloth.News? SkirtNews { get; private init; }
     /// The same as it was measured, also when it then had to stay still.
@@ -286,8 +288,14 @@ public sealed class BuiltModel
             foreach (var one in BfresBuilder.OneBoneMaterials(plan.TemplatePlain)) counts[one] = [1];
             List<MeshData> Limited(IEnumerable<MeshData> of) => of.Select((m, i) => Mat(i) is { } mat && counts.TryGetValue(mat, out var c) ? LimitInfluences(m, c) : m).ToList();
             parts = Limited(parts);
-            if (firm != null) trousers = new(Limited(firm), parts);
+            if (firm != null) firm = Limited(firm);
         }
+
+        // 4c2. cards stored twice, back to back, on a material that draws both sides: once. (Here, as every step above matches parts to
+        // the file by their vertex count, and before anything looks at the surfaces or counts their triangles)
+        var once = BackCopies.Of(plan, merge.ToPreview(plan.TargetName), parts);
+        if (once.Said is { } saidOnce) { notes.Add(saidOnce); parts = once.Parts; if (firm != null) firm = once.Same(firm); }
+        if (firm != null) trousers = new(firm, parts);
 
         // 4d. second sides last: every step above matches parts to the file by their vertex count
         plan.Doubled.Clear();   // the last built model's
@@ -309,7 +317,7 @@ public sealed class BuiltModel
         var built = new BuiltModel
         {
             Plan = plan, Merge = merge, Skeleton = merge.ToPreview(plan.TargetName), Parts = parts, GameWeights = gameWeights,
-            Surfaces = closed, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news, LegSkirt = skirted, Trousers = trousers,
+            Surfaces = closed, Once = once, _clothBytes = cloth, _madeFrom = her, Hair = hair, HairSag = sag, Skirt = skirt, SkirtTried = skirtTried, SkirtNews = news, LegSkirt = skirted, Trousers = trousers,
         };
         built.Notes.AddRange(notes); built.Warnings.AddRange(warnings);
         return built;
