@@ -57,6 +57,23 @@ public sealed class GameMaterial
         return Read(model, m => m == what ? LentCloth : m, (model, what)).First(m => m.Name == LentCloth);
     }
 
+    /// The name lent hair goes under. No game model has a material of this name, and as it says hair, all that asks what is hair
+    /// (<see cref="ImportPipeline.IsHair"/>: its own share of the triangles, its cut, its movement) takes the part for it.
+    public const string LentHair = "Mt_Hair_Alpha";
+
+    /// Hair for a character without any of its own that bends and shows its picture (none at all, or made for single bones: long hair
+    /// went under metal and shared the head's triangles). A villager's: four bones, both sides, the settings most hair of the game has;
+    /// its colours are matched to the part as for any other. A file whose shader table knows no hair can't hold that one: it gets the lent
+    /// cloth's under this name, without the shine, but still as hair. Null when the character has its own, or its file takes neither.
+    public static GameMaterial? LendHair(IReadOnlyList<GameMaterial> own, byte[] target, Func<string, byte[]?> game)
+    {
+        if (own.Any(t => t.Name == LentHair || t.Lent == null && t.Transparency == Transparency.CutOut && t.PlainColour && !t.OneBoneOnly && MaterialResolver.RoleOf(t.Name) == MaterialResolver.Role.Hair)) return null;
+        foreach (var (who, what) in new[] { ("Npc_Hylia_MX_002", "Mt_Hair"), ("Enemy_DungeonBoss_Twinrova", "Mt_BodyBottom") })
+            if (game($"Model/{who}.{who}.bfres.zs") is { } model && Write.BfresBuilder.Takes(target, model, what))
+                return Read(model, m => m == what ? LentHair : m, (model, what)).First(m => m.Name == LentHair);
+        return null;
+    }
+
     /// The game draws it only on parts that hang on one bone (a headband, an eye).
     public bool OneBoneOnly => SkinCounts is { Count: > 0 } c && c.All(n => n < 2);
 

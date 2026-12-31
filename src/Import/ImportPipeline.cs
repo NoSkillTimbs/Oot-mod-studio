@@ -250,7 +250,12 @@ public static class ImportPipeline
         if (loaded is { FromN64: true } && playAsColours && File.Exists(loaded.File)) loaded = null;
         var src = loaded ?? ModelImporter.Load(sourceFile, Sub(progress, 0, 0.6), playAsColours);
         // (never for a swap: it keeps the materials it always had; nor for an item, whose parts hang on one bone)
-        if (item == null && !RigFitter.IsGameModel(src) && Materials.GameMaterial.LendCloth(targetMats, plain, p => studio.Vanilla?.Read(p) is { } raw ? studio.Game.Decompress(raw, p) : null) is { } cloth) targetMats.Add(cloth);
+        if (item == null && !RigFitter.IsGameModel(src))
+        {
+            byte[]? Game(string p) => studio.Vanilla?.Read(p) is { } raw ? studio.Game.Decompress(raw, p) : null;
+            if (Materials.GameMaterial.LendCloth(targetMats, plain, Game) is { } cloth) targetMats.Add(cloth);
+            if (Materials.GameMaterial.LendHair(targetMats, plain, Game) is { } lentHair) targetMats.Add(lentHair);
+        }
         if (picked != null) src.BoneChoice = picked;
         progress?.Report((0.6, "reading the made-from character's materials"));
         bool same = madeFrom != null && string.Equals(madeFrom, romfsPath, StringComparison.OrdinalIgnoreCase);
@@ -400,7 +405,7 @@ public static class ImportPipeline
         bool cel = !same && Materials.FileShading.IsCelShaded(fit.Materials, src.File), hard = !same && (hardShadows ?? cel);
         Materials.MaterialPlan Resolve(IReadOnlyDictionary<string, bool>? flat) => Materials.MaterialResolver.Resolve(new Materials.ResolveInput
         {
-            Bending = bending, HardShadows = hard, CelShaded = cel,
+            Bending = bending, HardShadows = hard, CelShaded = cel, OnHead = OnHead(target),
             Materials = fit.Materials, Parts = fit.Meshes, Target = targetMats, MadeFrom = madeMats, MadeFromName = madeFrom == null ? null : System.IO.Path.GetFileName(madeFrom).Split('.')[0],
             SameCharacter = same, OwnLayout = ownLayout,
             GameImage = n => imageCache.GetOrAdd(n, k => gameTex.Get(k) is { } d ? new Materials.RgbaImage(d.Width, d.Height, d.Rgba) : null),
@@ -429,7 +434,7 @@ public static class ImportPipeline
         progress?.Report((0.80, "copying the game's shading data"));
         var tFill = ImportTimer.Time("fit/attribute fill");
         var allParts = tplShapes.Where(t => t.Mesh.Lods.Count > 0).Select(t => t.Mesh.Mesh).ToList();
-        int filledParts = 0;
+        int filledParts = 0; List<MeshData>? lentParts = null;
         // parts borrowing the same material search the same game parts: one search for each
         var nearByMaterial = new Dictionary<string, AttributeFill.NearestVertex>(StringComparer.Ordinal);
         // a part on a one-bone material as it came, in case it bends as built and borrows another one
@@ -446,6 +451,7 @@ public static class ImportPipeline
             // a file's own picture under a material that reads it through the second UVs; a game model keeps its own sets
             bool second = !RigFitter.IsGameModel(src) && resolved.BaseFrom != Materials.BaseColourSource.Game && targetMats.FirstOrDefault(t => t.Name == tmat)?.PictureOnSecondUvs == true;
             var parts = tplShapes.Where(t => t.Material == tmat && t.Mesh.Lods.Count > 0).Select(t => t.Mesh.Mesh).ToList();
+            if (parts.Count == 0) parts = LentParts(tmat);
             var r = AttributeFill.FillFromGame(m, parts, allParts, list =>
             {
                 string key = ReferenceEquals(list, allParts) ? " all parts" : tmat;
@@ -456,6 +462,17 @@ public static class ImportPipeline
             filledParts++;
             if (r.Far > r.Filled * 0.05)
                 fit.Warnings.Add($"{m.Name}: {r.Far:N0} of {r.Filled:N0} vertices are more than {AttributeFill.FarDistance * 100:F0} cm from any game part using {tmat} (up to {r.MaxDistance * 100:F0} cm); their shading masks are a rough match.");
+        }
+        // lent hair reads masks only hair has: from the character's own hair (one bone or not), else from the hair it is lent from.
+        // (Skin and cloth have none, and the shader would read white)
+        List<MeshData> LentParts(string material)
+        {
+            if (targetMats.FirstOrDefault(t => t.Name == material) is not { Lent: { } from, IsHairShader: true }) return [];
+            if (lentParts != null) return lentParts;
+            var hair = targetMats.Where(t => t.Lent == null && t.IsHairShader && Materials.MaterialResolver.RoleOf(t.Name) == Materials.MaterialResolver.Role.Hair).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            lentParts = [.. tplShapes.Where(t => hair.Contains(t.Material) && t.Mesh.Lods.Count > 0).Select(t => t.Mesh.Mesh)];
+            if (lentParts.Count == 0) lentParts = [.. BfresBuilder.ReadShapes(from.Model).Where(t => t.Material == from.Name && t.Mesh.Lods.Count > 0).Select(t => t.Mesh.Mesh)];
+            return lentParts;
         }
         if (filledParts > 0) fit.Notes.Add($"{filledParts} part(s) took second UVs / colour masks / bake data from the game's own parts");
         tFill.Dispose();

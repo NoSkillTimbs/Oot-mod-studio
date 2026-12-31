@@ -36,6 +36,8 @@ public sealed class ResolveInput
     public IReadOnlySet<string>? Bending { get; init; }
     /// The file's shading pictures per material (<see cref="FileShading.Read"/>); null: none, or the user doesn't want them.
     public IReadOnlyList<FileShading?>? Shading { get; init; }
+    /// The target's bones that are its head or hang from it; null: not known.
+    public bool[]? OnHead { get; init; }
     /// Light turns to shade at a hard edge (<see cref="LightRamp.Stepped"/>), as in the cel-shaded game the file is from.
     public bool HardShadows { get; init; }
     public bool CelShaded { get; init; }
@@ -250,7 +252,7 @@ public static class MaterialResolver
         bool onOneBone = meshes.Count > 0 && meshes.All(m => HangsOnOneBone(m) && input.Bending?.Contains(m.Name) != true);
         // two eyeballs on two eye bones: the game's own one-bone material of this name is right for them, no other one is
         bool ownStands = meshes.Count > 0 && meshes.All(m => StandsOnItsOwn(m, sm.Name, input.Target) && input.Bending?.Contains(m.Name) != true);
-        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes, made == null && IsBareHead(input, mi, baseImg));
+        var (borrowed, why) = PickBorrowed(input.Target, tr, sm.Name, made?.Name, partNames, ShadingMatch.MeanLinear(baseImg), onOneBone, ownStands, sm.Clothes, made == null && IsBareHead(input, mi, baseImg), made == null && tr == Transparency.CutOut && IsHeadHair(input, sm, partNames, strands));
         // only the skin shader takes a ramp; it has no cut-out and no glow
         if (input.HardShadows && made == null && sm.GameTexture == null && tr == Transparency.Solid && !borrowed.Slots.Any(s => s.Sampler.StartsWith("_ec", StringComparison.Ordinal)) && HardMaterial(input.Target) is { } hard) (borrowed, why) = (hard, "hard shadows");
         bool picked = false;
@@ -739,6 +741,35 @@ public static class MaterialResolver
         var colour = ShadingMatch.MeanLinear(picture); return ShadingMatch.SkinDistance(colour) <= HeadColourLimit && !ShadingMatch.IsPink(colour);
     }
 
+    /// The cut-out part is hair on the head. Its material's or part's name says hair; or no name says what it is, and its picture does (not on a
+    /// flat strip: brows and lashes often lie in the hair's picture) or it was measured to be strands (<see cref="StrandCut"/>, which fur, lace
+    /// and frayed hems are as well). And half of its surface goes with the head: measured on 13 downloads, hair does with 96 to 100%, down
+    /// to the waist too, the fringes and lace of clothes with 0 to 3%.
+    internal static bool IsHeadHair(ResolveInput input, SourceMaterial sm, IReadOnlyList<string> partNames, bool strands)
+    {
+        if (input.OnHead is not { } head) return false;
+        var role = RoleFor(sm.Name, null, partNames); if (role is not (Role.Hair or Role.None or Role.Skin)) return false;
+        var parts = input.Parts.Where(p => partNames.Contains(p.Name)).ToList();
+        if (role != Role.Hair && !strands && !(new[] { sm.AlbedoFile, sm.OpacityFile }.Any(f => f != null && RoleOf(System.IO.Path.GetFileNameWithoutExtension(f)) == Role.Hair) && !Strip(parts))) return false;
+        const int K = MeshData.MaxInfluences; double on = 0, all = 0;
+        foreach (var m in parts)
+            for (int t = 0; t + 2 < m.Indices.Length; t += 3)
+            {
+                double area = Vector3.Cross(m.Positions[m.Indices[t + 1]] - m.Positions[m.Indices[t]], m.Positions[m.Indices[t + 2]] - m.Positions[m.Indices[t]]).Length(); if (!(area > 0)) continue;
+                all += area * 3;
+                for (int c = 0; c < 3; c++)
+                    for (int i = (int)m.Indices[t + c] * K, end = i + K; i < end && i < m.Weights.Length && i < m.BoneIndices.Length; i++) if (m.BoneIndices[i] is >= 0 and var b && b < head.Length && head[b]) on += area * m.Weights[i];
+            }
+        return all > 0 && on >= all / 2;
+
+        // less than half as high as it is wide
+        static bool Strip(List<MeshData> of)
+        {
+            Vector3 lo = new(float.MaxValue), hi = new(float.MinValue); foreach (var m in of) foreach (uint v in m.Indices) { lo = Vector3.Min(lo, m.Positions[v]); hi = Vector3.Max(hi, m.Positions[v]); }
+            return hi.Y - lo.Y < (hi.X - lo.X) / 2;
+        }
+    }
+
     static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// The part can be drawn with the game's one-bone material of its own name: it hangs on one bone, or it is separate stiff
@@ -833,11 +864,15 @@ public static class MaterialResolver
     /// <param name="onOneBone">every part hangs on one bone: the game's one-bone materials (a headband, an eye) are fine too when the name asks for them</param>
     /// <param name="bareHead">the part is a head whose face is skin (<see cref="IsBareHead"/>)</param>
     /// <param name="ownStands">the one-bone material of the part's own name is fine too (<see cref="StandsOnItsOwn"/>)</param>
-    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false, bool bareHead = false)
+    /// <param name="headHair">the part is hair on the head (<see cref="IsHeadHair"/>): it takes the hair lent for want of the character's own</param>
+    public static (GameMaterial Material, string Why) PickBorrowed(IReadOnlyList<GameMaterial> target, Transparency want, string name, string? madeFrom, IReadOnlyList<string> parts, Vector3? colour = null, bool onOneBone = false, bool ownStands = false, bool clothes = false, bool bareHead = false, bool headHair = false)
     {
         if (target.Count == 0) throw new InvalidOperationException("The target character has no materials.");
         // a lent material (GameMaterial.LendCloth) is a cut-out one, and only stands in for want of the character's own
         if (want != Transparency.CutOut || madeFrom != null) target = target.Where(t => t.Lent == null).ToList();
+        // lent hair is for hair alone: not lace, a coat's fringe, a lash, a brow or a fur trim
+        var hair = headHair ? target.FirstOrDefault(t => t.Lent != null && t.Name == GameMaterial.LentHair) : null;
+        if (target.Any(t => t.Lent != null && t.Name == GameMaterial.LentHair)) target = target.Where(t => t.Lent == null || t.Name != GameMaterial.LentHair).ToList();
         // a part that bends needs a material whose shader the game has for that: Link's headband material on a body
         // glowed flat orange in game
         if (!onOneBone && target.Where(t => !t.OneBoneOnly || ownStands && SameName(t.Name, name)).ToList() is { Count: > 0 } bends) target = bends;
@@ -845,6 +880,7 @@ public static class MaterialResolver
         foreach (var n in new[] { name, madeFrom })
             if (n != null && target.FirstOrDefault(t => t.Transparency == want && string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)) is { } same0)
                 return (same0, n == name ? "same name" : "same name as the made-from material");
+        if (hair != null) return (hair, "hair, lent by another character");
         // by its role or for want of a better one: never a one-bone material (another part of the figure on another bone, or a
         // bone the game gives no stiff place, and the part isn't drawn)
         if (target.Where(t => !t.OneBoneOnly).ToList() is { Count: > 0 } bending) target = bending;
