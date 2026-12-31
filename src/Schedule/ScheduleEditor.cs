@@ -139,9 +139,17 @@ public static partial class ScheduleEditor
             }
         }
         Sort(steps);
+        ByTheClock(steps);
         Reload(s);
         r.Done.Insert(0, $"{t.Label}: {ScheduleEntry.Clock(start)}-{ScheduleEntry.Clock(end)} plays {animation} at {seg.Entry.Action} (inside {ScheduleEntry.Clock(seg.Start)}-{ScheduleEntry.Clock(seg.End)} {resumes})");
         return r;
+    }
+
+    /// A day cut into more steps runs by the clock: the game's own days say Always for one step, Noon and Night for one
+    /// pair, and Free for every step of all others, so a piece that kept one of the first three would not get its time.
+    static void ByTheClock(List<object?> steps)
+    {
+        foreach (var e in steps.OfType<Dictionary<string, object?>>()) e["ActionTimeDivision"] = ScheduleHashes.Free;
     }
 
     /// The whole step plays another animation.
@@ -173,7 +181,7 @@ public static partial class ScheduleEditor
         if (seg.Entry.Action.StartsWith("Sleep", StringComparison.Ordinal))
             r.Warnings.Add("This step is a sleep step: the character may be in bed (IsSleepInBed) when the animation plays.");
         if (seg.Entry.Division is "Noon" or "Night")
-            r.Notes.Add($"This table switches by {seg.Entry.Division} rather than by the clock; the inserted step uses the same division.");
+            r.Notes.Add("This day was split into day and night only; all its steps go by the clock now, as in the game's days with more steps.");
         if (t.Index >= 0 && t.Condition != null)
             r.Notes.Add($"Only while {(t.Reverse ? "not " : "")}{t.Condition}.");
     }

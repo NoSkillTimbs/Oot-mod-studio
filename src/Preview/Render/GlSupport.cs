@@ -44,6 +44,9 @@ public static class GlSupport
                 w.MakeCurrent();
                 try { Renderer = GL.GetString(StringName.Renderer); } catch (Exception) { Renderer = null; }
                 Available = true; Samples = samples; Failure = null;
+                // the library listens for controllers from its first window on and fails when one is plugged in while no
+                // window of its own is open. The previews use none
+                OpenTK.Windowing.GraphicsLibraryFramework.GLFW.SetJoystickCallback(null!);
                 return true;
             }
             catch (Exception e)

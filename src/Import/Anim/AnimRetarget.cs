@@ -7,7 +7,12 @@ namespace OotModStudio.Import.Anim;
 /// The space two characters of one animation share. Each of them alone is moved from its own rest pose, which loses
 /// where the other stands; here both are placed from one origin, turned and scaled alike: a point of the source is
 /// World · (point − Origin) · Scale + Shift in the game (heights stay each character's own, so both stand on the floor).
-public sealed record DuoSpace(Quaternion World, Vector3 Origin, float Scale, Vector3 Shift);
+/// <param name="Moves">what is added to Shift in each frame (null: nothing): two who turn round each other are kept apart
+/// along the line between them, wherever it points then</param>
+public sealed record DuoSpace(Quaternion World, Vector3 Origin, float Scale, Vector3 Shift, IReadOnlyList<Vector3>? Moves = null)
+{
+    public Vector3 ShiftAt(int frame) => Moves is { Count: > 0 } m ? Shift + m[Math.Min(frame, m.Count - 1)] : Shift;
+}
 
 public sealed class RetargetOptions
 {
@@ -155,7 +160,7 @@ public static class AnimRetarget
                     var wantWorld = bone.BindWorld.Translation + d;
                     if (o.Duo is { } duo)
                     {
-                        var at = Vector3.Transform(sw[srcPelvis].Translation - duo.Origin, W) * duo.Scale + duo.Shift;
+                        var at = Vector3.Transform(sw[srcPelvis].Translation - duo.Origin, W) * duo.Scale + duo.ShiftAt(f);
                         wantWorld = new(at.X, wantWorld.Y, at.Z);
                     }
                     // into the parent's (posed) space

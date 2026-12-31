@@ -109,11 +109,14 @@ public static class AnimImporter
             var arc = AnimationArchive.Load(studio.Game.Decompress(raw, q.Source));
             var gc = (q.SourceClip != null ? arc.FindSkeletal(q.SourceClip) ?? (int.TryParse(q.SourceClip, out int gi) && gi < arc.Skeletal.Count ? arc.Skeletal[gi] : null) : arc.Skeletal.FirstOrDefault())
                      ?? throw new ArgumentException($"{q.Source} has no clip {q.SourceClip}; it has {string.Join(", ", arc.Skeletal.Take(10).Select(c => c.Name))}…");
-            if (q.MatchRestPose && src != target)
+            if (q.Duo != null || q.MatchRestPose && src != target)
             {
+                // one of two animated together goes to its place beside the other, a game clip as a file's
                 var gsk = SourceSkeleton.FromGame(src, gc);
-                rt = AnimRetarget.Retarget(gsk, gsk.Clips[0], target, new RetargetOptions { InPlace = q.InPlace, HeightRatio = q.HeightRatio, MatchRestPose = true });
-                var fid = AnimFidelity.Measure(gsk, gsk.Clips[0], rt, absolute: true);
+                var gsc = gsk.Clips[0];
+                if (q.Duo != null) (gsk, gsc) = DuoImport.Side(gsk, gsc, 0, q.Frames, target);
+                rt = AnimRetarget.Retarget(gsk, gsc, target, new RetargetOptions { Duo = q.Duo, InPlace = q.InPlace, HeightRatio = q.HeightRatio, MatchRestPose = q.MatchRestPose });
+                var fid = AnimFidelity.Measure(gsk, gsc, rt, absolute: q.MatchRestPose);
                 fidelity = fid;
                 rt.Notes.Add($"follows the source: {fid.Segments} limb segments, mean {fid.MeanDegrees:0.#}° off, worst {fid.MaxDegrees:0.#}° ({fid.Worst})");
             }

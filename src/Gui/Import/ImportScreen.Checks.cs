@@ -58,7 +58,7 @@ public sealed partial class ImportScreen
         if (_ignoredFor != target.Id) { _ignored.Clear(); _lastFix = null; _ignoredFor = target.Id; }
         _checksStatus.Text = $"Checking with {target.DisplayName}'s animations…";
         _checking = true; _allFindings = false;
-        ShowFindings(null);
+        ShowFindings(null); SayWait();
         int bar = _host.BeginProgress("Checks");
         try
         {
@@ -67,9 +67,9 @@ public sealed partial class ImportScreen
             if (res == null) { _host.UpdateProgress(bar, "Checks", 1, "replaced by a newer check"); return; }
             _host.UpdateProgress(bar, "Checks", 1, res.Summary);
             _checking = false;
-            ShowFindings(res);
+            ShowFindings(res); SayWait(); SayChecks();
         }
-        catch (Exception ex) { _checking = false; _host.UpdateProgress(bar, "Checks", 0, "failed"); if (!IsDisposed) { _checksStatus.Text = $"The animation checks failed: {ex.Message}"; ShowStatus(); } }
+        catch (Exception ex) { _checking = false; SayWait(); SayChecks(); _host.UpdateProgress(bar, "Checks", 0, "failed"); if (!IsDisposed) { _checksStatus.Text = $"The animation checks failed: {ex.Message}"; ShowStatus(); } }
     }
 
     void ShowFindings(CheckResult? res)

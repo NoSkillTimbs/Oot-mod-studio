@@ -1094,15 +1094,14 @@ public sealed partial class MainForm : IPanelWidthStore
             var cards = Descendants(scroll).OfType<CardPanel>().ToList();
             for (int pass = 0; pass < 4; pass++)
             {
-                bool changed = false;
-                foreach (var card in cards)
-                {
-                    int before = card.Height;
-                    foreach (Control row in card.Body.Controls) row.PerformLayout();
-                    for (Control? c = card.Body; c != null && c != scroll; c = c.Parent) c.PerformLayout();
-                    changed |= card.Height != before;
-                }
-                if (!changed) break;
+                // the cards first with the page held, then the page once: laying the page out again after each card was
+                // half the time Settings took to open
+                var heights = cards.ConvertAll(c => c.Height);
+                var held = scroll.Controls.Cast<Control>().Prepend(scroll).ToList();
+                foreach (var h in held) h.SuspendLayout();
+                try { foreach (var card in cards) { foreach (Control row in card.Body.Controls) row.PerformLayout(); card.Body.PerformLayout(); card.PerformLayout(); } }
+                finally { for (int i = held.Count - 1; i >= 0; i--) held[i].ResumeLayout(true); }
+                if (cards.ConvertAll(c => c.Height).SequenceEqual(heights)) break;
             }
             // the column around the cards only grows on its own: it kept the room of cards that got shorter
             foreach (Control column in scroll.Controls)

@@ -161,6 +161,9 @@ public abstract class ImportWindow : Form
         Saved.Visible = true;
     }
 
+    /// What to do next, said again with something found since.
+    protected void SayNext(string next) => _doneNext.Text = next;
+
     // ------------------------------------------------------------------ a tile's list, opened under it
 
     Panel? _flyout; Control? _from; long _closedAt; Control? _closedFrom;

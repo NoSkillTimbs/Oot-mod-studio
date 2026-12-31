@@ -393,7 +393,7 @@ public sealed partial class ImportScreen : ImportWindow
         issues.AddRange(plan.Source.Warnings.Where(Import.Source.MissingHands.Asks).Select(w => "⚠ " + w));
         // (first those that ask for something: a picture that is nowhere)
         issues.AddRange(plan.Source.Warnings.Where(w => !w.StartsWith("No skin weights:", StringComparison.Ordinal) && !Import.Source.MissingHands.Asks(w)).Distinct().OrderBy(w => w.EndsWith("in the Materials list.", StringComparison.Ordinal) || w.StartsWith(Import.Source.MissingHands.Mark, StringComparison.Ordinal) ? 0 : 1).Take(8));
-        issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct().Take(12));
+        issues.AddRange(plan.Fitted.Warnings.Concat(plan.Mapping.Warnings).Distinct());
         if (plan.Face is { } face) issues.AddRange(face.Lines().Select(l => l.Trim()));
         _issuesText.Text = issues.Count == 0 ? "No problems found." : string.Join("\r\n", issues);
         FitText(_issuesText);
@@ -605,9 +605,14 @@ public sealed partial class ImportScreen : ImportWindow
         if (o.ClothFile != null) lines.Add($"Cloth: {In(o.ClothFile)}");
         if (o.Removed.Count > 0) lines.Add($"Removed {o.Removed.Count} file(s) the previous build left behind (copies are kept in Backups).");
         foreach (var i in o.Issues) lines.Add($"⚠ {i.Message}");
-        foreach (var w in o.Warnings.Distinct().Take(8)) lines.Add($"⚠ {w}");
+        lines.AddRange(Listed(o.Warnings).Select(w => $"⚠ {w}"));
         return ($"Saved into {mod.Name}", lines);
     }
+
+    /// Every warning once, what is known to break a model in the game first (none is left out: the last ones used to be).
+    internal static IEnumerable<string> Listed(IEnumerable<string> warnings) =>
+        warnings.Distinct().OrderBy(w => w.StartsWith(ModelCheck, StringComparison.Ordinal) ? 0 : 1);
+    const string ModelCheck = "model check:";
 
     /// What to do once it is saved.
     internal static string NextStep(ModTarget mod, bool modOn) =>
@@ -618,7 +623,32 @@ public sealed partial class ImportScreen : ImportWindow
     {
         var (title, lines) = BuildSummary(o, mod);
         if (voice != null) lines.Add(voice);
-        ShowDone(title, NextStep(mod, modOn), lines);
+        _next = NextStep(mod, modOn);
+        if (o.Warnings.Any(w => w.StartsWith(ModelCheck, StringComparison.Ordinal))) _next += "\r\n⚠ The game may not show this model right: see “What was written”.";
+        ShowDone(title, _next, lines);
+        _savedEarly = _checking;
+        SayChecks();
+    }
+
+    string _next = ""; bool _savedEarly;
+
+    /// Saved while the movement checks still ran: the notice says so, and then what they found.
+    void SayChecks()
+    {
+        if (!_savedEarly || !Saved.Visible) return;
+        SayNext(_next + "\r\n" + (_checking ? "Still checking how it moves: what that finds is said here."
+            : _session.Result == null ? "The check of how it moves didn't finish."
+            : _findingCount > 0 ? "⚠ The check of how it moves found something: see the list on the left, then save again if you change anything."
+            : "The check of how it moves found nothing wrong."));
+        _savedEarly = _checking;
+    }
+
+    /// Beside Save while the checks run: it can be pressed, and what that means.
+    void SayWait()
+    {
+        const string wait = "Still checking how it moves. You can save now or wait for the result.";
+        if (_checking && SaveButton.Enabled && Loc.En(Why).Length == 0) Why.Text = wait;
+        else if (!_checking && Loc.En(Why) == wait) Why.Text = "";
     }
 
     bool ModIsOn(ModTarget mod) =>
@@ -651,7 +681,7 @@ public sealed partial class ImportScreen : ImportWindow
             foreach (var i in outp.Issues) _host.Log("  " + i);
             if (outp.ClothFile != null) _host.Log("  cloth: " + outp.ClothFile);
             foreach (var nt in outp.Notes) _host.Log("  " + nt);
-            foreach (var w in outp.Warnings.Distinct().Take(8)) _host.Log("  warning: " + w);
+            foreach (var w in Listed(outp.Warnings)) _host.Log("  warning: " + w);
             if (!IsDisposed) ShowClipList(outp, mod);   // the clip check's list (Fit.ClipStep), under the checks
             RememberSettings();
             bool on = ModIsOn(mod);

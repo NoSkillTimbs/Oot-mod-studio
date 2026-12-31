@@ -48,7 +48,7 @@ public sealed partial class MainForm
                 job.Report(1, "done");
                 Log("  " + built.Said);
                 foreach (var nt in built.Notes) Log("  " + nt);
-                foreach (var w in built.Warnings.Take(8)) Log("  warning: " + w);
+                foreach (var w in built.Warnings.Distinct()) Log("  warning: " + w);
                 foreach (var f in built.Files) made?.Add(f);
             }, new JobOptions(Terminal: true, Cancellable: false));
             // done: a waiting install runs and the state is checked (the mod's model file changed); otherwise the

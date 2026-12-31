@@ -501,7 +501,7 @@ public sealed partial class MainForm
         }
         var targets = _cfg.Targets.ToList();
         var gate = _writes;
-        bool deferred = false;
+        bool deferred = false; string? unfinished = null;
         var run = _jobs.Run(InstallJob, "Install mods", _ => Task.Run(() =>
         {
             // the read side of the write gate for the length of the copy (WRITE-B1): a write that starts now waits
@@ -515,6 +515,7 @@ public sealed partial class MainForm
             var running = Deployer.RunningEmulators(targets);
             if (running.Count > 0) _studio.Say($"Note: {string.Join(", ", running)} is running. Restart the game (or the emulator) to load the changed mods.");
             var (plan, reports) = _studio.DeployAll(forceSizeTable, checkedPlan);
+            unfinished = DeployReport.Unfinished(reports);
             _installedPlan = plan;   // the clashes the switched-on mods made are said from it (no second plan)
             // every target took every step: nothing is waiting for this plan, and the check after the install needn't
             // compare each target again (INS-1). Kept with the key the check finds the plan by and the targets it ran on
@@ -534,14 +535,14 @@ public sealed partial class MainForm
             PushInstallStatus();
             return;
         }
-        if (outcome is JobOutcome.Done or JobOutcome.Failed) _lastInstallFailed = outcome == JobOutcome.Failed;
+        if (outcome is JobOutcome.Done or JobOutcome.Failed) _lastInstallFailed = outcome == JobOutcome.Failed || unfinished != null;
         if (IsDisposed) return;
         RefreshMods();
         PushInstallStatus();
         // a failed install says so where the user is, with Retry and Details, and the install pill shows "Install
         // failed · Retry" (part C's NoteInstallOutcome; it replaces the job's own toast, so there is one Bad toast)
         if (outcome is JobOutcome.Done or JobOutcome.Failed)
-            NoteInstallOutcome(outcome, outcome == JobOutcome.Failed ? "the game may still have the old mods" : null);
+            NoteInstallOutcome(_lastInstallFailed ? JobOutcome.Failed : outcome, outcome == JobOutcome.Failed ? "the game may still have the old mods" : unfinished);   // a file the game held open: not installed
         if (outcome == JobOutcome.Done && Interlocked.Exchange(ref _installedPlan, null) is { } installed) NoteSwitchClashes(installed);
     }
 

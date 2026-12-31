@@ -821,7 +821,7 @@ public static class ModInspector
         var warnings = new List<string>();
         var req = OotModStudio.Import.Write.BfresRelayout.Request(studio.Game.Decompress(vanillaRaw, rel), foreign, rel, warnings);
         var built = new OotModStudio.Import.Write.BfresBuilder().Build(req);
-        foreach (var w in warnings.Concat(built.Warnings).Distinct().Take(3)) notes.Add($"  {Path.GetFileName(rel)}: {w}");
+        foreach (var w in warnings.Concat(built.Warnings).Distinct()) notes.Add($"  {Path.GetFileName(rel)}: {w}");
         notes.Add($"Rebuilt {rel} in the game's own layout");
         return studio.Game.Compress(built.Bfres, rel);
     }

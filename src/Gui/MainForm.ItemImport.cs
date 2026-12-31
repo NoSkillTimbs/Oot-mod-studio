@@ -97,7 +97,7 @@ public sealed partial class MainForm
         written.AddRange(o.TextureFiles);
         foreach (var w in o.Warnings) Log("  " + w);
         foreach (var n in o.Notes) Log("  " + n);
-        var flagged = result.Check.Where(n => n.Severity != SwapSeverity.Info).Select(n => n.Text).Concat(o.Warnings.Take(4)).ToList();
+        var flagged = result.Check.Where(n => n.Severity != SwapSeverity.Info).Select(n => n.Text).Concat(o.Warnings).ToList();   // the card lists the first ones and how many more
         var shown = new List<string>();
         if (result.PairedLine != null) shown.Add(result.PairedLine);
         shown.AddRange(flagged);

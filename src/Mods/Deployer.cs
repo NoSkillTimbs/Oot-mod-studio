@@ -206,6 +206,15 @@ public sealed record DeployReport(DeployTarget Target, int Copied, int Unchanged
 {
     /// Steps that couldn't be done (a file the game holds open, a folder that can't be written). Each has a warning.
     public int Failed { get; init; }
+
+    /// Why an install that ran to its end still isn't whole, in one sentence; null when every target took every step.
+    public static string? Unfinished(IEnumerable<DeployReport> reports)
+    {
+        var behind = reports.Where(r => r.Failed > 0).ToList();
+        if (behind.Count == 0) return null;
+        string where = string.Join(", ", behind.Select(r => r.Target.Name));
+        return $"not everything could be written to {where}. Close the game and install again; Details lists what is missing.";
+    }
 }
 
 public enum InstallStep
@@ -1485,7 +1494,7 @@ public static partial class Deployer
         var reports = new List<DeployReport>();
         byte[]? table = null;
         string? tableName = null;
-        bool tableBuilt = false;
+        bool tableBuilt = false;   // from a target that has every file: only such a table is right for the others too
         foreach (var t in targets.Where(t => t.Enabled))
         {
             var warnings = new List<string>();
@@ -1580,7 +1589,8 @@ public static partial class Deployer
                     if (game != null) RestblScan.Forget(game, steps.Where(a => a.Step == InstallStep.CopyFile || a.Step == InstallStep.DeleteFile).Select(a => Path.GetFullPath(a.Destination)));
                 }
 
-                // One RESTBL for everything installed: computed once from the first target's installed folders.
+                // One RESTBL for everything installed: computed once, from the first target that took every file. A target
+                // that couldn't take one has a table of its own, for the files it does have (it stays due).
                 string restblDir = Path.Combine(t.Path, RestblFolder);
                 var tableRecord = manifest.Table;
                 if (wanted.Count == 0) tableRecord = null;
@@ -1593,23 +1603,26 @@ public static partial class Deployer
                         if (wanted.Count == 0) { if (Directory.Exists(restblDir)) w.DeleteFolder(restblDir); removed++; }
                         else
                         {
-                            if (!tableBuilt)
+                            byte[]? madeTable; string? madeName;
+                            if (!tableBuilt || failed > 0)
                             {
-                                (table, tableName) = BuildRestbl(game!, version, wanted.Keys.Select(k => Path.Combine(t.Path, k)), warnings);
-                                tableBuilt = true;
-                                log?.Report(table == null ? "RESTBL: every installed file fits its vanilla entry; no table needed." : $"RESTBL {GameData.VersionName(version)} built for {wanted.Count} folder(s)");
+                                var made = BuildRestbl(game!, version, wanted.Keys.Select(k => Path.Combine(t.Path, k)), warnings);
+                                (madeTable, madeName) = made;
+                                if (failed == 0) { (table, tableName) = made; tableBuilt = true; }
+                                log?.Report(madeTable == null ? "RESTBL: every installed file fits its vanilla entry; no table needed." : $"RESTBL {GameData.VersionName(version)} built for {wanted.Count} folder(s)");
                             }
-                            if (table != null)
+                            else (madeTable, madeName) = (table, tableName);
+                            if (madeTable != null)
                             {
                                 var res = Path.Combine(restblDir, "romfs", "System", "Resource");
                                 if (Directory.Exists(restblDir)) w.DeleteFolder(restblDir);
                                 w.CreateFolder(res);
-                                w.WriteBytes(Path.Combine(res, tableName!), table);
-                                restblWritten = Path.Combine(res, tableName!);
+                                w.WriteBytes(Path.Combine(res, madeName!), madeTable);
+                                restblWritten = Path.Combine(res, madeName!);
                             }
                             else if (Directory.Exists(restblDir)) w.DeleteFolder(restblDir);
                             // a table built while some file couldn't be written is for the wrong files: it stays due
-                            tableRecord = new TableRecord { Stamp = failed == 0 ? diff.TableStamp : null, File = table != null ? tableName : null };
+                            tableRecord = new TableRecord { Stamp = failed == 0 ? diff.TableStamp : null, File = madeTable != null ? madeName : null };
                         }
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1718,7 +1731,7 @@ public static partial class Deployer
     /// Sizes for a mod's files that carry another version's number in their name but are in this version's table
     /// (so the game loads them): entry name -> the size the mod's copy needs. Only copies that differ from needing
     /// the table's size are returned.
-    internal static Dictionary<string, uint> OlderVersionFilesTheGameLoads(GameData game, int version, string modFolder, ResourceSizeTable table)
+    internal static Dictionary<string, uint> OlderVersionFilesTheGameLoads(GameData game, int version, string modFolder, ResourceSizeTable table, List<string>? unread = null)
     {
         var res = new Dictionary<string, uint>(StringComparer.Ordinal);
         string romfs = Path.Combine(modFolder, "romfs");
@@ -1736,7 +1749,7 @@ public static partial class Deployer
                 uint need = game.RequiredSize(rel, GameData.IsZstd(raw) ? game.Decompress(raw, rel) : raw);
                 if (need > listed) res[name] = need;
             }
-            catch { }
+            catch (Exception e) { unread?.Add($"{rel} was skipped: {e.Message}"); }
         }
         return res;
     }
@@ -1781,12 +1794,13 @@ public static partial class Deployer
             // "not loaded". When this version's own table lists the file, the game does load it (there is no newer
             // one), and a grown copy without a grown entry is refused whole: every text in the game then reads
             // "MsgNotFound". Those files get their entry here.
-            Dictionary<string, uint> listed;
+            Dictionary<string, uint> listed; var unread = new List<string>();
             using (InstallPhases.Time("restbl: older-version names"))
-                listed = OlderVersionFilesTheGameLoads(game, version, folder, table);
+                listed = OlderVersionFilesTheGameLoads(game, version, folder, table, unread);
             foreach (var (name, size) in listed) { sizes[name] = Math.Max(sizes.GetValueOrDefault(name), size); changed = true; }
             warnings.AddRange(r.Warnings.Where(w => !w.StartsWith("This looks like", StringComparison.Ordinal))
                 .Where(w => listed.Count == 0 || !w.StartsWith("Skipped", StringComparison.Ordinal) || OtherSkips(w, listed.Keys))
+                .Concat(unread.Where(u => !r.Warnings.Any(w => w.Contains(u[..(u.IndexOf(" was skipped: ", StringComparison.Ordinal) + 14)], StringComparison.OrdinalIgnoreCase))))
                 .Select(w => $"{Path.GetFileName(folder)}: {SizeTableWords(w)}"));
             foreach (var e in r.Entries)
             {

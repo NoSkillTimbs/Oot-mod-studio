@@ -158,14 +158,20 @@ public static class DuoImport
         Vector3 Game(Vector3 v) => Flat(Vector3.Transform(v, l.Facing) * scale);
         var (la, pa) = (Game(lead.Clip.World(lead.Skeleton, 0)[l.Pelvis].Translation), Game(partner.Clip.World(partner.Skeleton, 0)[p.Pelvis].Translation));
         // the partner's own turn is about where it stands; apart is away from the lead (forwards when both are on one spot)
-        var away = pa - la;
-        away = away.LengthSquared() > .0025f ? Vector3.Normalize(away) : Vector3.UnitZ;
-        var aside = new Vector3(away.Z, 0, -away.X);
-        var moved = away * placing.Apart + aside * placing.Aside;
+        // (in every frame: a couple turning round each other would otherwise be pushed into each other half a turn later)
+        var moved = new Vector3[frames + 1];
+        var away = Vector3.UnitZ;
+        bool apart = (pa - la).LengthSquared() > .0025f;
+        for (int f = 0; f <= frames && placing is not { Apart: 0, Aside: 0 }; f++)
+        {
+            var line = apart ? Game(partner.Clip.World(partner.Skeleton, f)[p.Pelvis].Translation) - Game(lead.Clip.World(lead.Skeleton, f)[l.Pelvis].Translation) : default;
+            if (line.LengthSquared() > .0025f) away = Vector3.Normalize(line);
+            moved[f] = (away * placing.Apart + new Vector3(away.Z, 0, -away.X) * placing.Aside) / 2;
+        }
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, placing.Turn * MathF.PI / 180);
-        var middle = (la + pa + moved) / 2;
-        return new(lead.Side, partner.Side, new(l.Facing, Vector3.Zero, scale, -middle),
-            new(Quaternion.Normalize(turn * l.Facing), Vector3.Zero, scale, pa - Vector3.Transform(pa, turn) + moved - middle), frames, notes);
+        var middle = (la + pa) / 2;
+        return new(lead.Side, partner.Side, new(l.Facing, Vector3.Zero, scale, -middle, [.. moved.Select(v => -v)]),
+            new(Quaternion.Normalize(turn * l.Facing), Vector3.Zero, scale, pa - Vector3.Transform(pa, turn) - middle, moved), frames, notes);
     }
 
     /// The couple's clip for a side of the plan, built for a preview or to be written.
