@@ -186,7 +186,7 @@ public static class Cli
                     tex.PrefetchAsync(model.Materials.Select(m => m.Albedo).OfType<string>()).Wait();
                     Console.WriteLine($"textures: {tex.CachedCount} decoded in {sw.ElapsedMilliseconds} ms");
                     // Optional: pose it with an animation (render <file> <png> --anim Model/X.anim.bfres.zs --clip Wait --frame 10 [--source <model file>])
-                    Action<Gui.ModelViewportHost>? pose = null; Preview.Pose? poseOf = null;
+                    Preview.Pose? poseOf = null;
                     if (Opt(args, "--anim") is { } animPath)
                     {
                         string clipName = Opt(args, "--clip") ?? throw new ArgumentException("--clip needed");
@@ -228,32 +228,24 @@ public static class Cli
                             p.Translation[0] -= new System.Numerics.Vector3(off.X, Preview.Animation.ClothSim.IsRidingClip(clipName) ? off.Y : floor, off.Z);
                         }
                         Console.WriteLine($"posed with {clipName} frame {frame} ({clip.FrameCount} frames), {(source == null ? "same skeleton" : $"retargeted, match {binding.MatchScore:P0}, height ratio {binding.HeightRatio:F2}")}");
-                        pose = h => h.SetPose(p); poseOf = p;
+                        poseOf = p;
                     }
                     // --glass: the liquid-glass frame on a black stage (the live preview's look)
                     bool glass = Flag(args, "--glass");
-                    Gui.RenderShot.Save(model, png, textures: Flag(args, "--untextured") ? null : tex, setup: pose == null && !glass ? null : vp =>
+                    var renderOpts = new CliHostHooks.RenderOptions { Textures = Flag(args, "--untextured") ? null : tex, Pose = poseOf, GlassFrame = glass };
+                    // --face: a close-up of the face, seen from in front of the head however the clip turned it
+                    if (Flag(args, "--face") && poseOf != null && model.Bone("Head") is var hb && hb >= 0)
                     {
-                        if (glass)
-                        {
-                            vp.GlassFrame = true; vp.GlassRadius = 18; vp.GlassWidth = 10;
-                            vp.VignetteCenter = Color.FromArgb(28, 28, 28); vp.VignetteEdge = Color.Black;
-                            vp.VignetteRim = Color.FromArgb(235, 214, 172, 86); vp.VignetteOutside = Color.FromArgb(30, 22, 16);
-                        }
-                        pose?.Invoke(new Gui.ModelViewportHost(vp));
-                        // --face: a close-up of the face, seen from in front of the head however the clip turned it
-                        if (Flag(args, "--face") && poseOf != null && model.Bone("Head") is var hb && hb >= 0)
-                        {
-                            var w = model.World(poseOf);
-                            int fr = model.Bone("Face_Root") is var f0 and >= 0 ? f0 : hb;
-                            var fwd = System.Numerics.Vector3.TransformNormal(System.Numerics.Vector3.UnitZ, System.Numerics.Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.CreateFromRotationMatrix(w[hb]) * System.Numerics.Quaternion.Inverse(System.Numerics.Quaternion.CreateFromRotationMatrix(model.Bones[hb].BindWorld))));
-                            vp.Camera.Target = w[fr].Translation;
-                            vp.Camera.Yaw = MathF.Atan2(fwd.X, fwd.Z); vp.Camera.Pitch = 0.05f;
-                            // a bigger model gets the camera further out: by its head height over Link's (1.6 m)
-                            vp.Camera.Distance = float.TryParse(Opt(args, "--distance"), System.Globalization.CultureInfo.InvariantCulture, out var dist) ? dist : 0.30f * MathF.Max(1, model.Bones[hb].BindWorld.Translation.Y / 1.6f);
-                            vp.GroundShadow = false;
-                        }
-                    });
+                        var w = model.World(poseOf);
+                        int fr = model.Bone("Face_Root") is var f0 and >= 0 ? f0 : hb;
+                        var fwd = System.Numerics.Vector3.TransformNormal(System.Numerics.Vector3.UnitZ, System.Numerics.Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.CreateFromRotationMatrix(w[hb]) * System.Numerics.Quaternion.Inverse(System.Numerics.Quaternion.CreateFromRotationMatrix(model.Bones[hb].BindWorld))));
+                        renderOpts.CameraTarget = w[fr].Translation;
+                        renderOpts.CameraYaw = MathF.Atan2(fwd.X, fwd.Z); renderOpts.CameraPitch = 0.05f;
+                        // a bigger model gets the camera further out: by its head height over Link's (1.6 m)
+                        renderOpts.CameraDistance = float.TryParse(Opt(args, "--distance"), System.Globalization.CultureInfo.InvariantCulture, out var dist) ? dist : 0.30f * MathF.Max(1, model.Bones[hb].BindWorld.Translation.Y / 1.6f);
+                        renderOpts.GroundShadow = false;
+                    }
+                    CliHostHooks.Require(CliHostHooks.RenderModel, "render")(model, png, renderOpts);
                     Console.WriteLine($"Rendered {model.Name} ({model.Meshes.Sum(m => m.Indices.Length / 3):N0} tris, {model.Bones.Count} bones) to {png}");
                     return 0;
                 }
@@ -541,29 +533,8 @@ public static class Cli
     }
 
     /// The try-out on a real game: pictures of its window, then its movement.
-    static int LivePoseCmd(Studio studio, List<string> a)
-    {
-        int seconds = int.TryParse(Opt(a, "--seconds"), out var given) && given > 0 ? given : 20;
-        string outFile = Opt(a, "--out") ?? throw new ArgumentException("Missing --out <file.json>");
-        string? model = Opt(a, "--model");
-        bool inspect = a.Remove("--inspect"), noPictures = a.Remove("--no-pictures"), picturesOnly = a.Remove("--pictures-only");
-        if (noPictures && picturesOnly) throw new ArgumentException("Choose --no-pictures or --pictures-only, not both.");
-        // the program has no console of its own, and with its output piped none was borrowed: Ctrl+C needs one
-        AttachConsole(-1);
-        using var stop = new CancellationTokenSource();
-        ConsoleCancelEventHandler halt = (_, e) => { e.Cancel = true; stop.Cancel(); };
-        Console.CancelKeyPress += halt;
-        using var capture = new Gameplay.GameWindowCapture();
-        try
-        {
-            return Gameplay.LivePoseCommand.Run(studio.Config, new(outFile, TimeSpan.FromSeconds(seconds), model, inspect, noPictures, picturesOnly), new Gameplay.SystemGameProcesses(), capture,
-                files => Gameplay.PoseSkeleton.Load(studio, files), game => Gameplay.ProcessMemory.Open(game), () => StudioConfig.Load().InspectionMode,
-                Console.WriteLine, stop.Token);
-        }
-        finally { Console.CancelKeyPress -= halt; }
-    }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    static int LivePoseCmd(Studio studio, List<string> a) =>
+        CliHostHooks.Require(CliHostHooks.LivePose, "live-pose")(studio, a);
 
     /// Settings a command must leave as they are: <c>live-pose</c> is run from a new build beside the installed app, whose
     /// file it never rewrites.

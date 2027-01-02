@@ -77,10 +77,11 @@ public static class MeshCli
                 if (vanilla != null) pmsh.Visible = vanilla.Meshes[i].Visible;
                 return pmsh;
             }));
+            var renderModel = CliHostHooks.Require(CliHostHooks.RenderModel, "reduce-test --render");
             foreach (var (m, tag) in new[] { (Model(meshes), "before"), (Model(reduced), "after") })
             {
-                Gui.RenderShot.Save(m, $"{render}_{tag}.png", textures: tex);
-                Gui.RenderShot.Save(m, $"{render}_{tag}_wire.png", textures: null, setup: vp => vp.Wireframe = true);
+                renderModel(m, $"{render}_{tag}.png", new CliHostHooks.RenderOptions { Textures = tex });
+                renderModel(m, $"{render}_{tag}_wire.png", new CliHostHooks.RenderOptions { Wireframe = true });
                 Console.WriteLine($"  rendered {render}_{tag}.png, {render}_{tag}_wire.png");
             }
         }

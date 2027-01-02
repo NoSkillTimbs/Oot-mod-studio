@@ -91,7 +91,7 @@ The project compiles against reference copies of the two tools' libraries, kept 
 Requirements: Windows and the .NET 10 SDK.
 
 ```
-dotnet build -c Release
+dotnet build OotModStudio.slnx -c Release
 ```
 
 Run `bin\Release\net10.0-windows\OotModStudio.exe` for the window, or add `--help` for the command line.
@@ -99,7 +99,7 @@ Run `bin\Release\net10.0-windows\OotModStudio.exe` for the window, or add `--hel
 A ReadyToRun (ahead-of-time compiled, faster start-up) build, framework-dependent:
 
 ```
-dotnet publish -c Release -r win-x64 --self-contained false
+dotnet publish OotModStudio.csproj -c Release -r win-x64 --self-contained false
 ```
 
 NuGet packages (restored by the build): ZstdSharp.Port, YamlDotNet, System.IO.Hashing, OpenTK, OpenTK.GLControl, BCnEncoder.Net, AssimpNetter (6.0.6), NVorbis. See `NOTICE.md` for code adapted from other projects.

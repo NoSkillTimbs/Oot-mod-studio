@@ -113,7 +113,7 @@ public static class GearSizeCli
         return res.Failed.Count == 0 ? 0 : 2;
     }
 
-    /// The preview's renderer (<see cref="Gui.RenderShot"/>, the Characters viewport's): the swapped body with the
+    /// The preview's renderer (<see cref="CliHostHooks.RenderModel"/>, the Characters viewport's): the swapped body with the
     /// Silver Gauntlets and Iron Boots, then the Golden Gauntlets and Hover Boots, each at 100 % and at their sizes,
     /// drawn as the Equipment tab draws them (the game's own models, sized in memory, bound by bone name).
     static void Pictures(Studio studio, string mod, SwappedPlayer swap, IReadOnlyDictionary<string, float> sizes, string dir)
@@ -125,7 +125,7 @@ public static class GearSizeCli
         var tex = new Preview.Textures.TextureLibrary(rel => ModdedRomfs.Override(mod, rel) is { } f ? File.ReadAllBytes(f) : studio.Vanilla?.Read(rel), (d, p) => studio.Game.Decompress(d, p));
         foreach (var (gl, bt, tag) in new[] { (Preview.GameDraw.Gauntlets.Silver, Preview.GameDraw.Boots.Iron, "silver_iron"), (Preview.GameDraw.Gauntlets.Golden, Preview.GameDraw.Boots.Hover, "golden_hover") })
         {
-            var (worn, hidden) = Gui.MainForm.WornGear(read, game, gl, bt);
+            var (worn, hidden) = GearSize.WornGear(read, game, gl, bt);
             try { tex.PrefetchAsync(body.Materials.Concat(worn.SelectMany(w => w.Own.Materials)).Select(m => m.Albedo).OfType<string>()).Wait(); } catch (AggregateException) { }
             foreach (var sized in new[] { false, true })
             {
@@ -133,12 +133,10 @@ public static class GearSizeCli
                 foreach (var (view, turn) in new[] { ("front", 0f), ("side", MathF.PI / 2) })
                 {
                     string png = Path.Combine(dir, $"{tag}_{(sized ? "sized" : "100")}_{view}.png");
-                    Gui.RenderShot.Save(body, png, textures: tex, setup: vp =>
+                    var bound = worn.Select(w => new Preview.GameDraw.BoundModel { Model = GearSize.Scaled(w.Own, w.Kind, sized ? sizes.GetValueOrDefault(w.Actor, 1f) : 1f), HiddenMaterials = new HashSet<string>(w.Hidden, StringComparer.Ordinal) }).ToList();
+                    CliHostHooks.Require(CliHostHooks.RenderModel, "gear-size --pictures")(body, png, new CliHostHooks.RenderOptions
                     {
-                        vp.HiddenMaterials.UnionWith(hidden);
-                        foreach (var w in worn)
-                            vp.BoundModels.Add(new Preview.GameDraw.BoundModel { Model = GearSize.Scaled(w.Own, w.Kind, sized ? sizes.GetValueOrDefault(w.Actor, 1f) : 1f), HiddenMaterials = new HashSet<string>(w.Hidden, StringComparer.Ordinal) });
-                        if (turn != 0) vp.Camera.Yaw += turn;
+                        Textures = tex, HiddenMaterials = hidden, BoundModels = bound, CameraYawDelta = turn,
                     });
                     Console.WriteLine($"picture: {png} ({label}, {view})");
                 }
